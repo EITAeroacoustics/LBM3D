@@ -1,5 +1,7 @@
 # exaflow 下一阶段开发计划
 
+> 本页为 2026-12-15 基线的历史分工。当前版本只面向静止物体绕流噪声，排期见[实施任务](../LBM3D实施任务.md)及[风洞 P0](P0-static-acoustic-tunnel.md)。
+
 基线为 exaflow-core-baseline-20261215。核心 P0、P1 见[本轮专项记录](../Tests/Reviews/scientific_fields_20261217.md)。后续 FW-H 里程碑单独验收。第一里程碑是独立回放双桨，第二里程碑是求解器实际采集固定面，第三里程碑是接通真实旋转域。远场计算单独验收。
 
 执行时使用[实施与验收细则](phase-acceptance.md)及[验收登记表](phase-acceptance.csv)。

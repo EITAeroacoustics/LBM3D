@@ -1,55 +1,60 @@
 # exaflow 实施任务
 
-当前阶段的架构、已交付能力和后续工作见[核心开发基线](BASELINE.md)。历史试验按各自版本与验收范围解读。
-
-本文件只记录交付门槛与后续任务依赖。物理目标见[项目目标](项目目标.md)，当前实现见[求解器说明](Source/README.md)，测试判据和结果见[TGV 测试说明](Benchmarks/TGV3D/TESTS.md)。
+本轮以 [main 7d13c185](https://github.com/EITAeroacoustics/LBM3D/commit/7d13c18588fbd5a8b522fb619278600de4b7a5ce) 为基线，面向静止物体绕流噪声研究，建设**数值声学风洞**。P0.1～P0.6 已完成两套短程技术验证，P0.7 待独立使用者签收。现有实现见[求解器说明](Source/README.md)、[积分面协议](Source/SurfaceSampling.md)和[离线声学手册](Docs/FWH-P6.html)。历史任务保留原编号和证据，不自动转入当前排期。
 
 ## 工业 CAE 实施顺序
 
-沿用 A5、A7 和 M 系列技术任务编号，W1～W6 按[产品目标](项目目标.md#工业-cae-产品路线)组织交付。专项验证、工程物理验收、集群验收和定版分别记录。当前以[LES 与平壁 WMLES 集成审查](Tests/Reviews/les_main_20261219/M5.md)为准。W1 暂停，曲面反馈已移出交付范围。动网格独立研究，继续暂缓 MPI 专项的 M3、M5 深度优化和 A6 正式接入。
+[产品路线](项目目标.md#工业-cae-产品路线)的 P0～P3 表示交付优先级。下称“风洞 P0”。旧核心 P0/P1 与 FW-H P2～P6 均为独立编号。主线合并 M0～M5 已结束，MPI 性能专项 M3、M5 深度优化仍暂停。动网格、SlidingInterface、旋翼及旋转声源均排除在本版本之外。
+
+### 风洞 P0 固定复杂外形工程流程
+
+**唯一主验收件为固定闭合非凸单体的开放外流案例。** 从安装包和 STL 出发，贯通流场、固定固壁及固定可穿透盒采集、离线测点声压、恢复与报告。沿用 [M3](Tests/Reviews/les_main_20261219/M3.md) 和 [M4](Tests/Reviews/les_main_20261219/m4/README.md) 证据。[工作站验证记录](Tests/Reviews/tunnel_p0_20261219/README.md)和[操作手册](Tools/AcousticTunnel/README.md)已提供。逐项判据、所需数据、资源限制和签收表见 [P0 实施与验收](Docs/P0-static-acoustic-tunnel.md)。
+
+| 待办 | 工作与依赖 | 退出条件 |
+|---|---|---|
+| [x] P0.1 | W2/W6 整理版本、模板、适用范围和证据 | 固定软硬件与输入摘要，确认可用组合和拒绝项。选定主例及 CPU 对照 |
+| [x] P0.2 | W4 根据目标频带、测点和预算设计试验 | 单位往返、Re/Ma、声速、各层 τ 和采样预算通过。区分流程演练与定量研究 |
+| [x] P0.3 | W4 CPU 建立非凸外流、网格和积分面计划 | V23 与求解预检通过，固壁可见支撑、闭合盒实际位置和资源清单可审计 |
+| [x] P0.4 | W2/W4 单卡短跑与同步采集 | 采样开关不改变流场，气动量、壁压与面时钟可核查，无局部超限或缺帧 |
+| [x] P0.5 | W6 复用 P0.4 的断点，验证跨卡恢复 | 连续与恢复的 AA、几何及采集字段一致，覆盖奇偶与双向恢复，能在独立目录回放 |
+| [x] P0.6 | W2/W6 独立 CPU 声学计算，解析对照可提前 | 固壁与盒面分别得到有效测点结果，原固定盒解析判据和单位检查通过 |
+| [ ] P0.7 | W6 独立用户复跑、改工况和判读 | 从空目录完成交付，能识别短窗和越界结果。工程物理精度另列 P1 |
+
+P0.1～P0.3 先行，优先离线资料和 CPU。P0.4～P0.7 共用同一批小数据，限本地工作站、最多两卡。失败先定位到具体环节，禁止以重复长算、放宽门槛或更换模型抵消。变更仅涉及独立工具和验证资料。
+
+### 后续优先级
+
+- **P1 静止外形物理验收（暂停）。** 优先选取有同工况载荷、壁压或尾迹及远场测量的固定钝体。先签气动和源区，再按方向、频带签收声学。低 Re 球体、曲面 WMLES 均维持暂停。保留 V2、V3.1、V3.2 三项限定签收。Ahmed Body 仅在前三项通过且拟用路径适用后另排，不能代替独立声学对照。
+- **P2 并行与成本。** 分离求解、通信、采集、存储及 CPU 回放开销，再决定是否恢复负载均衡。集群目标单独验收。
+- **P3 应用交付。** 固定实际外形的测量对照、独立安装、批量工况与带不确定度的设计比较。图形界面按已稳定的流程组织。
 
 ### W1 曲面响应稳定化
 
-以下为原研究计划，仅供追溯。
-
-固定三阶 D3Q19、FP64 累加次序、现有模型参数、生产采样顺序、限幅公式、安全余量和验收门槛。只用验证构建定位问题。首轮复用 D48 十粗步，默认与优先 2.5h 分开判定。检查完成与工况通过分列。[实施顺序与判据](Benchmarks/ChannelWMLES/IMPLEMENTATION.md#w1-曲面响应稳定化)。
-
-| 顺序 | 实施与检查 | 后续决策 |
-|---|---|---|
-| ⑤.4 接收格响应 | CPU 反查接收格、传递中心及去重响应组。对齐旧态请求、两级因子、接收格余量、直接沉积、本格与邻格力偶、物理读回 | 固化稀疏计划、配对反例、复跑入口和跨分区证据，再进入能量核算 |
-| ⑤.5 壁面能量收支 | 分开采样点目标功、受限剪切功、接收格动能变化及编码误差，检查全部细步与超限位置 | 判断局部增能集中在哪个环节，区分守恒修正与物理耗散，未解释项保留 |
-| ⑤.6 响应放大抑制 | 基于⑤.5 证据选点，离线比较现有方案与满足质量、一阶矩、力和力矩约束的低扰动分配，优先 CPU 预计算 | 先验静水、反向、极小面片及多次反射。超差、非正或代价不可接受时停止接入 |
-| ⑤.7 固定 Re 敏感性 | 按比例缩放速度、扰动与黏度，核对各层 τ、全域 Ma；再改网格，固定物理采样高度、域与无量纲时间，单独移动界面 | 分离格子速度、采样与空间误差。先短窗筛选，再延长合格轨迹 |
-| ⑤.8 曲面基准候选 | 复核默认及候选的正性、载荷、能量、分区一致性、续算、吞吐和峰值资源 | 明确适用范围、失败算例和回退方式，满足条件再进入高 Re 验证 |
+暂停。保留[原计划](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/IMPLEMENTATION.md)和[接收格诊断](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/WALL_RECEIVER.md)以追溯局部速度超限与压力响应问题。风洞 P0 使用固定 STL 基础反射，不启用曲面剪切反馈。
 
 ### W2 至 W6
 
-- [ ] **W2 基础物理。** V1 用制造解和方管复核守恒及边界。V2 沿用冻结版限定结论，保留 64³ 失败和 128³ 峰时限制。V3 已完成 [H48/L7 与 H35/L4 双初态限定复核](Tests/Reviews/les_main_20261219/M3.md)，未扩大到其他网格、全近壁区或全波数。V4 按[既定球体协议](Benchmarks/RefinedSphere3D/ACCEPTANCE.md)完成 Re=250，再验 100、300。
-- [ ] **W3 工程 WMLES。** V3 的 [Reτ≈5200 通道](https://wmles.umd.edu/validation/channel-flow-at-re5200/)沿用上述网格限制。V5 优先评估 [6:1 长旋转椭球](https://archive.aoe.vt.edu/simpson/prolatespheroid/)的来流、转捩、迎角、测站、载荷数据和成本。具备入口湍流与贴壁几何后评估 [NASA Hump](https://tmbwg.github.io/turbmodels/nasahump_val.html) 的分离及再附着。先固定物理采样位置对照，再验证自动采样。单列压力梯度、曲率与可见性限制。
-- [ ] **W4 自动化。** 建立物性到格子单位的往返校验，联查 Re、Ma 和各层分子 τ。复用 AMReX 对近壁、尾迹、剪切层加密，预检薄壁、界面留距、资源和支撑。运行期分窗报告 Ma、最小分布、有效 τ、采样 y⁺、实际剪切、限幅、守恒和慢 rank。依据初始段、积分自相关时间、有效样本数、漂移和最大预算判定统计停止。先保留双配置文件和 ParaView。
-- [ ] **W5 并行。** 按实测瓶颈恢复 M5。分开报告原 T16 与模型开启时的每步时间、有效格点、细子步、收发等待、峰值显存及端到端卡时。按目标机核对至少 10 个 GPU 节点、连续运行、跨分区恢复和共享存储。
-- [ ] **W6 产品。** V6 选择实际几何和独立测量，提供安装包、统一验证入口、版本化案例、API、界面和行业报告。由非开发人员完成批量计算、恢复与设计比较。
+- **W2 基础物理。** V1 方管，V2 无壁 LES，V3 平壁 WMLES 均按[现有结论](项目目标.md#当前工作与完成条件)维护。V4 只复核已有 D96 归档，若另行恢复则按[球体协议](Benchmarks/RefinedSphere3D/ACCEPTANCE.md)先 Re=250，再 100、300。
+- **W3 工程 WMLES。** 保留静止曲面及分离流的 6∶1 长旋转椭球与 NASA Hump 备选资料。评估压力梯度、转捩、曲率、可见采样和尾迹误差，待单独立项。不得以平壁结论代替曲面物理证据。
+- **W4 自动化。** 优先做 P0 的物性映射、AMReX 网格与采样支撑、资源和统计预检。后续用漂移、积分自相关时间、有效样本数和最大预算判定统计停止。
+- **W5 并行。** 按 T16 与实际非凸分层工况分别报告有效格、细步、单步时间、峰值显存、收发等待、慢 rank、采集写盘与端到端成本。保留[多节点任务](#多节点两级分区)。
+- **W6 工程交付。** 先完成双配置、独立声学作业、ParaView、报告与可恢复案例，再根据使用反馈考虑 API 和界面。
 
-首版工程**建议值**为平均阻力误差 ≤5%、升力与摩阻 ≤10%、St ≤5%、分离和再附着位置偏差 ≤5% 特征长度、加密后主要载荷变化 ≤3%。每个工况开始前另定参考值、近零量绝对误差、统计窗及不确定度。已有专项门槛继续独立执行。
+保留气动专项原建议值，平均阻力误差 ≤5%、升力与摩阻 ≤10%、St ≤5%、分离和再附着位置偏差 ≤5% 特征长度、加密后主要载荷变化 ≤3%。各工况开始前另定参考值、近零量绝对误差、统计窗及不确定度。声学实测判据另定，不能套用气动建议值或解析源门槛。
 
-### 架构改进 P4 与滑移界面研究
+### 静止几何与接口
 
-[原设计](Source/PhysicsModelInterfaces.md)中的执行参数、局部松弛分派和平壁律已接入。[公开接口迁移](Source/CoreExtensions.md#求解器接口迁移)需重新编译调用方。EB2 仅保留普通反射。
-
-按 `cb1ea5b` 复审[多旋转区域和多固体装配](Source/RegionAssembly.md)。从具名输入、几何归属和区域包启动验证开始，求解阶段只依赖运行输入、已发布包及所选续算数据。两条可独立实施的路径如下。
-
-- 静态多体先做[双球双 STL](Source/RegionAssembly.md#两个小球分别读取两份-stl)。两份不同球径的文件分别读取与校验，再在同一流体域内生成统一的 EB2 几何与反射计划，核对各体归属、载荷、力矩和合计值。跨体连续反射和同一源格同一方向的跨体分支须分别识别，首版均不接入。
-- [螺旋桨滑移网格](Source/LESAndSlidingInterface.md)从 SM0 独立离线对照开始，依次验证静止双域、无桨旋转、多域异速对转、带桨解析壁面和 LES 组合。旋转初态、本格冲量、单层 EB2 及其壁面反馈分别验证。当前不改生产求解器。
+[原设计](Source/PhysicsModelInterfaces.md)中的执行参数、局部松弛分派和平壁律已接入。[公开接口迁移](Source/CoreExtensions.md#求解器接口迁移)需重新编译调用方。EB2 仅保留普通反射。[静止多体装配](Source/RegionAssembly.md)已有[双 STL 入口](Examples/Assembly/README.md)，保留分体归属及载荷回归，风洞 P0 首例只用单体。
 
 ### 积分面采样与离线 FW-H
 
-沿用主线[积分面采样](Source/SurfaceSampling.md)与[离线回放](Tests/FWH/README.md)。[集成回归](Tests/Reviews/les_main_20261219/M3.md)复核面时序、断点扩展和 P6 回放。运动边界和声学物理签收范围未扩大。
+复用 [P3 固定盒](Tests/FWH/P3_integration.md)、[P4 静止固壁](Tests/FWH/P4.md)与 [P6 离线计算](Tests/FWH/P6.md)。风洞 P0 验证三个环节在同一个静止外流案例中的衔接。历史安装、回放和短程证据分别保留，不扩大真实噪声签收范围。
 
 ### 产品与数值核心命名
 
 产品名确定为 **exaflow**，统一小写。三维格子玻尔兹曼方法与数值核心保留 **LBM3D**。论文和软件引用建议附上课题组、版本和仓库地址，便于与同名项目区分。
 
-- [前处理](cmake/PreprocessTargets.cmake)与[求解](CMakeLists.txt)分别发布 `exaflow_preprocess` 和 `exaflow`。T16 验证版仍独立安装在 `verification/bin`。规划中的离线声学程序使用 `exaflow_fwh`。
+- [前处理](cmake/PreprocessTargets.cmake)与[求解](CMakeLists.txt)分别发布 `exaflow_preprocess` 和 `exaflow`。T16 验证版仍独立安装在 `verification/bin`。[独立 P6 声学包](Docs/FWH-P6-install.md)提供 `fwh-replay` 和 `fwh`，可选 `fwh-repair`。
 - [发布包](Tools/package_runtime.sh)只提供新生产命令和 `exaflow_verify.py` 验证入口。模板位于 `share/exaflow`。检查新目录安装、程序名、运行记录与验证组件隔离。
 - 保留 `find_package(LBM3D)`、`LBM3D::solver`、`lbm3d::LBM3D`、数值库构建目标、方法参数和现有案例包与断点标识。保留历史基准、冻结标签与验证记录。
 
@@ -147,7 +152,7 @@ M5.2 的两级分区尚未实施。已准备 [T74／T77 节点识别和集群验
 
 ## 第二阶段后续能力
 
-A5 和 A7.2 按[冻结范围](Source/TurbulencePlan.md)维护。A7.3 曲面反馈、A6 零方程 VLES 暂缓。移动壁面独立研究。
+A5 和 A7.2 按[冻结范围](Source/TurbulencePlan.md)维护。A7.3 曲面反馈、A6 零方程 VLES 暂缓。移动壁面不在本版本范围内。
 
 ### A 系列原计划和历史记录
 
@@ -164,21 +169,21 @@ A5 和 A7.2 按[冻结范围](Source/TurbulencePlan.md)维护。A7.3 曲面反�
 - [x] A7.1 Spalding 标量反解和设备测试。
 - [x] A7.2 单层平壁采样、方向投影与反转、AA 两相位切向冲量修正、跨卡采样和断点校验。见[平壁试验](Benchmarks/ChannelWMLES/README.md)。
 - [ ] A7.2 物理验收。[首轮对照](Benchmarks/ChannelWMLES/README.md#扰动通道)已覆盖采样层、网格和域宽。[非对称通道延长至 48 万步](Benchmarks/ChannelWMLES/README.md#延长非对称通道统计)，L5 的流量误差 +1.37%，第一格速度仍偏低。继续核对统计平稳性、近壁剖面及独立工况。
-- [ ] A7.3 [逐片与分组约束反例](Benchmarks/ChannelWMLES/FACETS.md)已记录。[逐次反射试验](Benchmarks/ChannelWMLES/FACETS.md#2026-12-14-逐次反射与角动量)已在制造输入上核对质量和增量力矩。[多次反射预计算](Benchmarks/ChannelWMLES/FACETS.md#多次反射预计算)已通过串行 CPU 制造非平衡输入检查。[EB2 可见采样](Benchmarks/ChannelWMLES/SAMPLING.md)已补齐测试凹角的 10 个缺失支撑。[联合回放](Benchmarks/ChannelWMLES/SAMPLING.md#五步联合回放)已覆盖串行 CPU 采样、BGK 碰撞、反射修正和连续写回。[格内梯度和反射矩](Benchmarks/ChannelWMLES/GRADIENT.md)已完成 CPU 紧凑表写回与较高初速度 50 步检查。[预计算正性约束](Benchmarks/ChannelWMLES/POSITIVITY.md)已通过串行 CPU 释放路径后的逐步对照。[分布式正性计划](Benchmarks/ChannelWMLES/WALL_GUARD.md)已验证 FP32 偏差读回、跨分区写包与 GPU 反射写回。现可显式启用非零剪切响应及力偶修正。待核对真实载荷偏差与长程稳定性。
-  - [x] [曲面反馈接入](Benchmarks/ChannelWMLES/WALL_FEEDBACK.md)　在 [CPU 预计算](Benchmarks/ChannelWMLES/WALL_OPERATOR.md) 基础上，GPU 已接入非均匀基准质量、力偶正性约束、受限 AA 写回和反作用载荷。默认 resolved。
-  - [x] [曲面 WMLES 审查与修正](Benchmarks/ChannelWMLES/WALL_REVIEW.md)。消除非单位密度静水伪剪切，处理镜像支撑，补齐错误传播和静止方向正性检查。预分段沉积并降低载荷归约寄存器，输出末细子步的限幅统计。
-  - [x] [曲面 WMLES 组通信](Benchmarks/ChannelWMLES/WALL_MPI.md)。基于 V20 约束预计算组路由，最多四方直接交换，更大组归并回传。对组和中心限幅系数省略精确单位元。已覆盖四方组、空 rank、混合路由、非零限幅和 D48 四卡复测。
-  - [x] [曲面 WMLES 入射矩和响应通信](Benchmarks/ChannelWMLES/WALL_MOMENTS.md)。复用 V20 沉积矩与投影，分区确定后按目的 rank 去重，保留 FP64 累加次序。D48 四卡每细子步五类曲面发送量由 1,715,780 降至 976,700 字节。
+- [ ] A7.3 [逐片与分组约束反例](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/FACETS.md)已记录。[逐次反射试验](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/FACETS.md#2026-12-14-逐次反射与角动量)已在制造输入上核对质量和增量力矩。[多次反射预计算](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/FACETS.md#多次反射预计算)已通过串行 CPU 制造非平衡输入检查。[EB2 可见采样](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/SAMPLING.md)已补齐测试凹角的 10 个缺失支撑。[联合回放](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/SAMPLING.md#五步联合回放)已覆盖串行 CPU 采样、BGK 碰撞、反射修正和连续写回。[格内梯度和反射矩](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/GRADIENT.md)已完成 CPU 紧凑表写回与较高初速度 50 步检查。[预计算正性约束](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/POSITIVITY.md)已通过串行 CPU 释放路径后的逐步对照。[分布式正性计划](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/WALL_GUARD.md)已验证 FP32 偏差读回、跨分区写包与 GPU 反射写回。现可显式启用非零剪切响应及力偶修正。待核对真实载荷偏差与长程稳定性。
+  - [x] [曲面反馈接入](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/WALL_FEEDBACK.md)　在 [CPU 预计算](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/WALL_OPERATOR.md) 基础上，GPU 已接入非均匀基准质量、力偶正性约束、受限 AA 写回和反作用载荷。默认 resolved。
+  - [x] [曲面 WMLES 审查与修正](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/WALL_REVIEW.md)。消除非单位密度静水伪剪切，处理镜像支撑，补齐错误传播和静止方向正性检查。预分段沉积并降低载荷归约寄存器，输出末细子步的限幅统计。
+  - [x] [曲面 WMLES 组通信](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/WALL_MPI.md)。基于 V20 约束预计算组路由，最多四方直接交换，更大组归并回传。对组和中心限幅系数省略精确单位元。已覆盖四方组、空 rank、混合路由、非零限幅和 D48 四卡复测。
+  - [x] [曲面 WMLES 入射矩和响应通信](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/WALL_MOMENTS.md)。复用 V20 沉积矩与投影，分区确定后按目的 rank 去重，保留 FP64 累加次序。D48 四卡每细子步五类曲面发送量由 1,715,780 降至 976,700 字节。
   - [ ] 曲面 WMLES 通信扩展验证。核对更大分区的初始化时间与内存、跨节点等待及独占环境下的新旧单步耗时。继续暂缓 M5。
-  - [ ] 曲面 WMLES [下一阶段实施计划](Benchmarks/ChannelWMLES/IMPLEMENTATION.md)。先对齐候选与测试选择，再按以下顺序推进。选跑命令见[测试说明](Benchmarks/ChannelWMLES/TESTS.md)。
-    - [x] 对齐已提交 V23 基线并保留分项测试。验证构建按 AA 相位[统计全部细子步](Benchmarks/ChannelWMLES/WALL_WINDOW.md)，覆盖载荷关闭、空 rank、跨分区续算和非整窗结束。四层 200 粗步验满 1600 个最细子步。
-    - [x] [独立核算曲面目标、受限切向冲量、编码正性和反作用力矩](Benchmarks/ChannelWMLES/WALL_SHEAR.md)。单次反射和非凸多次反射核对首粗步，非凸体按 1/2/4 卡核对读回与末态。保持原有限幅与余量。
+  - [ ] 曲面 WMLES [下一阶段实施计划](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/IMPLEMENTATION.md)。先对齐候选与测试选择，再按以下顺序推进。选跑命令见[测试说明](Benchmarks/ChannelWMLES/TESTS.md)。
+    - [x] 对齐已提交 V23 基线并保留分项测试。验证构建按 AA 相位[统计全部细子步](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/WALL_WINDOW.md)，覆盖载荷关闭、空 rank、跨分区续算和非整窗结束。四层 200 粗步验满 1600 个最细子步。
+    - [x] [独立核算曲面目标、受限切向冲量、编码正性和反作用力矩](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/WALL_SHEAR.md)。单次反射和非凸多次反射核对首粗步，非凸体按 1/2/4 卡核对读回与末态。保持原有限幅与余量。
     - [x] ④ [平壁和无壁开发对照](Benchmarks/ChannelWMLES/FLAT_CONTROL.md)。逐步累计两壁剪切请求，复核 H32、H48，短窗筛查 H64。H32/L4、L5 的流量与驱动 Cf 在建议范围内，近壁偏差仍在。保留 A5 未达标项。
-    - [x] ⑤ [曲面短窗采样敏感性](Benchmarks/ChannelWMLES/WALL_SENSITIVITY.md)。分离采样高度与插值影响，对齐两档网格的名义物理高度和时间，检查非凸体局部回退、静水、反向来流与多卡一致性。保持生产采样顺序。
-    - [x] ⑤.2 [极小面片响应稳定化](Benchmarks/ChannelWMLES/SMALL_FACETS.md)。CPU 预计算单次反射的双侧接触份额。D48 默认和优先 2.5h 的首个粗步均通过原逐面剪切门槛，8 个细步无限幅。默认配置 1／4 卡 AA 一致。
-    - [x] ⑤.3 [D48 十粗步对照](Benchmarks/ChannelWMLES/D48_WINDOW.md)。比较载荷、80 细步限幅分布与近壁剖面。两套方案各自 1／4 卡一致。优先 2.5h 接收格 Ma 超限，维持默认。
-    - [x] ⑤.4 [接收格响应诊断](Benchmarks/ChannelWMLES/WALL_RECEIVER.md)。复核 448 个超限格次及同位置默认对照。当步关联组均无限幅，2.5h 仍超限。
-    - [x] ⑤.5 [壁面能量收支](Benchmarks/ChannelWMLES/WALL_ENERGY.md)。两方案各 80 细步收支闭合。2.5h 接收格仍超限。按 448 个配对格次统计，直接沉积占两方案反馈增能差的 94.55%，邻格力偶占 5.32%。结论限于启动窗和选定接收格。
+    - [x] ⑤ [曲面短窗采样敏感性](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/WALL_SENSITIVITY.md)。分离采样高度与插值影响，对齐两档网格的名义物理高度和时间，检查非凸体局部回退、静水、反向来流与多卡一致性。保持生产采样顺序。
+    - [x] ⑤.2 [极小面片响应稳定化](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/SMALL_FACETS.md)。CPU 预计算单次反射的双侧接触份额。D48 默认和优先 2.5h 的首个粗步均通过原逐面剪切门槛，8 个细步无限幅。默认配置 1／4 卡 AA 一致。
+    - [x] ⑤.3 [D48 十粗步对照](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/D48_WINDOW.md)。比较载荷、80 细步限幅分布与近壁剖面。两套方案各自 1／4 卡一致。优先 2.5h 接收格 Ma 超限，维持默认。
+    - [x] ⑤.4 [接收格响应诊断](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/WALL_RECEIVER.md)。复核 448 个超限格次及同位置默认对照。当步关联组均无限幅，2.5h 仍超限。
+    - [x] ⑤.5 [壁面能量收支](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/WALL_ENERGY.md)。两方案各 80 细步收支闭合。2.5h 接收格仍超限。按 448 个配对格次统计，直接沉积占两方案反馈增能差的 94.55%，邻格力偶占 5.32%。结论限于启动窗和选定接收格。
     - [ ] ⑤.6 先冻结两组旧态，离线比较直接沉积的分配及其配套力偶，优先在 CPU 预计算。对照全部 30 格的 35 个采样时刻，检查非热点代价和约束余量。不可用放宽限幅、删除力偶或调整 Ma 门槛消除超限。
     - [ ] ⑤.7～⑤.8 按 [W1](#w1-曲面响应稳定化) 核对全域 Ma、固定 Re 敏感性和曲面基准候选。W2、W3 物理验收独立执行。
 - [ ] A6：构造零方程基准涡黏度与积分、耗散尺度，验证网格极限和隐式求解，再与 WMLES 同网格比较。
@@ -198,8 +203,8 @@ A5 和 A7.2 按[冻结范围](Source/TurbulencePlan.md)维护。A7.3 曲面反�
 | [P2-IBM-EB2](#p2-ibm-eb2) | 凸体与非凸体统一使用 EB2。现用 V23 前处理、回读和 GPU 反射推进，已接入顶点密度，物理验收待完成。 |
 | P2-IBM 后续 | Re=250 通过后分别验收 Re=100 稳态阻力／回流区和 Re=300 周期载荷／脱涡频率；运动曲面与跨粗细层支撑另立任务。 |
 | P2-VLES：零方程 VLES | 暂缓。保留[研究设想](Source/TurbulencePlan.md#5-a6-零方程-vles)，当前不纳入 P4。 |
-| P2-WALL-FUNCTION：壁面函数 | 平壁与实验性 EB2 曲面反馈均已接入，仍须按 A7 验证实际剪切、近壁速度、摩阻、分离流载荷与长程稳定性。 |
-| P2-SLIDING-MESH：旋转动网格 | [A02 移动壁研究](Benchmarks/RotatingSphere/README.md)正在验证 EB2 反射支撑、正性与矩约束。生产接入暂停。[滑移界面研究](Benchmarks/SlidingInterface/README.md)独立按[多域方案](Source/LESAndSlidingInterface.md)推进，生产程序仍采用固定网格。 |
+| P2-WALL-FUNCTION | A7.2 平壁限定保留。实验性 EB2 曲面反馈已移出主线，W1 暂停。 |
+| P2-SLIDING-MESH | 本版本排除。仅保留[旧研究记录](Benchmarks/SlidingInterface/README.md)，不作为风洞 P0 的依赖。 |
 | P2-INT | 联合检查 Ma<0.3 下流场、湍流统计、界面守恒、时间同步与多卡一致性。尚未实施。 |
 | P2-01～04：多节点集群 | 至少 10 个 GPU 节点的扩展、容量、连续运行及一致性验收；按 profiling 证据优化。尚未实施。 |
 
@@ -345,4 +350,6 @@ AX01～06 的实现、回归和已知限制见[定版记录](Tests/Reviews/amrex
 
 ## 第三阶段应用（尚未实施）
 
-R-01 与 P3-01～06 在求解器开发完成后启动：先核对两副旋翼 STL 的来源、单位和实验不确定度，再冻结工况、开发独立预处理与运动边界、输出推力和功率。90 RPS 验证跳过前 10 转、统计后 20 转，平均推力和功率相对实验误差目标各不超过 5%；随后检查 60、70、80、90、100、110 RPS 趋势及第二副旋翼的输入级复用。旋翼载荷验证与[离线 FW-H 声学验证](Source/SurfaceSampling.md)分开实施。
+以下为旧版旋翼设想，仅供追溯。本版不依赖、不排期，不作为后续自动启动项。
+
+原 R-01 与 P3-01～06 曾计划先核对两副旋翼 STL 的来源、单位和实验不确定度，再冻结工况、开发独立预处理与运动边界、输出推力和功率。90 RPS 验证跳过前 10 转、统计后 20 转，平均推力和功率相对实验误差目标各不超过 5%；随后检查 60、70、80、90、100、110 RPS 趋势及第二副旋翼的输入级复用。旋翼载荷不属于本版[静止外形声学验证](Docs/P0-static-acoustic-tunnel.md)。

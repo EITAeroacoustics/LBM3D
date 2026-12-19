@@ -49,7 +49,7 @@ $$ G_r=(\chi_a-\chi_b)m_{in}+(\chi_b-\chi_d)m_{out}. $$
 
 $$\Delta M_K+G_K=R_K=\sum_r\chi_b(m_{out}-m_{in}).$$
 
-这是逐段记账恒等式，满足它仍可能产生净质量源。更强的独立条件为 $\Delta M_K+G_K=J_{\partial K}$。右侧由[开放细链路](../../Tests/Preprocess/WallFlux.H)的两端连通性、角点容量最小值与平衡态差计算，不访问推进后的状态或路径质量。rigid 的增量与 $f_i^*$ 无关，所以只要所有事件完整、无截断，[A02-4](FLUX.md) 的证明对非平衡入射也成立。local 的两端可能取不同源格密度，不能沿用共享接触密度的反对称性。tangent 破坏了统一刚体速度梯度的反对称结构。
+这是逐段记账恒等式，满足它仍可能产生净质量源。更强的独立条件为 $\Delta M_K+G_K=J_{\partial K}$。右侧由[开放细链路](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Tests/Preprocess/WallFlux.H)的两端连通性、角点容量最小值与平衡态差计算，不访问推进后的状态或路径质量。rigid 的增量与 $f_i^*$ 无关，所以只要所有事件完整、无截断，[A02-4](FLUX.md) 的证明对非平衡入射也成立。local 的两端可能取不同源格密度，不能沿用共享接触密度的反对称性。tangent 破坏了统一刚体速度梯度的反对称结构。
 
 ### 4. 正性限制
 
@@ -68,7 +68,7 @@ $$u_h\cdot n = \underbrace{(\Omega\times b)\cdot(n+b/|b|)}_{a\ \text{面片法�
 
 逐事件验证该等式。按 $w_iV_i$ 及两端分配比例加权，$\mathrm{RMS}^2=\langle a^2\rangle+\langle d^2\rangle+2\langle ad\rangle$。面积权重另算 face_rms，不能混用。接触位置来自格内求积点和平移半步，不保证位于 EB2 平面多边形上。两项都只是相对离散平面的几何偏差，不能直接称为漏质量。
 
-[流体侧外推](../../Tests/Preprocess/WallKinematics.H)在每个 b 取 $(x-b)\cdot n<0$ 且 $|x-b|\le R_s$ 的流体质心，权重为流体体积除以 $1+|x-b|^2$。拟合带截距的三维仿射速度，截距为 $\hat u_b$，不使用给定壁速。逐片检查常数及三坐标再现。以面积加权报告 $\hat u_b\cdot n$、$(\hat u_b-u_b)\cdot n$ 和 $|(I-nn^T)(\hat u_b-u_b)|$ 的 RMS，分别对应固定平面法向速度、相对刚体法向速度和相对切向速度。$u_b=\Omega\times b$。半径 2、2.5 只用于外推敏感性，未修改流动。短时粗网格的外推含曲率、非线性和时变误差，不能代替解析无滑移验证。
+[流体侧外推](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Tests/Preprocess/WallKinematics.H)在每个 b 取 $(x-b)\cdot n<0$ 且 $|x-b|\le R_s$ 的流体质心，权重为流体体积除以 $1+|x-b|^2$。拟合带截距的三维仿射速度，截距为 $\hat u_b$，不使用给定壁速。逐片检查常数及三坐标再现。以面积加权报告 $\hat u_b\cdot n$、$(\hat u_b-u_b)\cdot n$ 和 $|(I-nn^T)(\hat u_b-u_b)|$ 的 RMS，分别对应固定平面法向速度、相对刚体法向速度和相对切向速度。$u_b=\Omega\times b$。半径 2、2.5 只用于外推敏感性，未修改流动。短时粗网格的外推含曲率、非线性和时变误差，不能代替解析无滑移验证。
 
 
 ## 三、动量、角动量与载荷
@@ -120,7 +120,7 @@ $$T_{\mathrm{centroid}}=L^n-L^{n+1}-W=T_a+E.$$
 
 ## 四、2026-12-14 工作站结果
 
-[独立推进](../../Tests/Preprocess/WallStudy.H)和[检查脚本](../../Tests/Preprocess/wall_study.py)生成[完整标量记录](study.json)。常规矩阵为两球心 × 三档 N × 五档 Ω（0、±0.005、±0.03）× 三种散射，每条轨迹计划 12 步。另加 N=2、shift=0、Ω=0.005 的三种 128 步轨迹。共 93 条，81 条完成，共 1320 个有效步。其余 12 条全部为 N=1、|Ω|=0.03，首步出射非正。脚本要求保留反例；脚本正常退出不表示所有工况通过。
+[独立推进](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Tests/Preprocess/WallStudy.H)和[检查脚本](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Tests/Preprocess/wall_study.py)生成[完整标量记录](study.json)。常规矩阵为两球心 × 三档 N × 五档 Ω（0、±0.005、±0.03）× 三种散射，每条轨迹计划 12 步。另加 N=2、shift=0、Ω=0.005 的三种 128 步轨迹。共 93 条，81 条完成，共 1320 个有效步。其余 12 条全部为 N=1、|Ω|=0.03，首步出射非正。脚本要求保留反例；脚本正常退出不表示所有工况通过。
 
 ### 专题一结果
 

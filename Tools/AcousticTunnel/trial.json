@@ -1,0 +1,20 @@
+{
+  "stl_unit": "mm",
+  "length_unit_m": 0.001,
+  "diameter_m": 0.001,
+  "reference_area_m2": 5e-7,
+  "velocity_m_s": 11.777945491468365,
+  "sound_m_s": 340.0,
+  "density_kg_m3": 1.2,
+  "viscosity_m2_s": 1.5e-5,
+  "receiver_radius_m": 0.01,
+  "reference_pa": 0.00002,
+  "band_hz": [18000, 40000],
+  "max_spacing_hz": 19000,
+  "steps": 32,
+  "stride": 1,
+  "disk_limit_mib": 256,
+  "gpu_limit_mib": 2048,
+  "ram_limit_mib": 4096,
+  "max_wall_s": 120
+}

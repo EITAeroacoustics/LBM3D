@@ -54,7 +54,7 @@ $$-9h\rho_* \sum_q w_q(c_q^Tv)(v^TLc_q)
 
 2026-12-13。单 rank、2 线程、12³ 输运格，N=1/2/4。平面沿用上一轮的坐标与切向速度。球半径 3.17，球心 (6.1+shift,6.2,5.95)，绕 x 轴取 ±0.03。常参考密度为 1。细格体积以输运格体积为单位。正值表示反射给流体增加质量，所有数字均为单步增量或绝对残差。
 
-[事件采集](../../Tests/Preprocess/wall_events.cpp)按实际路径逐次相减，使用展开的奇次多项式。[通量核对](../../Tests/Preprocess/WallFlux.H)从同一 EB2 几何重建通过量，调用项目平衡态正反两次求值。几何权重共用，路径与通量累加独立。仅在 LBM_TRACE_WALL_EVENTS 宏内提供只读角点权重。测试内部使用小型细格数组，不持久化整场。
+[事件采集](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Tests/Preprocess/wall_events.cpp)按实际路径逐次相减，使用展开的奇次多项式。[通量核对](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Tests/Preprocess/WallFlux.H)从同一 EB2 几何重建通过量，调用项目平衡态正反两次求值。几何权重共用，路径与通量累加独立。仅在 LBM_TRACE_WALL_EVENTS 宏内提供只读角点权重。测试内部使用小型细格数组，不持久化整场。
 
 - 平面控制体按反射发生的流体细格索引取 [2N,10N)³。球体取 [N,11N)³，并断言全部球面事件均在内部。最初试用平面窗口时，球 N=1 有部分反射在窗口外，净增量约 2.13×10⁻⁴，恰与切过支撑的边界通量对应。改为完整包围后才能应用整球结论。半域另交 y<6N，切面固定在格子坐标 6。
 - 斜面 N=1 的窗口反射和约 −2.065×10⁻⁵，与窗口边界通量相同。上一轮按接触两端的切片归属截取窗口，本轮按反射时的流体细格截取。跨窗口事件的归属不同，不能把两次结果当成同一离散控制体。
@@ -71,7 +71,7 @@ $$-9h\rho_* \sum_q w_q(c_q^Tv)(v^TLc_q)
 
 上表取正转。N=4 投影后的整球抵消不能推出投影相容于刚体参考 J。表中投影及变密度为两个独立变动，都未再做联合约束。不能用这些数值推断前轮受约束推进的实际质量漂移。N 仅为几何细分，逐格增量也随格体积变化，未做输运网格收敛分析。
 
-[脚本](../../Tests/Preprocess/wall_flux.py)与[完整摘要](flux.json)可在已配置工作站 CPU 构建中复现。
+[脚本](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Tests/Preprocess/wall_flux.py)与[完整摘要](flux.json)可在已配置工作站 CPU 构建中复现。
 
 ```sh
 cmake --build cpu --target lbm3d_wall_events -j 3

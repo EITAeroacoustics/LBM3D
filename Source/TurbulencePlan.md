@@ -97,19 +97,7 @@ U=0 直接返回零。拒绝非正 y、ν、ρ 和非有限输入。正根在 (0
 
 ### A7.3 再接 EB2 Surfel
 
-[曲面响应验证](../Benchmarks/ChannelWMLES/CURVED_RESPONSE.md)记录可选案例包、GPU 旧态采样和独立受限回写验证。[多次反射预计算](../Benchmarks/ChannelWMLES/WALL_OPERATOR.md)已接入分布式前处理，[曲面反馈](../Benchmarks/ChannelWMLES/WALL_FEEDBACK.md)按真实碰撞后入射矩计算响应并受限写回。缺省壁面保持 resolved。
-
-[曲面反馈 v2 审查](../Benchmarks/ChannelWMLES/WALL_REVIEW.md)已补齐非单位密度静水、镜像支撑、无效采样拒绝及非零限幅统计。GPU 采用预分段的方向沉积，响应组只在根面片处计数。后续区分采样时刻的修正损失、每个子步的触发频率和实际剪切误差，再开展网格、采样距离和长程载荷研究。
-
-[曲面组通信](../Benchmarks/ChannelWMLES/WALL_MPI.md)用 V23 根和接触索引构造当前分区的静态计划。反射与力偶限幅共用同一计划，按实际参与数选择直连或归并回传。对共享组和中心的限幅系数采用精确单位元省略，不改变正性判据和 AA 写入者。
-
-[入射矩和响应通信](../Benchmarks/ChannelWMLES/WALL_MOMENTS.md)复用前处理的沉积矩和响应列，分区确定后一次生成共享重构与成员投影计划。已按实际四卡映射独立核对逐 rank 发送量，跨节点收益和大规模初始化代价待验证。
-
-[逐片支撑试验](../Benchmarks/ChannelWMLES/FACETS.md)已发现独立面片约束的反例。2026-12-14 已用[逐次接触 CPU 回放](../Benchmarks/ChannelWMLES/FACETS.md#2026-12-14-逐次反射与角动量)验证制造输入的角动量增量补偿。[多次反射预计算](../Benchmarks/ChannelWMLES/FACETS.md#多次反射预计算)已在 CPU 回放中按实际接触依赖分组。固定几何时复用入射归并权重、方向响应与小组逆矩阵，每步更新入射分布和目标剪切冲量。生产版拒绝把该平壁模型用于 Surfel。
-
-1. [可见采样计划](../Benchmarks/ChannelWMLES/SAMPLING.md)已在 CPU 前处理测试中沿 EB2 流体法向预计算采样距离、可见源格与插值权重。测试凹角已用逐轴扩展补齐支撑，串行 CPU 已联通旧态采样、碰撞后反射和逐步写回。[格内重构和反射矩](../Benchmarks/ChannelWMLES/GRADIENT.md)已在 CPU 回放核对出发矩、奇数次反射载荷和目标写回。[紧凑正性约束](../Benchmarks/ChannelWMLES/POSITIVITY.md)已在 CPU 回放中预计算出发包围盒、有序反射组和力偶传递界，运行时按当前分布求限幅系数。[分布式正性计划](../Benchmarks/ChannelWMLES/WALL_GUARD.md)已覆盖生产编码回放、跨分区读写和 GPU 出发值保护。非零剪切的分组和力偶约束已接入求解器，长程物理验收待完成。候选点必须在同一流体连通域、最细有效区内，无穿壁或跨层插值。优先局部插值并记录实际 y。若没有有效支撑，报告面片与加密建议。包内不保存 rank，加载后依实际映射去重。只传需要的采样宏观量，记录空 rank、字节和等待时间。
-2. [现有反射矩](IBM/METHOD.md)按完全反向推导，偶数次反射净冲量为零。引入切向修正后重新核对每次接触的面积归属、力臂、贡献顺序和非负约束。先做单次斜壁，再做非凸多次接触。若现有记录不足，先明确新增接触信息与包版本，再改前处理。不能把平壁四方向公式直接套到曲面。
-3. 依[实际步序](IBM/PARALLEL_SCHEDULE.md)在最细子步旧态采样，目标槽由原唯一写入者按固定顺序以 FP64 合并，编码一次。壁面承受流体冲量的反作用，载荷与力矩都用最终实际交换量。核对质量、法向通量、局部切向冲量和全局动量收支。未通过前保留 resolved。
+此项研究已暂停。固定 STL 保留 EB2 几何、基础反射与载荷统计，使用 `wall.model = resolved`。平壁 Spalding 的签收不覆盖曲面。旧采样、响应组、限幅与力偶方案仅供[历史研究追溯](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/README.md)。
 
 ## 5. A6 零方程 VLES
 
