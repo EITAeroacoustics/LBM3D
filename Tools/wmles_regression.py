@@ -16,6 +16,12 @@ SCRIPTS = {
     "Tests/Reviews/les_main_20261219/windows.py": "m3-windows",
     "Tests/Reviews/les_main_20261219/mature.py": "m3-mature",
     "Tests/Reviews/les_main_20261219/stl.py": "m3-stl",
+    "Tests/Reviews/les_main_20261219/m4/measure.py": "m4-cost",
+    "Tests/Reviews/les_main_20261219/m4/probe.cpp": "m4-cost",
+    "Tests/Reviews/les_main_20261219/m4/relink.py": "m4-cost",
+    "Tests/Reviews/les_main_20261219/m4/summarize.py": "m4-cost",
+    "Tests/Reviews/les_main_20261219/m4/rollback.py": "m4-rollback",
+    "Tests/Reviews/les_main_20261219/m4/results.txt": "m4-cost",
     "Tests/Reviews/test_wmles_targets.py": "window-unit",
     "Tools/wmles_regression.py": "window-unit",
 }
