@@ -2,9 +2,9 @@
 
 本轮从 [main ab79e060](https://github.com/EITAeroacoustics/LBM3D/commit/ab79e06006b18ca42023a32e54947c177d5f4aee) 出发。数值声学风洞 P0.1～P0.7 已在固定单体短窗流程范围内通过自动验收。P1 暂停。保留[求解器](Source/README.md)、[积分面协议](Source/SurfaceSampling.md)和[离线声学手册](Docs/FWH-P6.html)作为实现依据。历史任务保留原编号，不自动转入排期。
 
-## Subfiling 统一存储候选
+## Subfiling 统一存储
 
-全项目生产读写仅支持原生 Subfiling，不再自动回退或延续旧单文件。下文的 MPIO 记录仅描述迁移前的实验。按[归档约定](Source/README.md#subfiling-归档)验证。普通输出只按提交协议刷新，断点在授权前完成数据同步。单机轻量回归覆盖 T15、T75 单层、FW-H 奇偶跨卡恢复、固壁回放、修复与可视化导出。多节点分片扩展、联合域和完整交付矩阵仍须另验。
+全项目生产读写仅支持原生 Subfiling，不再自动回退或延续旧单文件。下文的 MPIO 记录仅描述迁移前的实验。按[归档约定](Source/README.md#subfiling-归档)验证。普通输出只按提交协议刷新，断点在授权前完成数据同步。[单机 T2 复核](Tests/Reviews/subfiling_t2.md)已覆盖普通和联合断点、跨卡恢复、故障注入、科学场导出及安装包。多节点分片扩展和完整定版矩阵仍须另验。
 
 ## 总体架构专项
 
