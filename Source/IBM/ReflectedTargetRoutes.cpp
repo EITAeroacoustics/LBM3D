@@ -70,7 +70,8 @@ using detail::MpiDisplacements;
 ReflectedTargetRoutes::ReflectedTargetRoutes(
     std::vector<case_io::TransportSourceData> const& local_sources,
     amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
-    amrex::Geometry const& geometry, bool old_step_even) {
+    amrex::Geometry const& geometry, bool old_step_even)
+    : m_even(old_step_even) {
   static_assert(std::is_trivially_copyable_v<ReflectedTargetRoute>);
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const my_rank = amrex::ParallelDescriptor::MyProc();
@@ -218,6 +219,7 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
   if (!m_send_indices.empty())
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, m_send_indices.begin(),
                      m_send_indices.end(), m_device_send_indices.begin());
+  m_exchange.Define(m_send_offsets, m_receive_offsets);
   m_send_counts = MpiCounts(m_send_offsets, 1);
   m_receive_counts = MpiCounts(m_receive_offsets, 1);
 }
@@ -251,7 +253,6 @@ ReflectedTargetRoutes::Route(double const* source_masses,
 
 void ReflectedTargetRoutes::ExchangeMasses() {
   BL_PROFILE("LBM.ReflectedTargetRoutes::ExchangeMasses");
-  profile::HostTimer const timer(&profile::Metrics::route_mpi_s);
   BL_MPI_REQUIRE(
       MPI_Alltoallv(m_staging.send.data(), m_send_counts.data(),
                     m_send_offsets.data(), MPI_DOUBLE, m_staging.receive.data(),
@@ -268,15 +269,41 @@ void ReflectedTargetRoutes::RouteDevice(
           target.size() == m_device_target_sources.size(),
       "Device mass buffers must match the AA routing plan.");
   if (auto* stats = profile::current) {
-    // Fixed routes: count nonempty peers once per profiling window.
-    if (stats->route_calls++ == 0)
-      for (auto count : m_send_counts)
-        stats->route_send_peers += count > 0;
+    // AA slot ownership can change with parity. The legacy counter is
+    // the maximum fan-out of either plan executed in this window.
+    ++stats->route_calls;
+    auto& calls = m_even ? stats->route_even_calls : stats->route_odd_calls;
+    if (calls++ == 0) {
+      auto& send =
+          m_even ? stats->route_even_send_peers : stats->route_odd_send_peers;
+      auto& recv =
+          m_even ? stats->route_even_recv_peers : stats->route_odd_recv_peers;
+      auto& peak =
+          m_even ? stats->route_even_max_bytes : stats->route_odd_max_bytes;
+      for (int count : m_send_counts) {
+        send += count > 0;
+        peak = std::max(peak, double(count) * sizeof(double));
+      }
+      for (int count : m_receive_counts)
+        recv += count > 0;
+      stats->route_send_peers = std::max(stats->route_send_peers, send);
+    }
+    (m_even ? stats->route_even_send_bytes : stats->route_odd_send_bytes) +=
+        m_staging.send.size() * sizeof(double);
+    (m_even ? stats->route_even_recv_bytes : stats->route_odd_recv_bytes) +=
+        m_staging.receive.size() * sizeof(double);
     stats->routes += source.size();
     stats->route_send_bytes += m_staging.send.size() * sizeof(double);
     stats->route_recv_bytes += m_staging.receive.size() * sizeof(double);
     stats->route_d2h_bytes += m_staging.send.size() * sizeof(double);
     stats->route_h2d_bytes += m_staging.receive.size() * sizeof(double);
+  }
+  auto const phase = m_even ? &profile::Metrics::route_even_mpi_s
+                            : &profile::Metrics::route_odd_mpi_s;
+  {
+    profile::HostTimer const timer(&profile::Metrics::route_mpi_s);
+    profile::HostTimer const parity(phase);
+    m_exchange.Begin(m_staging.receive.data());
   }
   auto const* masses = source.data();
   if (!m_staging.send.empty()) {
@@ -291,8 +318,11 @@ void ReflectedTargetRoutes::RouteDevice(
                           m_staging.send.begin());
     amrex::Gpu::streamSynchronize();
   }
-  // Empty and receive-only ranks must also enter the collective.
-  ExchangeMasses();
+  {
+    profile::HostTimer const timer(&profile::Metrics::route_mpi_s);
+    profile::HostTimer const parity(phase);
+    m_exchange.Finish(m_staging.send.data());
+  }
   if (!m_staging.receive.empty()) {
     amrex::Gpu::copyAsync(amrex::Gpu::hostToDevice, m_staging.receive.begin(),
                           m_staging.receive.end(), m_staging.device.begin());

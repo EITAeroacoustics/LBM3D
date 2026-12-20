@@ -117,7 +117,9 @@ SurfelRunAdapter::SurfelRunAdapter(
   m_reflected = std::make_unique<ibm::ReflectedTransportCorrection>(
       std::move(local_transport), m_fluid_boxes_by_level.back(),
       layouts.back().boxes, layouts.back().mapping, geometries.back(),
-      m_load_interval == 1);
+      // Reserve load storage before binding the first (possibly restarted)
+      // step.
+      m_load_interval > 0);
   auto const center = m_reflected->MomentCenter();
   amrex::Print() << std::setprecision(17)
                  << "LBM_IBM_MOMENT_CENTER x=" << center[0]

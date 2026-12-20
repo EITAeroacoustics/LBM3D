@@ -13,6 +13,17 @@ from Tools import plan_regression as regression
 
 
 class SelectionTest(unittest.TestCase):
+    def test_reflected_exchange(self):
+        shared = regression.plan(["Source/IBM/ReflectedExchange.H"])
+        consumers = regression.plan(
+            [
+                "Source/IBM/ReflectedPopulationGather.H",
+                "Source/IBM/ReflectedTargetRoutes.H",
+            ]
+        )
+        for group in ("jobs", "additional"):
+            self.assertEqual(set(shared[group]), set(consumers[group]))
+
     def test_population_messages(self):
         shared = regression.plan(["Source/LBM3D/PopulationMessages.H"])
         callers = regression.plan(
@@ -960,6 +971,8 @@ class SelectionTest(unittest.TestCase):
 
     def test_shared_test_helpers(self):
         for path, expected in {
+            "Tests/Core/trace_mpi_exit.py": {"34", "61-sparse-sponge", "trace"},
+            "Tests/Core/mpi_exit_trace.cpp": {"34", "61-sparse-sponge", "trace"},
             "Benchmarks/Refinement/T28_four_level.py": {"28", "thin", "29", "bits"},
             "Benchmarks/TGV3D/compare_field_summary.py": {
                 "21",

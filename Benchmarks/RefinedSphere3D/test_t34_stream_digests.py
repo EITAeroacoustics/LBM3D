@@ -51,6 +51,8 @@ class SphereDigestsTest(unittest.TestCase):
             f"print('REFINED_SURFEL_CHECK ranks={rank_count} surfels=1 "
             f"level_steps={ticks} time={steps} coarse_dt=1 "
             "fluid_volume=32766 fluid_mass=32766')\n"
+            f"for i in range({rank_count}):\n"
+            "    print(f'REFINED_SURFEL_EXIT rank={i} pid={100+i} teardown_us=10')\n"
             f"print('REFINED_SURFEL_PASS')\nraise SystemExit({status})"
         )
         return run_stream(
@@ -93,6 +95,23 @@ class SphereDigestsTest(unittest.TestCase):
                 row["level_sha256"],
                 [hashlib.sha256(cell * count).hexdigest() for count in range(1, 5)],
             )
+
+    def test_rank_teardown(self):
+        root = "REFINED_SURFEL_EXIT rank=0 pid=100 teardown_us=50\n"
+        peer = "REFINED_SURFEL_EXIT rank=1 pid=101 teardown_us=10\n"
+        trace = {"ranks": {"0": {"pid": "100"}, "1": {"pid": "101"}}}
+        self.assertEqual(
+            sphere.surfel_exits(peer + root, 2, trace)["1"]["teardown_us"], 10
+        )
+        for log in (
+            root,
+            root + root,
+            root + peer + peer,
+            root + peer.replace("101", "102"),
+            root + peer + "pmix:client finwait timeout fired\n",
+        ):
+            with self.assertRaises(ValueError):
+                sphere.surfel_exits(log, 2, trace)
 
     def test_last_population_byte_mismatch(self):
         self.failure = "field"

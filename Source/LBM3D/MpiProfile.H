@@ -34,6 +34,24 @@ struct Metrics {
   double odd_link_updates{}, odd_link_bytes{}, odd_save_ms{}, odd_restore_ms{},
       odd_restore_wait_s{};
   double sample_calls{}, sample_send_peers{}, route_calls{}, route_send_peers{};
+  double route_even_calls{};
+  double route_even_send_peers{};
+  double route_even_recv_peers{};
+  double route_even_max_bytes{};
+  double route_even_send_bytes{};
+  double route_even_recv_bytes{};
+  double route_even_mpi_s{};
+  double route_odd_calls{};
+  double route_odd_send_peers{};
+  double route_odd_recv_peers{};
+  double route_odd_max_bytes{};
+  double route_odd_send_bytes{};
+  double route_odd_recv_bytes{};
+  double route_odd_mpi_s{};
+  double ibm_sample_storage_bytes{};
+  double ibm_slot_storage_bytes{};
+  double ibm_wait_s{};
+  double ibm_source_storage_bytes{};
   double half_s{}, full_s{}, restrict_s{}, snapshot_s{};
   double gather_s{}, reflect_s{}, route_s{}, writer_s{}, apply_s{};
   double sample_mpi_s{}, route_mpi_s{}, samples{}, sources{}, routes{};

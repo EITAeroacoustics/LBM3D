@@ -1,6 +1,7 @@
 #ifndef LBM3D_IBM_REFLECTED_POPULATION_GATHER_H_
 #define LBM3D_IBM_REFLECTED_POPULATION_GATHER_H_
 
+#include "ReflectedExchange.H"
 #include <PopulationMessages.H>
 #include "PostCollisionCellSampler.H"
 
@@ -23,6 +24,8 @@ public:
   struct DirectionRequest {
     CellIndex cell;
     int direction;
+    // Only a writer on the odd AA step can have a remote implicit predecessor.
+    bool odd_only = false;
   };
 
   ReflectedPopulationGather(DistributionFab const& distribution,
@@ -31,27 +34,25 @@ public:
   std::vector<CellIndex> const& Cells() const noexcept { return m_cells; }
 
   amrex::Gpu::DeviceVector<PostCollisionCellValues> const&
-  Gather(PhysicalPopulationReader const& physical, amrex::Real tau);
+  Gather(PhysicalPopulationReader const& physical, amrex::Real tau,
+         bool old_step_even = false);
 
   // Public device records for CUDA extended lambdas.
   struct DirectionSlot {
     int cell;
     int direction;
   };
-  struct LocalCopy {
-    int source;
-    int target;
-  };
 
 private:
   std::vector<CellIndex> m_cells;
   std::unique_ptr<PostCollisionCellSampler> m_sampler;
-  amrex::Gpu::DeviceVector<LocalCopy> m_local;
-  amrex::Gpu::DeviceVector<DirectionSlot> m_pack, m_unpack;
+  struct Plan {
+    amrex::Gpu::DeviceVector<DirectionSlot> pack, unpack;
+    detail::ReflectedExchange exchange;
+  };
+  Plan m_odd, m_even;
   amrex::Gpu::DeviceVector<PostCollisionCellValues> m_values;
   lbm3d::detail::ExchangeStaging<double> m_staging;
-  std::vector<int> m_send_counts, m_send_displacements;
-  std::vector<int> m_receive_counts, m_receive_displacements;
 };
 
 } // namespace lbm3d::ibm

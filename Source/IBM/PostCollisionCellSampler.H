@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstddef>
+#include <map>
 #include <vector>
 
 namespace lbm3d {
@@ -35,10 +36,20 @@ public:
     return m_cells;
   }
 
-  amrex::Gpu::DeviceVector<PostCollisionCellValues> const&
-  Sample(PhysicalPopulationReader const& physical, amrex::Real tau);
+  // For the gather plan, slot -1-i writes consumer[i]. Nonnegative
+  // slots address the returned export buffer. Slots are unique per cell.
+  // Both outputs stay valid on this stream until the next sample.
+  using Values = amrex::Gpu::DeviceVector<PostCollisionCellValues>;
+  using Slots = std::map<std::array<int, 3>, int>;
+  PostCollisionCellSampler(DistributionFab const& distribution,
+                           Slots const& slots, std::size_t exports);
+  Values const& Sample(PhysicalPopulationReader const& physical,
+                       amrex::Real tau, Values* consumer = nullptr);
 
 private:
+  void Bind(Slots const* slots, std::size_t stored);
+  std::size_t m_required_rows = 0;
+
   DistributionFab const& m_distribution;
   std::vector<std::array<int, 3>> m_cells;
   amrex::Gpu::DeviceVector<int> m_sorted_positions;

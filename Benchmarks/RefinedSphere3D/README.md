@@ -76,7 +76,7 @@ T34 使用 T33 输出的 `inputs`、已完成包和输入二进制 STL，从逐�
 
 ### T34 和 T61 退出取证
 
-开发测试默认把启动命令、工作目录、GPU 映射、预期与实收字节数、全场摘要和返回码记入 T34 的 `result.json`。T61 的对应文件在 `bitwise/` 下。首个失败项保存在 `failed_run`，启动后驱动自身被中断时可先查 `active_run` 与同名日志。即使已收到完整场和 `REFINED_SURFEL_PASS`，启动器异常仍判失败。请保留原目录，用新目录复测。
+开发测试默认把启动命令、工作目录、GPU 映射、预期与实收字节数、全场摘要和返回码记入 T34 的 `result.json`。T61 的对应文件在 `bitwise/` 下。首个失败项保存在 `failed_run`，启动后驱动自身被中断时可先查 `active_run` 与同名日志。使用同次构建的合约程序。程序在各自的 `amrex::Finalize()` 返回且 `MPI_Finalized` 检查通过后输出 `REFINED_SURFEL_EXIT`，记录 rank、PID 和本进程的 AMReX 结束耗时（微秒，含 MPI）。根进程的 `REFINED_SURFEL_PASS` 只确认其本地检查。缺少任一 rank 的退出记录、出现已知注销超时日志或启动器异常均判失败。请保留原目录，用新目录复测。
 
 单机 Linux 和 Open MPI 4 环境可提前开启进程追踪。需要 `strace` 和同一 MPI 安装的 `mpicxx`。从源码根目录运行下列命令，其中三个环境变量分别指向前处理、验证构建的小球合约程序和生产求解器。
 
@@ -88,7 +88,7 @@ python3 -B Benchmarks/RefinedSphere3D/T61_side_far_field_sphere.py \
   --sparse-sponge --mpi-exit-trace "$trace_dir/exit.so"
 ```
 
-追踪只向合约程序加载 PMPI 库。每个 rank 的 MPI 调用、启动器状态与内核回收记录须同时完整。输出包含 `*.wait.log` 和每项的 `exit_trace`。追踪会改变时序，不计入性能结果。
+追踪只向合约程序加载 PMPI 库并启用 PMIx 客户端诊断。每个 rank 的 PID、MPI 调用、PMIx 注销回调、启动器状态与内核回收记录须一致。要求 PMIx 提供可识别的 `finwait_cbfunc received` 记录（已验证 4.1.2），缺失或重复均不通过。普通运行不主动开启 PMIx 日志，不能证明客户端已收到回调。输出包含 `*.wait.log` 和每项的 `exit_trace`。追踪会改变时序，不计入性能结果。
 
 [V17 四层 GPU 检查记录](v17_small_face_sponge_gpu_20261209.json)包含 12 组全层逐位检查。
 
