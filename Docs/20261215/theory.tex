@@ -1,0 +1,148 @@
+\input{style}
+\newcommand{\uvec}{\mathbf u}
+\newcommand{\e}{\mathbf e_q}
+\newcommand{\eq}{f_q^{\rm eq}}
+\startdoc{理论手册}
+\page{01}{无量纲体系与计算尺度}
+本册说明 \code{exaflow-core-baseline-20261215} 的固定网格层流路径。采用等温弱可压缩格子 Boltzmann 方法。输入坐标、时间、速度和黏度使用同一套无量纲尺度。下文 $h$ 为所在层格宽，$q$ 为物理方向，$\rho$ 为密度，$\uvec$ 为速度，$\nu$ 为运动黏度。
+\topic{从工况到格子参数}
+三轴等距，格速单位为 1。令 $N_i$ 为轴向格数，$L_i$ 为域长度，则
+\[
+ h=L_x/N_x=L_y/N_y=L_z/N_z,\qquad
+ \Delta t=h,\qquad c_s^2=1/3 .
+\]
+以参考长度 $D$、速度模 $U$ 定义雷诺数。等温状态方程给出压力，参考密度为 1 时可由密度直接恢复压力扰动。
+\[
+ \mathrm{Re}=\frac{UD}{\nu},\qquad
+ \mathrm{Ma}=\sqrt{3}U,\qquad p=\rho/3,\qquad p'=(\rho-1)/3 .
+\]
+若选定一个无量纲长度单位对应实际长度 $L_*$，一个时间单位对应 $T_*$，则输入 $D=D_{\rm phys}/L_*$，$U=U_{\rm phys}T_*/L_*$，$\nu=\nu_{\rm phys}T_*/L_*^2$。STL 顶点与探针点也需按 $L_*$ 换算。
+\topic{松弛时间与分层}
+BGK 的无量纲松弛参数满足 $\nu=c_s^2(\tau-1/2)\Delta t$。从 L0 开始按声学尺度加密，层号为 $\ell$。
+\[
+ h_\ell=2^{-\ell}h_0,\quad \Delta t_\ell=h_\ell,\quad
+ \tau_\ell=\tfrac12+3\nu/h_\ell,\quad
+ \tau_{\ell+1}-\tfrac12=2(\tau_\ell-\tfrac12).
+\]
+\textbf{算例。} 取 $D=16$、$U=0.02$、$\mathrm{Re}=100$，则 $\nu=0.0032$，参考 $\mathrm{Ma}\approx0.0346$。当 $h_0=1$，L0 和 L2 的 $\tau$ 分别为 0.5096 和 0.5384。各层使用相同的输入黏度。
+\note{目标是局部 $\mathrm{Ma}<0.3$。对应速度模约小于 0.1732。入口速度模的输入上限 0.3 仅用于合法性检查。$\tau>0.5$ 也无法单独保证稳定。}
+\page{02}{D3Q19 离散与 BGK 碰撞}
+\topic{离散方向与矩}
+令 $\e$ 为无量纲格速，$\bar q$ 为其反方向，$f_q$ 为单位体积内沿 $q$ 的分布。三组方向包含所有不重复的符号与坐标置换。\par
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrr@{}}
+\toprule 方向组 & 代表方向 & 数目 & 每方向权重 $w_q$\\\midrule
+静止 & $(0,0,0)$ &1& $1/3$\\
+轴向 & $(\pm1,0,0)$ &6& $1/18$\\
+面对角 & $(\pm1,\pm1,0)$ &12& $1/36$\\\bottomrule
+\end{tabular*}
+无源时 $\rho=\sum_q f_q$，动量密度 $\mathbf j=\sum_q \e f_q=\rho\uvec$。权重之和为 1，奇次对称项抵消，二阶加权矩为 $c_s^2\mathbf I$。D3Q19 没有三轴同时非零的格速。
+\topic{三阶平衡态}
+记 $a_q=\e\cdot\uvec$，$b=\uvec\cdot\uvec$。在格子 BGK 框架 [1] 下，本版采用以下三阶展开
+\[
+ \eq=w_q\rho\left[1+3a_q+\tfrac92 a_q^2-\tfrac32 b
+                +\tfrac92 a_q^3-\tfrac92 b a_q\right].
+\]
+三阶指平衡态中保留的速度多项式次数。空间收敛阶还取决于边界、层间重构和几何分辨率，应从系统加密结果测量。
+\topic{局部碰撞与流移}
+\[
+ f_q^*=f_q-\tau^{-1}(f_q-\eq)+S_q,\qquad
+ f_q(\mathbf x+h\e,t+\Delta t)=f_q^*(\mathbf x,t).
+\]
+常规无力流体格 $S_q=0$，平衡态与入射分布共享质量和动量，故碰撞保持这两个矩。流移式适用于完整流体链接。外边界、切割格与层间路径分别由后续章节的规则处理。
+\note{静止均匀态 $\rho=1$、$\uvec=0$ 给出 $f_q=w_q$。若将实际存储偏差直接求和，得到的是密度偏差。读取物理分布后才能按上式求密度。}
+\page{03}{原地 AA、体积力和并行读取}
+\topic{从物理方向到存储位置}
+一层只保存一份分布。写入时将 $g_q=f_q-w_q$ 量化为 FP32，读入后以 FP64 加回权重。令 $G_n(\mathbf i,q)$ 为第 $n$ 步完成后的原始槽值，$\mathbf i$ 为整数格点索引。
+\[
+ f_q^n(\mathbf i)=w_q+
+ \begin{cases}
+ G_n(\mathbf i,q),&n\ \text{为偶数},\\
+ G_n(\mathbf i-\e,\bar q),&n\ \text{为奇数}.
+ \end{cases}
+\]
+偶数旧步在本格读出物理方向，碰撞后写本格反向槽。奇数旧步从上游反向槽读，碰撞后散布到下游正向槽。两步之后恢复同址排列。分层时每层独立判定奇偶，L0 第一步结束时 L1 已完成两步。
+\topic{同层通信与观察时机}
+奇数步完成后，上游槽可能位于相邻块的幽灵格。同层通信在启动与完成之间允许独立工作，跨进程仅暂存所需方向。依赖接收值的读取必须等待对应相位完成。浸入边界修正目标按槽归属路由，覆盖前须完成相关常规写入。
+
+观察者按物理方向读取同步快照。快照记录当前奇偶相位，下一步推进前须完成异步读取。全场对照应比较同一物理时刻和方向，避免直接比较不同排列的原始槽。
+\topic{均匀力密度的 Guo 离散}
+设 $\mathbf F$ 是单位体积力，$\mathbf J=\Delta t\,\mathbf F$ 是一步冲量密度。按 Guo 等 [2] 的方法，以修正速度计算平衡态和源项。
+\[
+ \rho\uvec=\sum_q f_q\e+\tfrac12\mathbf J,\qquad
+ S_q=w_q(1-\tfrac1{2\tau})
+ \left[3(\e-\uvec)\cdot\mathbf J+9a_q(\e\cdot\mathbf J)\right].
+\]
+源项的零阶矩为零。半步修正与碰撞项共同给出完整冲量。将加速度作为输入前应先按所选参考密度换为力密度。开放面与非零体积力不可组合。
+\note{每格 19 个 FP32 槽占 76 字节。该数仅计有效分布数据。估算峰值还需计入 幽灵格、分块开销、界面与几何记录、通信缓冲和 I/O 暂存。}
+\page{04}{域外边界和吸收层}
+\topic{周期与反射}
+周期面按同轴配对建立邻接。静止无滑移壁把穿壁链接反向，$\e\mapsto-\e$。完全滑移与对称面共用镜面反射，法向单位向量为 $\mathbf n$ 时，$\e\mapsto\e-2(\e\cdot\mathbf n)\mathbf n$。斜向链接保留切向输运，因此完全滑移壁与静止无滑移壁会产生不同的近壁速度。
+\topic{速度入口和密度出口}
+按非平衡外推法 [3]，在普通面内点，以内侧邻格 $i$ 的非平衡部分构造边界格 $b$ 的分布。
+\[
+ f_{q,b}=\eq(\rho_b,\uvec_b)+f_{q,i}-\eq(\rho_i,\uvec_i).
+\]
+速度入口取给定的三分量速度和内侧密度。密度出口取给定密度和内侧速度。入口切向速度采用全局坐标分量。无滑移交线须保留已经反弹的链接，不能无条件覆盖全部方向。
+\topic{远场的入射信息}
+普通远场面仅为来自域外的缺失方向写入 $\eq(\rho_\infty,\uvec_\infty)$。两个远场相交的共同入射斜向取两侧重构分布的算术平均。远场对内域出射方向的约束不同于速度入口。若目标是控制入口速度，应优先使用入口条件。
+\topic{L0 的 Type II 海绵}
+设 $\chi>0$ 为局部强度，$\mathbf m=(\rho,\rho\uvec)$ 为未加海绵的质量与动量矩，$\mathbf m_\infty$ 为参考矩。按 Xu 与 Sagaut [4] 的 Type II 方法，碰撞使用修正矩及附加源
+\[
+ \widetilde{\mathbf m}=\frac{\mathbf m+(\chi/2)\mathbf m_\infty}{1+\chi/2},
+ \qquad S_q=\chi\big[\eq(\mathbf m_\infty)-\eq(\widetilde{\mathbf m})\big].
+\]
+上式平衡态由矩恢复速度后求值。海绵保持 $\tau$，正强度位置排除 Guo 源及其半步冲量。零强度位置走常规碰撞。细层不重复施加。
+\note{吸收层可减弱出射扰动，但仍可能出现反射。声学工况应改变边界距离和吸收层厚度，在相同时间窗按频带比较探针响应。}
+\page{05}{Chen 2006 粗细网格传递}
+\topic{一个粗步的时序}
+采用 Chen 等 [5] 的体积传递思想。每个父格对应八个子体积，每个父步包含两个子步。先推进父层并保存碰撞后的出射分布。子层完成第一步后填半步界面，完成第二步后填整步界面，再合并回父层。更深层按相同规则递归。仅在同步后读取复合场。
+\topic{拆分与守恒}
+对每个出射物理分布，在父格索引坐标上求中心差 $C_d=(f_{q,+d}^*-f_{q,-d}^*)/2$。仅当该轴两侧均属界面壳层时使用此分量，缺失时取零。去掉沿格速的分量，按子格中心偏移拆分。
+\[
+ \mathbf G=\mathbf C-\e\frac{\e\cdot\mathbf C}{\e\cdot\e},\qquad
+ f_{q,\mathbf s}=f_q^*+\tfrac14\mathbf s\cdot\mathbf G,\qquad
+ \mathbf s\in\{-1,1\}^3 .
+\]
+静止方向直接均分。若至少两个面邻格受细层覆盖，本版的三维角点规则也取均分，包括相对面之间的单格缺口。八个符号向量之和为零，因此
+\[
+ \sum_{\mathbf s}(h/2)^3 f_{q,\mathbf s}=h^3 f_q^* .
+\]
+守恒对象是每方向的体积积分。逐方向守恒也保留其质量和动量贡献，实际编码存在量化误差。例如父分布为 0.04，$\mathbf G=(0,0.008,0)$ 时，四个子值为 0.042，另四个为 0.038。均值仍为 0.04。该投影没有通用正性保证。
+\topic{回溯与合并}
+对于细区外一圈父格的每个方向，从八个目标子体积逆推两个细步。按路径选择第二细步出射值、第一细步保存值或拆分的粗层出射值。八项等体积平均后写回父层对应物理槽。凹角处若路径穿过一个虚拟细格，第一步的出射值在整步才到达另一侧。提前送入半步会产生相位误差。
+\note{体积守恒无法单独证明非平衡应力连续。对照全细解时应固定物理时间，分别检查密度、速度、正性与界面附近误差。薄层结构测试只覆盖路由和时序。}
+\page{06}{EB2 切割格、反射输运与载荷}
+\topic{从几何到离散体积}
+使用 AMReX [6] 的嵌入边界几何描述。EB2 给出流体体积分数 $\alpha$、以格宽为单位的质心偏移 $\mathbf c$ 及边界信息。对边长 $h$ 的子格，以格子下角为原点，流体体积和一次矩满足
+\[
+ V=\alpha h^3,\qquad M_d=V(1/2+c_d)h .
+\]
+流体质心用于重构，边界质心用于定位壁面。EB2 指向固体的法向转换为固体外法向时须反号。每轴几何细分数 $N$ 可选 2、4、8，控制输运积分精度，一次最细层 LBM 碰撞仍只发生一次。
+\topic{正权求积与可逆路径}
+用八个角点标签 $\mathbf s$ 和占有率 $0\le p_{\mathbf s}\le1$ 表示体积，按最大熵求解约束
+\[
+ \tfrac18\sum p_{\mathbf s}=\alpha,\qquad
+ \tfrac18\sum p_{\mathbf s}\mathbf s=2\alpha\mathbf c .
+\]
+每步分 $N$ 段。标签在相邻格可用且 EB2 双向连通时平移，否则在该段中点反向。分别在源格和目标格坐标内检查体积与一次矩闭合。未解析薄壁或路径不能闭合时应调整几何或网格。
+\topic{从质量到力和力矩}
+GPU 读取碰撞后分布，以流体质心为原点线性重构。对同一源格方向的路线使用共同非负限制，再按目标和出射方向合并，由唯一写入者编码。此限制针对 EB2 反射路径，与粗细界面投影分开。
+
+一条质量为 $m$ 的路线奇数次反射给静止固体的冲量为 $2m\e$，偶数次反射净冲量为零，仍需保留到达路径。粗步内汇总全部细步冲量及其对公共参考点的角冲量，分别除以粗步时长得到力与力矩。线性重构的力矩积分还需二次矩。
+\note{复合质量按 $\sum_{\rm active}\rho_i\alpha_i h_i^3$ 计算，排除已覆盖父格及全固体格。开放域应同时考虑流入、流出和吸收源。表面顶点密度可用于显示压力扰动，尚不足以回放完整 FW-H 声源。}
+\page{07}{公开文献与方法适用范围}
+以下文献按方法列出。点击 DOI 可访问出版记录。本文中的配置约束、离散特例及性能数据均限定于本冻结版本。
+\topic{离散模型与外力}
+[1] Qian, Y. H., d'Humières, D., Lallemand, P. (1992). Lattice BGK Models for Navier-Stokes Equation. \emph{Europhysics Letters}, 17, 479. \doi{10.1209/0295-5075/17/6/001}
+
+[2] Guo, Z., Zheng, C., Shi, B. (2002). Discrete lattice effects on the forcing term in the lattice Boltzmann method. \emph{Physical Review E}, 65, 046308. \doi{10.1103/PhysRevE.65.046308}
+\topic{开放边界与吸收层}
+[3] Guo, Z. L., Zheng, C. G., Shi, B. C. (2002). Non-equilibrium extrapolation method for velocity and pressure boundary conditions in the lattice Boltzmann method. \emph{Chinese Physics}, 11, 366. \doi{10.1088/1009-1963/11/4/310}
+
+[4] Xu, H., Sagaut, P. (2013). Analysis of the absorbing layers for the weakly-compressible lattice Boltzmann methods. \emph{Journal of Computational Physics}. \doi{10.1016/j.jcp.2013.02.051}
+\topic{层间传递与网格框架}
+[5] Chen et al. (2006). Grid refinement in lattice Boltzmann methods based on volumetric formulation. \emph{Physica A}. \doi{10.1016/j.physa.2005.09.036}
+
+[6] Zhang, W., et al. (2019). AMReX: a framework for block-structured adaptive mesh refinement. \emph{Journal of Open Source Software}, 4(37), 1370. \doi{10.21105/joss.01370}
+\note{文献 [5] 的式 (4) 至 (7) 提供体积拆分与合并的理论依据。第 5 页中的壳层邻点选择、角点均分和半步路由是该版本的离散处理。文献 [6] 说明网格框架，第 6 页的反射路径、求积和载荷计算属于求解器的具体方法。}
+\end{document}
