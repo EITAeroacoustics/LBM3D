@@ -8,7 +8,7 @@
 |---|---|---|
 | [CPU 前处理](Source/Preprocess/README.md) | `preprocess.inputs`，固定实体另需二进制 STL | `exaflow_preprocess` 生成网格、边界、初始密度和速度。固定实体另存 EB2 几何与反射输运计划。 |
 | [GPU 求解](Source/README.md) | `run.inputs`、案例包，续算时另读匹配的断点 | `exaflow` 按本次 MPI 分区推进流场，按需记录载荷、探针、科学场、固定积分面与断点。 |
-| [CPU 声学回放](Docs/FWH-P6-install.md) | 已完成的固壁或可穿透面归档、测点与回放设置 | 独立 FW-H 工具计算声压时程。仅改变接收点时可复用满足采样要求的归档。 |
+| [CPU 声学回放](Docs/FWH-install.md) | 已完成的固壁或可穿透面归档、测点与回放设置 | 独立 FW-H 工具计算声压时程。仅改变接收点时可复用满足采样要求的归档。 |
 
 ## 求解与模型
 

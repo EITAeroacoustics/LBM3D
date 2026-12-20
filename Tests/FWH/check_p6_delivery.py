@@ -28,22 +28,25 @@ def check(args, temp):
         LC_ALL="C.UTF-8",
     )
     python = args.python.absolute()
-    kit = args.archive or temp / "kit.tgz"
+    kit = args.archive or temp / "exaflow-fwh.tar.gz"
     if not args.archive:
         subprocess.run(
-            [sys.executable, "-B", ROOT / "Tools/package_fwh_p6.py", kit], check=True
+            [sys.executable, "-B", ROOT / "Tools/package_fwh.py"], cwd=temp, check=True
         )
     print("archive", digest(kit), flush=True)
     with tarfile.open(kit) as tar:
         for f in tar:
             assert (
                 f.isfile()
-                and Path(f.name).parts[0] == "fwh-p6"
+                and Path(f.name).parts[0] == "exaflow-fwh"
                 and ".." not in Path(f.name).parts
             )
             tar.extract(f, temp)
-    source = temp / "fwh-p6"
+    source = temp / "exaflow-fwh"
     manifest = json.loads((source / "manifest.json").read_text())
+    assert manifest["name"] == "exaflow-fwh"
+    assert manifest["version"] == "1.0"
+    assert manifest["format"] == "EXAFLOW_FWH_V1"
     modules = {"acoustic", "job", "rotating", "motion", "replay", "repair", "subfiles"}
     expected = {f"lib/Postprocess/FWH/{n}.py" for n in modules} | {
         "manual.html",
@@ -60,7 +63,7 @@ def check(args, temp):
         str(p.relative_to(source)) for p in source.rglob("*") if p.is_file()
     } == expected | {"manifest.json"}
     sources = {}
-    for line in (ROOT / "Tests/FWH/P6_release.sha256").read_text().splitlines():
+    for line in (ROOT / "Tests/FWH/exaflow-fwh.sha256").read_text().splitlines():
         checksum, name = line.split("  ", 1)
         assert name not in sources and digest(ROOT / name) == checksum, name
         sources[name] = checksum
@@ -71,8 +74,8 @@ def check(args, temp):
             == manifest["files"][f"lib/Postprocess/FWH/{n}.py"]
         )
     for a, b in [
-        ("manual.html", "Docs/FWH-P6.html"),
-        ("INSTALL.md", "Docs/FWH-P6-install.md"),
+        ("manual.html", "Docs/FWH.html"),
+        ("INSTALL.md", "Docs/FWH-install.md"),
         ("install.py", "Tools/fwh_install.py"),
     ]:
         assert b in sources
@@ -183,7 +186,7 @@ def check(args, temp):
             ],
             env=dict(
                 os.environ,
-                FWH_P6_BIN=str(target / "bin"),
+                EXAFLOW_FWH_BIN=str(target / "bin"),
                 FWH_PACK_BIN=str(args.preprocess.resolve().parent),
             ),
             check=True,

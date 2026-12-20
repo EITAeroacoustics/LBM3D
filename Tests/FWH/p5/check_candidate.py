@@ -31,7 +31,7 @@ def main():
     history = parser.parse_args().history
     archived = set()
     files = check_manifest("P5_candidate.sha256")
-    check_manifest("P6_release.sha256")
+    check_manifest("exaflow-fwh.sha256")
     links = 0
     for path in sorted(files):
         if path.suffix != ".md":

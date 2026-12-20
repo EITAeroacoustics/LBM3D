@@ -50,7 +50,7 @@ def example(path, rotating):
 
 def build(output):
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
-        kit = Path(tmp) / "fwh-p6"
+        kit = Path(tmp) / "exaflow-fwh"
         lib = kit / "lib/Postprocess/FWH"
         lib.mkdir(parents=True)
         for name in (
@@ -65,8 +65,8 @@ def build(output):
             shutil.copyfile(ROOT / f"Postprocess/FWH/{name}.py", lib / f"{name}.py")
         for source, name in [
             ("Tools/fwh_install.py", "install.py"),
-            ("Docs/FWH-P6-install.md", "INSTALL.md"),
-            ("Docs/FWH-P6.html", "manual.html"),
+            ("Docs/FWH-install.md", "INSTALL.md"),
+            ("Docs/FWH.html", "manual.html"),
         ]:
             shutil.copyfile(ROOT / source, kit / name)
         for name in ("fixed", "rotor"):
@@ -78,7 +78,13 @@ def build(output):
         }
         (kit / "manifest.json").write_text(
             json.dumps(
-                dict(version="P6-1.0", format="EXAFLOW_FWH_V1", files=files), indent=2
+                dict(
+                    name="exaflow-fwh",
+                    version="1.0",
+                    format="EXAFLOW_FWH_V1",
+                    files=files,
+                ),
+                indent=2,
             )
         )
         archive = Path(tmp) / "kit.tgz"
@@ -100,5 +106,7 @@ def build(output):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path)
+    parser.add_argument(
+        "output", nargs="?", type=Path, default=Path("exaflow-fwh.tar.gz")
+    )
     build(parser.parse_args().output)

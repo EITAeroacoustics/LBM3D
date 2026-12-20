@@ -715,7 +715,10 @@ class SelectionTest(unittest.TestCase):
             )
             self.assertIn("fwh-p4-p6", targets)
             for path, job in [
-                ("Tests/FWH/P6_release.sha256", "fwh-p6-delivery"),
+                ("Tools/package_fwh.py", "fwh-p6-delivery"),
+                ("Docs/FWH-install.md", "fwh-p6-delivery"),
+                ("Docs/FWH.html", "fwh-p6-delivery"),
+                ("Tests/FWH/exaflow-fwh.sha256", "fwh-p6-delivery"),
                 ("Tests/FWH/check_p4_p6.py", "fwh-p4-p6"),
             ]:
                 self.assertIn(job, regression.plan([path])["additional"])

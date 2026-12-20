@@ -167,7 +167,7 @@ CUDA_VISIBLE_DEVICES=0,1,2,3 python3 -B Tests/FWH/check_p3.py --preprocess "$PRE
 
 ### P4 静止固壁
 
-静止固壁与固定盒混合恢复见 [P4 实测与复现](P4.md)。[独立交付复核](P4_R5.md)及[用户说明](../../Docs/FWH-P4.md)。声学联调在含 P6 的开发树单独选测。
+静止固壁与固定盒混合恢复见 [P4 实测与复现](P4.md)。[独立交付复核](P4_R5.md)及[用户说明](../../Docs/FWH-P4.md)。声学联调在含独立 FW-H 工具的开发树单独选测。
 
 [P4-R0 真实 EB2 隔侧误采回归](P4_R0.md)使用隔离测试程序。默认严格模式是验收依据，已知缺陷复现模式只用于核对旧候选。
 
@@ -199,9 +199,20 @@ CUDA_VISIBLE_DEVICES=0,1 python3 -B Tests/FWH/check_planar_les.py --preprocess "
 - `check_p6_stability.py` 和 `check_p6_shared.py` 覆盖必填 `reference.velocity`、旧键拒绝、组合限制、读取批长和时间轴异常。动态场尾帧损坏由正式运行拒绝，配置预检不对动态场内容作保证。
 - `check_p6_delivery.py` 在独立安装目录核对固定面和旋转面的预检接收窗与正式输出。固定面允许直接频点，旋转面生产作业只输出时迹。给出求解器和前处理程序后还会核对真实静止壁面归档修复与声压结果。
 
-## P6 独立声学后处理
+## 独立声学工具交付
 
-查阅[模型及参数手册](../../Docs/FWH-P6.html)、[安装与恢复](../../Docs/FWH-P6-install.md)、[正式定版记录](../../Docs/FWH-P6-release-review.md)和[解析验证](P6.md)。常规工程回归、数值参考、安装验收和 P4 联调分开执行。安装验收带实机参数时已经包含 P4 零信号对照和断点恢复，不再重复调度。
+在仓库根目录执行以下命令。`PY` 指向[安装指南](../../Docs/FWH-install.md)规定的独立 Python 环境。默认生成 `exaflow-fwh.tar.gz`，解包目录为 `exaflow-fwh/`。请另存每次制品及其摘要，打包程序不会覆盖已有文件。
+
+```sh
+sha256sum -c Tests/FWH/exaflow-fwh.sha256
+python3 -B Tools/package_fwh.py
+sha256sum exaflow-fwh.tar.gz
+python3 -B Tests/FWH/check_p6_delivery.py --python "$PY" --archive exaflow-fwh.tar.gz
+```
+
+联调时追加 `--preprocess "$PRE" --solver "$SOLVER"`，两者分别指向生产前处理器和求解器。示例的 CSV 行数用于记录交付结果，物理精度按独立解析验证判定。
+
+查阅[模型及参数手册](../../Docs/FWH.html)、[安装与恢复](../../Docs/FWH-install.md)、[正式定版记录](../../Docs/FWH-P6-release-review.md)和[解析验证](P6.md)。常规工程回归、数值参考、安装验收和 P4 联调分开执行。安装验收带实机参数时已经包含 P4 零信号对照和断点恢复，不再重复调度。
 
 I4～I5 改动路径、观测点、频率或记录时，运行 check_p6_stability.py、check_p6_shared.py 和 check_p6_delivery.py。检查同名冲突与缺件、重复坐标、首帧到面距离、逐点窗交集、频点与 CSV 一致性，并从另一目录预检两个安装示例。
 
