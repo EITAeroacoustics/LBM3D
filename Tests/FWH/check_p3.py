@@ -410,12 +410,52 @@ def restart_four(args, root, level):
         )
 
 
+def les_restart(args, root):
+    """Use the same read-only L0 TGV package for all three LES runs."""
+    compare = runpy.run_path(str(ROOT / "Tests/Core/T75_checkpoint.py"))[
+        "compare_checkpoints"
+    ]
+    base = (
+        CORE["BASE"]
+        .format(stop=4)
+        .replace("turbulence.model = laminar", "turbulence.model = smagorinsky")
+    )
+    base += "turbulence.cs = 0.1\n" + CORE["SAVE"].format(checkpoint=3)
+
+    def solve(name, spec, *, restart=None):
+        folder = root / name
+        folder.mkdir()
+        (folder / "package").symlink_to(root / "package")
+        config = base if restart is None else base + f"restart.path = {restart}\n"
+        log = run(args.solver, folder, config, 1 if restart is None else 2, spec)
+        if restart is not None:
+            assert f"LBM_RESTART path={restart} step=3 driver=subfiling" in log, log
+        model = re.search(r"TURBULENCE model=smagorinsky cs=(\S+) wall=resolved", log)
+        assert model and float(model[1]) == 0.1, log
+        assert ("FWH_PLAN" in log) == bool(spec), log
+        return folder
+
+    full = solve("les_full", SPEC)
+    off = solve("les_off", None)
+    assert not list(off.glob("fwh.*"))
+    for step in (3, 4):
+        compare(full / f"state_{step}", off / f"state_{step}")
+    child = solve("les_resume", SPEC, restart=full / "state_3")
+    compare(full / "state_4", child / "state_4")
+    rows = trace(full)
+    expected = np.repeat([1, 2, 3, 4], len(list(geometry(0))))
+    np.testing.assert_array_equal(rows[:, 0], expected)
+    assert rows.tobytes() == trace(child).tobytes(), "LES restart changed FW-H rows"
+    print("PASS LES FW-H on/off, 1->2 odd restart, exact AA and rows", len(rows))
+
+
 def check_p3(args, root, prepared=None):
     with tempfile.TemporaryDirectory(dir=root) as scratch:
         geometry_contract(Path(scratch), args.preprocess.parent)
         restrictions(args, Path(scratch))
     coarse = root / "0"
     validate(args, coarse, 0, prepared)
+    les_restart(args, coarse)
     with tempfile.TemporaryDirectory(dir=root) as scratch:
         validate(args, Path(scratch) / "1", 1)
     if prepared is not None:
@@ -426,17 +466,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preprocess", type=Path)
     parser.add_argument("--solver", type=Path)
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--restart-four",
         action="store_true",
         help="only the 2-to-4 GPU restart acceptance",
     )
+    mode.add_argument("--les-restart", action="store_true", help="only L0 LES + FW-H")
     args = parser.parse_args()
     if not __debug__ or not args.preprocess or not args.solver:
         parser.error("use normal Python and provide both executables")
     args.preprocess = args.preprocess.resolve()
     args.solver = args.solver.resolve()
     with tempfile.TemporaryDirectory() as folder:
+        if args.les_restart:
+            run(args.preprocess, Path(folder), CORE["TGV"])
+            les_restart(args, Path(folder))
+            return
         if args.restart_four:
             for level in range(2):
                 restart_four(args, Path(folder) / str(level), level)

@@ -37,6 +37,47 @@ class ModuleBoundariesTest(unittest.TestCase):
         path.write_text(text)
         return path
 
+    def test_direct_advance_and_hdf5_bypass(self):
+        for name, text, reason in (
+            ("Sampling/Read.cpp", "level -> AdvanceOneStep (p);", "cannot advance AA"),
+            ("Output/Write.cu", "flow.AdvanceAA();", "cannot advance AA"),
+            ("Output/Series.H", "LBM3D::AdvanceOneStep();", "cannot advance AA"),
+            ("Sampling/View.H", '# include "io/hdf5.h"', "route HDF5"),
+            ("Sampling/View.H", '#include /* route */ "hdf5.h"', "route HDF5"),
+            ("Solver/Read.H", "/* comment */ #include <H5Cpp.h>", "route HDF5"),
+            ("LBM3D/Kernel.cpp", "#include <H5Cpp.h>", "route HDF5"),
+            ("Application/Save.cpp", "#include <hdf5_hl.h>", "route HDF5"),
+        ):
+            with self.subTest(name=name):
+                path = self.write(name, "// fixture\n" + text)
+                findings = check_repository(self.root)
+                self.assertTrue(
+                    any(f"Source/{name}:2 " in f and reason in f for f in findings),
+                    findings,
+                )
+                path.unlink()
+
+    def test_observer_read_access_and_non_code(self):
+        self.write("CaseIO/Archive.cpp", "#include <hdf5.h>")
+        self.write("Output/Series.H", '#include "hdf5_hl.h"')
+        self.write("Solver/Advance.cpp", "level.AdvanceOneStep();")
+        self.write(
+            "Sampling/View.H",
+            r"""
+            // level.AdvanceAA();
+            /* flow.AdvanceOneStep();
+            #include "hdf5.h"
+            */
+            auto doc = R"cpp(
+            #include <H5Cpp.h>
+            level->AdvanceAA();
+            )cpp";
+            auto label = "text \"state.AdvanceOneStep()\"";
+            auto time = level.TimeStep();
+            """,
+        )
+        self.assertEqual(check_repository(self.root), [])
+
     def test_application_uses_point_layout(self):
         self.write("Sampling/PointLayout.H")
         self.write("Application/RunDiagnostics.H", "#include <PointLayout.H>")
