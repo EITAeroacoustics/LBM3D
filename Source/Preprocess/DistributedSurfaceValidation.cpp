@@ -280,11 +280,8 @@ GlobalSurfaceBounds(std::vector<SurfaceTriangle> const& local_shard) {
       }
     }
   }
-  MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
-  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, bounds.lower.data(), 3, MPI_DOUBLE,
-                               MPI_MIN, comm));
-  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, bounds.upper.data(), 3, MPI_DOUBLE,
-                               MPI_MAX, comm));
+  amrex::ParallelDescriptor::ReduceRealMin(bounds.lower.data(), 3);
+  amrex::ParallelDescriptor::ReduceRealMax(bounds.upper.data(), 3);
   if (!std::isfinite(bounds.lower[0]) || !std::isfinite(bounds.upper[0])) {
     throw std::invalid_argument("STL geometry has no finite triangles.");
   }
@@ -333,9 +330,8 @@ void ValidateDistributedClosedSurface(StlShard const& shard) {
     Point3 const c = Subtract(vertices[2], origin);
     local_volume += Dot(a, Cross(Subtract(b, a), Subtract(c, a))) / 6.0;
   }
-  double volume = 0.0;
-  BL_MPI_REQUIRE(
-      MPI_Allreduce(&local_volume, &volume, 1, MPI_DOUBLE, MPI_SUM, comm));
+  double volume = local_volume;
+  amrex::ParallelDescriptor::ReduceRealSum(volume);
   auto edges = ExchangeEdges(shard.triangles);
   CheckTopology(edges, count, comm);
   if (!(volume > 0.0))

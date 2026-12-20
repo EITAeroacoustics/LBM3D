@@ -21,7 +21,9 @@
 #include <AMReX_Print.H>
 
 #include <D3Q19.H>
+#include <algorithm>
 #include <array>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -126,6 +128,21 @@ void LBM3D::InitData() {
   m_grid_layout = {};
   m_aa_plan = std::make_unique<detail::AAWorkPlan>();
   BuildSpongePatchPlan();
+  // Whole-level fusion uses the same size boundary as split interiors.
+  // Keep the direct Array4 path when any local box is large.
+  auto const& indices = m_distribution.IndexArray();
+  // AMReX uses an int for the product of blocks per box and local boxes.
+  constexpr Long max_groups =
+      detail::aa_regular_box_cells / detail::aa_group_size;
+  m_aa_plan->fuse_small_boxes =
+      !m_sponge_strength && indices.size() > 1 &&
+      Long(indices.size()) * max_groups < std::numeric_limits<int>::max() &&
+      std::all_of(
+          indices.begin(), indices.end(),
+          [&](int index) {
+            return m_distribution.boxArray()[index].numPts() <
+                   detail::aa_regular_box_cells;
+          });
   InitialStateWriter writer(m_distribution, m_geometry, m_force_impulse,
                             CurrentSpongeForceMask());
   m_initial_condition(writer);

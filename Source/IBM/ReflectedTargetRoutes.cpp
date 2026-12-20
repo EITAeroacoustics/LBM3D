@@ -260,13 +260,11 @@ void ReflectedTargetRoutes::ExchangeMasses() {
                     MPI_DOUBLE, amrex::ParallelDescriptor::Communicator()));
 }
 
-void ReflectedTargetRoutes::RouteDevice(
-    amrex::Gpu::DeviceVector<double> const& source,
-    amrex::Gpu::DeviceVector<double>& target) {
+RoutedMassView ReflectedTargetRoutes::RouteDevice(
+    amrex::Gpu::DeviceVector<double> const& source) {
   BL_PROFILE("LBM.ReflectedTargetRoutes::RouteDevice");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      source.size() == m_local_indices.size() + m_send_indices.size() &&
-          target.size() == m_device_target_sources.size(),
+      source.size() == m_local_indices.size() + m_send_indices.size(),
       "Device mass buffers must match the AA routing plan.");
   if (auto* stats = profile::current) {
     // AA slot ownership can change with parity. The legacy counter is
@@ -327,17 +325,8 @@ void ReflectedTargetRoutes::RouteDevice(
     amrex::Gpu::copyAsync(amrex::Gpu::hostToDevice, m_staging.receive.begin(),
                           m_staging.receive.end(), m_staging.device.begin());
   }
-  if (!target.empty()) {
-    auto const* sources = m_device_target_sources.data();
-    auto const* received = m_staging.device.data();
-    auto* output = target.data();
-    amrex::ParallelFor(static_cast<int>(target.size()),
-                       [=] AMREX_GPU_DEVICE(int index) noexcept {
-                         int const slot = sources[index];
-                         output[index] =
-                             slot >= 0 ? masses[slot] : received[-1 - slot];
-                       });
-  }
+  return {m_device_target_sources.data(), masses, m_staging.device.data(),
+          m_device_target_sources.size()};
 }
 
 } // namespace lbm3d::ibm

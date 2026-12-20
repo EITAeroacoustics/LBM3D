@@ -37,8 +37,9 @@ ReceivedByteChunks ExchangeByteChunks(RecordBuffers&& outgoing) try {
   // No allocation may invalidate the request list or unwind the byte buffers
   // while an MPI operation still owns them.
   constexpr std::size_t chunk_bytes = 16 * 1024 * 1024;
-  constexpr int message_tag = 17319;
-  std::vector<MPI_Request> requests;
+  namespace pd = amrex::ParallelDescriptor;
+  int const message_tag = pd::SeqNum();
+  std::vector<pd::Message> requests;
   std::size_t request_count = 0;
   for (int peer = 0; peer < ranks; ++peer) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -59,9 +60,6 @@ ReceivedByteChunks ExchangeByteChunks(RecordBuffers&& outgoing) try {
   }
   requests.reserve(request_count);
   received.bytes.resize(received.offsets.back());
-  std::copy(outgoing[rank].begin(), outgoing[rank].end(),
-            received.bytes.begin() + received.offsets[rank]);
-
   for (int sender = 0; sender < ranks; ++sender) {
     if (sender == rank) {
       continue;
@@ -70,11 +68,9 @@ ReceivedByteChunks ExchangeByteChunks(RecordBuffers&& outgoing) try {
          position += chunk_bytes) {
       int const count = static_cast<int>(std::min<std::size_t>(
           chunk_bytes, receive_counts[sender] - position));
-      MPI_Request request;
-      BL_MPI_REQUIRE(
-          MPI_Irecv(received.bytes.data() + received.offsets[sender] + position,
-                    count, MPI_BYTE, sender, message_tag, comm, &request));
-      requests.push_back(request);
+      requests.push_back(
+          pd::Arecv(received.bytes.data() + received.offsets[sender] + position,
+                    count, sender, message_tag, comm));
     }
   }
   for (int destination = 0; destination < ranks; ++destination) {
@@ -85,16 +81,16 @@ ReceivedByteChunks ExchangeByteChunks(RecordBuffers&& outgoing) try {
          position += chunk_bytes) {
       int const count = static_cast<int>(std::min<std::size_t>(
           chunk_bytes, send_counts[destination] - position));
-      MPI_Request request;
-      BL_MPI_REQUIRE(MPI_Isend(outgoing[destination].data() + position, count,
-                               MPI_BYTE, destination, message_tag, comm,
-                               &request));
-      requests.push_back(request);
+      requests.push_back(pd::Asend(outgoing[destination].data() + position,
+                                   count, destination, message_tag, comm));
     }
   }
-  for (MPI_Request& request : requests) {
-    BL_MPI_REQUIRE(MPI_Wait(&request, MPI_STATUS_IGNORE));
-  }
+  // The self interval is disjoint from every posted receive.
+  std::copy(outgoing[rank].begin(), outgoing[rank].end(),
+            received.bytes.begin() + received.offsets[rank]);
+
+  for (auto& request : requests)
+    request.wait();
   outgoing.clear();
   return received;
 } catch (std::bad_alloc const&) {

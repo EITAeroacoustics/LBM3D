@@ -11,9 +11,11 @@
 #include <AMReX_GpuDevice.H>
 #include <AMReX_GpuLaunch.H>
 #include <AMReX_MFIter.H>
+#include <AMReX_MFParallelFor.H>
 
 #include <D3Q19.H>
 #include <array>
+#include <type_traits>
 
 using namespace amrex;
 
@@ -105,52 +107,47 @@ void LaunchAABatchedImpl(DistributionFab& distribution,
     return;
   }
   auto const states = distribution.arrays();
-  if constexpr (Sponge) {
-    auto const strengths = sponge_strength->const_arrays();
-    ParallelFor<detail::aa_group_size>(
-        group_count * detail::aa_group_size,
-        [=] AMREX_GPU_DEVICE(amrex::Long index) noexcept {
-          auto const& group = groups[index / detail::aa_group_size];
-          int const cell =
-              group.first_cell + int(index % detail::aa_group_size);
-          if (cell >= group.cell_count) {
-            return;
-          }
-          int const i = group.lo_x + cell % group.nx;
-          int const plane = cell / group.nx;
-          int const j = group.lo_y + plane % group.ny;
-          int const k = group.lo_z + plane / group.ny;
-          Real const strength = strengths[group.strength_box](i, j, k, 0);
-          AdvanceCell<Even, Forced, true>(states[group.local_box], i, j, k,
+  auto const strengths = Sponge ? sponge_strength->const_arrays()
+                                : decltype(sponge_strength->const_arrays()){};
+  ParallelFor<detail::aa_group_size>(
+      group_count * detail::aa_group_size,
+      [=] AMREX_GPU_DEVICE(amrex::Long index) noexcept {
+        auto const& group = groups[index / detail::aa_group_size];
+        // Nonnegative offsets fit int by construction. Keep signed box origins.
+        unsigned const cell = unsigned(group.first_cell) +
+                              unsigned(index % detail::aa_group_size);
+        if (cell >= unsigned(group.cell_count))
+          return;
+        unsigned const row = cell / unsigned(group.nx);
+        unsigned const plane = row / unsigned(group.ny);
+        int const i = group.lo_x + int(cell - row * group.nx);
+        int const j = group.lo_y + int(row - plane * group.ny);
+        int const k = group.lo_z + int(plane);
+        Real const strength =
+            Sponge ? strengths[group.strength_box](i, j, k, 0) : 0.;
+        AdvanceCell<Even, Forced, Sponge>(states[group.local_box], i, j, k,
                                           relaxation, force_impulse, sponge,
                                           strength);
-        });
-  } else {
-    ParallelFor<detail::aa_group_size>(
-        group_count * detail::aa_group_size,
-        [=] AMREX_GPU_DEVICE(amrex::Long index) noexcept {
-          auto const& group = groups[index / detail::aa_group_size];
-          int const cell =
-              group.first_cell + int(index % detail::aa_group_size);
-          if (cell >= group.cell_count) {
-            return;
-          }
-          int const i = group.lo_x + cell % group.nx;
-          int const plane = cell / group.nx;
-          int const j = group.lo_y + plane % group.ny;
-          int const k = group.lo_z + plane / group.ny;
-          AdvanceCell<Even, Forced, false>(states[group.local_box], i, j, k,
-                                           relaxation, force_impulse, sponge,
-                                           0.0);
-        });
-  }
+      });
 }
 
 template <bool Even, bool Forced, typename Relaxation>
 void LaunchAA(DistributionFab& distribution, Relaxation relaxation,
               amrex::GpuArray<Real, 3> const& force_impulse,
               EquilibriumSponge const& sponge, MultiFab const* sponge_strength,
-              detail::AAWorkBatch const* batch) {
+              detail::AAWorkBatch const* batch, bool fuse_small_boxes) {
+  if (!batch && fuse_small_boxes) {
+    // All valid cells participate. Reuse AMReX's layout without building
+    // a per-thread-group table for complete boxes.
+    auto const states = distribution.arrays();
+    ParallelFor<detail::aa_group_size>(
+        distribution,
+        [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept {
+          AdvanceCell<Even, Forced, false>(states[box], i, j, k, relaxation,
+                                           force_impulse, sponge, 0.0);
+        });
+    return;
+  }
   if (!batch) {
     for (MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
       LaunchRegularBox<Even, Forced>(distribution[mfi].array(), mfi.validbox(),
@@ -166,9 +163,15 @@ void LaunchAA(DistributionFab& distribution, Relaxation relaxation,
   LaunchAABatchedImpl<Even, Forced, false>(distribution, batch->regular.data(),
                                            batch->regular.size(), relaxation,
                                            force_impulse, sponge, nullptr);
-  LaunchAABatchedImpl<Even, Forced, true>(
-      distribution, batch->absorbed.data(), batch->absorbed.size(), relaxation,
-      force_impulse, sponge, sponge_strength);
+  // LBM3D rejects positive Cs with a Type II sponge at construction.
+  // Explicit Cs=0 dispatches to MolecularRelaxation and still uses this path.
+  if constexpr (std::is_same_v<Relaxation, MolecularRelaxation>) {
+    LaunchAABatchedImpl<Even, Forced, true>(
+        distribution, batch->absorbed.data(), batch->absorbed.size(),
+        relaxation, force_impulse, sponge, sponge_strength);
+  } else {
+    AMREX_ALWAYS_ASSERT(batch->absorbed.empty());
+  }
 }
 
 } // namespace
@@ -209,16 +212,20 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
     DispatchRelaxation(tau, m_relaxation, [&](auto relaxation) {
       if (old_step_even && m_has_body_force) {
         LaunchAA<true, true>(f, relaxation, force_impulse, sponge,
-                             sponge_strength, batch);
+                             sponge_strength, batch,
+                             m_aa_plan->fuse_small_boxes);
       } else if (old_step_even) {
         LaunchAA<true, false>(f, relaxation, force_impulse, sponge,
-                              sponge_strength, batch);
+                              sponge_strength, batch,
+                              m_aa_plan->fuse_small_boxes);
       } else if (m_has_body_force) {
         LaunchAA<false, true>(f, relaxation, force_impulse, sponge,
-                              sponge_strength, batch);
+                              sponge_strength, batch,
+                              m_aa_plan->fuse_small_boxes);
       } else {
         LaunchAA<false, false>(f, relaxation, force_impulse, sponge,
-                               sponge_strength, batch);
+                               sponge_strength, batch,
+                               m_aa_plan->fuse_small_boxes);
       }
     });
   };

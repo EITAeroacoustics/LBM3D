@@ -12,6 +12,7 @@
 namespace lbm3d::ibm {
 
 class ReflectedTargetRows;
+struct RoutedMassView;
 struct PostCollisionCellValues;
 
 // One GPU writer owns each affected AA slot. Source masses are already routed
@@ -24,10 +25,9 @@ public:
                         DistributionFab const& distribution,
                         std::size_t route_count);
 
-  amrex::Gpu::DeviceVector<double>& RouteMassBuffer() { return m_route_masses; }
   void PrepareImplicit(
       amrex::Gpu::DeviceVector<PostCollisionCellValues> const& cell_values);
-  void Apply(DistributionFab& state);
+  void Apply(DistributionFab& state, RoutedMassView masses);
 
   std::size_t TargetSlots() const { return m_jobs.size(); }
   std::size_t TargetBoxes() const { return m_target_boxes; }
@@ -59,7 +59,7 @@ private:
   std::size_t m_sample_count = 0;
   amrex::Gpu::PinnedVector<int> m_host_failure;
   amrex::Gpu::DeviceVector<SlotJob> m_jobs;
-  amrex::Gpu::DeviceVector<double> m_route_masses;
+  std::size_t m_route_count = 0;
   amrex::Gpu::DeviceVector<double> m_implicit_values;
 };
 

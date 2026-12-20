@@ -1,8 +1,10 @@
 #ifndef LBM3D_SOLID_SURFACE_H_
 #define LBM3D_SOLID_SURFACE_H_
 #include "SurfaceData.H"
+#include "SurfaceExchange.H"
 #include "SurfelSampler.H"
 #include <AMReX_ParallelDescriptor.H>
+#include <AMReX_Utility.H>
 #include <utility>
 #include <AMReX_Print.H>
 #include <algorithm>
@@ -107,7 +109,9 @@ class SolidSurface {
   std::string name;
   std::vector<SurfelBoxData> local;
   SurfaceSamplingPlan plan;
-  std::unique_ptr<wall::Exchange> route;
+  SurfaceExchange route;
+  // Self spans in the original row permutations. Wire buffers omit both.
+  std::size_t local_send = 0, local_recv = 0, local_count = 0;
   std::vector<int> receive_order;
   std::vector<size_t> send_order;
   std::vector<Values> rows;
@@ -181,8 +185,7 @@ public:
       for (auto const& v : facet.vertices)
         wire.insert(wire.end(), v.begin(), v.end());
     }
-    BL_MPI_REQUIRE(
-        MPI_Allreduce(MPI_IN_PLACE, &area_sum, 1, MPI_DOUBLE, MPI_SUM, comm));
+    pd::ReduceRealSum(area_sum);
     amrex::AllPrint() << "FWH_SOLID surface=" << name << " body=" << body
                       << " level=" << level << " rank=" << pd::MyProc()
                       << " local_facets=" << refs.size()
@@ -191,7 +194,23 @@ public:
                       << " frame_bytes=" << panel_bytes * total << "\n";
     auto input = std::move(wire);
     if (ranks > 1) {
-      route = std::make_unique<wall::Exchange>(std::move(values));
+      wall::Exchange layout(std::move(values));
+      int const self = pd::MyProc();
+      local_send = layout.from[self] / 4;
+      local_recv = layout.to[self] / 4;
+      local_count = layout.send[self] / 4;
+      int out = 0, in = 0;
+      for (int r = 0; r < ranks; ++r) {
+        if (r == self)
+          continue;
+        if (layout.send[r])
+          route.sends.push_back({r, out, layout.send[r]});
+        if (layout.recv[r])
+          route.receives.push_back({r, in, layout.recv[r]});
+        out += layout.send[r];
+        in += layout.recv[r];
+      }
+      route.Reserve();
       wall::Exchange geometry(std::move(sizes));
       std::vector<double> received(geometry.to.back() + geometry.recv.back());
       geometry.Transfer(input.data(), received.data());
@@ -313,31 +332,44 @@ public:
 private:
   RowView Pack(std::span<double const> fields, WallTransfer& transfer,
                Motion const* relative, double phase) {
-    double begin = MPI_Wtime();
-    // No route is needed on one rank. For MPI keep the high-water mark
-    // across frames, including empty senders and empty archive owners.
-    double mpi = begin, end = begin;
-    double const* received = nullptr;
+    double const begin = amrex::second();
+    double exchange = 0.;
     auto point = [&](size_t i) { return fields.data() + 4 * send_order[i]; };
-    if (route) {
-      auto& scratch = transfer.scratch;
-      auto const count = 4 * (send_order.size() + rows.size());
-      if (scratch.size() < count)
-        scratch.resize(count);
-      auto* data =
-          rows.empty() ? nullptr : scratch.data() + 4 * send_order.size();
-      for (size_t i = 0; i < send_order.size(); ++i)
-        std::copy_n(point(i), 4, scratch.data() + 4 * i);
-      mpi = MPI_Wtime();
-      route->Transfer(send_order.empty() ? nullptr : scratch.data(), data);
-      end = MPI_Wtime();
-      transfer.exchange += end - mpi;
-      received = data;
-    }
-    for (size_t i = 0; i < rows.size(); ++i) {
+    auto store = [&](size_t i, double const* src) {
       auto& v = rows[receive_order[i]];
-      std::copy_n(received ? received + 4 * i : point(i), 4, v.begin());
+      std::copy_n(src, 4, v.begin());
       v[4] = (v[0] - 1.) / 3.;
+    };
+    if (wall::pd::NProcs() == 1) {
+      for (size_t i = 0; i < rows.size(); ++i)
+        store(i, point(i));
+    } else {
+      auto& scratch = transfer.scratch;
+      auto const out = send_order.size() - local_count;
+      auto const in = rows.size() - local_count;
+      if (scratch.size() < 4 * (out + in))
+        scratch.resize(4 * (out + in));
+      double* received = in ? scratch.data() + 4 * out : nullptr;
+      double const post = amrex::second();
+      int const tag = route.Begin(received);
+      exchange = amrex::second() - post;
+      for (size_t i = 0; i < out; ++i)
+        std::copy_n(point(i < local_send ? i : i + local_count), 4,
+                    scratch.data() + 4 * i);
+      double const send = amrex::second();
+      route.Send(scratch.data(), tag);
+      exchange += amrex::second() - send;
+      for (size_t i = 0; i < local_count; ++i)
+        store(local_recv + i, point(local_send + i));
+      double const wait = amrex::second();
+      route.WaitReceives();
+      exchange += amrex::second() - wait;
+      for (size_t i = 0; i < in; ++i)
+        store(i < local_recv ? i : i + local_count, received + 4 * i);
+      double const drain = amrex::second();
+      route.WaitSends();
+      exchange += amrex::second() - drain;
+      transfer.exchange += exchange;
     }
     // A rigid-body velocity is affine in position. The same constrained
     // fit reproduces it at the centroid. Rotate once in archive row order.
@@ -358,7 +390,7 @@ private:
       if (invalid)
         throw std::runtime_error(name + " nonfinite absolute velocity");
     }
-    transfer.packing += (mpi - begin) + (MPI_Wtime() - end);
+    transfer.packing += amrex::second() - begin - exchange;
     return {name, first, rows.size(), rows.data()};
   }
 };

@@ -6,10 +6,93 @@
 
 #include <algorithm>
 #include <fstream>
+#include <filesystem>
 #include <sstream>
 #include <stdexcept>
 
 namespace lbm3d {
+
+std::vector<EbRoutePair> ReadEbRoutes(std::string const& directory, int boxes) {
+  auto const path = directory + "/EbRoutes";
+  if (!std::filesystem::exists(path))
+    return {};
+  std::ifstream input(path), id(directory + "/EB2/Identity");
+  std::string identity, line;
+  auto invalid = [&] {
+    return std::runtime_error("Invalid " + path +
+                              ". Regenerate the case package.");
+  };
+  if (!std::getline(id, identity) || !std::getline(input, line) ||
+      line != "AA1 " + identity)
+    throw invalid();
+  auto hash = case_io::Digest(identity.data(), identity.size());
+  std::vector<EbRoutePair> pairs;
+  std::pair<int, int> previous{-1, -1};
+  while (std::getline(input, line)) {
+    if (line == "end " + std::to_string(hash)) {
+      if (input.peek() != EOF || input.bad())
+        throw invalid();
+      return pairs;
+    }
+    std::istringstream row(line);
+    EbRoutePair edge;
+    if (!(row >> edge.a >> edge.b >> edge.even >> edge.odd) || !row.eof() ||
+        edge.a < 0 || edge.a >= edge.b || edge.b >= boxes || edge.even < 0 ||
+        edge.odd < 0 || !(edge.even || edge.odd) ||
+        std::pair{edge.a, edge.b} <= previous)
+      throw invalid();
+    previous = {edge.a, edge.b};
+    pairs.push_back(edge);
+    hash = case_io::Digest(line.data(), line.size(), hash);
+  }
+  throw invalid();
+}
+
+std::vector<EbSampleGroup> ReadEbSamples(std::string const& directory,
+                                         int level, int boxes) {
+  auto const path = directory + "/EbSamples";
+  if (!std::filesystem::exists(path))
+    return {};
+  auto invalid = [&] {
+    return std::runtime_error("Invalid " + path +
+                              ". Regenerate the case package.");
+  };
+  std::ifstream input(path), eb(directory + "/EB2/Identity"),
+      fluid(directory + "/Level" + std::to_string(level) + "/Surfels/Identity");
+  std::string line, a, b;
+  if (!std::getline(eb, a) || !std::getline(fluid, b) ||
+      !std::getline(input, line) || line != "AA1 " + a + " " + b)
+    throw invalid();
+  auto hash = case_io::Digest("", 0);
+  std::vector<EbSampleGroup> groups;
+  while (std::getline(input, line)) {
+    if (line.starts_with("end ")) {
+      if (line != "end " + std::to_string(hash) || input.peek() != EOF ||
+          input.bad())
+        throw invalid();
+      return groups;
+    }
+    std::istringstream row(line);
+    EbSampleGroup group;
+    if (!(row >> group.even >> group.odd) || group.even < 0 || group.odd < 0 ||
+        !(group.even || group.odd))
+      throw invalid();
+    while (!row.eof()) {
+      int id;
+      if (!(row >> id) || id < 0 || id >= boxes ||
+          (!group.ids.empty() && id <= group.ids.back()))
+        throw invalid();
+      group.ids.push_back(id);
+    }
+    if (group.ids.size() < 2 ||
+        (!groups.empty() && groups.back().ids >= group.ids))
+      throw invalid();
+    groups.push_back(std::move(group));
+    line += '\n';
+    hash = case_io::Digest(line.data(), line.size(), hash);
+  }
+  throw invalid();
+}
 
 void ReadEbWork(std::string const& directory, LoadedCasePackage const& package,
                 std::function<void(int, EbBlockWork)> const& consume) {

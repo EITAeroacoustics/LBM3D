@@ -52,9 +52,9 @@ T14 保留原收敛窗口。按计划的 `arguments` 将参数传给对应脚本
 发布包的三个入口均只接受一份用户配置。对照测试使用构建目录内的独立程序，直接加载 AMReX 固定布局、AA 状态流和测试钩子。测试程序复用对应构建的全部应用对象及库，仅替换参数入口，不随产品安装。每个构建目录只需一次构建，所有案例复用。
 
 ```sh
-cmake --build "$CPU" --target exaflow_preprocess lbm3d_preprocess_contract
-cmake --build "$GPU" --target exaflow lbm3d_solver_contract
-cmake --build "$TEST" --target exaflow lbm3d_solver_contract
+python3 Tools/incremental_build.py "$CPU" exaflow_preprocess lbm3d_preprocess_contract
+python3 Tools/incremental_build.py "$GPU" exaflow lbm3d_solver_contract
+python3 Tools/incremental_build.py "$TEST" exaflow lbm3d_solver_contract
 python3 Tests/Core/installed_cases.py "$EXAFLOW_ROOT/bin/exaflow_preprocess" \
   "$EXAFLOW_ROOT/bin/exaflow" "$EXAFLOW_ROOT/share/exaflow" \
   --reference "$CPU/lbm3d_preprocess_contract" "$GPU/lbm3d_solver_contract"
@@ -69,9 +69,11 @@ python3 Tests/Core/installed_cases.py "$EXAFLOW_ROOT/bin/exaflow_preprocess" \
 
 对同一配置复用已有构建目录，将本轮所需的目标放进一次构建命令。仅改测试脚本且制品和输入未变时复用二进制。生产和带测试钩子版本使用独立目录。[应用内部的编译边界](../Source/CoreExtensions.md#应用内部的编译边界)列出共享范围。
 
-同一构建目录串行执行配置、构建和预演。工作站 Ninja 1.10.1 的 `ninja -n` 可移除待构建目标的临时依赖文件。与实际编译并发时，头文件变更可能漏编。若发生重叠，待构建结束后用 `ninja -C "$GPU" -t deps` 核对受影响对象，发现本应有头文件依赖的对象出现 `#deps 0` 时，重新编译对应源文件并复查。例行检查是否有工作可直接对所需目标执行增量构建。
+同一构建目录串行执行配置、构建和预演。已配置的 Linux 单配置 Ninja 目录统一走 `python3 Tools/incremental_build.py "$GPU" exaflow`，可加 `-j 4` 或 `--preview`。按需替换目录及目标名。入口使用目录互斥锁，冲突时退出。裸 Ninja、CMake 和 IDE 不遵守此锁，首次配置、手动重配和外部构建也须错开。不要在构建期间执行裸 `ninja -n`，它可能删除编译器刚生成的依赖文件。
 
-配置或工具链未变时直接调用 `cmake --build`，由生成器判断是否需重配。切换编译器、MPI、AMReX、HDF5 或 CUDA 架构时单独核对配置。仅有静态目标的 HDF5 安装可通过 `HDF5_DIR` 指定上游包目录，保留用户指定的库类型。遇到配置警告须验证实际并行库和读写结果，不能省去依赖探测。
+入口在预演时保留依赖文件。若现存 CMake 对象的 Ninja 记录为有效但零依赖，预演会拒绝，实际构建会删除这些可再生对象，由原构建图按需重编。构建后再发现零依赖则返回失败，禁止使用本次产物。排除并发或编译器依赖输出异常后重新构建。该检查无法识别非空但不完整的记录。其他生成器仅转交实际构建，不提供 Ninja 审计。专项复测用 `python3 -B -m unittest Tests.Reviews.test_incremental_build`。
+
+配置或工具链未变时由生成器判断是否需重配。切换编译器、MPI、AMReX、HDF5 或 CUDA 架构时单独核对配置。仅有静态目标的 HDF5 安装可通过 `HDF5_DIR` 指定上游包目录，保留用户指定的库类型。遇到配置警告须验证实际并行库和读写结果，不能省去依赖探测。
 
 验证设备链接边界时，使用同一组目标对照编译、设备链接、归档和主机链接。配置入口变化应只重编该入口并重链使用它的程序。修改应用采样实现时，生产程序和契约入口共用一次设备链接，T17 独立链接。改上游 CUDA 静态库应使共享设备链接失效。独立验证后复查空构建零动作。按[实测记录](../Tests/Reviews/quality_b5bc54dd.md#e3-共享设备链接与并行-hdf5)区别并行墙钟时间和各项工作量。
 
@@ -98,7 +100,7 @@ python3 -B Tools/plan_regression.py --paths Source/Output/ProbeSeries.cpp --buil
 
 第一条按 CPU、GPU、TEST 分目录去重。第二条只需要 CPU 的 `lbm3d_preprocess_contract` 和 GPU 的 `lbm3d_solver_contract`。ChannelWMLES 的 preprocess.inputs 或 run.inputs 单独变更时只跑 input 和 restart，后者包含 AA。脚本仍接收第三个路径，只有原生冲量和收支测试需要构建该程序。T82 仅测分段续算时用生产入口，包含断点路径保护时还需传入 `--contract-solver`。T84 的生产程序和带钩子程序位于不同目录。遇到未映射文件、计划外编号、未登记构建入口或定版模式，构建建议返回错误。可去掉选项查看原始计划，另核对专项依赖。
 
-只需检查编译时可用 `cmake --build "$GPU" --target exaflow_diagnostics` 验证采样对象，不链接程序。若已确定要执行多项测试，直接一次构建同目录的全部所需目标，允许独立链接并行。分批仅适用于本次确实只需要部分制品的情况。构建完成不计作测试通过，仍须按原计划核对未验项。
+只需检查编译时可用 `python3 Tools/incremental_build.py "$GPU" exaflow_diagnostics` 验证采样对象，不链接程序。若已确定要执行多项测试，直接一次构建同目录的全部所需目标，允许独立链接并行。分批仅适用于本次确实只需要部分制品的情况。构建完成不计作测试通过，仍须按原计划核对未验项。
 
 ### 夹具与配置检查
 
@@ -175,7 +177,7 @@ T08、T11 和 T18 按设备列表顺序选卡，不假设 NUMA 节点数或卡�
 (
   set -e
   work=$(mktemp -d)
-  cmake --build "$CPU" -j 3 --target lbm3d_{distributed_records,distributed_surface_validation,stl_shard,surface_intersection}_contract
+  python3 Tools/incremental_build.py "$CPU" -j 3 lbm3d_{distributed_records,distributed_surface_validation,stl_shard,surface_intersection}_contract
   "$CPU/lbm3d_surface_intersection_contract"
   export OMP_NUM_THREADS=1
   for n in 1 2 4; do
@@ -216,7 +218,7 @@ T22 在同一次单进程推进中对照逐步与隔步数据，另保留多进�
 选中 `correction` 时使用 16³ 周期网格，比较无修正和空操作修正的分布函数，覆盖 AA 两个起始相位与缓冲层。以下命令在源码根目录执行，`GPU` 指向 CUDA 构建目录。
 
 ```sh
-cmake --build "$GPU" --target lbm3d_step_correction_contract
+python3 Tools/incremental_build.py "$GPU" lbm3d_step_correction_contract
 LBM_GPU_MAP=0 mpirun --bind-to none -np 1 python3 Benchmarks/TGV3D/rank_gpu.py \
   "$GPU/lbm3d_step_correction_contract" Tests/Core/inputs_contract_16
 ```

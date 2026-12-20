@@ -21,6 +21,12 @@ class PackageTargetTest(unittest.TestCase):
 
         def launch(binary, text, ranks=1, check=False, error=None):
             calls.append((binary, text, ranks, check, error))
+            if error in ("EbRoutes", "EbSamples"):
+                self.assertEqual((ranks, check), (2, True))
+                self.assertIn("run.mapping = locality_sfc", text)
+                self.assertEqual(
+                    (work / "package" / error).read_bytes(), b"AA1 fixtureextra"
+                )
             if error:
                 return ""
             if binary == "preprocess":
@@ -32,6 +38,8 @@ class PackageTargetTest(unittest.TestCase):
                     self.assertEqual(ranks, 2)
                     self.assertIn("initial.velocity = 0 0 0", text)
                     self.assertIn("boundary.x_min.velocity = 0.02 0 -0.005", text)
+                    for hint in ("EbRoutes", "EbSamples"):
+                        (package / hint).write_bytes(b"AA1 fixture")
                     (package / "EbWork").write_text("0 1\n")
                     (package / "Manifest").write_text(
                         version
@@ -109,7 +117,7 @@ class PackageTargetTest(unittest.TestCase):
         union = Counter()
         for name, expected in [
             ("single", 22),
-            ("manifest", 7),
+            ("manifest", 12),
             ("control", 6),
             ("input", 6),
             ("inlet", 4),
@@ -118,8 +126,8 @@ class PackageTargetTest(unittest.TestCase):
             self.assertEqual(len(part), expected, name)
             union |= Counter(part)
         self.assertEqual(Counter(full), union)
-        self.assertEqual(len(full), 43)
-        self.assertEqual(sum(bool(call[-1]) for call in full), 32)
+        self.assertEqual(len(full), 48)
+        self.assertEqual(sum(bool(call[-1]) for call in full), 34)
 
     def test_default_and_explicit_targets_keep_distinct_reports(self):
         for options, expected in [

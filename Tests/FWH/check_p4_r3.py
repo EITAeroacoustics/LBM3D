@@ -55,7 +55,7 @@ def archive(entry):
     return result, data.stat().st_size
 
 
-def measure(solver, package, mode, ranks, folder):
+def measure(solver, package, mode, ranks, folder, *, locality=False):
     folder.mkdir()
     (folder / "package").symlink_to(package)
     wrapper = folder / "timed"
@@ -82,7 +82,10 @@ def measure(solver, package, mode, ranks, folder):
         )
         try:
             start = time.monotonic()
-            log = run(wrapper, folder, CONTROL + MODES[mode], ranks)
+            mapping = "run.mapping = locality_sfc\n" if locality else ""
+            log = run(wrapper, folder, CONTROL + mapping + MODES[mode], ranks)
+            if locality:
+                assert "mapping=locality_sfc" in log
             elapsed = time.monotonic() - start
         finally:
             probe.terminate()
@@ -134,6 +137,11 @@ def main():
     parser.add_argument("--ranks", type=int, choices=(1, 2, 4), default=2)
     parser.add_argument("--repeat", type=int, choices=(1, 2, 3), default=1)
     parser.add_argument("--reference", type=Path)
+    parser.add_argument(
+        "--locality",
+        action="store_true",
+        help="use locality_sfc with the same archive checks",
+    )
     args = parser.parse_args()
     if not __debug__:
         parser.error("enable assertions")
@@ -173,6 +181,7 @@ def main():
                         mode,
                         args.ranks,
                         Path(sub) / mode,
+                        locality=args.locality,
                     )
                 if reference:
                     assert reference[mode] == record.get("hash", {}), mode

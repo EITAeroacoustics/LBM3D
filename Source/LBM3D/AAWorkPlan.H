@@ -12,6 +12,7 @@
 namespace lbm3d::detail {
 
 inline constexpr int aa_group_size = 128;
+inline constexpr int aa_regular_box_cells = 512 * aa_group_size;
 
 // One GPU thread group in a local FAB. Full-box and Halo dependency groups
 // are constructed once for the active AA path.
@@ -50,6 +51,7 @@ struct AAWorkPlan {
   amrex::Gpu::DeviceVector<int> force_mask_offsets;
   amrex::Gpu::DeviceVector<SpongeForcePatch> force_mask_patches;
   AAWorkBatch all_cells;
+  bool fuse_small_boxes = false;
   bool all_cells_built = false;
   std::array<AAWorkBatch, 2> remote;
   std::array<std::vector<AAWorkBatch>, 2> interior;

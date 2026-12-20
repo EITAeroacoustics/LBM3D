@@ -73,6 +73,68 @@ def calibrate(levels, work):
     return weights
 
 
+def check_route_cut(package, text, levels):
+    """Reconcile preprocessed AA edges against the measured FP64 sends."""
+    path = package / "EbRoutes"
+    if not path.exists():
+        return
+    level = levels[-1]["level"]
+    owners = {}
+    for rank, ids in re.findall(
+        rf"CASE_MAPPING level={level} rank=(\d+) boxes=\d+ cells=\d+ box_ids=([0-9,]+)",
+        text,
+    ):
+        for box in map(int, ids.split(",")):
+            if box in owners:
+                raise ValueError(f"Duplicate owner for box {box}")
+            owners[box] = int(rank)
+    counts = [0, 0]
+    with path.open() as edges:
+        if not next(edges).startswith("AA1 "):
+            raise ValueError(path)
+        for line in edges:
+            if line.startswith("end "):
+                break
+            a, b, even, odd = map(int, line.split())
+            if owners[a] != owners[b]:
+                counts[0] += even
+                counts[1] += odd
+        else:
+            raise ValueError(path)
+    rows = levels[-1]["rows"]
+    steps = rows[0]["steps"]
+    if steps % 2 or any(row["steps"] != steps for row in rows):
+        raise ValueError("Expected complete AA pairs on every rank")
+    for phase, slots in zip(("even", "odd"), counts):
+        measured = sum(row[f"route_{phase}_send_bytes"] for row in rows)
+        expected = slots * 8 * (steps // 2)
+        if measured != expected:
+            raise ValueError(f"{phase} AA sends {measured} expected {expected}")
+
+    path = package / "EbSamples"
+    if not path.exists():
+        return
+    counts = [0, 0]
+    with path.open() as groups:
+        if not next(groups).startswith("AA1 "):
+            raise ValueError(path)
+        for line in groups:
+            if line.startswith("end "):
+                break
+            even, odd, *ids = map(int, line.split())
+            peers = len({owners[i] for i in ids}) - 1
+            counts[0] += even * peers
+            counts[1] += odd * peers
+        else:
+            raise ValueError(path)
+    even_bytes = sum(row["sample_even_send_bytes"] for row in rows)
+    odd_bytes = sum(row["sample_send_bytes"] for row in rows) - even_bytes
+    for phase, measured, slots in zip(("even", "odd"), (even_bytes, odd_bytes), counts):
+        expected = slots * 8 * (steps // 2)
+        if measured != expected:
+            raise ValueError(f"{phase} samples {measured} expected {expected}")
+
+
 def rank_totals(levels):
     """Count actual subcycled work and outgoing payload once per rank."""
     result = []
@@ -99,6 +161,10 @@ def rank_totals(levels):
                         "sample_send_bytes",
                         "route_send_bytes",
                         "wait_recv_s",
+                        "wait_send_s",
+                        "ibm_wait_s",
+                        "parent_wait_s",
+                        "interface_wait_s",
                     )
                 },
                 "peak_fab_bytes": max(row["peak_fab_bytes"] for row in rows),
@@ -200,7 +266,7 @@ def main():
         "seconds": {},
         "summary": {},
     }
-    modes = ["automatic", "weighted_sfc", "weighted_knapsack"]
+    modes = ["automatic", "weighted_sfc", "weighted_knapsack", "locality_sfc"]
 
     def launch(name, mode, profile):
         path = args.output / f"{name}.log"
@@ -235,6 +301,7 @@ def main():
             raise ValueError(path)
         if profile:
             levels = summarize(text, 4, args.profile_only or 5)
+            check_route_cut(package, text, levels)
             if args.profile_only:
                 report["weights"] = [1.0] * 4
             elif mode == modes[0]:
@@ -269,6 +336,7 @@ def main():
                             "parent_send_bytes",
                             "shell_updates",
                             "sample_send_bytes",
+                            "sample_even_send_bytes",
                             "odd_link_updates",
                             "odd_link_bytes",
                             "odd_save_ms",

@@ -3,9 +3,10 @@
 from pathlib import Path
 import sys
 import unittest
+from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Core"))
-from T76_d96_mapping import mapping_summary, rank_totals  # noqa: E402
+from T76_d96_mapping import check_route_cut, mapping_summary, rank_totals  # noqa: E402
 
 
 def level_row(rank, steps, cells):
@@ -21,6 +22,10 @@ def level_row(rank, steps, cells):
             "sample_send_bytes",
             "route_send_bytes",
             "wait_recv_s",
+            "wait_send_s",
+            "ibm_wait_s",
+            "parent_wait_s",
+            "interface_wait_s",
             "peak_fab_bytes",
             "peak_rss_kib",
             "device_used_end_bytes",
@@ -31,17 +36,54 @@ def level_row(rank, steps, cells):
 
 
 class RankTotalsTest(unittest.TestCase):
+    def test_aa_cut_counts_only_cross_rank_pairs(self):
+        text = (
+            "CASE_MAPPING level=1 rank=0 boxes=2 cells=16 box_ids=0,2\n"
+            "CASE_MAPPING level=1 rank=1 boxes=1 cells=8 box_ids=1\n"
+        )
+        rows = [
+            dict(steps=4, route_even_send_bytes=16, route_odd_send_bytes=32),
+            dict(steps=4, route_even_send_bytes=32, route_odd_send_bytes=0),
+        ]
+        levels = [dict(level=1, rows=rows)]
+        with TemporaryDirectory() as folder:
+            package = Path(folder)
+            check_route_cut(package, text, levels)
+            (package / "EbRoutes").write_text(
+                "AA1 fixture\n0 1 3 2\n0 2 80 90\nend 0\n"
+            )
+            check_route_cut(package, text, levels)
+            (package / "EbSamples").write_text(
+                "AA1 fixture\n2 3 0 1 2\n4 4 0 2\nend 0\n"
+            )
+            for row in rows:
+                row.update(sample_even_send_bytes=16, sample_send_bytes=40)
+            check_route_cut(package, text, levels)
+            rows[0]["sample_even_send_bytes"] += 8
+            with self.assertRaisesRegex(ValueError, "even samples"):
+                check_route_cut(package, text, levels)
+            rows[0]["sample_even_send_bytes"] -= 8
+            rows[0]["route_odd_send_bytes"] += 8
+            with self.assertRaisesRegex(ValueError, "odd AA sends"):
+                check_route_cut(package, text, levels)
+
     def test_subcycles_and_peak(self):
         parent = level_row(0, 50, 8)
         child = level_row(0, 100, 12)
-        parent.update(shell_updates=150, sponge_patch_cells=2, peak_fab_bytes=200)
-        child.update(sources=75, send_bytes=3200, peak_fab_bytes=200)
+        parent.update(
+            parent_wait_s=1, shell_updates=150, sponge_patch_cells=2, peak_fab_bytes=200
+        )
+        child.update(
+            interface_wait_s=2, sources=75, send_bytes=3200, peak_fab_bytes=200
+        )
         rows = rank_totals(
             [
                 {"rows": [parent, level_row(1, 50, 1)]},
                 {"rows": [child, level_row(1, 100, 0)]},
             ]
         )
+        self.assertEqual(rows[0]["parent_wait_s"], 1)
+        self.assertEqual(rows[0]["interface_wait_s"], 2)
         self.assertEqual(rows[0]["cell_updates"], 1600)
         self.assertEqual(rows[0]["sponge_updates"], 100)
         self.assertEqual(rows[0]["shell_updates"], 150)

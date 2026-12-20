@@ -37,6 +37,7 @@ public:
 
 private:
   PartitionOptions m_options;
+  amrex::DistributionMapping m_parent;
   amrex::Vector<amrex::Long> m_rank_bytes;
   // Only present on the I/O rank with resource logging enabled.
   amrex::Vector<long double> m_rank_updates;

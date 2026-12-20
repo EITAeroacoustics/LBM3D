@@ -2,6 +2,7 @@
 #define LBM3D_INTEGRATION_SURFACE_OBSERVER_H_
 
 #include "IntegrationBox.H"
+#include "SurfaceExchange.H"
 #include "SamplePointPlan.H"
 #include "StepObserver.H"
 #include <LBM3D.H>
@@ -47,11 +48,7 @@ class IntegrationSurfaceSampler {
   std::vector<int> row_index;
   std::vector<Stencil> source_terms;
   std::vector<Values> rows;
-  struct Peer {
-    int rank, offset, count;
-  };
-  std::vector<Peer> receives, sends;
-  std::vector<pd::Message> messages;
+  SurfaceExchange peers;
   int local_offset = 0;
   std::vector<int> send_index;
   std::vector<OwnedPoint> owned;
@@ -105,7 +102,7 @@ class IntegrationSurfaceSampler {
   void PlanOverlap() {
     // Slots below the download region belong to outstanding receives.
     // Negative ids are already interpolated on a remote rank.
-    if (receives.empty())
+    if (peers.receives.empty())
       return;
     for (int i = 0; i < int(rows.size()); ++i) {
       int id = RowTerm(i);
@@ -247,11 +244,11 @@ public:
       outgoing_values = Offsets(provide, out_offset);
       for (int r = 0; r < pd::NProcs(); ++r) {
         if (need[r])
-          receives.push_back({r, in_offset[r], need[r]});
+          peers.receives.push_back({r, in_offset[r], need[r]});
         if (provide[r])
-          sends.push_back({r, out_offset[r], provide[r]});
+          peers.sends.push_back({r, out_offset[r], provide[r]});
       }
-      messages.reserve(receives.size() + sends.size());
+      peers.Reserve();
       for (auto& stencil : terms)
         for (auto& slot : stencil.slots) {
           auto [peer, index] = routing.slots[slot];
@@ -429,12 +426,12 @@ private:
   void Compact(int& in_size, int& out_size, std::int64_t frames) {
     // All ranks advance the same tag, including those with no routes.
     int const tag = pd::SeqNum();
-    if (sends.empty() && receives.empty())
+    if (peers.sends.empty() && peers.receives.empty())
       return;
     int const ranks = pd::NProcs();
     std::vector<int> owner(in_size / 4, pd::MyProc()), remap(in_size / 4, -1);
     std::vector<std::vector<int>> candidates(ranks);
-    for (auto peer : receives)
+    for (auto peer : peers.receives)
       std::fill_n(owner.begin() + peer.offset / 4, peer.count / 4, peer.rank);
     row_index.resize(terms.size());
     for (int i = 0; i < int(terms.size()); ++i) {
@@ -453,9 +450,9 @@ private:
     // are bounded by BatchSize and exactly representable in double.
     std::vector<double> plan;
     std::vector<int> offsets;
-    offsets.reserve(receives.size() + 1);
+    offsets.reserve(peers.receives.size() + 1);
     int cursor = 0;
-    for (auto& peer : receives) {
+    for (auto& peer : peers.receives) {
       int const first = peer.offset / 4, count = peer.count / 4;
       auto const& ids = candidates[peer.rank];
       int const raw =
@@ -516,13 +513,13 @@ private:
   void PrepareSends(std::span<double> plan, std::vector<int> const& offsets,
                     int tag, int local, int& out_size) {
     auto comm = pd::Communicator();
-    for (std::size_t i = 0; i < receives.size(); ++i)
-      messages.push_back(pd::Asend(plan.data() + offsets[i],
-                                   offsets[i + 1] - offsets[i],
-                                   receives[i].rank, tag, comm));
+    for (std::size_t i = 0; i < peers.receives.size(); ++i)
+      peers.messages.push_back(pd::Asend(plan.data() + offsets[i],
+                                         offsets[i + 1] - offsets[i],
+                                         peers.receives[i].rank, tag, comm));
     std::vector<double> received;
     std::vector<int> indices;
-    for (auto& peer : sends) {
+    for (auto& peer : peers.sends) {
       auto original = send_index.begin() + peer.offset / 4;
       peer.offset = int(indices.size()) * 4;
       MPI_Status status;
@@ -549,9 +546,9 @@ private:
       }
       peer.count = int(indices.size()) * 4 - peer.offset;
     }
-    for (auto& message : messages)
+    for (auto& message : peers.messages)
       message.wait();
-    messages.clear();
+    peers.messages.clear();
     source_terms.shrink_to_fit();
     out_size = int(indices.size()) * 4;
     indices.insert(indices.end(), send_index.end() - local, send_index.end());
@@ -560,18 +557,7 @@ private:
 
   // Remote entries occupy the prefix. Local entries go directly to their
   // disjoint receive interval. Preflight and production share this layout.
-  int PostReceives() {
-    // Even ranks with no peers advance the same tag sequence.
-    int const tag = pd::SeqNum();
-    auto const comm = pd::Communicator();
-    messages.clear();
-    for (auto p : receives)
-      messages.push_back(
-          pd::Arecv(incoming.data() + p.offset, p.count, p.rank, tag, comm));
-    return tag;
-  }
   void Exchange(int tag) {
-    auto const comm = pd::Communicator();
     auto host = std::span(incoming).subspan(local_offset);
     for (std::size_t i = 0; i < outgoing.size(); i += 4) {
       int index = send_index[i / 4];
@@ -580,22 +566,18 @@ private:
       else
         std::copy_n(host.data() + 4 * index, 4, outgoing.data() + i);
     }
-    for (auto p : sends)
-      messages.push_back(
-          pd::Asend(outgoing.data() + p.offset, p.count, p.rank, tag, comm));
+    peers.Send(outgoing.data(), tag);
     bool valid = true;
     for (auto run : local_runs)
       valid &= Reconstruct(run.begin, run.end);
-    for (std::size_t i = 0; i < receives.size(); ++i)
-      messages[i].wait();
+    peers.WaitReceives();
     int next = 0;
     for (auto run : local_runs) {
       valid &= Reconstruct(next, run.begin);
       next = run.end;
     }
     valid &= Reconstruct(next, int(rows.size()));
-    for (std::size_t i = receives.size(); i < messages.size(); ++i)
-      messages[i].wait();
+    peers.WaitSends();
     Check(valid ? std::string{} : InvalidRow());
   }
 
@@ -613,7 +595,7 @@ private:
         dst[a + 1] = g.ProbLo(a) +
                      (cell[a] - g.Domain().smallEnd(a) + .5) * g.CellSize(a);
     }
-    Exchange(PostReceives());
+    Exchange(peers.Begin(incoming.data()));
     for (std::size_t j = 0; j < segments.size(); ++j) {
       auto const& face = segments[j];
       auto const& box = faces[j].second;
@@ -684,7 +666,7 @@ public:
       amrex::Gpu::copy(amrex::Gpu::hostToDevice, local.begin(), local.end(),
                        cells.begin());
     if (report_storage) {
-      int local_rows = receives.empty() ? int(rows.size()) : 0;
+      int local_rows = peers.receives.empty() ? int(rows.size()) : 0;
       for (auto run : local_runs)
         local_rows += run.end - run.begin;
       auto const host_bytes =
@@ -694,15 +676,16 @@ public:
           (terms.capacity() + source_terms.capacity()) * sizeof(terms.front()) +
           row_index.capacity() * sizeof(int) +
           send_index.capacity() * sizeof(int) +
-          (receives.capacity() + sends.capacity()) * sizeof(Peer) +
-          messages.capacity() * sizeof(pd::Message);
+          (peers.receives.capacity() + peers.sends.capacity()) *
+              sizeof(SurfaceExchange::Peer) +
+          peers.messages.capacity() * sizeof(pd::Message);
       auto const device_bytes = cells.capacity() * sizeof(points::DeviceCell) +
                                 device.capacity() * sizeof(amrex::Real);
       amrex::AllPrint() << "FWH_BATCH rank=" << pd::MyProc()
                         << " level=" << level << " surfaces=" << segments.size()
                         << " reads=" << cells.size()
-                        << " send_peers=" << sends.size()
-                        << " recv_peers=" << receives.size()
+                        << " send_peers=" << peers.sends.size()
+                        << " recv_peers=" << peers.receives.size()
                         << " remote_bytes=" << outgoing.size() * sizeof(double)
                         << " local_rows=" << local_rows
                         << " local_runs=" << local_runs.size()
@@ -722,7 +705,7 @@ public:
                                 device.data(), 0, int(cells.size()), 4,
                                 {0, 1, 2, 3});
     // MPI receives only touch the prefix, never the download range.
-    int const tag = PostReceives();
+    int const tag = peers.Begin(incoming.data());
     if (!device.empty())
       amrex::Gpu::copy(amrex::Gpu::deviceToHost, device.begin(), device.end(),
                        incoming.begin() + local_offset);

@@ -39,7 +39,10 @@ public:
   struct Tile {
     amrex::Long offset, first;
     int lo[3], nx, ny, count;
-    int level_box, shell_box, q;
+    int level_box, shell_box;
+    // Fixed D3Q19 metadata. One direction per tile, independent of AA phase.
+    unsigned char q, opposite;
+    signed char delta[3];
     bool reentry;
 
     AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::IntVect

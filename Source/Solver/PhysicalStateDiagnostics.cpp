@@ -153,8 +153,8 @@ detail::LocateMachPeak(std::vector<LBM3D const*> const& levels,
   auto const& distribution = solver.DistributionState();
   int const grid = static_cast<int>(key % stride);
   peak.rank = distribution.DistributionMap()[grid];
-  BL_MPI_REQUIRE(MPI_Bcast(&offset, 1, type,
-                           context::global_to_local_rank(peak.rank), comm));
+  amrex::ParallelDescriptor::Bcast(
+      &offset, 1, context::global_to_local_rank(peak.rank), comm);
   amrex::Box const box = distribution.boxArray()[grid];
   AMREX_ALWAYS_ASSERT(offset >= 0 && offset < box.numPts());
   auto const cell = box.atOffset(offset);

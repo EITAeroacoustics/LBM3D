@@ -34,10 +34,8 @@ float ReadF32(char const* bytes) {
 
 StlShard ReadBinaryStlShard(std::string const& path, MPI_Comm comm) {
   BL_PROFILE("LBM.ReadBinaryStlShard");
-  int rank = 0;
-  int ranks = 0;
-  BL_MPI_REQUIRE(MPI_Comm_rank(comm, &rank));
-  BL_MPI_REQUIRE(MPI_Comm_size(comm, &ranks));
+  int const rank = amrex::ParallelDescriptor::MyProc(comm);
+  int const ranks = amrex::ParallelDescriptor::NProcs(comm);
   std::ifstream input(path, std::ios::binary);
   int const local_readable = static_cast<bool>(input);
   int all_readable = 0;

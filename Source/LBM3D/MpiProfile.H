@@ -50,11 +50,12 @@ struct Metrics {
   double route_odd_mpi_s{};
   double ibm_sample_storage_bytes{};
   double ibm_slot_storage_bytes{};
-  double ibm_wait_s{};
+  double ibm_wait_s{}, interface_wait_s{}, parent_wait_s{};
   double ibm_source_storage_bytes{};
   double half_s{}, full_s{}, restrict_s{}, snapshot_s{};
   double gather_s{}, reflect_s{}, route_s{}, writer_s{}, apply_s{};
   double sample_mpi_s{}, route_mpi_s{}, samples{}, sources{}, routes{};
+  double sample_even_send_bytes{};
   double sample_send_bytes{}, sample_recv_bytes{}, route_send_bytes{},
       route_recv_bytes{};
   double sample_d2h_bytes{}, sample_h2d_bytes{}, route_d2h_bytes{},

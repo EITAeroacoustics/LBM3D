@@ -82,6 +82,8 @@ CUDA 安装包导出 `LBM3D::kernel`、`LBM3D::solver`、`LBM3D::hierarchy`、`L
 
 V23 前处理通过 `EbPackageWriter.H` 中的 `WriteEbBlocks` 写出最细层静态记录。求解器通过 `EbPackage.H` 的 `ReadEbBlocks` 读取本地块，将记录移交 `ReflectedTransportCorrection` 构建奇偶步计划。
 
+反射路径在初始化时按目标槽建立规范顺序。每个细步只交换远端质量，`RoutedMassView` 借用本地反射结果和当前相位的接收暂存，写回内核按索引读取，先加隐式前驱再按既有 FP64 路由顺序累加。自 Prepare 至 Apply 完成不得复用这两个缓冲区。Apply 同步后清除视图，奇偶步不再各自分配目标质量数组。
+
 `SingleLevelDriver.H` 提供单层运行控制入口，外部调用方按[求解器接口迁移](CoreExtensions.md#求解器接口迁移)重新构建，`LBM3D.H` 提供状态与单步接口；两者只声明物理分布函数读取器和单步修正类型。`RunControl.H` 只供驱动器实现使用，不随安装包导出。单层案例可包含 `PhysicalStateDiagnostics.H`，按需集体调用 `CheckPhysicalState()` 和 `ReducePhysicalStateMetrics()`；固定层级案例可包含 `CompositeMetrics.H`，用 `CompositeStateSampler(FixedHierarchyDriver const&)` 从层级对象取得并缓存子层覆盖计划，再按需集体调用 `CheckState()` 和 `Moments()`。独立构造的层级仍可传入各层状态与对应覆盖区，或使用一次性的 `ComputeCompositeMoments()`。这些只读检查不在驱动器中强制运行；应用层决定调用时机、判据和输出。单层 `PhysicalStateMetrics::max_ma` 在已有物理矩归约中取得，MPI 最小值归约增加一个负速度平方，不新增集合调用。使用此结构体的外部程序需重新构建。调用 `MakePhysicalPopulationReader()` 并使用返回值时显式包含 `PhysicalPopulations.H`。`PopulationStepCorrection.H` 是需要理解 AA 槽位与 MPI 唯一写入规则的高级物理模块接口；普通案例只使用 `CaseDefinition`。核心向修正器的 `Prepare()` 和 `Apply()` 传入同一个全局步奇偶标记，修正器不自行推断 AA 相位，因此可以从任意步开始挂接。`Prepare()` 返回前须完成对旧状态的 GPU 读取，`Apply()` 返回前须完成槽位写入；求解器随后会覆盖旧值或启动 Halo。Halo、壁面和开边界头文件与实现同放在 `LBM3D/`，不随安装包导出；案例程序无需包含它们。
 
 单步修正器通过 `RequiresSpongeFreeLevel()` 声明是否需要无海绵层。当前 Surfel 修正器的碰撞后采样接口没有 Type II 海绵系数，因此声明需要；核心在推进前拒绝把它与同层海绵组合。现有分层球体包仅在 L0 使用海绵，在最细层执行 Surfel 修正，因此满足该约束。若以后需要同层组合，应先扩展修正器的源项输入与数值验证。
@@ -107,7 +109,7 @@ if (package.has_surfels) {
 }
 ```
 
-应用层始终由 AMReX 按本次 MPI rank 数分配各层网格块，默认日志输出 `CASE PACKAGE mapping=automatic`，可选加权 SFC 与背包分区。前处理 rank 归属只用于并行写包，不进入案例包。当前映射按同等 rank 容量工作；异构 GPU 的容量或算力权重尚未实现。`SurfelRunAdapter` 持有推进必需的反射修正器，并管理球体载荷采样、流体质量修正和终态面密度输出，不向通用驱动器增加问题选项。
+应用层始终由 AMReX 按本次 MPI rank 数分配各层网格块，默认日志输出 `CASE PACKAGE mapping=automatic`，可选加权 SFC、通信感知 SFC 与背包分区。前处理 rank 归属只用于并行写包，不进入案例包。当前映射按同等 rank 容量工作；异构 GPU 的容量或算力权重尚未实现。`SurfelRunAdapter` 持有推进必需的反射修正器，并管理球体载荷采样、流体质量修正和终态面密度输出，不向通用驱动器增加问题选项。
 
 前处理的功能、职责边界、CPU/OpenMP 构建、输入选项和案例包使用方法集中在[前处理说明](Preprocess/README.md)。它生成初始宏观场和静态几何，求解器读取案例包后独立解析黏度与停止条件。前处理各 rank 只写自己拥有的网格块；标准二进制 STL 通过 MPI-IO 分片读取，并按本地网格需要分发 Surfel 面片及切格体积支撑平面。ASCII STL 输入会被拒绝。
 
@@ -143,7 +145,9 @@ Halo 标签只保存本地 FAB 下标，借用分布函数场的 AMReX 数组表
 
 积分面与固壁面按既有顺序采样，初始化时将生产者绑定到按名称排序的归档槽位。视图只借用至提交返回。写入时按帧、面顺序对逐行校验值分块归约，每个值仍独立计算，所有行写完校验属性后才更新提交帧数。读取历史前缀时逐行验证，校验失败不得发布续算文件。
 
-存在远端交换且至少有两条 GPU 流时，无修正的两种 AA 相位以及[固定 EB2 层流的奇步](IBM/PARALLEL_SCHEDULE.md#奇步碰撞与同层交换)可复用同一分流路径。先碰撞远端发送所需的格点并打包，再将设备到主机的暂存与其余格点碰撞排入不同 GPU 流。`Finish` 发起非阻塞发送、等待接收并启动主机到设备的暂存；其余碰撞完成后才做本地拷贝和接收解包。AA 与 Halo 共用 `AAStreamLayout`。若存在空闲接收流，且两组写入在 FAB、分量、格点上互不重叠，接收解包可与本地拷贝并行。否则两者在同一流中依次执行。串行标签使用流内顺序保证写入次序，`Finish` 返回前等待全部写入完成。计划缓存 FAB 地址，因而在其生命周期内不能重新定义对应分布函数场。AMReX 普通 `FillBoundary` 无法按该界面的实际方向裁剪分量，现保留专用交换器。当前不支持 `BL_USE_TEAM` 共享 FAB 配置，构建时会明确报错。
+整层碰撞未分流、无修正且无海绵区时，若本地有多个块且每块少于 65536 格，使用 AMReX 整场并行发射合并碰撞。初始化时检查发射组数上界，超出整型范围或含大块时沿用逐块 Array4。
+
+存在远端交换且至少有两条 GPU 流时，无修正的两种 AA 相位以及[固定 EB2 层流的奇步](IBM/PARALLEL_SCHEDULE.md#奇步碰撞与同层交换)可复用同一分流路径。先碰撞远端发送所需的格点并打包，再将设备到主机的暂存与其余格点碰撞排入不同 GPU 流。`Finish` 发起非阻塞发送、等待接收并启动主机到设备的暂存；分流时，其余碰撞完成后才做本地拷贝和接收解包。未分流时，在发送投递后先排入本地拷贝，再等待接收。AA 与 Halo 共用 `AAStreamLayout`。若存在空闲接收流，且两组写入在 FAB、分量、格点上互不重叠，接收解包可与本地拷贝并行。否则两者在同一流中依次执行。串行标签使用流内顺序保证写入次序，`Finish` 返回前等待全部写入完成。计划缓存 FAB 地址，因而在其生命周期内不能重新定义对应分布函数场。AMReX 普通 `FillBoundary` 无法按该界面的实际方向裁剪分量，现保留专用交换器。当前不支持 `BL_USE_TEAM` 共享 FAB 配置，构建时会明确报错。
 
 [SquareDuctScaling](../Benchmarks/SquareDuctScaling/README.md) 仅允许层流和解析壁面，关闭湍流模型与壁面函数。验证版通过 `run.benchmark = t16` 设置 `lbm3d.timing=1`，启用同步计时，只覆盖第 11～30 步的完整数值推进，不含初始化和输出。若运行在第 30 步前结束，求解器报错并指出计时窗未完成。强弱扩展以单卡时间为基线，报告 2、4 卡的单步时间与效率；TGV3D 承担数值回归和单卡容量测试，不做强弱扩展。求解驱动器只控制完整单步。
 
@@ -419,6 +423,14 @@ mpirun -np 4 exaflow --config resume.inputs
 
 加权分区只在 I/O rank 建立逐块代价向量，并调用 AMReX 划分块。固定 Surfel 案例最细层仍通过 CaseIO 的 `ReadEbWork(directory, package, consume)` 逐行校验和累加几何代价。应用层先通知所有 rank 是否成功，失败时发送错误文本，成功时只广播最终的块归属表（每块一个 `int`）。各 rank 保留 AMReX 所需的全局块映射，非 I/O rank 无需建立逐块代价向量和分区排序临时表。单层 SFC 和背包分区仍按已有 FAB 内存占用进行 rank 排序，此步骤只涉及进程数规模的信息。
 
+#### locality_sfc
+
+配置 `run.mapping = locality_sfc` 时，I/O rank 在求解启动的 CPU 阶段按层调用 AMReX SFC，比较六种坐标顺序和 rank 循环移位。以原轴序、按格数切分且不重排 rank 的 SFC 为参照，逐层限制单 rank 的格数、加权工作量、反射源、到达路线和带 ghost 格数峰值。这个参照与 `automatic` 可能不同，工作量沿用 `run.mapping_weights`。显存预算仍按实际分区检查。
+
+评分使用相邻块接触格数与反射密度、2:1 父子重叠格数，以及固定单域透声积分面按归档 rank 分层抽样的八格支撑。反射层额外比较加权切分，并在约束内逐块尝试一次向依赖更强的 rank 移动。只广播最终归属，案例包不保存 rank 信息。存在可选的 `EbRoutes` 表时，再进行一次受限移块，只接受奇偶步合计跨 rank 反射路由数严格下降且综合评分改善的移动。路由数来自真实路径。有跨块路由且提供 `EbSamples` 时，最后一次扫描按同格同方向的请求 rank 并集核算梯度和奇步隐式前驱。只允许奇偶步合计采样量严格下降、反射路由量不增加、综合评分改善的移动。缺少采样表则沿用路由分区。层间、Halo 和积分面仍使用几何估计，未预测硬件延迟。应按实际案例比较通信和无剖析单步耗时后启用。
+
+#### 其他分区与断点
+
 多层 `weighted_sfc` 使用 AMReX 加权分段并关闭各层独立的负载重排序，以减少粗细层间的远程交换。单层仍按负载排序，默认 `automatic` 不变。按[实测分区](../Benchmarks/Refinement/m45_20261213.md)核对通信和单步时间后选择。开发接口用 `lbm3d.mapping` 和 `lbm3d.mapping_weights`，其余断点键与配置文件相同。默认不保存，纯计时禁止读写断点。每层默认通过并行 HDF5 写一个包含数据和索引的文件。开启后在同步的整粗步保存各层有效区 19 个原始 AA 存储分量，保持偏差编码、精度及奇偶相位。奇数步另存物理边界上位于本块有效区外的入射槽。粗细限制可能改变开放边界外推用的内层值，恢复时在 Halo 重建之后回填这些槽。普通 ghost 和界面暂存不入档。探针和载荷历史分段保留。启用探针时，应用在断点发布前汇集并刷新各组的 CSV 缓存，在 `ProbeSegments` 记录有效前缀。该清单独立于 AA 恢复状态，不改变断点格式。恢复操作见[用户输入说明](../Examples/InputNames.md)。
 
 `Header` 绑定案例包头、静态几何及缓冲数据标识、黏度、格式、步号和各层时间尺度。`Complete` 最后发布并绑定头与各层索引。需保留原案例包，支持更换 rank 数和块归属，禁止改变分块和时间步。写入失败应从前一次完整目录恢复，文件系统故障下不保证断电持久性。
@@ -535,6 +547,12 @@ python3 Tests/Core/T76_d96_mapping.py /path/to/test/lbm3d_solver_contract /path/
 每项使用一对文件。HDF5 根属性 `layout_version=3`，每帧分组 `/Step_<绝对粗步>` 保存 `coarse_step`、`time`，体场再分区域。首帧保存几何、连通表、层级、格宽及遮罩，后续 XDMF 直接引用首帧静态数据。每帧按当前物理方向重新采样 `rho`、`velocity`，表面只重构面元质心密度。同一段使用固定网格和分区。单帧数据落盘后集体关闭 HDF5，I/O rank 顺序追加临时 XML，运行结束后发布 Temporal 集合。文件数量不随帧数或 rank 数增长，元数据与帧数和每帧区域数成正比。每个采样时刻仍需重新遍历几何并建立采样和所有权关系。
 
 [输入示例](../Examples/InputNames.md)与[单机验收记录](../Tests/Reviews/hf14_20261213.md)。
+
+## FW-H 采样通信
+
+实体面与穿透面复用 [SurfaceExchange](Sampling/SurfaceExchange.H)。建表时按当前分区确定非空对端与连续区间，换分区恢复时重建。实体面按几何所有权重构，再按全局归档行重排。仅远端行通过 MPI 传递四个 double，本地行在收发期间直接落入最终位置。静态几何和面元编号仍使用一次性集合通信。
+
+每个计划同一时刻只处理一帧。多秩时所有秩以相同顺序取得 AMReX 消息标签，包括没有远端行的秩。接收完成前禁止读远端行，发送完成前禁止复用共享暂存区。实体面 `FWH_COST` 的 `exchange` 累计投递与显式等待的本地耗时，`pack` 包含本地落位与远端重排。各项最大值可能来自不同秩。
 
 ## Subfiling 归档
 

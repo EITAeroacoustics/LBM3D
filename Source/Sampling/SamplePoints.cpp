@@ -9,8 +9,6 @@
 #include <AMReX_Geometry.H>
 #include <AMReX_ParallelDescriptor.H>
 
-#include <mpi.h>
-
 #include <fstream>
 #include <iomanip>
 #include <memory>
@@ -104,7 +102,6 @@ void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
                                    "Sample points require a solver level.");
   int const rank = amrex::ParallelDescriptor::MyProc();
   int const root = amrex::ParallelDescriptor::IOProcessorNumber();
-  MPI_Comm const communicator = amrex::ParallelDescriptor::Communicator();
   std::unique_ptr<PointCsvReader> reader;
   std::ofstream output;
   if (rank == root) {
@@ -125,7 +122,7 @@ void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
       requested = ReadPointBatch(*reader);
     }
     int batch_count = static_cast<int>(requested.size());
-    BL_MPI_REQUIRE(MPI_Bcast(&batch_count, 1, MPI_INT, root, communicator));
+    amrex::ParallelDescriptor::Bcast(&batch_count, 1, root);
     if (batch_count == 0) {
       break;
     }
