@@ -1,12 +1,15 @@
-# FW-H 独立声学工具 P6-1.0
+# ExaFlow FW-H 独立声学工具 1.0
 
-交付目标为 Linux x86-64、本地支持硬链接的目录、CPython 3.10 和独立虚拟环境。使用已验证组合 NumPy 1.26.4、h5py 3.12.1。运行时无需开发目录、求解器、GPU、MPI 或网络。包内含人工示例和离线手册，不包含解释器及第三方依赖。安装前核对交付包的 SHA-256，解包后在 fwh-p6 目录执行以下步骤。保留安装介质供卸载。
+交付目标为 Linux x86-64、本地支持硬链接的目录、CPython 3.10 和独立虚拟环境。使用已验证组合 NumPy 1.26.4、h5py 3.12.1。运行时无需开发目录、求解器、GPU、MPI 或网络。包内含人工示例和离线手册，不包含解释器及第三方依赖。安装前核对交付包的 SHA-256，在存放安装包的目录执行以下步骤。保留安装介质供卸载。
 
 ```sh
+tar -xzf exaflow-fwh.tar.gz
+cd exaflow-fwh
 python3.10 -m venv "$HOME/fwh-env"
 PY="$HOME/fwh-env/bin/python"
 "$PY" -m pip install --no-index --find-links /path/to/wheels numpy==1.26.4 h5py==3.12.1
-P="$HOME/fwh-p6"
+P="$HOME/.local/exaflow-fwh"
+mkdir -p "$HOME/.local"
 "$PY" -IB install.py "$P" --with-repair
 export PATH="$P/bin:$PATH"
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1

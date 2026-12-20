@@ -10,7 +10,7 @@
 |---|---|
 | 了解产品范围与开发进度 | [项目目标](项目目标.md) · [实施任务](LBM3D实施任务.md) |
 | 第一次运行 | [用户手册](Examples/README.md#第一次运行) · [均匀流模板](Examples/UniformFlow/) · [参数说明](Examples/InputNames.md) |
-| 计算固定外形及声压 | [固定 STL](Examples/FixedSTL/) · [风洞试验包](Tools/AcousticTunnel/README.md) · [独立声学工具](Docs/FWH-P6-install.md) |
+| 计算固定外形及声压 | [固定 STL](Examples/FixedSTL/) · [风洞试验包](Tools/AcousticTunnel/README.md) · [独立声学工具 exaflow-fwh.tar.gz](Docs/FWH-install.md) |
 | 核对模型和结果 | [方管](Benchmarks/SquareDuct/README.md) · [TGV](Benchmarks/TGV3D/TESTS.md) · [LES 与平壁 WMLES](Tests/Reviews/les_main_20261219/M3.md) · [局部加密](Benchmarks/Refinement/README.md) |
 
 ## 从配置文件运行

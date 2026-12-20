@@ -35,14 +35,16 @@ def zero_signal(w):
 
 def verify(work):
     zero_signal(work)
-    commands = Path(os.environ["FWH_P6_BIN"]).resolve()
+    commands = Path(os.environ["EXAFLOW_FWH_BIN"]).resolve()
 
     def run(name, *args, fail=False):
         p = subprocess.run(
             [commands / name, *args],
             cwd=work,
             env=dict(
-                PATH=os.pathsep.join([os.environ["FWH_PACK_BIN"], "/usr/bin", "/bin"]), OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1"
+                PATH=os.pathsep.join([os.environ["FWH_PACK_BIN"], "/usr/bin", "/bin"]),
+                OPENBLAS_NUM_THREADS="1",
+                OMP_NUM_THREADS="1",
             ),
             text=True,
             capture_output=True,
@@ -74,4 +76,4 @@ def verify(work):
 
 
 if __name__ == "__main__":
-    main(verify if os.environ.get("FWH_P6_BIN") else zero_signal)
+    main(verify if os.environ.get("EXAFLOW_FWH_BIN") else zero_signal)
