@@ -34,11 +34,20 @@ def volume(path):
     return abs(np.linalg.det(a).sum()) / 6
 
 
-def evaluate(w, case, rest):
+def density_by_face(folder):
+    rows, count = native(folder / "surface.xdmf")
+    density = dict(rows)
+    assert len(density) == count > 0, (folder, count, len(density))
+    return density
+
+
+def evaluate(w, case, rest, reference=None):
+    oracle = density_by_face(w)
+    if reference is not None:
+        assert reference.keys() == oracle.keys(), "FW-H changed native faces"
+        for face, rho in reference.items():
+            assert oracle[face] == rho, (face, oracle[face], rho)
     f = list(read_frames(w / "fwh.xdmf"))[-1]
-    oracle, n = native(w / "surface.xdmf")
-    oracle = dict(oracle)
-    assert len(oracle) == n
     errors = []
     assert set(f.fields) == ({"wall"} if case == "FixedSTL" else {"wall", "top"})
     for key, s in f.surfaces.items():
@@ -83,6 +92,8 @@ def evaluate(w, case, rest):
         print(body, len(c), force, moment, err, flush=True)
         errors.append(err)
     assert not oracle
+    if reference is not None:
+        print("PASS native density with and without FW-H", len(reference))
     return errors[0]
 
 
@@ -90,12 +101,22 @@ def main(rest_check=None):
     ap = argparse.ArgumentParser()
     for name in ["solver", "preprocess"]:
         ap.add_argument("--" + name, type=Path, required=True)
+    if rest_check is None:
+        ap.add_argument(
+            "--native-only",
+            action="store_true",
+            help="only compare dynamic FixedSTL with FW-H on and off",
+        )
     if not __debug__:
         ap.error("enable assertions")
     args = ap.parse_args()
     exe = args.solver.resolve()
     coarse = None
-    for case, rest in [("FixedSTL", True), ("FixedSTL", False), ("Assembly", False)]:
+    native_only = rest_check is None and args.native_only
+    cases = [("FixedSTL", True), ("FixedSTL", False), ("Assembly", False)]
+    if native_only:
+        cases = [("FixedSTL", False)]
+    for case, rest in cases:
         with tempfile.TemporaryDirectory() as tmp:
             w = Path(tmp) / case
             shutil.copytree(ROOT / "Examples" / case, w)
@@ -105,10 +126,8 @@ def main(rest_check=None):
                     "0.02 0 0", "0 0 0"
                 )
             run(args.preprocess.resolve(), w, prep)
-            inp = (
-                (w / "run.inputs").read_text()
-                + "\nsurface_sampling.output = fwh\nsurface_sampling.interval_steps = 1\nsurface_sampling.wall.type = solid\n"
-            )
+            base = (w / "run.inputs").read_text()
+            inp = base + "\nsurface_sampling.output = fwh\nsurface_sampling.interval_steps = 1\nsurface_sampling.wall.type = solid\n"
             if case == "Assembly":
                 inp += "surface.output = surface\nsurface_sampling.wall.body = lower\nsurface_sampling.top.type = solid\nsurface_sampling.top.body = upper\n"
                 for body, msg in [
@@ -124,8 +143,20 @@ def main(rest_check=None):
                     )
             if rest:
                 inp = inp.replace("max_steps = 2", "max_steps = 10")
-            run(exe, w, inp + CORE["SAVE"].format(checkpoint=10 if rest else 1), 2)
-            error = evaluate(w, case, rest)
+            save = CORE["SAVE"].format(checkpoint=10 if rest else 1)
+            run(exe, w, inp + save, 2)
+            reference = None
+            if case == "FixedSTL" and not rest:
+                # Keep the same checkpoint schedule and MPI layout. Only FW-H changes.
+                off = w / "native_only"
+                off.mkdir()
+                (off / "package").symlink_to(w / "package")
+                log = run(exe, off, base + save, 2)
+                assert "FWH_PLAN" not in log and not list(off.glob("fwh.*")), log
+                reference = density_by_face(off)
+            error = evaluate(w, case, rest, reference)
+            if native_only:
+                return
             if rest:
                 coarse = error
                 if rest_check is not None:

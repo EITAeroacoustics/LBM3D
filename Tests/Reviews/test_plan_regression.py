@@ -321,6 +321,60 @@ class SelectionTest(unittest.TestCase):
         self.assertIn("fwh-p3", regression.plan([], full=True)["additional"])
         self.assertIn("fwh-p3", regression.plan(inputs, core_only=True)["excluded"])
 
+    def test_les_restart_selection(self):
+        model = "Source/LBM3D/Smagorinsky.H"
+        helper = "Tests/Core/T75_checkpoint.py"
+        for path in (model, helper, "Benchmarks/RefinedSphere3D/block_archive.py"):
+            plan = regression.plan([path])
+            self.assertEqual(
+                plan["additional_commands"]["fwh-p3"], regression.P3_COMMANDS["les"]
+            )
+        self.assertIn("75", regression.plan([helper])["jobs"])
+        self.assertIn("fwh-planar", regression.plan([helper])["additional"])
+        self.assertIn("fwh-p3", regression.plan([model], core_only=True)["excluded"])
+        for other in ("Tests/FWH/check_p3.py", "Tests/FWH/check_p3_r0.py"):
+            plan = regression.plan([model, other, model])
+            cmd = plan["additional_commands"]["fwh-p3"]
+            self.assertIn("--with-p3-r0", cmd)
+            self.assertNotIn("--les-restart", cmd)
+
+    def test_native_density_selection(self):
+        source = "Source/Output/SurfelSurfaceDensity.cpp"
+        inputs = "Examples/FixedSTL/run.inputs"
+        for path in (source, inputs, "Source/Application/SurfelRunAdapter.cpp"):
+            plan = regression.plan([path])
+            self.assertEqual(
+                plan["additional_commands"]["fwh-p4"], regression.P4_NATIVE
+            )
+        for changes in ([source, "Tests/FWH/check_p4.py"], [inputs, "unknown.xyz"]):
+            plan = regression.plan(changes)
+            self.assertIn("fwh-p4", plan["additional"])
+            self.assertNotIn("fwh-p4", plan["additional_commands"])
+        self.assertIn("fwh-p4", regression.plan([source], core_only=True)["excluded"])
+
+    def test_observer_cross_checks_build_only_production_pair(self):
+        observer = "Source/Sampling/StepObserver.H"
+        jobs = ["fwh-p3", "fwh-p4"]
+        plan = regression.plan([observer, observer])
+        batch = regression.build_batch(plan, jobs)
+        self.assertEqual(
+            batch["targets"], {"CPU": ["exaflow_preprocess"], "GPU": ["exaflow"]}
+        )
+        self.assertIn("T84", batch["remaining"])
+        with patch("builtins.print") as output:
+            regression.show({**plan, "build_batch": batch}, explain=False)
+        for job, flag in zip(jobs, ["--les-restart", "--native-only"]):
+            command = batch["fixture_commands"][job]
+            self.assertEqual(str(output.call_args_list).count(flag), 1)
+            self.assertEqual(command.count(flag), 1)
+            self.assertIn('"$CPU/exaflow_preprocess"', command)
+            self.assertIn('"$GPU/exaflow"', command)
+            self.assertIn(job, regression.plan([observer], core_only=True)["excluded"])
+        for script in ("check_p3.py", "P3Geometry.cpp", "check_p4.py"):
+            combined = regression.plan([observer, "Tests/FWH/" + script])
+            with self.assertRaisesRegex(ValueError, "单独核对构建入口"):
+                regression.build_batch(combined, jobs)
+
     def test_p3_quick_dependencies(self):
         def commands(*files, full=False):
             paths = ["Tests/FWH/" + name for name in files]

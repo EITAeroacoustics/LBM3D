@@ -13,6 +13,14 @@ HEADER_SUFFIXES = {".H", ".h", ".hh", ".hpp", ".hxx", ".cuh"}
 UNIT_SUFFIXES = {".cpp", ".cc", ".cxx", ".cu", ".c", ".C"}
 SOURCE_SUFFIXES = HEADER_SUFFIXES | UNIT_SUFFIXES
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.MULTILINE)
+# Only direct source references are checked, without expanding C++ macros.
+NON_CODE = re.compile(
+    r'//[^\n]*|/\*.*?\*/|R"(?P<tag>[^\s()\\]{0,16})\(.*?\)(?P=tag)"'
+    r"""|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\\n])'""",
+    re.DOTALL,
+)
+ADVANCE = re.compile(r"(?:\.|->|::)\s*(?:AdvanceOneStep|AdvanceAA)\s*\(")
+HDF5_HEADERS = {"hdf5.h", "hdf5_hl.h", "h5cpp.h"}
 SOURCE_HEADER = re.compile(
     r"Source/[A-Za-z0-9_./-]+(?:"
     + "|".join(re.escape(ext) for ext in sorted(HEADER_SUFFIXES))
@@ -299,6 +307,35 @@ def included_headers(path: Path) -> list[str]:
     return INCLUDE.findall(path.read_text(encoding="utf-8"))
 
 
+def check_direct_access(path: Path, source: str) -> list[str]:
+    module = path.parts[1]
+    observer = module in {"Sampling", "Output"}
+    restrict_io = module not in {"CaseIO", "Output"}
+    if not (observer and "Advance" in source) and not (restrict_io and "#" in source):
+        return []
+
+    # Keep offsets so quoted include names and diagnostics use the original text.
+    def mask(match):
+        token = match[0]
+        if token.startswith('"'):
+            return '"' + " " * (len(token) - 2) + '"'
+        return " " * len(token)
+
+    code = NON_CODE.sub(mask, source)
+    findings = []
+    if observer:
+        for call in ADVANCE.finditer(code):
+            line = source.count("\n", 0, call.start()) + 1
+            findings.append(f"{path}:{line} observers cannot advance AA")
+    if restrict_io:
+        for include in INCLUDE.finditer(code):
+            name = source[include.start(1) : include.end(1)]
+            if Path(name).name.lower() in HDF5_HEADERS:
+                line = source.count("\n", 0, include.start(1)) + 1
+                findings.append(f"{path}:{line} route HDF5 via CaseIO/Output")
+    return findings
+
+
 def check_imports(root: Path, headers: dict[str, Path]) -> list[str]:
     findings: list[str] = []
     for module in sorted((root / "Source").iterdir()):
@@ -310,8 +347,11 @@ def check_imports(root: Path, headers: dict[str, Path]) -> list[str]:
         for path in sorted(module.rglob("*")):
             if path.suffix not in SOURCE_SUFFIXES or not path.is_file():
                 continue
-            owner = source_target(path.relative_to(root))
-            for include in included_headers(path):
+            relative = path.relative_to(root)
+            owner = source_target(relative)
+            source = path.read_text(encoding="utf-8")
+            findings.extend(check_direct_access(relative, source))
+            for include in INCLUDE.findall(source):
                 target = headers.get(Path(include).name)
                 if target is None:
                     continue

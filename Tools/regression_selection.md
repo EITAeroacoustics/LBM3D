@@ -114,6 +114,11 @@ A5 的 `--build-for smaginput` 必须使用 CPU 的 exaflow_preprocess 和 GPU �
 
 FW-H P3 快速计划的具体命令见 JSON 的 `additional_commands.fwh-p3`，原因仍在 `additional`。只改 R1 就单跑 R1。修改 R0 同时触发引用其校验函数的 R1 和历史迁移。变更共享入口或生产代码时保留受影响的整组检查。未知变更伴随 P3 或发布盘点时恢复六条独立命令。
 
+- `fwh-p3@les` 单独调用 `check_p3.py --les-restart`。无壁 16³ TGV 使用 Smagorinsky，Cs 为 0.1。单进程开关 FW-H，按全局块逐字节核对第 3、4 步 AA。第 3 步从单进程恢复至双进程，核对第 4 步 AA 与四步完整面记录。完整 P3 和包含 P3 的联合命令复用 L0 案例包，不重复选跑。
+- `fwh-p4@native` 的快速命令见 `additional_commands.fwh-p4`。`check_p4.py --native-only` 只跑固定单体两步动态工况，共用案例包、双进程布局和断点控制，追加一次关闭 FW-H 的求解。按唯一面元顶点集合精确比较原生密度，关闭时不得产生 FW-H 输出。与完整 P4 同时命中时只运行完整组，保留静止、粗细对比与组合体恢复检查。
+- 修改 `StepObserver.H` 时同时选中这两项。可用 `--build-for fwh-p3 fwh-p4` 生成两个生产入口及对应运行命令，按 `build_batch.fixture_commands` 各执行一次，另行核对 `remaining`。只有单独命中上述快速子项时支持此构建方式。复合命令或完整组仍须核对专用夹具与外部工具。
+- 模块边界检查覆盖 Sampling 与 Output 直接调用 AA 推进，以及 CaseIO、Output 以外的模块直接引入常用 HDF5 头。静态检查不展开宏，间接调用及状态不变性仍由代码审查和运行对照验证。
+
 快速计划同时命中 R0 和 R1 时用 `check_p3_r1.py --with-p3-r0`，两者通过同一只读 L0 包依次完成断点和离线修复检查。仅需 P3 与 R0 时仍可用 `check_p3_r0.py --with-p3`。P3 先完成全部断言，R0 在同一进程内按前处理路径与完整输入匹配 L0 案例包，再按求解程序路径、MPI 进程数及完整控制文本匹配关闭采集和隔步采集两组结果。运行期间须固定制品和环境。包只读。密封断点记录绝对路径，P3 结束后将对应临时输出原地独占移交 R0，故障注入后禁止复用。未匹配项重新执行，不保存跨批缓存。
 
 ```sh

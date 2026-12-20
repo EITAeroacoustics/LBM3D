@@ -46,10 +46,14 @@ FAMILIES = {
     "湍流与壁面模型": "spalding smaginput smagsamples channel",
 }
 JOBS = [job for group in FAMILIES.values() for job in group.split()]
+P3_BOX = "python3 -B Tests/FWH/check_p3.py --preprocess <preprocess> --solver <exaflow>"
+P4_STL = "python3 -B Tests/FWH/check_p4.py --preprocess <preprocess> --solver <exaflow>"
+P4_NATIVE = P4_STL + " --native-only"
 P3_R0 = (
     "python3 -B Tests/FWH/check_p3_r0.py --preprocess <preprocess> --solver <exaflow>"
 )
 P3_COMMANDS = {
+    "les": P3_BOX + " --les-restart",
     "r0": P3_R0 + " --with-p3",
     "archive": "python3 -B Tests/FWH/check_p3_archive.py --preprocess <preprocess> --solver <exaflow> --pvpython <pvpython>",
     "r1": "python3 -B Tests/FWH/check_p3_r1.py --preprocess <preprocess> --solver <exaflow>",
@@ -71,11 +75,11 @@ EXTRA = {
     "fwh-p4-r4": "按 Tests/FWH/P4_R4.md 构建隔离程序，再执行 OPENBLAS_NUM_THREADS=1 python3 -B Tests/FWH/check_p4_r4.py --preprocess <preprocess> --solver <exaflow> --fixture <exaflow_p4_r4_test>",
     "fwh-p4-r3": "python3 -B Tests/FWH/check_p4_r3.py --preprocess <preprocess> --solver <exaflow> --ranks 2 --repeat 2",
     "fwh-p4-r0": "按 Tests/FWH/P4_R0.md 生成隔离构建，再执行 python3 -B Tests/FWH/check_p4_r0.py --preprocess <preprocess> --solver <exaflow_p4_r0_test> --dual；仅复现旧缺陷时加 --expect-known-defects",
-    "fwh-p4": "bash Tests/FWH/check_p4_affine.sh <cuda-build> && python3 -B Tests/FWH/check_p4.py --preprocess <preprocess> --solver <exaflow> && python3 -B Tests/FWH/check_p4_mixed.py <preprocess> <exaflow> && python3 -B Tests/FWH/check_p4_r2.py <preprocess> <exaflow> <pvpython> && python3 -B Tests/FWH/check_p4_delivery.py <runtime>",
+    "fwh-p4": f"bash Tests/FWH/check_p4_affine.sh <cuda-build> && {P4_STL} && python3 -B Tests/FWH/check_p4_mixed.py <preprocess> <exaflow> && python3 -B Tests/FWH/check_p4_r2.py <preprocess> <exaflow> <pvpython> && python3 -B Tests/FWH/check_p4_delivery.py <runtime>",
     "fwh-planar": "python3 -B Tests/FWH/check_planar_les.py --preprocess <preprocess> --solver <exaflow>",
     "fwh-p3": " && ".join(
         [
-            "python3 -B Tests/FWH/check_p3.py --preprocess <preprocess> --solver <exaflow>",
+            P3_BOX,
             P3_COMMANDS["archive"],
             P3_R0,
             P3_COMMANDS["r1"],
@@ -161,7 +165,7 @@ SOURCE = {
         "JointSurfacePlan": "82@probes fwh-p5",
         # Former paths still occur as deletions in a baseline diff.
         "ProbeSeries": PROBE_SERIES,
-        "StepObserver": f"10 {PROBE_RESTART}",
+        "StepObserver": f"10 {PROBE_RESTART} fwh-p3@les fwh-p4@native",
         "DiagnosticOptions": DIAGNOSTIC_FILES
         + " field-replay 08 verify@tgv user@control fwh-p3 fwh-p4",
         "SamplePointPlan SamplePoints": "17@probes 22 82@probes user@probes",
@@ -169,17 +173,17 @@ SOURCE = {
         "StagedTextFile": STAGED_TEXT,
         "SamplePlane": "14 17@plane 24 75@refined user@fields 78 80 82@probes",
         "ScientificFile ScientificOutput OutputMask VolumeOutput": f"{FIELDS} 82@probes user@fields",
-        "SurfelSurfaceDensity": "67 78 80 fwh-p4-r4",
+        "SurfelSurfaceDensity": "67 78 80 fwh-p4-r4 fwh-p4@native",
         "Checkpoint CheckpointBlocks": CHECKPOINT_IO,
         "GridMappingPlan": "15 27 33 34 74 T76 81 T16",
         "PackageInitialState": "08 15 27 33 34 83",
-        "SurfelRunAdapter": f"bodies {REFLECTION} 67 78 82@restart fwh-p4-r4",
+        "SurfelRunAdapter": f"bodies {REFLECTION} 67 78 82@restart fwh-p4-r4 fwh-p4@native",
         "RunDiagnosticsInput": f"user 17 22 82 {FIELDS} installed T84",
         "RunDiagnostics": f"08 17 22 27 67 82 {FIELDS} 75 probe-fault T84",
         "StateMetrics": "08 11 17@state 27 81",
         "StateSummary": "08 11 17@state 27",
-        "SolverInput": "user 10 17 82 83 smaginput channel installed",
-        "ModelOptions": "user@input 17@state 75 82@restart 83 smaginput channel installed fwh-planar",
+        "SolverInput": "user 10 17 82 83 smaginput channel installed fwh-p3@les",
+        "ModelOptions": "user@input 17@state 75 82@restart 83 smaginput channel installed fwh-planar fwh-p3@les",
         "PlanarProfile": "channel installed fwh-planar",
         "RunPlan run": "08 10 17 22 27 34 75 80 81 82 83 user installed T84 verify@sphere fwh-p3 fwh-p4 fwh-planar",
     },
@@ -191,7 +195,7 @@ SOURCE = {
         "PointGather": "17@probes 22 82@segments user@probes",
         "PointLayout SamplePointPlan": "17@probes 22 82@segments user@probes fwh-p3 fwh-p4",
         "OutputMask": f"{FIELDS} 82@probes user@fields fwh-p4-r0 fwh-p4-r4",
-        "StepObserver": f"10 {PROBE_RESTART}",
+        "StepObserver": f"10 {PROBE_RESTART} fwh-p3@les fwh-p4@native",
         "SamplePoints": "17@probes 22 82@probes user@probes",
     },
     "Output": {
@@ -202,7 +206,7 @@ SOURCE = {
         "ScientificOutput": f"{FIELDS} 82@probes user@fields",
         "ScientificFile MeshFile MeshLayout": f"{FIELDS} 82@probes user@fields mesh-contract field-io",
         "VolumeOutput": f"{FIELDS} 82@probes user@fields",
-        "SurfelSurfaceDensity": "67 78 80 fwh-p4-r4",
+        "SurfelSurfaceDensity": "67 78 80 fwh-p4-r4 fwh-p4@native",
     },
     "Solver": {
         "MultiRegionDriver": "consumer",
@@ -223,7 +227,7 @@ SOURCE = {
         "PopulationMessages": f"08 11 18 21 74 81 T76 T16 {REFINEMENT} diag shear density 34",
         "HaloExchange HaloExchangePlan": "08 11 18 21 31 74 81 T76 T16",
         "AAWorkPlan AdvanceAA Collision Distribution Equilibrium Moments": CORE,
-        "RelaxationPolicy": f"{CORE} consumer smagsamples 61-sparse-sponge",
+        "RelaxationPolicy": f"{CORE} consumer smagsamples 61-sparse-sponge fwh-p3@les",
         "LBM3D": CORE + " 10",
         "InitialStateWriter InitializeState CaseDefinition": "08 10 11 15 17 27",
         "GridLayout": "15 18 27 33 34 74 T76 81 T16",
@@ -233,8 +237,8 @@ SOURCE = {
         "OddBoundaryLinks": f"{REFLECTING_FACES} {CHECKPOINT_IO}",
         "OpenBoundary": f"19@inlet,far-field 21 23@inlet,far-field 24 83@inlet user@boundary {SPHERE} {FAR_FIELD}",
         "EquilibriumSponge SpongeForceMask": SPONGE,
-        "PhysicsParameters": "08 14 spalding smaginput smagsamples channel installed fwh-planar",
-        "Smagorinsky": "08 14 smaginput smagsamples channel",
+        "PhysicsParameters": "08 14 spalding smaginput smagsamples channel installed fwh-planar fwh-p3@les",
+        "Smagorinsky": "08 14 smaginput smagsamples channel fwh-p3@les",
         "ChannelWall Spalding WallLaw WallEdge": "13 14 spalding channel fwh-planar",
         "PopulationStepCorrection": f"08 10 31 correction {REFLECTION}",
         "PopulationReserve": "08 81",
@@ -332,6 +336,7 @@ SCRIPTS = {
     "Examples/FWH/Dual.inputs": "fwh-p4",
     "Examples/FWH/Mixed.inputs": "fwh-p4",
     "Tests/FWH/check_planar_les.py": "fwh-planar",
+    "Tests/Core/T75_checkpoint.py": "75 fwh-p3@les fwh-planar",
     "Tests/FWH/check_p3.py": "fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4 fwh-planar",
     "Tests/FWH/check_p3_archive.py": "fwh-p3@archive fwh-p4",
     "Tests/FWH/check_p3_r0.py": "fwh-p3@r0,r1,history",
@@ -363,7 +368,7 @@ SCRIPTS = {
     "Docs/fwh-task.md": "fwh-p2a fwh-p2b fwh-p2c fwh-p2d fwh-p3 fwh-p4 fwh-p4-r4",
     "Docs/fwh-acceptance.csv": "fwh-p2a fwh-p2b fwh-p2c fwh-p2d fwh-p3 fwh-p4 fwh-p4-r4",
     "Tests/Core/inputs_contract_16": "10 17 75@single correction",
-    "Benchmarks/Refinement/T27_fixed_refinement.py": "27 28 31 61-sparse-sponge 71",
+    "Benchmarks/Refinement/T27_fixed_refinement.py": "27 28 31 61-sparse-sponge 71 fwh-p3@les fwh-planar",
     "Benchmarks/Refinement/T28_four_level.py": "28 thin 29 bits",
     "Benchmarks/Refinement/T29_four_level_resolution.py": "29 bits",
     "Benchmarks/Refinement/T30_four_level_physics.py": "30 bits long",
@@ -378,12 +383,12 @@ SCRIPTS = {
     "Benchmarks/RefinedSphere3D/T44_compact_support_shell.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/T45_three_grid_static.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/generate_l5_sensitivity_cases.py": "sphere-layout-unit",
-    "Benchmarks/RefinedSphere3D/T58_fluid_routing.py": "58 T59 71 73 75@refined",
+    "Benchmarks/RefinedSphere3D/T58_fluid_routing.py": "58 T59 71 73 75@refined fwh-p3@les fwh-planar",
     "Benchmarks/RefinedSphere3D/T61_side_far_field_sphere.py": SPHERE,
-    "Benchmarks/RefinedSphere3D/block_archive.py": "78 80 field-replay channel 33 34 58 T59 67 70 72 75 T77 installed verify-state fwh-p4 sphere-layout-unit",
+    "Benchmarks/RefinedSphere3D/block_archive.py": "78 80 field-replay channel 33 34 58 T59 67 70 72 75 T77 installed verify-state fwh-p4 sphere-layout-unit fwh-p3@les fwh-planar",
     "Benchmarks/RefinedSphere3D/generate_d96_box_wake.py": "72 T76",
     "Benchmarks/RefinedSphere3D/sphere_d96_box_layout.txt": "72 T76",
-    "Benchmarks/RefinedSphere3D/sphere_test_common.py": "33 34 58 61-base 71 sphere-layout-unit",
+    "Benchmarks/RefinedSphere3D/sphere_test_common.py": "33 34 58 61-base 71 sphere-layout-unit fwh-p3@les fwh-planar",
     "Benchmarks/SquareDuctScaling/compare_scaling.py": "",
     "Benchmarks/SquareDuctScaling/grids.json": "T16",
     "Benchmarks/SquareDuctScaling/workstation.json": "T16",
@@ -644,6 +649,8 @@ def example_jobs(template: str, name: str) -> str | None:
             jobs += " 81 83@input,inlet,manifest,control 78 80 fault T77"
     if template == "FixedSTL" and (geometry or name == "layout.txt"):
         jobs += " fwh-p4-r4"
+    if template == "FixedSTL" and (geometry or name in {"layout.txt", "run.inputs"}):
+        jobs += " fwh-p4@native"
     if template in {"FixedSTL", "NonconvexSTL"} and (geometry or name == "layout.txt"):
         jobs += " 70 71 73"
         if template == "FixedSTL":
@@ -857,6 +864,11 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
                     del reasons["installed"]
                     del targets["installed"]
     commands = {}
+    native = targets.pop("fwh-p4", None)
+    if native and "fwh-p4" in reasons and not (full or unknown):
+        if native != {"native"}:
+            raise ValueError(f"未知 P4 子任务 {native}")
+        commands["fwh-p4"] = P4_NATIVE
     selected = targets.pop("fwh-p3", None)
     if "fwh-p3" in reasons:
         if full or unknown:
@@ -864,6 +876,9 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
         else:
             selected = set(P3_COMMANDS) if selected is None else selected
             steps = []
+            if "r0" in selected:
+                # Both combined R0 commands already run LES on the L0 package.
+                selected.discard("les")
             if "geometry" in selected:
                 selected.remove("geometry")
                 if "r0" not in selected:
@@ -1020,15 +1035,23 @@ def build_batch(result: dict, requested: list[str]) -> dict:
             if prerequisite not in batch:
                 batch.add(prerequisite)
                 pending.append(prerequisite)
-    if missing := batch - _BUILD_TARGETS.keys():
+    # Only the standalone FW-H checks need just the production pair.
+    # Composite groups can require additional fixtures or external tools.
+    runs = {}
+    for job, command in result["additional_commands"].items():
+        if job in batch and command in (P3_COMMANDS["les"], P4_NATIVE):
+            runs[job] = command.replace(
+                "<preprocess>", '"$CPU/exaflow_preprocess"'
+            ).replace("<exaflow>", '"$GPU/exaflow"')
+    if missing := batch - _BUILD_TARGETS.keys() - runs.keys():
         raise ValueError("以下任务须单独核对构建入口 " + " ".join(sorted(missing)))
     targets: dict[str, set[str]] = {}
     for job in batch:
-        for backend, target in _BUILD_TARGETS[job].items():
+        entries = _RUNTIME if job in runs else _BUILD_TARGETS[job]
+        for backend, target in entries.items():
             targets.setdefault(backend, set()).add(target)
     # Each driver owns its temporary directory. Keep all of its selected
     # checks in a single invocation, even when several changes requested them.
-    runs = {}
     for job, script in (
         ("channel", "channel_wmles"),
         ("user", "user_config"),
@@ -1088,6 +1111,8 @@ def show(result: dict, explain: bool) -> None:
         if selected:
             print(f"  {family}  {' '.join(selected)}")
     for name in result["additional"]:
+        if name in result.get("build_batch", {}).get("fixture_commands", {}):
+            continue
         command = result["additional_commands"].get(name, EXTRA[name])
         print(f"  {name}  {command}")
     for name, args in result["arguments"].items():
