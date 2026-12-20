@@ -34,9 +34,9 @@ def sponge_settings() -> str:
 
 
 def d96_package_layout(package: Path) -> list[list[Box]]:
-    """Verify the T76 fixture from the published V23 package alone."""
-    if (package / "Complete").read_text().strip() != "LBM3D_CASE_V23":
-        raise ValueError("Incomplete V23 package")
+    """Verify the T76 fixture from the published V24 package alone."""
+    if (package / "Complete").read_text().strip() != "LBM3D_CASE_V24":
+        raise ValueError("Incomplete V24 package")
     header = (package / "Header").read_text().splitlines()
     bounds = eb_bounds_index(header)
     expected = "amr.n_cell = " + " ".join(map(str, L0_CELLS)) + "\n"

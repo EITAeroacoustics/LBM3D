@@ -1,4 +1,4 @@
-"""Check V23 package integrity, reachable end times and oblique inlet data."""
+"""Check V24 package integrity, reachable end times and oblique inlet data."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -21,7 +21,7 @@ def check_targets(work, launch, writer, solver, selected):
     base = "package.directory = package\nfluid.kinematic_viscosity = 0.02\n"
     zero = base + "run.max_steps = 0\n"
     package = work / "package"
-    version = "LBM3D_CASE_V23"
+    version = "LBM3D_CASE_V24"
     manifest_file = package / "Manifest"
 
     if "single" in selected:
@@ -42,18 +42,19 @@ def check_targets(work, launch, writer, solver, selected):
         assert original_header.splitlines()[0] == version
         assert original_manifest.startswith(version + " levels=1 eb2=0 sponge=0\n")
         # Even matching old markers must fail before interpreting the layout.
-        for old_version in (4, 7, 9, 10, 17, 19, 20, 21, 22):
+        for old_version in (4, 7, 9, 10, 17, 19, 20, 21, 22, 23):
             tag = f"LBM3D_CASE_V{old_version}"
             marker.write_text(tag + "\n")
             header.write_text(original_header.replace(version, tag))
             launch(solver, zero, check=True, error="Complete requires " + version)
+        launch(solver, zero, error="Complete requires " + version)
         marker.write_text(version + "\n")
         launch(solver, zero, error="differs from Complete")
         for flags in ("0 0 1", "1 1 0", "2 0 0"):
             damaged = original_header.splitlines()
             damaged[4] = flags
             header.write_text("\n".join(damaged) + "\n")
-            launch(solver, zero, check=True, error="Invalid V23 Header flags")
+            launch(solver, zero, check=True, error="Invalid V24 Header flags")
         header.write_text(original_header)
         manifest_file.write_text(original_manifest.replace(version, "LBM3D_CASE_V21"))
         for check in (True, False):
@@ -125,6 +126,9 @@ def check_targets(work, launch, writer, solver, selected):
         for expected in (
             version,
             "EbWork ",
+            "EbRoutes ",
+            "EbSamples ",
+            "SurfaceSupportV2/Identity ",
             "coarse_fine=chen2006_v1",
             "InitialMacros_3/Identity",
             "SpongeStrength/Identity",
@@ -132,13 +136,17 @@ def check_targets(work, launch, writer, solver, selected):
             "Level3/Surfels/Identity",
         ):
             assert expected in manifest, manifest
+        support = package / "SurfaceSupportV2"
+        legacy = support.rename(package / "SurfaceSupport")
+        launch(solver, zero, check=True, error="Missing or inconsistent Manifest")
+        legacy.rename(support)
         routes = package / "EbRoutes"
         locality = zero + "run.mapping = locality_sfc\n"
         saved = routes.read_bytes()
         routes.write_bytes(saved + b"extra")
         launch(solver, locality, ranks=2, check=True, error="EbRoutes")
         routes.unlink()
-        launch(solver, locality, ranks=2, check=True)
+        launch(solver, locality, ranks=2, check=True, error="EbRoutes")
         routes.write_bytes(saved)
         launch(solver, locality, ranks=2, check=True)
         samples = package / "EbSamples"
@@ -146,7 +154,7 @@ def check_targets(work, launch, writer, solver, selected):
         samples.write_bytes(saved_samples + b"extra")
         launch(solver, locality, ranks=2, check=True, error="EbSamples")
         samples.unlink()
-        launch(solver, locality, ranks=2, check=True)
+        launch(solver, locality, ranks=2, check=True, error="EbSamples")
         samples.write_bytes(saved_samples)
         work_file = package / "EbWork"
         original = work_file.read_text()
@@ -161,9 +169,9 @@ def check_targets(work, launch, writer, solver, selected):
         work_file.unlink()
         launch(solver, zero, ranks=2, check=True, error="EbWork")
         work_file.write_text(original)
-        for tag in ("LBM3D_CASE_V21", "LBM3D_CASE_V22"):
+        for tag in ("LBM3D_CASE_V21", "LBM3D_CASE_V22", "LBM3D_CASE_V23"):
             manifest_file.write_text(manifest.replace(version, tag))
-            launch(solver, zero, check=True, error="V23 required")
+            launch(solver, zero, check=True, error="V24 required")
         manifest_file.write_text(manifest)
         launch(solver, weighted, ranks=4, check=True)
         print("EB work table and manifest migration passed", flush=True)
@@ -236,7 +244,7 @@ def main():
     solver = args.solver.resolve(strict=True)
     env = dict(os.environ, OMP_NUM_THREADS="1")
 
-    with tempfile.TemporaryDirectory(prefix="lbm3d-v23-") as folder:
+    with tempfile.TemporaryDirectory(prefix="lbm3d-v24-") as folder:
         work = Path(folder)
 
         def launch(binary, text, ranks=1, check=False, error=None):

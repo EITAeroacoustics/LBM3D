@@ -45,17 +45,14 @@ def fixed(w, exe, prep):
         + """
     surface_sampling.output = fwh
     surface_sampling.interval_steps = 1
-    surface_sampling.wall.type = solid
-    surface_sampling.wall.body = lower
-    surface_sampling.top.type = solid
-    surface_sampling.top.body = upper
+    surface_sampling.bodies = lower upper
     """
     )
     for b, msg in [
         ("lower", "duplicate surface_sampling body"),
         ("missing", "unknown body"),
     ]:
-        run(exe, d, inp.replace("= upper", "= " + b), check=True, reject=msg)
+        run(exe, d, inp.replace("lower upper", "lower " + b), check=True, reject=msg)
         assert not list(d.glob("fwh.*"))
     run(exe, d, inp + CORE["SAVE"].format(checkpoint=1), 2)
     child = d / "restart"

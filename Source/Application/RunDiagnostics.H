@@ -2,7 +2,7 @@
 #define LBM3D_RUN_DIAGNOSTICS_H_
 
 #include "OutputMask.H"
-#include "SamplePlane.H"
+#include <CentroidBudget.H>
 #include "PointLayout.H"
 #include "StepObserver.H"
 #include <FilePlan.H>
@@ -20,7 +20,6 @@ class BoxArray;
 namespace lbm3d {
 
 class LBM3D;
-struct VolumeRegion;
 class CompositeStateSampler;
 class FixedHierarchyDriver;
 struct SolverParameters;
@@ -33,6 +32,10 @@ struct DiagnosticsConfig {
 
   void ValidateTimingRun(SolverParameters const& parameters) const;
   void ValidateRefinedOptions() const;
+  bool HasGridFields() const;
+  bool HasScientificFields() const {
+    return !surface_path.empty() || HasGridFields();
+  }
   bool HasProbes() const { return !probe_groups.empty(); }
   explicit DiagnosticsConfig(
       amrex::Geometry const& output_geometry,
@@ -76,6 +79,7 @@ std::unique_ptr<StepObserver> MakePlanarProfile(int interval,
 // Prepared once with the same rank-local mask for preflight and execution.
 // Surface sampling borrows the mask. Keep this object at a stable address.
 struct PreparedDiagnostics {
+  CentroidBudget centroid_budget;
   OutputMask mask;
   std::vector<DistributedPoints> probes;
   std::vector<std::unique_ptr<StepObserver>> observers;
@@ -87,20 +91,22 @@ struct PreparedDiagnostics {
 // drivers.
 class RunDiagnostics {
 public:
+  // Session owns the level list and drivers. Populate before
+  // InitializeObservers, then keep the list stable until all observers are
+  // destroyed.
   RunDiagnostics(DiagnosticsConfig const& config, PreparedDiagnostics& prepared,
-                 bool protect_files = false);
+                 StepObserver::Levels& levels, bool protect_files = false);
   ~RunDiagnostics();
 
-  void InitializeObservers(StepObserver::Levels const& levels);
+  void InitializeObservers();
 
   bool SeriesEnabled() const { return m_config.series_interval > 0; }
   bool FrameDue(int step, bool final = false) const {
     return SeriesEnabled() && step != m_last_frame &&
            (m_last_frame < 0 || final || step % m_config.series_interval == 0);
   }
-  int WriteFrame(std::vector<LBM3D const*> const& levels,
-                 std::vector<amrex::BoxArray> const& covered);
-  void PublishFrames() const;
+  int WriteFrame(std::vector<amrex::BoxArray> const& covered);
+  void PublishFrames();
   std::string PrepareCheckpoint();
   bool ObservesSteps() const {
     return m_config.metrics_interval > 0 || m_config.timing ||
@@ -126,14 +132,13 @@ private:
   void RequireCompletedTiming(int step) const;
   double PrintCompositeMetrics(FixedHierarchyDriver const& hierarchy);
   OutputMask& m_mask;
-  std::vector<VolumeRegion> m_volume_plan;
-  std::array<PlanePlan, 2> m_planes;
-  void WriteFields(std::vector<LBM3D const*> const& levels,
-                   std::vector<amrex::BoxArray> const& covered, int first_step);
+  struct FieldPlan;
+  std::unique_ptr<FieldPlan> m_fields;
+  void FinishFields(std::vector<amrex::BoxArray> const& covered);
   int m_first_frame = -1, m_last_frame = -1;
   void ObserveStep();
   void FinishObservers();
-  StepObserver::Levels m_levels;
+  StepObserver::Levels const& m_levels;
   std::string m_probe_segments;
   std::vector<std::unique_ptr<StepObserver>> m_observers;
   int m_last_metrics_step = -1;

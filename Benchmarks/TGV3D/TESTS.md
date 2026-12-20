@@ -27,7 +27,7 @@ python3 Benchmarks/TGV3D/T00_case_suite.py \
 | `T11_mpi_bitwise.py` | 128³、10／11 步 1／2／3／4 卡；3 卡采用非整除块分配 | 每个有效格点 19 个 FP32 存储值逐字节一致，并核对实际块归属 |
 | `lbm3d_aa_double_buffer_contract` | 8³ 非均匀全周期初态，单卡推进 1000 步 | 独立生成初态并计算 BGK 双缓冲参考；第 0／1／2／10／100／1000 步的 19 个存储分量逐位一致 |
 | `Tests/Core/T18_halo_exchange.py` | 16³、1／2／3／4 rank，含 18 块非均匀分区、三进程 15×16 斜向交换段跨线程组、1／2／5 条 GPU 流、空 rank 和仅本地交换 | 正向面／棱 ghost 值与源格一致，rank 0 本地及收发值数恰为跨块所需，AA 反向写回数量及存储值一致；D3Q19 不使用三轴角点 |
-| `T61_side_far_field_sphere.py --mixed-sponge` | V23 小球混合侧面与六面缓冲 | 0／1／2／10 粗步，1／2／4 卡四层 19 分量逐位一致 |
+| `T61_side_far_field_sphere.py --mixed-sponge` | V24 小球混合侧面与六面缓冲 | 0／1／2／10 粗步，1／2／4 卡四层 19 分量逐位一致 |
 | `T14_square_duct.py` | 方管解析剖面与 MPI 壁面组合 | 16／32／64 网格误差小于 2%，相邻收敛阶至少 1.5，1／2／4 卡一致 |
 | `T02_capacity_gate.py`、`T03_single_gpu_limit.py` | 单卡容量 | 10 步试算与独立的至少 100 步长算；标量健康检查与峰值显存 |
 

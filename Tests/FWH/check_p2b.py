@@ -144,6 +144,8 @@ def verify(entry):
         xml_info(domain)
         == {
             "Format": "EXAFLOW_FWH_V1",
+            "Storage": "PortableExample",
+            "Integrity": "PORTABLE_ROWS_1",
             "Metadata": "fwh.h5:/Metadata",
             "TimeIndex": "fwh.h5:/Time",
             "GeometryFrame": "inertial_zero_phase",

@@ -1,4 +1,4 @@
-"""Prepare isolated V23 sphere cases for domain sensitivity."""
+"""Prepare isolated V24 sphere cases for domain sensitivity."""
 
 from __future__ import annotations
 
@@ -110,7 +110,7 @@ def write_case(
         "downstream_diameters": (prob_hi[0] - center[0]) / 12,
         "lateral_period_diameters": (prob_hi[1] - prob_lo[1]) / 12,
     }
-    report["package_version"] = "LBM3D_CASE_V23"
+    report["package_version"] = "LBM3D_CASE_V24"
     (output / "manifest.json").write_text(json.dumps(report, indent=2) + "\n")
     return report
 

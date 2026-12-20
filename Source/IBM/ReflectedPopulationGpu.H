@@ -9,6 +9,7 @@
 #include <AMReX_GpuContainers.H>
 
 #include <array>
+#include <span>
 #include <vector>
 #include <BodyRegion.H>
 
@@ -92,17 +93,16 @@ public:
   // For named assemblies only, group references to the original source jobs.
   // Neither the source order nor the unique AA target writer changes.
   void PlanBodyLoads(std::vector<BodyRegion> const& bodies);
-  void AccumulateBodyLoads(amrex::Geometry const& geometry,
-                           std::array<double, 3> const& center,
-                           std::vector<double>& loads);
   struct LoadRange {
     int first, end;
   };
   // Reduce this step's reflected mass and hit first moment on GPU. The
   // returned six FP64 values are local to this MPI rank and are impulses,
-  // before division by the time step.
+  // before division by the time step. Optional caller-owned storage accumulates
+  // six values per planned body in plan order. Both downloads finish on return.
   ReflectedBodyLoad ReduceBodyLoad(amrex::Geometry const& geometry,
-                                   std::array<double, 3> const& moment_center);
+                                   std::array<double, 3> const& moment_center,
+                                   std::span<double> loads = {});
 
   // CUDA extended lambdas require their device record types to be accessible.
   struct SourceJob {
@@ -147,6 +147,7 @@ private:
   std::vector<ReflectedRouteKey> m_route_keys;
   std::vector<int> m_route_offsets;
   std::size_t m_cell_count = 0;
+  std::size_t m_planned_bodies = 0;
   bool m_loads_valid = false;
   amrex::Gpu::DeviceVector<SourceJob> m_jobs;
   amrex::Gpu::DeviceVector<NeighborJob> m_neighbors;

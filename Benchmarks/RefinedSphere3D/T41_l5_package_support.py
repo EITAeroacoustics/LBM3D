@@ -1,4 +1,4 @@
-"""Audit actual L5 sphere support in a completed six-level V23 package."""
+"""Audit actual L5 sphere support in a completed six-level V24 package."""
 
 from __future__ import annotations
 
@@ -163,7 +163,7 @@ def audit(
     manifest = json.loads(manifest_path.read_text())
     version = (package / "Complete").read_text().strip()
     if (
-        version != "LBM3D_CASE_V23"
+        version != "LBM3D_CASE_V24"
         or values.get("case.kind") != "sphere_static"
         or values.get("refinement.n_levels") != str(LEVEL_COUNT)
         or values.get("sphere.inlet_outlet") != "1"
@@ -171,7 +171,7 @@ def audit(
         or Path(values["package.path"]).resolve() != package
         or Path(values["refinement.layout_file"]).resolve() != layout
     ):
-        raise ValueError("L5 support audit requires a completed six-level V23 sphere")
+        raise ValueError("L5 support audit requires a completed six-level V24 sphere")
     if (
         manifest["status"] not in ("static_candidate_only", "prepared_not_run")
         or manifest["support_buffer_cells"] != BUFFER_CELLS

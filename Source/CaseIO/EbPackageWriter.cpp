@@ -94,11 +94,11 @@ void WritePairs(std::string const& directory, amrex::Geometry const& geometry,
 }
 } // namespace
 
-void WriteEbBlocks(std::string const& directory, int level, int subdivisions,
-                   amrex::Geometry const& geometry,
-                   amrex::BoxArray const& boxes,
-                   amrex::DistributionMapping const& mapping,
-                   std::vector<case_io::EbBlock> const& plans) {
+static void WriteEbBlocks(std::string const& directory, int level,
+                          int subdivisions, amrex::Geometry const& geometry,
+                          amrex::BoxArray const& boxes,
+                          amrex::DistributionMapping const& mapping,
+                          std::vector<case_io::EbBlock> const& plans) {
   BL_PROFILE("LBM.WriteEbBlocks");
   namespace mpi = amrex::ParallelDescriptor;
   int failed = 0;
@@ -143,7 +143,7 @@ void WriteEbBlocks(std::string const& directory, int level, int subdivisions,
       return std::move(stream).str();
     });
   } catch (std::exception const& error) {
-    throw std::runtime_error(std::string("V23 EB2 write failed. ") +
+    throw std::runtime_error(std::string("V24 EB2 write failed. ") +
                              error.what());
   }
 }

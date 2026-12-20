@@ -92,13 +92,13 @@ def check(preprocess, solver, root):
         restart="zero/state_3",
         reject="Incompatible or incomplete checkpoint",
     )
-    legacy = FLOW.replace("wall.reflection = shifted_centered\n", "") + save
-    implicit = job("legacy", legacy)
+    default_reflection = FLOW.replace("wall.reflection = shifted_centered\n", "") + save
+    implicit = job("default_reflection", default_reflection)
     explicit = job(
-        "explicit", legacy + "wall.reflection = same_cell\n", restart="legacy/state_3"
+        "explicit", default_reflection + "wall.reflection = same_cell\n", restart="default_reflection/state_3"
     )
     compare_checkpoints(implicit / "state_5", explicit / "state_5")
-    assert b"reflection=" not in (implicit / "state_3/Header").read_bytes()
+    assert b"reflection=same_cell_v1" in (implicit / "state_3/Header").read_bytes()
     print(
         "PASS default vs zero Cs, distinct identity and same_cell restart", flush=True
     )

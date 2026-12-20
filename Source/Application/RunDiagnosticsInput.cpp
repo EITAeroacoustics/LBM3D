@@ -58,6 +58,12 @@ input::FilePlan InternalFiles(DiagnosticsConfig const& config) {
 
 } // namespace
 
+bool DiagnosticsConfig::HasGridFields() const {
+  return !volume_path.empty() ||
+         std::any_of(sample_planes.begin(), sample_planes.end(),
+                     [](auto const& plane) { return !plane.path.empty(); });
+}
+
 DiagnosticsConfig::DiagnosticsConfig(
     amrex::Geometry const& output_geometry,
     std::vector<input::OutputFile> const* user_outputs) {
@@ -168,9 +174,7 @@ DiagnosticsConfig::DiagnosticsConfig(
       "Benchmark timing and LBM_FIELD_FIFO require LBM_ENABLE_TEST_HOOKS.");
 #endif
   lbm_pp.query("surfel_density_path", surface_path);
-  bool has_fields = !surface_path.empty() || !volume_path.empty();
-  for (auto const& plane : sample_planes)
-    has_fields |= !plane.path.empty();
+  bool const has_fields = HasScientificFields();
   needs_mask =
       has_fields || !probe_groups.empty() || !sample_points_input.empty();
   if (lbm_pp.query("series_interval_steps", series_interval)) {

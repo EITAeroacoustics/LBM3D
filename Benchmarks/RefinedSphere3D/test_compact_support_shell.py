@@ -1,4 +1,4 @@
-"""Check compact shell support before running the expensive V23 preprocess."""
+"""Check compact shell support before running the expensive V24 preprocess."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ class CompactSupportShellTest(unittest.TestCase):
             "sphere.wake_perturbation_amplitude": "0.01",
         }
         header = [
-            "LBM3D_CASE_V23",
+            "LBM3D_CASE_V24",
             "dimensionless",
             "2 3 0 0 0 0",
             "0 0 0",

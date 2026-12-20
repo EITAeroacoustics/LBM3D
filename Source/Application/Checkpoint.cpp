@@ -358,14 +358,6 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
       "turbulence, wall.reflection, grid, "
       "boundary, package and level clocks.");
   ReadExtensions(header.substr(expected.size()));
-  // Old same-cell production archives predate a reflection token. Some
-  // experimental builds also wrote those headers. Never infer a conversion.
-  auto const& model = input_options.Model();
-  if (model.wall == WallModel::Spalding &&
-      model.reflection == WallReflection::SameCell)
-    amrex::Print() << "Restart assumes wall.reflection=same_cell. Unmarked "
-                      "research checkpoints cannot be identified by their "
-                      "header and must remain in the original research run.\n";
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!parameters.max_step ||
                                        m_step <= *parameters.max_step,
                                    "max_step precedes restart step.");

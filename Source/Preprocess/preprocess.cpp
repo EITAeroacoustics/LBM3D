@@ -13,6 +13,8 @@
 #include "EbSamplePlan.H"
 #include "SolidCoarsening.H"
 #include <EbPackageWriter.H>
+#include <SurfaceSupport.H>
+#include <SurfaceSupportArchive.H>
 #include <SpongeData.H>
 #include "CaseRegistry.H"
 
@@ -237,7 +239,7 @@ PreprocessConfig ReadPreprocessConfig(std::string& directory) {
       "refinement.n_levels must be between 1 and 17.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !has_stl_surface || (has_layout && !explicit_levels) || n_levels > 1,
-      "STL Surfels require a sparse refined layout and V23 EB2 reflected "
+      "STL Surfels require a sparse refined layout and V24 EB2 reflected "
       "transport.");
   bool coarsen = false;
   refinement_pp.query("coarsen_solid_interior", coarsen);
@@ -438,6 +440,15 @@ int main(int argc, char* argv[]) {
             sample_plan = lbm3d::preprocess::BuildEbSamplePlan(
                 boxes, mapping, level_geometry, fluid, plans);
             resources.Report("transport_audit", stage_start, -1, level);
+            stage_start = resources.Start();
+            std::vector<lbm3d::SurfaceStencil> tables;
+            bool const prepared_surface = lbm3d::support::Precompute(
+                level_geometry, boxes, mapping, level, fluid, tables);
+            if (prepared_surface)
+              lbm3d::case_io::WriteSurfaceSupport(directory, level,
+                                                  level_geometry, boxes,
+                                                  mapping, fluid, tables);
+            resources.Report("surface_support", stage_start, -1, level);
           }
           return fluid;
         };

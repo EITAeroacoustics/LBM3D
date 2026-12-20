@@ -19,6 +19,7 @@ struct DiagnosticsConfig;
 class LBM3D;
 class OutputMask;
 struct SurfaceOutputPlan;
+class CentroidBudget;
 class PopulationStepCorrection;
 struct GridLayout;
 struct SurfaceOptions {
@@ -66,7 +67,8 @@ public:
   void Initialize(std::vector<LBM3D const*> const& levels);
   void AfterStep(std::vector<LBM3D const*> const& levels,
                  std::optional<double> composite_mass);
-  void WriteFrame(LBM3D const& finest, int first_step);
+  void WriteFrame(LBM3D const& finest, int first_step,
+                  CentroidBudget* budget = nullptr);
   void Finish(std::vector<LBM3D const*> const& levels,
               double final_composite_mass);
 

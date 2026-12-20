@@ -96,13 +96,11 @@ PhysicsParameters ModelOptions::Parameters() const {
 
 void ModelOptions::ValidatePackage(LoadedCasePackage const& package, double nu,
                                    std::ostream* report) const {
-  // Use the checkpoint formatter, including its legacy default tokens. Emit
+  // Use the checkpoint formatter. Emit
   // before restart validation so a rejected configuration is still comparable.
   if (report) {
     *report << std::setprecision(17) << "# model_identity nu=" << nu;
     AppendIdentity(*report);
-    if (!smagorinsky_cs)
-      *report << " turbulence=laminar wall=resolved";
   }
   for (int level = 0; level < LevelCount(package); ++level) {
     auto const& geometry = LevelGeometry(package, level);
@@ -130,32 +128,24 @@ void ModelOptions::ValidatePackage(LoadedCasePackage const& package, double nu,
         "and paired y walls, ny >= 2*wall.sample_layer.");
 }
 
-// Keep the V1/V2 checkpoint token order and caller's numerical precision.
+// Explicitly identify every active parameter, including default values.
 void ModelOptions::AppendIdentity(std::ostream& out) const {
-  if (!smagorinsky_cs)
+  if (!smagorinsky_cs) {
+    out << " turbulence=laminar wall=resolved";
     return;
-  WallLawParameters const defaults{};
-  bool const custom = filter_width_ratio != default_width ||
-                      law.kappa != defaults.kappa ||
-                      law.intercept != defaults.intercept;
+  }
   auto const precision = out.precision();
-  if (custom)
-    out.precision(17);
-  out << " smagorinsky=v1 cs=" << *smagorinsky_cs;
-  if (custom)
-    out << " closure=v1 filter_width_ratio=" << filter_width_ratio;
-  out << " wall=";
-  if (custom && wall == WallModel::Spalding) {
+  out << std::setprecision(17) << " smagorinsky=v1 cs=" << *smagorinsky_cs
+      << " closure=v1 filter_width_ratio=" << filter_width_ratio << " wall=";
+  if (wall == WallModel::Spalding) {
     out << "spalding=v1 kappa=" << law.kappa
         << " B=" << (law.intercept == 0 ? 0.0 : law.intercept)
-        << " sample=old_center layer=" << spalding_layer;
-  } else if (wall == WallModel::Spalding)
-    out << LBM3D::Model::planar_wall << spalding_layer;
-  else
+        << " sample=old_center layer=" << spalding_layer << " reflection="
+        << (reflection == WallReflection::ShiftedCentered
+                ? "shifted_centered_v1"
+                : "same_cell_v1");
+  } else
     out << "resolved";
-  // Preserve the original identity for the unchanged same-cell route.
-  if (reflection == WallReflection::ShiftedCentered)
-    out << " reflection=shifted_centered_v1";
   out.precision(precision);
 }
 

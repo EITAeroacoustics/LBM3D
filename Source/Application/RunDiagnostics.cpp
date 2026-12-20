@@ -39,16 +39,6 @@ namespace lbm3d {
 
 namespace {
 
-std::vector<LBM3D const*>
-HierarchyLevels(FixedHierarchyDriver const& hierarchy) {
-  std::vector<LBM3D const*> levels;
-  levels.reserve(hierarchy.LevelCount());
-  for (int level = 0; level < hierarchy.LevelCount(); ++level) {
-    levels.push_back(&hierarchy.Level(level));
-  }
-  return levels;
-}
-
 struct WallExchange {
   double x = 0., z = 0., mass = 0.;
 };
@@ -303,11 +293,50 @@ std::unique_ptr<StepObserver> MakePlanarWallObserver(int interval, int layer,
   return std::make_unique<PlanarWallObserver>(interval, layer, nu);
 }
 
+// Config owns the paths. The plan holds only active planes in configured
+// order and their reusable mesh workspaces, shared by snapshot and series.
+struct RunDiagnostics::FieldPlan {
+  struct Plane {
+    DiagnosticsConfig::SamplePlaneRequest const& request;
+    PlanePlan workspace;
+  };
+  std::vector<Plane> planes;
+  PlaneWorkspace scratch;
+  std::string const& volume;
+  VolumePlan volume_plan;
+
+  explicit FieldPlan(DiagnosticsConfig const& config)
+      : volume(config.volume_path) {
+    for (auto const& request : config.sample_planes)
+      if (!request.path.empty())
+        planes.push_back({request, {}});
+  }
+
+  void Write(StepObserver::Levels const& levels,
+             std::vector<amrex::BoxArray> const& covered,
+             OutputMask const& mask, int first) {
+    for (auto& [request, workspace] : planes)
+      WriteNativePlane(levels, covered, request.axis, request.index,
+                       request.path, mask, workspace, scratch, first);
+    if (!volume.empty())
+      volume_plan.Write(volume, levels, covered, mask, first);
+  }
+
+  void Publish() const {
+    for (auto const& plane : planes)
+      PublishSeries(plane.request.path);
+    if (!volume.empty())
+      PublishSeries(volume);
+  }
+};
+
 RunDiagnostics::RunDiagnostics(DiagnosticsConfig const& config,
                                PreparedDiagnostics& prepared,
-                               bool protect_files)
-    : m_config(config), m_mask(prepared.mask),
+                               StepObserver::Levels& levels, bool protect_files)
+    : m_config(config), m_mask(prepared.mask), m_levels(levels),
       m_observers(std::move(prepared.observers)) {
+  if (config.HasGridFields())
+    m_fields = std::make_unique<FieldPlan>(config);
   if (config.HasProbes())
     m_observers.push_back(std::make_unique<ProbeObserver>(
         config, prepared, protect_files, m_probe_segments));
@@ -325,11 +354,8 @@ void PreparedDiagnostics::Prepare(DiagnosticsConfig const& config,
     probes.push_back(ReadProbeGroup(group.input, group.name, levels, mask));
 }
 
-void RunDiagnostics::InitializeObservers(StepObserver::Levels const& levels) {
-  if (m_observers.empty())
-    return;
-  AMREX_ALWAYS_ASSERT(!levels.empty() && m_levels.empty());
-  m_levels = levels;
+void RunDiagnostics::InitializeObservers() {
+  AMREX_ALWAYS_ASSERT(!m_levels.empty());
   for (auto& observer : m_observers)
     observer->Initialize(m_levels);
 }
@@ -429,30 +455,26 @@ RunDiagnostics::AfterStep(FixedHierarchyDriver const& hierarchy) {
   return std::nullopt;
 }
 
-void RunDiagnostics::WriteFields(std::vector<LBM3D const*> const& levels,
-                                 std::vector<amrex::BoxArray> const& covered,
-                                 int first_step) {
-  for (std::size_t i = 0; i < m_config.sample_planes.size(); ++i) {
-    auto const& request = m_config.sample_planes[i];
-    if (!request.path.empty())
-      WriteNativePlane(levels, covered, request.axis, request.index,
-                       request.path, m_mask, m_planes[i], first_step);
+void RunDiagnostics::FinishFields(std::vector<amrex::BoxArray> const& covered) {
+  if (m_fields && !SeriesEnabled()) {
+    m_fields->Write(m_levels, covered, m_mask, -1);
+    m_fields.reset();
   }
-  if (!m_config.volume_path.empty())
-    WriteVolumeXdmf(m_config.volume_path, levels, covered, m_mask,
-                    m_volume_plan, first_step);
+  if (!m_config.sample_points_input.empty())
+    WriteSamplePoints(m_levels, m_config.sample_points_input,
+                      m_config.sample_points_output, m_mask);
 }
 
-int RunDiagnostics::WriteFrame(std::vector<LBM3D const*> const& levels,
-                               std::vector<amrex::BoxArray> const& covered) {
-  int step = levels.front()->Step();
+int RunDiagnostics::WriteFrame(std::vector<amrex::BoxArray> const& covered) {
+  int step = m_levels.front()->Step();
   AMREX_ALWAYS_ASSERT(SeriesEnabled() && step > m_last_frame);
   if (m_first_frame < 0)
     m_first_frame = step;
-  WriteFields(levels, covered, m_first_frame);
+  if (m_fields)
+    m_fields->Write(m_levels, covered, m_mask, m_first_frame);
   m_last_frame = step;
   amrex::Print() << "LBM_SERIES coarse_step=" << step
-                 << " time=" << levels.front()->Time() << '\n';
+                 << " time=" << m_levels.front()->Time() << '\n';
   return m_first_frame;
 }
 
@@ -462,15 +484,14 @@ std::string RunDiagnostics::PrepareCheckpoint() {
   return std::move(m_probe_segments);
 }
 
-void RunDiagnostics::PublishFrames() const {
+void RunDiagnostics::PublishFrames() {
   if (!SeriesEnabled())
     return;
   AMREX_ALWAYS_ASSERT(m_last_frame >= 0);
-  for (auto const& request : m_config.sample_planes)
-    if (!request.path.empty())
-      PublishSeries(request.path);
-  if (!m_config.volume_path.empty())
-    PublishSeries(m_config.volume_path);
+  if (m_fields) {
+    m_fields->Publish();
+    m_fields.reset();
+  }
 }
 
 void RunDiagnostics::Finish(LBM3D const& solver) {
@@ -484,12 +505,7 @@ void RunDiagnostics::Finish(LBM3D const& solver) {
   if (m_config.field_summary) {
     PrintStateSummary(solver);
   }
-  if (!SeriesEnabled())
-    WriteFields({&solver}, {}, -1);
-  if (!m_config.sample_points_input.empty()) {
-    WriteSamplePoints({&solver}, m_config.sample_points_input,
-                      m_config.sample_points_output, m_mask);
-  }
+  FinishFields({});
 #if LBM_ENABLE_TEST_HOOKS
   if (std::getenv("LBM_FIELD_FIFO") != nullptr) {
     StreamStateToFifo(solver);
@@ -505,13 +521,7 @@ double RunDiagnostics::Finish(FixedHierarchyDriver const& hierarchy) {
     PrintCompositeMetrics(hierarchy);
   }
   RequireCompletedTiming(step);
-  auto const levels = HierarchyLevels(hierarchy);
-  if (!SeriesEnabled())
-    WriteFields(levels, hierarchy.CoveredRegions(), -1);
-  if (!m_config.sample_points_input.empty()) {
-    WriteSamplePoints(levels, m_config.sample_points_input,
-                      m_config.sample_points_output, m_mask);
-  }
+  FinishFields(hierarchy.CoveredRegions());
   FinishObservers();
   return m_last_mass;
 }

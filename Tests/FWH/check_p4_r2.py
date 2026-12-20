@@ -36,7 +36,7 @@ def source_rows(package, frame):
                 )
                 assert sub not in records
                 records[sub] = ((i, j, k), np.array(fields[4:7], dtype=float), points)
-    for name in ("wall", "top"):
+    for name in ("lower", "upper"):
         g = frame.surfaces[name]["geometry"]
         cursor = 0
         last = None
@@ -61,7 +61,7 @@ def compare(entry, reference, starts):
     assert len(frames) == len(reference)
     for f, r in zip(frames, reference):
         assert f.integrity == "P4_ROWS_2" and (f.step, f.time) == (r.step, r.time)
-        assert f.fields.keys() == r.fields.keys() == {"wall", "top", "envelope"}
+        assert f.fields.keys() == r.fields.keys() == {"lower", "upper", "envelope"}
         for name in f.fields:
             assert f.surfaces[name]["attributes"] == r.surfaces[name]["attributes"]
             for a, b in [
@@ -89,10 +89,7 @@ def exercise(root, pre, solver, pv):
     data = """package.directory = package
 fluid.kinematic_viscosity = 0.02
 run.max_steps = 8
-surface_sampling.wall.type = solid
-surface_sampling.wall.body = lower
-surface_sampling.top.type = solid
-surface_sampling.top.body = upper
+surface_sampling.bodies = lower upper
 """ + options("2 2 2 30 30 30 2")
 
     def job(name, ranks, extra="", reject=None):
@@ -110,7 +107,7 @@ surface_sampling.top.body = upper
     job("one", 1)
     ref = list(read_frames(root / "one/fwh.xdmf"))
     assert [f.step for f in ref] == [2, 4, 6, 8]
-    assert np.ptp(ref[-1].fields["wall"]["density"]) > 0
+    assert np.ptp(ref[-1].fields["lower"]["density"]) > 0
     source_rows(w / "package", ref[0])
     other = root / "reblock"
     shutil.copytree(ROOT / "Examples/Assembly", other)
@@ -118,7 +115,7 @@ surface_sampling.top.body = upper
     run(solver, other, data.replace("max_steps = 8", "max_steps = 2"))
     [changed] = read_frames(other / "fwh.xdmf")
     source_rows(other / "package", changed)
-    for name in ("wall", "top"):
+    for name in ("lower", "upper"):
         for key, values in ref[0].surfaces[name]["geometry"].items():
             np.testing.assert_array_equal(
                 changed.surfaces[name]["geometry"][key], values
@@ -153,7 +150,7 @@ surface_sampling.top.body = upper
 
     original = fixture_payload(src).read_bytes()
     with archive_fixture(src, "r+") as h:
-        h["Surfaces/wall/Fields/00000002/density"][0] = -1.0
+        h["Surfaces/lower/Fields/00000002/density"][0] = -1.0
     stamp = digest(src)
     log = job("four", 4, restart)
     assert "local_facets=0 " in log
@@ -172,7 +169,7 @@ surface_sampling.top.body = upper
     ]:
         fixture_payload(src).write_bytes(original)
         with archive_fixture(src, "r+") as h:
-            wall = h["Surfaces/wall"]
+            wall = h["Surfaces/lower"]
             geo = wall["Geometry"]
             if mode == "duplicate":
                 geo["subcell_id"][1] = geo["subcell_id"][0]
@@ -229,18 +226,14 @@ surface_sampling.top.body = upper
     xml.write_text(xml.read_text().replace("P4_ROWS_2", "P4_ROWS_1"))
     with archive_fixture(src, "r+") as h:
         h["Metadata"].attrs.modify("integrity", "P4_ROWS_1")
-        for name in ("top", "wall"):
-            g = h["Surfaces"][name]
-            g.attrs.modify("ordering_version", 1)
-            geo = g["Geometry"]
-            value = int(geo.attrs["checksum"])
-            for key in ("subcell_id", "surfel_cell"):
-                value ^= replay.rows(geo[key].name, geo[key][:])[1]
-                del geo[key]
-            geo.attrs.modify("checksum", np.uint64(value))
-    assert [f.integrity for f in read_frames(xml)] == ["P4_ROWS_1"] * 4
-    repair("legacy", "repair requires P3_ROWS_1 or P4_ROWS_2")
-    print("PASS legacy schema read only")
+    try:
+        list(read_frames(xml))
+    except ValueError as exc:
+        assert "integrity profile" in str(exc), exc
+    else:
+        raise AssertionError("obsolete wall profile accepted")
+    repair("obsolete", "repair requires P3_ROWS_1 or ordered wall content checksums")
+    print("PASS obsolete wall schema refused")
 
 
 if __name__ == "__main__":

@@ -37,6 +37,16 @@ class ModuleBoundariesTest(unittest.TestCase):
         path.write_text(text)
         return path
 
+    def test_preprocessor_only_imports_host_surface_support(self):
+        self.write("Sampling/SurfaceSupport.H")
+        self.write("Sampling/SurfelSampler.H")
+        entry = self.write("Preprocess/preprocess.cpp", "#include <SurfaceSupport.H>")
+        self.assertFalse(check_repository(self.root))
+        entry.write_text("#include <SurfelSampler.H>")
+        self.assertTrue(
+            any("SurfelSampler.H" in s for s in check_repository(self.root))
+        )
+
     def test_direct_advance_and_hdf5_bypass(self):
         for name, text, reason in (
             ("Sampling/Read.cpp", "level -> AdvanceOneStep (p);", "cannot advance AA"),

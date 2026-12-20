@@ -34,7 +34,7 @@ void WriteHeaderPrefix(std::ostream& header, BoundaryConditions const& boundary,
                        int eb_subdivisions, SpongeDefinition const& sponge,
                        std::vector<BodyRegion> const& bodies = {}) {
   bool const eb = eb_subdivisions != 0;
-  header << std::setprecision(17) << case_version_v23 << "\ndimensionless\n";
+  header << std::setprecision(17) << case_version_v24 << "\ndimensionless\n";
   for (int d = 0; d < 3; ++d)
     header << static_cast<int>(boundary.lo[d]) << ' '
            << static_cast<int>(boundary.hi[d]) << ' ';
@@ -72,7 +72,7 @@ void WriteCompleteMarker(std::string const& directory, int levels, bool eb,
   std::ofstream complete(temporary);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(complete.good(),
                                    "Could not write case package Complete.");
-  complete << case_version_v23 << '\n';
+  complete << case_version_v24 << '\n';
   complete.close();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(complete.good(),
                                    "Could not finish case package Complete.");

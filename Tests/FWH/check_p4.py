@@ -49,9 +49,9 @@ def evaluate(w, case, rest, reference=None):
             assert oracle[face] == rho, (face, oracle[face], rho)
     f = list(read_frames(w / "fwh.xdmf"))[-1]
     errors = []
-    assert set(f.fields) == ({"wall"} if case == "FixedSTL" else {"wall", "top"})
+    assert set(f.fields) == ({"wall"} if case == "FixedSTL" else {"lower", "upper"})
     for key, s in f.surfaces.items():
-        body = "body" if case == "FixedSTL" else ("lower" if key == "wall" else "upper")
+        body = "body" if case == "FixedSTL" else key
         assert s["attributes"]["body_id"] == ("fixed_body" if body == "body" else body)
         g = s["geometry"]
         d = f.fields[key]
@@ -129,7 +129,7 @@ def main(rest_check=None):
             base = (w / "run.inputs").read_text()
             inp = base + "\nsurface_sampling.output = fwh\nsurface_sampling.interval_steps = 1\nsurface_sampling.wall.type = solid\n"
             if case == "Assembly":
-                inp += "surface.output = surface\nsurface_sampling.wall.body = lower\nsurface_sampling.top.type = solid\nsurface_sampling.top.body = upper\n"
+                inp = inp.replace("surface_sampling.wall.type = solid", "surface_sampling.bodies = lower upper") + "surface.output = surface\n"
                 for body, msg in [
                     ("lower", "duplicate surface_sampling body"),
                     ("missing", "unknown body"),
@@ -137,7 +137,7 @@ def main(rest_check=None):
                     run(
                         exe,
                         w,
-                        inp.replace("= upper", "= " + body),
+                        inp.replace("lower upper", "lower " + body),
                         check=True,
                         reject=msg,
                     )

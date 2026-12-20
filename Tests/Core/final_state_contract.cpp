@@ -34,14 +34,17 @@ void CheckModelInputs() {
     return out.str();
   };
   AMREX_ALWAYS_ASSERT(
-      identity(ModelOptions::Parse("laminar", {}, "resolved", {})).empty());
+      identity(ModelOptions::Parse("laminar", {}, "resolved", {})) ==
+      " turbulence=laminar wall=resolved");
   AMREX_ALWAYS_ASSERT(
       identity(ModelOptions::Parse("smagorinsky", 0., "resolved", {})) ==
-      " smagorinsky=v1 cs=0 wall=resolved");
+      " smagorinsky=v1 cs=0 closure=v1 filter_width_ratio=1 wall=resolved");
   auto const flat = ModelOptions::Parse("smagorinsky", 0.125, "spalding", {});
-  AMREX_ALWAYS_ASSERT(identity(flat) ==
-                      " smagorinsky=v1 cs=0.125 wall=spalding=v1 kappa=0.4 "
-                      "B=5.5 sample=old_center layer=1");
+  AMREX_ALWAYS_ASSERT(
+      identity(flat) ==
+      " smagorinsky=v1 cs=0.125 closure=v1 filter_width_ratio=1 "
+      "wall=spalding=v1 kappa=0.40000000000000002 "
+      "B=5.5 sample=old_center layer=1 reflection=same_cell_v1");
 
   AMREX_ALWAYS_ASSERT(identity(flat) ==
                       identity(ModelOptions::Parse(
@@ -116,7 +119,8 @@ int main(int argc, char* argv[]) {
                         std::move(layout));
     lbm3d::DiagnosticsConfig const config(mesh.geometry);
     lbm3d::PreparedDiagnostics inputs;
-    lbm3d::RunDiagnostics diagnostics(config, inputs);
+    lbm3d::StepObserver::Levels levels{&solver};
+    lbm3d::RunDiagnostics diagnostics(config, inputs, levels);
     if (mode == "valid") {
       CheckModelInputs();
       // Two plans in one process must preserve their own observer settings
@@ -128,10 +132,10 @@ int main(int argc, char* argv[]) {
       second.metrics_interval = 7;
       second.probe_groups.front().name = "second";
       lbm3d::PreparedDiagnostics first_inputs;
-      lbm3d::RunDiagnostics first_observer(first, first_inputs);
+      lbm3d::RunDiagnostics first_observer(first, first_inputs, levels);
       {
         lbm3d::PreparedDiagnostics second_inputs;
-        lbm3d::RunDiagnostics second_observer(second, second_inputs);
+        lbm3d::RunDiagnostics second_observer(second, second_inputs, levels);
         AMREX_ALWAYS_ASSERT(first_observer.MetricsInterval() == 3 &&
                             second_observer.MetricsInterval() == 7);
         auto files = [](std::string const& name) {

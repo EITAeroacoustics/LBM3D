@@ -85,10 +85,9 @@ MultiRegionDriver::MultiRegionDriver(std::vector<RegionStep> regions)
       if (motion.rotation_rate != 0 || motion.initial_angle_deg != 0)
         throw std::invalid_argument("stationary cannot rotate");
     }
-    if (region.id != -1 &&
-        ((name == "stationary" ? region.id != 0 : region.id <= 0) ||
-         !ids.insert(region.id).second || region.field_level < 0 ||
-         region.field_level > 30))
+    if ((name == "stationary" ? region.id != 0 : region.id <= 0) ||
+        !ids.insert(region.id).second || region.field_level < 0 ||
+        region.field_level > 30)
       throw std::invalid_argument("Invalid or duplicate physical region: " +
                                   name);
     m_states.push_back({name, &level, motion, motion.Angle(Time()), region.id,

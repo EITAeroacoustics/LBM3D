@@ -57,6 +57,9 @@ SurfaceOptions ReadSurfaceOptions(LoadedCasePackage const& package,
       diagnostics.surface_path.empty() ||
           (package.has_surfels && LevelCount(package) > 1),
       "Surface density requires a refined Surfel case package.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      diagnostics.surface_path.empty() || package.has_native_support,
+      "Surface density requires a precomputed SurfaceSupportV2 archive.");
   int load_interval = 0;
   if (ibm_params.query("load_interval", load_interval)) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -227,10 +230,12 @@ void SurfelRunAdapter::AfterStep(std::vector<LBM3D const*> const& levels,
   }
 }
 
-void SurfelRunAdapter::WriteFrame(LBM3D const& finest, int first_step) {
+void SurfelRunAdapter::WriteFrame(LBM3D const& finest, int first_step,
+                                  CentroidBudget* budget) {
   if (!m_surface_density_path.empty())
     WriteSurfelSurfaceDensity(finest, m_package, m_directory, *m_mask,
-                              m_surface, m_surface_density_path, first_step);
+                              m_surface, m_surface_density_path, first_step,
+                              budget);
 }
 
 void SurfelRunAdapter::Finish(std::vector<LBM3D const*> const& levels,
@@ -240,6 +245,7 @@ void SurfelRunAdapter::Finish(std::vector<LBM3D const*> const& levels,
     PublishSeries(m_surface_density_path);
   else
     WriteFrame(*levels.back(), -1);
+  m_surface.reset();
   if (m_reflected) {
     PrintFluidMass("LBM_IBM_MASS", levels, final_composite_mass);
   }

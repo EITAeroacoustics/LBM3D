@@ -2,34 +2,33 @@
 #define LBM3D_SCIENTIFIC_OUTPUT_H_
 #include "MeshLayout.H"
 #include <span>
+#include <memory>
 #include <vector>
 #include <AMReX_Box.H>
 #include <array>
 #include <string>
 namespace amrex {
 class BoxArray;
+class Geometry;
+class DistributionMapping;
 }
 
 namespace lbm3d {
 class LBM3D;
 class OutputMask;
 // The fixed hierarchy and block ownership are immutable throughout a run.
-struct VolumeRegion {
-  struct Tile {
-    int block;
-    amrex::Box box;
-  };
-  using Batch = std::vector<Tile>;
-  int level;
-  amrex::Box region;
-  std::vector<Batch> batches;
-  int rounds;
+class VolumePlan {
+  struct Storage;
+  std::unique_ptr<Storage> storage;
+
+public:
+  VolumePlan();
+  ~VolumePlan();
+  // Collective, synchronous. Reuse only for the same hierarchy and mask.
+  void Write(std::string const& path, std::vector<LBM3D const*> const& levels,
+             std::vector<amrex::BoxArray> const& covered,
+             OutputMask const& mask, int first_step);
 };
-void WriteVolumeXdmf(std::string const& path,
-                     std::vector<LBM3D const*> const& levels,
-                     const std::vector<amrex::BoxArray>& covered,
-                     OutputMask const& mask, std::vector<VolumeRegion>& plan,
-                     int first_step);
 struct SurfelBoxData;
 struct PlaneCell {
   double rho, u[3];
@@ -40,14 +39,35 @@ struct PlaneCell {
   unsigned char kind = 3;
 };
 void PublishSeries(std::string const& path);
-void WritePlaneXdmf(std::string const& path,
-                    std::vector<LBM3D const*> const& levels,
-                    std::vector<amrex::BoxArray> const& covered, int axis,
-                    int index, std::vector<PlaneCell> const& cells,
-                    MeshLayout& layout_plan, int first_step);
-void WriteSurfaceXdmf(std::string const& path, LBM3D const& finest,
-                      int coarse_step, std::vector<SurfelBoxData> const& boxes,
+// Borrowed mesh metadata only. Order is coarse to fine; no field or AA
+// reader may escape the sampler.
+struct PlaneLevelView {
+  amrex::Geometry const& geometry;
+  amrex::BoxArray const& layout;
+  amrex::DistributionMapping const& mapping;
+};
+struct PlaneMeshView {
+  std::span<PlaneLevelView const> levels;
+  std::span<amrex::BoxArray const> covered;
+  int axis, index;
+  double time;
+  int coarse_step;
+};
+void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
+                    std::span<PlaneCell const> cells, MeshLayout& layout_plan,
+                    int first_step, std::vector<double>& encoding);
+// Borrowed for one synchronous write. Geometry is on the finest level,
+// while the published step follows the synchronized coarse clock.
+struct SurfaceMeshView {
+  amrex::BoxArray const& layout;
+  amrex::DistributionMapping const& mapping;
+  double time;
+  int coarse_step;
+};
+void WriteSurfaceXdmf(std::string const& path, SurfaceMeshView mesh,
+                      std::vector<SurfelBoxData> const& boxes,
                       std::span<double const> densities,
-                      MeshLayout& layout_plan, int first_step);
+                      MeshLayout& layout_plan, int first_step,
+                      std::vector<double>& encoding);
 } // namespace lbm3d
 #endif

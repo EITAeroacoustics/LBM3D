@@ -430,6 +430,24 @@ void CheckBodyLoad() {
       throw std::runtime_error("Compact reflected GPU output mismatch.");
     }
     auto const load = gpu.ReduceBodyLoad(geometry, center);
+    // A single support must retain the exact global source order, including
+    // the partial chunk after source 32. Reject an incomplete support first.
+    auto outside = domain;
+    outside.shift(1, 100);
+    bool rejected = false;
+    try {
+      gpu.PlanBodyLoads({{"missing", outside}});
+    } catch (std::invalid_argument const&) {
+      rejected = true;
+    }
+    AMREX_ALWAYS_ASSERT(rejected);
+    gpu.PlanBodyLoads({{"sole", domain}});
+    std::array<double, 6> named{};
+    gpu.ReduceBodyLoad(geometry, center, named);
+    for (int d = 0; d < 3; ++d) {
+      AMREX_ALWAYS_ASSERT(named[d] == load.impulse[d]);
+      AMREX_ALWAYS_ASSERT(named[d + 3] == load.torque_impulse[d]);
+    }
     CheckNear(load.impulse[0], count / 3.0, count);
     CheckNear(load.impulse[1], count / 3.0, count);
     CheckNear(load.impulse[2], 0.0, 1.0);

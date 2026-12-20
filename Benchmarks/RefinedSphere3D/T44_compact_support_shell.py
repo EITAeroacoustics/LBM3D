@@ -1,4 +1,4 @@
-"""Derive a compact sphere shell from a completed V23 support package.
+"""Derive a compact sphere shell from a completed V24 support package.
 
 The new layout and XDMF are static candidates. A new package and numerical
 checks are required before the layout can be used for a physical run.
@@ -164,11 +164,11 @@ def source_case(
     package: Path,
 ) -> tuple[Path, Path, int, float, list[list[Box]], dict[str, list[Path]]]:
     package = package.resolve(strict=True)
-    if (package / "Complete").read_text().strip() != "LBM3D_CASE_V23":
-        raise ValueError("Support source must be a completed V23 package")
+    if (package / "Complete").read_text().strip() != "LBM3D_CASE_V24":
+        raise ValueError("Support source must be a completed V24 package")
     header = (package / "Header").read_text().splitlines()
-    if header[:2] != ["LBM3D_CASE_V23", "dimensionless"]:
-        raise ValueError("Completed package Header is not V23")
+    if header[:2] != ["LBM3D_CASE_V24", "dimensionless"]:
+        raise ValueError("Completed package Header is not V24")
     inputs = package.parent / "inputs"
     values = input_settings(inputs)
     layout = Path(values["refinement.layout_file"]).resolve(strict=True)
@@ -189,7 +189,7 @@ def source_case(
         raise ValueError("Support source is not the reviewed D96 sphere geometry")
     check_reviewed_physics(values, header)
     if header[-2:] != [str(finest), "1"]:
-        raise ValueError("Completed Header does not match the finest V23 level")
+        raise ValueError("Completed Header does not match the finest V24 level")
     levels = read_layout(layout, finest + 1)
     record_paths = {}
     for level, boxes in enumerate(levels):

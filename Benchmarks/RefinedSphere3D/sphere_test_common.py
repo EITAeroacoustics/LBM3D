@@ -223,9 +223,9 @@ def same_loads(
 
 
 def eb_bounds_index(header: list[str]) -> int:
-    """Locate domain bounds after the V23 geometry and optional sponge records."""
-    if len(header) < 8 or header[:2] != ["LBM3D_CASE_V23", "dimensionless"]:
-        raise ValueError("Expected a complete dimensionless V23 Header")
+    """Locate domain bounds after the V24 geometry and optional sponge records."""
+    if len(header) < 8 or header[:2] != ["LBM3D_CASE_V24", "dimensionless"]:
+        raise ValueError("Expected a complete dimensionless V24 Header")
     metadata = header[6].split()
     if (
         header[4] != "0 1 1"
@@ -235,18 +235,18 @@ def eb_bounds_index(header: list[str]) -> int:
         or float(metadata[3]) != 1.0e-12
         or metadata[4] != "0"
     ):
-        raise ValueError("Invalid V23 EB2 substep metadata")
+        raise ValueError("Invalid V24 EB2 substep metadata")
     count = int(header[7])
     if not 0 <= count <= 6:
-        raise ValueError("Invalid V23 sphere sponge metadata")
+        raise ValueError("Invalid V24 sphere sponge metadata")
     bounds = 8 + count
     if bounds >= len(header):
-        raise ValueError("Truncated V23 sponge records")
+        raise ValueError("Truncated V24 sponge records")
     return bounds
 
 
 def eb_sponge_faces(header: list[str], text: str) -> dict[str, dict]:
-    """Match the actual V23 L0 sponge boxes to the declared case inputs."""
+    """Match the actual V24 L0 sponge boxes to the declared case inputs."""
     bounds = eb_bounds_index(header)
 
     def setting(name, cast, default=None):
@@ -259,7 +259,7 @@ def eb_sponge_faces(header: list[str], text: str) -> dict[str, dict]:
 
     cells = setting("amr.n_cell", lambda value: tuple(map(int, value.split())))
     if len(cells) != 3 or min(cells) <= 0:
-        raise ValueError("Invalid L0 dimensions for V23 sponge")
+        raise ValueError("Invalid L0 dimensions for V24 sponge")
     requested = {}
     for axis in "xyz":
         for side in ("min", "max"):
@@ -276,7 +276,7 @@ def eb_sponge_faces(header: list[str], text: str) -> dict[str, dict]:
         box, axis, side, strength = line.rsplit(maxsplit=3)
         limits = tuple(map(int, re.findall(r"-?\d+", box)))
         if axis not in ("0", "1", "2") or side not in ("0", "1") or len(limits) != 9:
-            raise ValueError("Invalid V23 sponge face")
+            raise ValueError("Invalid V24 sponge face")
         d = int(axis)
         face = "xyz"[d] + ("_min" if side == "0" else "_max")
         width = limits[d + 3] - limits[d] + 1
@@ -287,17 +287,17 @@ def eb_sponge_faces(header: list[str], text: str) -> dict[str, dict]:
         else:
             lo[d] = cells[d] - width
         if face in actual or not 0 < width < cells[d] or limits != (*lo, *hi, 0, 0, 0):
-            raise ValueError(f"Invalid V23 sponge box for {face}")
+            raise ValueError(f"Invalid V24 sponge box for {face}")
         actual[face] = {"thickness_cells": width, "maximum_strength": float(strength)}
     if actual != requested:
-        raise ValueError("V23 sponge settings differ from the package. Regenerate it.")
+        raise ValueError("V24 sponge settings differ from the package. Regenerate it.")
     return actual
 
 
 def eb_solid_volume(package: Path, layout: Path, base_volume: float) -> float:
-    """Independently integrate the effective V23 fluid records for a small regression."""
-    if (package / "Complete").read_text().strip() != "LBM3D_CASE_V23":
-        raise ValueError("Regenerate the fixed surface as a V23 EB2 package")
+    """Independently integrate the effective V24 fluid records for a small regression."""
+    if (package / "Complete").read_text().strip() != "LBM3D_CASE_V24":
+        raise ValueError("Regenerate the fixed surface as a V24 EB2 package")
     lines = layout.read_text().splitlines()
     levels, count = map(int, lines[1].split())
     blocks = [0] * levels
@@ -305,7 +305,7 @@ def eb_solid_volume(package: Path, layout: Path, base_volume: float) -> float:
         if line.strip():
             blocks[int(line.split()[0])] += 1
     if sum(blocks) != count or not all(blocks):
-        raise ValueError("Incomplete V23 layout")
+        raise ValueError("Incomplete V24 layout")
 
     from block_archive import blocks as archive_blocks
 
@@ -319,11 +319,11 @@ def eb_solid_volume(package: Path, layout: Path, base_volume: float) -> float:
                 with path.open() as stream:
                     version, box, records, directions = stream.readline().split()
                     if (
-                        version != "LBM3D_EB2_FLUID_V23"
+                        version != "LBM3D_EB2_FLUID_V24"
                         or int(box) != index
                         or int(directions) != 0
                     ):
-                        raise ValueError(f"Invalid V23 fluid block {path}")
+                        raise ValueError(f"Invalid V24 fluid block {path}")
                     for _ in range(int(records)):
                         value = float(next(stream).split()[3])
                         if (
@@ -331,10 +331,10 @@ def eb_solid_volume(package: Path, layout: Path, base_volume: float) -> float:
                             <= value
                             <= volume * (1 + 64 * sys.float_info.epsilon)
                         ):
-                            raise ValueError(f"Invalid V23 fluid volume in {path}")
+                            raise ValueError(f"Invalid V24 fluid volume in {path}")
                         yield volume - value
                     if stream.read().strip():
-                        raise ValueError(f"Extra V23 data in {path}")
+                        raise ValueError(f"Extra V24 data in {path}")
 
     total = math.fsum(missing())
     if total <= 0.0:

@@ -29,6 +29,7 @@ struct RefinedLevelPackage {
 struct LoadedCasePackage {
   std::string version;
   bool has_surfels = false;
+  bool has_native_support = false;
   int eb_subdivisions = 0;
   std::vector<BodyRegion> bodies;
   int surfel_level = -1;
@@ -42,7 +43,7 @@ struct LoadedCasePackage {
   amrex::IntVect blocking_factor;
   amrex::IntVect max_grid_size;
   std::vector<RefinedLevelPackage> refined_levels;
-  // V23 contains fixed bodies only. Never infer motion from a body name.
+  // V24 contains fixed bodies only. Never infer motion from a body name.
   std::vector<CaseRegion> regions;
   // Verified archive identities, independent of directory and MPI partition.
   std::string facet_identity, support_identity;

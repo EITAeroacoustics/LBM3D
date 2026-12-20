@@ -165,6 +165,7 @@ struct RunPlan {
   PhysicsParameters physics;
   SurfaceOptions surface_options{};
   SurfaceRun sampling;
+  bool reuse_surface = false;
   std::string summary;
 
   RunPlan(std::string const& directory, LoadedCasePackage const& package,
@@ -220,25 +221,26 @@ struct RunPlan {
            checkpoint.Summary());
     }
     sampling.enabled = amrex::ParmParse("surface_sampling").contains("output");
+    bool const series = diagnostics.series_interval > 0 &&
+                        !surface_options.density_path.empty();
+    int const start = checkpoint.StartStep();
+    if (sampling.enabled || series) {
+      sampling.stop =
+          input.parameters
+              .PlanStop(count, geometries.front().CellSize(0), start)
+              .end;
+      reuse_surface = series && sampling.stop > start;
+    }
     if (sampling.enabled) {
       sampling.report_storage = resources.Enabled();
 #if !LBM_ENABLE_TEST_HOOKS
       // No other HDF5 client may run between samples. Checkpoint output
       // is ordered after PrepareCheckpoint drains the surface observer.
-      sampling.exclusive_archive =
-          diagnostics.volume_path.empty() && diagnostics.surface_path.empty() &&
-          std::all_of(diagnostics.sample_planes.begin(),
-                      diagnostics.sample_planes.end(),
-                      [](auto const& plane) { return plane.path.empty(); });
+      sampling.exclusive_archive = !diagnostics.HasScientificFields();
 #endif
       if (diagnostics.timing)
         throw std::runtime_error("surface_sampling incompatible with timing");
       surface_options.check_points = true;
-      int const start = checkpoint.StartStep();
-      sampling.stop =
-          input.parameters
-              .PlanStop(count, geometries.front().CellSize(0), start)
-              .end;
       sampling.verify_only = config.check_only || (checkpoint.Restarting() &&
                                                    sampling.stop == start);
     }
@@ -250,21 +252,25 @@ struct RunSession {
   std::optional<SingleLevelDriver> single;
   std::optional<FixedHierarchyDriver> hierarchy;
   input::ResourceLog resources;
+  StepObserver::Levels levels;
   RunDiagnostics diagnostics;
   CheckpointPlan const& checkpoint;
   CheckpointWriter writer;
   std::unique_ptr<SurfelRunAdapter> surface;
-  std::vector<LBM3D const*> levels;
+  CentroidBudget* const surface_budget;
   bool const balance;
   int first_step = 0;
   double initial_mass = 0.;
 
-  RunSession(RunConfig const& config, CheckpointPlan const& restart,
+  RunSession(RunConfig const& config, RunPlan const& plan,
              PreparedDiagnostics& prepared,
              std::unique_ptr<SurfelRunAdapter> adapter)
       : resources(config.resources),
-        diagnostics(config.diagnostics, prepared, config.user_mode),
-        checkpoint(restart), writer(restart), surface(std::move(adapter)),
+        diagnostics(config.diagnostics, prepared, levels, config.user_mode),
+        checkpoint(plan.checkpoint), writer(plan.checkpoint),
+        surface(std::move(adapter)),
+        surface_budget(plan.reuse_surface ? &prepared.centroid_budget
+                                          : nullptr),
         balance(config.diagnostics.open_mass_balance) {}
 
   double FluidMass() {
@@ -305,11 +311,11 @@ struct RunSession {
     if (!diagnostics.FrameDue(levels.front()->Step(), final))
       return;
     auto const start = resources.Start();
-    int const first =
-        hierarchy ? diagnostics.WriteFrame(levels, hierarchy->CoveredRegions())
-                  : diagnostics.WriteFrame(levels, {});
+    int const first = hierarchy
+                          ? diagnostics.WriteFrame(hierarchy->CoveredRegions())
+                          : diagnostics.WriteFrame({});
     if (surface)
-      surface->WriteFrame(*levels.back(), first);
+      surface->WriteFrame(*levels.back(), first, surface_budget);
     resources.Report("frame", start, levels.front()->Step());
   }
 
@@ -349,14 +355,16 @@ struct RunSession {
     auto const init_start = resources.Start();
     double advance_start = 0;
     int const count = LevelCount(package);
+    levels.reserve(count);
     std::vector<CaseDefinition> definitions;
+    definitions.reserve(count);
     for (int i = 0; i < count; ++i) {
       definitions.push_back(
           MakePackageCaseDefinition(package, directory, i, layouts[i]));
       checkpoint.Configure(definitions.back(), i);
     }
     auto initialize = [&](auto const&) {
-      diagnostics.InitializeObservers(levels);
+      diagnostics.InitializeObservers();
       if (resources.Enabled())
         for (int level = 0; level < levels.size(); ++level)
           PrintLevelStorage(*levels[level], level,
@@ -495,7 +503,7 @@ void RunPackage(std::string const& directory, LoadedCasePackage const& package,
     session.Report("# CONFIG_OK solve");
     return;
   }
-  RunSession run(config, plan.checkpoint, prepared, std::move(surface));
+  RunSession run(config, plan, prepared, std::move(surface));
   session.Finish(
       run.Execute(plan, directory, package, config.physics.parameters));
 }

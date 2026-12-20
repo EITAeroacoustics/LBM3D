@@ -33,6 +33,7 @@ add_executable(lbm3d_distributed_records_contract EXCLUDE_FROM_ALL
 target_link_libraries(lbm3d_distributed_records_contract PRIVATE lbm3d_distributed_records)
 
 add_library(exaflow_preprocess_objects OBJECT
+    Source/Sampling/SurfaceSupport.cpp
     Source/Preprocess/preprocess.cpp
     Source/Preprocess/CaseRegistry.cpp
     Source/Preprocess/PreprocessInput.cpp
@@ -46,6 +47,7 @@ add_library(exaflow_preprocess_objects OBJECT
     Source/Preprocess/TaggedGrid.cpp
     Source/Preprocess/UniformCase.cpp
     Source/Preprocess/PopulationGradientPlan.cpp)
+target_include_directories(exaflow_preprocess_objects PRIVATE Source/Sampling)
 target_link_libraries(exaflow_preprocess_objects PUBLIC lbm3d_input lbm3d_caseio_writer
     lbm3d_distributed_records lbm3d_stl)
 target_compile_definitions(exaflow_preprocess_objects PRIVATE

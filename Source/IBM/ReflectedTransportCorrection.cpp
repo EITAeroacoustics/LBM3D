@@ -138,12 +138,22 @@ struct ReflectedTransportCorrection::Impl {
        amrex::Geometry const& geometry, bool record_loads)
       : geometry(geometry), collect_loads(record_loads),
         moment_center(ComputeEbSurfaceCenter(transport_boxes, geometry)) {
+    std::size_t directions = 0, stencils = 0;
+    for (auto const& box : transport_boxes) {
+      stencils += box.gradients.size();
+      for (auto const& cell : box.sources)
+        for (int q = 1; q < d3q19::ndir; ++q)
+          directions += !cell.directions[q].routes.empty();
+    }
+    sources.reserve(directions);
+    gradients.reserve(stencils);
     for (auto& box : transport_boxes) {
       for (auto const& cell : box.sources)
         AppendEbSources(cell, geometry, sources);
       gradients.insert(gradients.end(),
                        std::make_move_iterator(box.gradients.begin()),
                        std::make_move_iterator(box.gradients.end()));
+      box = {};
     }
     std::vector<case_io::EbBlock>().swap(transport_boxes);
     even_routes = std::make_unique<ReflectedTargetRoutes>(
@@ -194,18 +204,18 @@ struct ReflectedTransportCorrection::Impl {
         *even_rows, gather->Cells(), distribution,
         even_routes->TargetRoutes().size());
     even_rows.reset();
+    even_routes->ReleaseRouteRecords();
     odd_writer = std::make_unique<ReflectedTargetWriter>(
         *odd_rows, gather->Cells(), distribution,
         odd_routes->TargetRoutes().size());
     odd_rows.reset();
-    even_routes->ReleaseRouteRecords();
     odd_routes->ReleaseRouteRecords();
   }
 
   std::vector<double> body_loads;
   void AccumulateLoad() {
-    gpu->AccumulateBodyLoads(geometry, moment_center, body_loads);
-    ReflectedBodyLoad const load = gpu->ReduceBodyLoad(geometry, moment_center);
+    ReflectedBodyLoad const load =
+        gpu->ReduceBodyLoad(geometry, moment_center, body_loads);
     for (int axis = 0; axis < 3; ++axis) {
       accumulated_body_impulse[axis] += load.impulse[axis];
       accumulated_body_torque_impulse[axis] += load.torque_impulse[axis];

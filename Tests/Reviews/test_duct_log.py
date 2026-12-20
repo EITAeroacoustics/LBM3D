@@ -7,7 +7,7 @@ from Benchmarks.SquareDuct.T14_square_duct import check_run_log
 
 
 class DuctLogTest(unittest.TestCase):
-    run_line = "LBM_RUN package=case version=LBM3D_CASE_V23 units=dimensionless ranks=4 boxes=4 cells=32,8,32 nu=0.03"
+    run_line = "LBM_RUN package=case version=LBM3D_CASE_V24 units=dimensionless ranks=4 boxes=4 cells=32,8,32 nu=0.03"
     completed = "CASE PACKAGE completed step=8000 time=4000"
     finalized = "AMReX (26.11) finalized"
 

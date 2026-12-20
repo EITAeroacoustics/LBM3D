@@ -58,9 +58,6 @@ def check(args, root, prepared=None):
         )
         assert json.loads(result.stdout) == reference
 
-    if args.old_reader:
-        replay(args.old_reader, entry)
-        print("PASS old V1 reader", flush=True)
     print("PASS 1 and 2 GPU, two surfaces x 16 frames", flush=True)
 
     def recover(name, stop=16, reason=None, source=work):
@@ -141,7 +138,7 @@ def check(args, root, prepared=None):
     try:
         list(read_frames(entry))
     except ValueError as exc:
-        assert "integrity profile" in str(exc)
+        assert "missing integrity declaration" in str(exc)
     else:
         raise AssertionError("missing profile silently downgraded")
     fixture_payload(data).write_bytes(original)
@@ -169,6 +166,11 @@ def check(args, root, prepared=None):
     recover("badmarker", reason="invalid checkpoint marker")
     (state / "Complete").write_bytes(marker(changed))
     recover("baddigest", reason="authorized prefix checksum mismatch")
+    missing_model = saved.replace(b" turbulence=laminar wall=resolved", b"", 1)
+    assert missing_model != saved
+    head.write_bytes(missing_model)
+    (state / "Complete").write_bytes(marker(missing_model))
+    recover("implicit_model", reason="missing current checkpoint model identity")
     head.write_bytes(saved)
     (state / "Complete").write_bytes(marker(saved))
     print(
@@ -226,9 +228,9 @@ def check(args, root, prepared=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for key in ("preprocess", "solver", "old-reader"):
+    for key in ("preprocess", "solver"):
         parser.add_argument(
-            "--" + key, type=lambda p: Path(p).resolve(), required=key != "old-reader"
+            "--" + key, type=lambda p: Path(p).resolve(), required=True
         )
     parser.add_argument(
         "--conflict", action="store_true", help="also inject a competing XML publisher"
@@ -249,9 +251,6 @@ if __name__ == "__main__":
             prior = argparse.Namespace(
                 preprocess=args.preprocess,
                 solver=args.solver,
-                old_core=None,
-                previous=None,
-                legacy=None,
             )
             prepared = check_with_p3(prior, root / "prior")
         check(args, root, prepared)

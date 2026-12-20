@@ -1,4 +1,4 @@
-"""Prepare and analyze V23 EB2 cut-cell velocities near the sphere's front wall.
+"""Prepare and analyze V24 EB2 cut-cell velocities near the sphere's front wall.
 
 This is a diagnostic, not a physical acceptance test. It uses the solver's
 existing final-state sample_points interface and needs no solver changes.
@@ -81,7 +81,7 @@ def read_fluid_cells(
             header = stream.readline().split()
             if (
                 len(header) != 4
-                or header[0] != "LBM3D_EB2_FLUID_V23"
+                or header[0] != "LBM3D_EB2_FLUID_V24"
                 or header[3] != "0"
                 or int(header[2]) < 0
                 or int(header[1]) != int(path.name[4:])
@@ -97,7 +97,7 @@ def read_fluid_cells(
                     raise ValueError(f"Duplicate or nonfinite fluid cell: {cell}")
                 cells[cell] = values
             if stream.read().strip():
-                raise ValueError(f"Extra V23 fluid records: {path}")
+                raise ValueError(f"Extra V24 fluid records: {path}")
     return finest_level, cells
 
 
@@ -127,10 +127,10 @@ def prepare(args: argparse.Namespace) -> None:
     package = args.package.resolve(strict=True)
     version = (package / "Header").read_text().splitlines()[0]
     if (
-        version != "LBM3D_CASE_V23"
+        version != "LBM3D_CASE_V24"
         or (package / "Complete").read_text().strip() != version
     ):
-        raise ValueError("Near-wall samples require a completed V23 EB2 package")
+        raise ValueError("Near-wall samples require a completed V24 EB2 package")
     if (
         args.cell_width <= 0.0
         or args.speed <= 0.0

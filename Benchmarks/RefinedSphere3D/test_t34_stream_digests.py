@@ -27,9 +27,9 @@ class SphereDigestsTest(unittest.TestCase):
         if "stdout" in options:
             package = self.output / "package"
             package.mkdir()
-            (package / "Complete").write_text("LBM3D_CASE_V23\n")
+            (package / "Complete").write_text("LBM3D_CASE_V24\n")
             (package / "Header").write_text(
-                "LBM3D_CASE_V23\ndimensionless\n2 3 5 5 5 5\n0 0 0\n0 1 1\n"
+                "LBM3D_CASE_V24\ndimensionless\n2 3 5 5 5 5\n0 0 0\n0 1 1\n"
                 "1 0.02 0 0\nAMReX_EB2 D3Q19_SUBSTEP_V1 4 1e-12 0\n0\n0 32 0 32 0 32\n"
             )
             return

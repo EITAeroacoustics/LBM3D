@@ -89,7 +89,7 @@ surface_sampling.interval_steps = 1
 surface_sampling.wall.type = solid
 """
     if case == "pair":
-        text += "surface_sampling.wall.body = lower\nsurface_sampling.other.type = solid\nsurface_sampling.other.body = upper\n"
+        text = text.replace("surface_sampling.wall.type = solid", "surface_sampling.bodies = lower upper")
     (dest / "run.inputs").write_text(text)
     cmd = [solver, "--check-config" if check else "--config", "run.inputs"]
     devices = CORE["selected_devices"](os.environ, ranks, "0,1")
@@ -143,27 +143,27 @@ surface_sampling.wall.type = solid
         return True
     [frame] = read_frames(dest / "fwh.xdmf")
     require(
-        frame.integrity in ("P4_ROWS_1", "P4_ROWS_2") and frame.step == 1,
+        frame.integrity == "P4_ROWS_2" and frame.step == 1,
         "unexpected frame",
     )
     require(
-        set(frame.fields) == ({"wall", "other"} if case == "pair" else {"wall"}),
+        set(frame.fields) == ({"lower", "upper"} if case == "pair" else {"wall"}),
         "surface set",
     )
     if case == "pair":
-        for name, body in (("wall", "lower"), ("other", "upper")):
+        for name, body in (("lower", "lower"), ("upper", "upper")):
             require(frame.surfaces[name]["attributes"]["body_id"] == body, body)
         require(
-            np.min(frame.surfaces["other"]["geometry"]["centroid"][:, 0]) > 16.6,
+            np.min(frame.surfaces["upper"]["geometry"]["centroid"][:, 0]) > 16.6,
             "body association",
         )
     return frame
 
 
 def leakage(frame, case, reverse=False):
-    geo = frame.surfaces["wall"]["geometry"]
+    geo = frame.surfaces["lower" if case == "pair" else "wall"]["geometry"]
     c = (geo["centroid"] - 16) * 8
-    d = frame.fields["wall"]
+    d = frame.fields["lower" if case == "pair" else "wall"]
     face = -0.875 if reverse else 0.125
     sel = (np.abs(c[:, 0] - face) < 1e-9) & (np.abs(c[:, 1:]) < 1).all(axis=1)
     require(
@@ -208,9 +208,9 @@ def check_slot_floor(frame):
     )
 
 
-def exercise(w, case, solver, dual, legacy):
+def exercise(w, case, solver, dual):
     if case == "gap":
-        reason = None if legacy else "insufficient visible affine support count="
+        reason = "insufficient visible affine support count="
         checked = launch(
             w,
             solver,
@@ -218,7 +218,7 @@ def exercise(w, case, solver, dual, legacy):
             0,
             check=True,
             reason=reason,
-            ranks=2 if dual and not legacy else 1,
+            ranks=2 if dual else 1,
         )
         failed = launch(w, solver, case, 0, reason=reason) is None
         require(failed, "unresolved gap was published")
@@ -226,18 +226,18 @@ def exercise(w, case, solver, dual, legacy):
     baseline = launch(w, solver, case, 1)
     require(baseline is not None, case)
     require(
-        baseline.integrity == ("P4_ROWS_1" if legacy else "P4_ROWS_2"),
+        baseline.integrity == "P4_ROWS_2",
         "unexpected archive version",
     )
     measured, ref = leakage(baseline, case)
     result = dict(
-        facets=len(baseline.fields["wall"]["density"]),
+        facets=len(baseline.fields["lower" if case == "pair" else "wall"]["density"]),
         affected=int(np.count_nonzero(abs(measured) > 1e-12)),
         peak=float(max(abs(measured))),
         predicted=float(max(abs(ref))),
         fit_delta=float(max(abs(ref - measured))),
     )
-    if case == "slot" and not legacy:
+    if case == "slot":
         result["floor_peak"] = check_slot_floor(baseline)
         require(result["floor_peak"] < 1e-12, "U-slot floor occlusion")
         if dual:
@@ -246,8 +246,8 @@ def exercise(w, case, solver, dual, legacy):
                 check_slot_floor(other) == result["floor_peak"],
                 "partition-dependent occlusion",
             )
-            for k, v in baseline.fields["wall"].items():
-                np.testing.assert_array_equal(v, other.fields["wall"][k])
+            for k, v in baseline.fields["lower" if case == "pair" else "wall"].items():
+                np.testing.assert_array_equal(v, other.fields["lower" if case == "pair" else "wall"][k])
     if case == "thick":
         require(result["peak"] < 1e-12, "thick control")
     if case == "thin":
@@ -264,8 +264,8 @@ def exercise(w, case, solver, dual, legacy):
             solver,
             case,
             4,
-            reason=None if legacy else "invalid fluid support (129,128,128) step=",
-            ranks=2 if dual and not legacy else 1,
+            reason="invalid fluid support (129,128,128) step=",
+            ranks=2 if dual else 1,
         )
         result["nan_published"] = nan is not None
         require(launch(w, solver, case, 5) is None, "rank deficient stencil accepted")
@@ -276,7 +276,7 @@ def exercise(w, case, solver, dual, legacy):
                 (baseline.fields, second.fields),
                 (baseline.surfaces, second.surfaces),
             ]:
-                a, b = group["wall"], other["wall"]
+                a, b = group["lower" if case == "pair" else "wall"], other["lower" if case == "pair" else "wall"]
                 if "geometry" in a:
                     a, b = a["geometry"], b["geometry"]
                 for k in a:
@@ -290,7 +290,6 @@ def main():
     parser.add_argument("--preprocess", type=Path, required=True)
     parser.add_argument("--solver", type=Path, required=True)
     parser.add_argument("--dual", action="store_true")
-    parser.add_argument("--expect-known-defects", action="store_true")
     args = parser.parse_args()
     exe = args.solver.resolve(strict=True)
     require(exe.name == "exaflow_p4_r0_test", "use isolated fixture build")
@@ -310,36 +309,18 @@ def main():
             else:
                 require(p.returncode == 0, p.stdout[-1400:])
                 report[case] = exercise(
-                    w, case, exe, args.dual, args.expect_known_defects
+                    w, case, exe, args.dual
                 )
             print(case, json.dumps(report[case], sort_keys=True), flush=True)
     thin = report["thin"]
-    if args.expect_known_defects:
-        for k in ("thin", "slot", "pair"):
-            require(
-                report[k]["affected"] == 64
-                and report[k]["peak"] > 0.01
-                and report[k]["fit_delta"] < 1e-11,
-                k,
-            )
-        require(
-            thin["reverse_affected"] == 64
-            and thin["reverse_peak"] > 0.01
-            and thin["reverse_delta"] < 1e-11
-            and thin["nan_published"]
-            and report["gap"]["preflight_accepted"],
-            "defect baseline changed",
-        )
-        print("REPRODUCED known P4-R0 defects (not release acceptance)")
-    else:
-        require(
-            all(report[k]["peak"] < 1e-12 for k in ("thin", "slot", "pair"))
-            and thin["reverse_peak"] < 1e-12
-            and not thin["nan_published"]
-            and not report["gap"]["preflight_accepted"],
-            "P4 defects remain",
-        )
-        print("PASS isolation")
+    require(
+        all(report[k]["peak"] < 1e-12 for k in ("thin", "slot", "pair"))
+        and thin["reverse_peak"] < 1e-12
+        and not thin["nan_published"]
+        and not report["gap"]["preflight_accepted"],
+        "P4 defects remain",
+    )
+    print("PASS isolation")
 
 
 if __name__ == "__main__":

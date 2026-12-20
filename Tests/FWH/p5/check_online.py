@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 
 
-from check_joint import launch
+from check_joint import exercise, launch, prepare
 from verify import close, read_frames, same
 
 
@@ -78,9 +78,23 @@ def test(args, folder):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    for name in ("owner", "single", "dual"):
+    for name in ("owner", "preprocess"):
         parser.add_argument(
             "--" + name, type=lambda x: Path(x).resolve(), required=True
         )
+    parser.add_argument(
+        "--with-joint",
+        action="store_true",
+        help="reuse both blade packages for the four-rank restart checks",
+    )
+    if not __debug__:
+        parser.error("enable assertions")
     with tempfile.TemporaryDirectory() as tmp:
-        test(parser.parse_args(), Path(tmp))
+        args = parser.parse_args()
+        root = Path(tmp)
+        prepare(root, args.preprocess)
+        if args.with_joint:
+            exercise(root, args.owner, True)
+        args.single = root / "single"
+        args.dual = root / "dual"
+        test(args, root)

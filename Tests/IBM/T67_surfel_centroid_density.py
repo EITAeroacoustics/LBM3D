@@ -164,6 +164,19 @@ def main() -> None:
             total += int(count)
             records += 1
         assert records == 8 and total > 0, "Missing finest-level EB2 facets"
+        # Owners may change. Ordered facet rows, support offsets and FP64
+        # weights must be identical by global box, including empty boxes.
+        support = "SurfaceSupportV2"
+        assert f"{support}/Identity " in (parallel_package / "Manifest").read_text()
+        checked = 0
+        for left, right in zip(
+            checked_records(package / support),
+            checked_records(parallel_package / support),
+            strict=True,
+        ):
+            assert left == right, "Surface stencil changed with CPU partition"
+            checked += 1
+        assert checked == records
         facet_count = total
         shutil.rmtree(parallel_package)
     for steps in (0, 2):

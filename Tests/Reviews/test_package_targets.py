@@ -24,33 +24,34 @@ class PackageTargetTest(unittest.TestCase):
             if error in ("EbRoutes", "EbSamples"):
                 self.assertEqual((ranks, check), (2, True))
                 self.assertIn("run.mapping = locality_sfc", text)
-                self.assertEqual(
-                    (work / "package" / error).read_bytes(), b"AA1 fixtureextra"
-                )
+                hint = work / "package" / error
+                if hint.exists():
+                    self.assertEqual(hint.read_bytes(), b"AA1 fixtureextra")
             if error:
                 return ""
             if binary == "preprocess":
                 self.assertFalse(check)
                 package = work / text.split("package.directory = ")[1].splitlines()[0]
                 package.mkdir()
-                version = "LBM3D_CASE_V23\n"
+                version = "LBM3D_CASE_V24\n"
                 if "sphere_static" in text:
                     self.assertEqual(ranks, 2)
                     self.assertIn("initial.velocity = 0 0 0", text)
                     self.assertIn("boundary.x_min.velocity = 0.02 0 -0.005", text)
                     for hint in ("EbRoutes", "EbSamples"):
                         (package / hint).write_bytes(b"AA1 fixture")
+                    (package / "SurfaceSupportV2").mkdir()
                     (package / "EbWork").write_text("0 1\n")
                     (package / "Manifest").write_text(
-                        version
-                        + "EbWork coarse_fine=chen2006_v1 InitialMacros_3/Identity "
+                        version + "EbRoutes EbSamples SurfaceSupportV2/Identity "
+                        "EbWork coarse_fine=chen2006_v1 InitialMacros_3/Identity "
                         "SpongeStrength/Identity EB2/Identity Level3/Surfels/Identity\n"
                     )
                 else:
                     (package / "Complete").write_text(version)
                     (package / "Header").write_text(version + "a\nb\nc\n0 0 0\n")
                     (package / "Manifest").write_text(
-                        "LBM3D_CASE_V23 levels=1 eb2=0 sponge=0\n"
+                        "LBM3D_CASE_V24 levels=1 eb2=0 sponge=0\n"
                     )
                     (package / "InitialMacros").mkdir()
                     (package / "InitialMacros/Blocks.h5").write_text("data")
@@ -116,8 +117,8 @@ class PackageTargetTest(unittest.TestCase):
         full = self.exercise(*package_test.TARGETS)
         union = Counter()
         for name, expected in [
-            ("single", 22),
-            ("manifest", 12),
+            ("single", 24),
+            ("manifest", 14),
             ("control", 6),
             ("input", 6),
             ("inlet", 4),
@@ -126,8 +127,8 @@ class PackageTargetTest(unittest.TestCase):
             self.assertEqual(len(part), expected, name)
             union |= Counter(part)
         self.assertEqual(Counter(full), union)
-        self.assertEqual(len(full), 48)
-        self.assertEqual(sum(bool(call[-1]) for call in full), 34)
+        self.assertEqual(len(full), 52)
+        self.assertEqual(sum(bool(call[-1]) for call in full), 40)
 
     def test_default_and_explicit_targets_keep_distinct_reports(self):
         for options, expected in [

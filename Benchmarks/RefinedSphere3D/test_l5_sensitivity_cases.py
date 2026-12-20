@@ -134,7 +134,7 @@ class L5SensitivityTest(unittest.TestCase):
                         input_sponge_thicknesses((case / "inputs").read_text()), (12, 6)
                     )
                     self.assertEqual(
-                        report["package_version_requested"], "LBM3D_CASE_V23"
+                        report["package_version_requested"], "LBM3D_CASE_V24"
                     )
                 if name == "sphere_subdivisions_6":
                     self.assertEqual(settings["sphere.subdivisions"], "6")

@@ -1,4 +1,4 @@
-"""Prepare fixed-domain D32/D64 V23 sphere grids."""
+"""Prepare fixed-domain D32/D64 V24 sphere grids."""
 
 from __future__ import annotations
 
@@ -133,7 +133,7 @@ def write_case(
             "CPU preprocessing must still verify complete Surfel support."
         ),
     }
-    report["package_version"] = "LBM3D_CASE_V23"
+    report["package_version"] = "LBM3D_CASE_V24"
     (output / "manifest.json").write_text(json.dumps(report, indent=2) + "\n")
     return report
 

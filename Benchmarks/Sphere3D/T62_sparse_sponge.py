@@ -33,7 +33,7 @@ def box_bounds(path: Path) -> list[tuple[int, ...]]:
             ]
     text = path.read_text()
     lines = text.splitlines()
-    if path.name == "Header" and lines[0] == "LBM3D_CASE_V23":
+    if path.name == "Header" and lines[0] == "LBM3D_CASE_V24":
         count = int(lines[6])
         text = "\n".join(lines[7 + count :])
     return [tuple(map(int, match)) for match in BOX.findall(text)]
@@ -144,7 +144,7 @@ def main() -> None:
                 stderr=subprocess.STDOUT,
                 env=environment,
             )
-        expected_version = "LBM3D_CASE_V23"
+        expected_version = "LBM3D_CASE_V24"
         if (package / "Complete").read_text().strip() != expected_version:
             raise ValueError(f"Wrong {name} package version")
         if sparse:
@@ -164,7 +164,7 @@ def main() -> None:
 
     invalid_package = args.run_root / "invalid_region_count"
     invalid_package.mkdir()
-    (invalid_package / "Complete").write_text("LBM3D_CASE_V23\n")
+    (invalid_package / "Complete").write_text("LBM3D_CASE_V24\n")
     invalid_header = (packages["sparse"] / "Header").read_text().splitlines()
     invalid_header[6] = "7"
     (invalid_package / "Header").write_text("\n".join(invalid_header) + "\n")
@@ -184,7 +184,7 @@ def main() -> None:
     if rejected.returncode == 0 or "zero to six regions" not in (
         rejected.stdout + rejected.stderr
     ):
-        raise ValueError("Invalid V23 sponge region count was not rejected early")
+        raise ValueError("Invalid V24 sponge region count was not rejected early")
     report["invalid_region_count_rejected"] = True
 
     plain_result, plain_field = run(
@@ -251,8 +251,8 @@ def main() -> None:
                 stderr=subprocess.STDOUT,
                 env=environment,
             )
-        if (package / "Complete").read_text().strip() != "LBM3D_CASE_V23":
-            raise ValueError(f"{ranks}-rank preprocessing did not write V23")
+        if (package / "Complete").read_text().strip() != "LBM3D_CASE_V24":
+            raise ValueError(f"{ranks}-rank preprocessing did not write V24")
         result, _ = run(
             args.solver,
             directory,
@@ -333,7 +333,7 @@ def main() -> None:
         )
     header = (package / "Header").read_text().splitlines()
     if (
-        (package / "Complete").read_text().strip() != "LBM3D_CASE_V23"
+        (package / "Complete").read_text().strip() != "LBM3D_CASE_V24"
         or header[6] != "1"
         or len(box_bounds(package / "Header")) != 4
         or box_bounds(package / "SpongeStrength_H") != [(0, 0, 0, 7, 7, 7)]

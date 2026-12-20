@@ -9,7 +9,7 @@ from .periodic import read_metrics, write_inputs
 
 VELOCITY = (0.03125, -0.0625, 0.015625)
 RUN = (
-    "LBM_RUN package=package version=LBM3D_CASE_V23 units=dimensionless ranks=1 boxes=1 "
+    "LBM_RUN package=package version=LBM3D_CASE_V24 units=dimensionless ranks=1 boxes=1 "
     "cells=8,8,8 blocking_factor=8,8,8 max_grid_size=32,32,32 prob_lo=0,0,0 "
     "prob_hi=8,8,8 boundary=0,0,0,0,0,0 force=0,0,0 nu=0.06 dt=1 tau=0.68 "
     "sponge_mode=none metrics_interval=3 field_summary=0 timing=0\n"
