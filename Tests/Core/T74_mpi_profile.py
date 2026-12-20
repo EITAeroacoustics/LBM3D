@@ -8,6 +8,48 @@ import re
 import statistics
 
 
+def check_route_phases(group, ranks):
+    # Older logs report only the first route's fan-out.
+    phases = ("route_even_", "route_odd_")
+    fields = (
+        "calls",
+        "send_peers",
+        "recv_peers",
+        "max_bytes",
+        "send_bytes",
+        "recv_bytes",
+        "mpi_s",
+    )
+    keys = {p + k for p in phases for k in fields}
+    if not any(keys.intersection(row) for row in group):
+        return
+    for r in group:
+        if not keys.issubset(r) or "route_calls" not in r:
+            raise ValueError("partial AA route counters")
+        for p in phases:
+            calls = r[p + "calls"]
+            if calls != r["route_calls"] / 2:
+                raise ValueError("invalid AA route calls")
+            for side in ("send", "recv"):
+                peers = r[p + side + "_peers"]
+                size = r[p + side + "_bytes"]
+                if peers >= ranks or bool(peers) != bool(size) or (size and not calls):
+                    raise ValueError("invalid AA route peer count")
+            peak = r[p + "max_bytes"]
+            size = r[p + "send_bytes"]
+            if bool(peak) != bool(size) or peak * calls > size:
+                raise ValueError("invalid AA route maximum")
+        if max(r[p + "send_peers"] for p in phases) != r["route_send_peers"]:
+            raise ValueError("invalid AA route fan-out")
+        for k in ("send_bytes", "recv_bytes"):
+            if sum(r[p + k] for p in phases) != r["route_" + k]:
+                raise ValueError("inconsistent AA route bytes")
+    for p in phases:
+        for k in ("bytes", "peers"):
+            if sum(r[p + "send_" + k] - r[p + "recv_" + k] for r in group):
+                raise ValueError("unbalanced AA route " + k)
+
+
 def summarize(log: str, ranks: int, levels: int) -> list[dict]:
     if ranks < 1 or levels < 1:
         raise ValueError("positive rank and level counts required")
@@ -30,6 +72,17 @@ def summarize(log: str, ranks: int, levels: int) -> list[dict]:
     result = []
     for level in range(levels):
         group = [rows[level, rank] for rank in range(ranks)]
+        # Phase maxima can belong to different ranks. Form each rank's
+        # exposed MPI time before reducing. Legacy logs lack a wait split.
+        if any("ibm_wait_s" in row for row in group):
+            for row in group:
+                if not {"ibm_wait_s", "sample_mpi_s", "route_mpi_s"} <= row.keys():
+                    raise ValueError("partial IBM MPI timing")
+                total = row["sample_mpi_s"] + row["route_mpi_s"]
+                if row["ibm_wait_s"] > total:
+                    raise ValueError("IBM wait exceeds MPI time")
+                row["ibm_mpi_s"] = total
+                row["ibm_post_s"] = total - row["ibm_wait_s"]
         steps = 20 * 2**level
         for row in group:
             if (
@@ -83,6 +136,7 @@ def summarize(log: str, ranks: int, levels: int) -> list[dict]:
                     and (level == levels - 1 or row["odd_link_updates"] % (steps // 2))
                 ):
                     raise ValueError("invalid odd boundary link counts")
+        check_route_phases(group, ranks)
         for send, recv in [
             ("parent_messages", "parent_recv_messages"),
             ("parent_send_bytes", "parent_recv_bytes"),

@@ -84,6 +84,18 @@ class MpiProfileTest(unittest.TestCase):
         self.assertEqual(fine["metrics"]["cells"]["max_over_mean"], 2)
         self.assertIsNone(fine["metrics"]["routes"]["max_over_mean"])
 
+    def test_ibm_wait_and_post_by_rank(self):
+        a = record(0, 0, 10) + " sample_mpi_s=0.5 route_mpi_s=0.125 ibm_wait_s=0.5"
+        b = record(0, 1, 10) + " sample_mpi_s=0.25 route_mpi_s=0.5 ibm_wait_s=0.25"
+        log = a + "\n" + b
+        metrics = summarize(log, 2, 1)[0]["metrics"]
+        self.assertEqual(metrics["ibm_mpi_s"]["max"], 0.75)
+        self.assertEqual(metrics["ibm_post_s"]["max"], 0.5)
+        with self.assertRaisesRegex(ValueError, "partial IBM MPI"):
+            summarize(log.replace(" ibm_wait_s=0.25", ""), 2, 1)
+        with self.assertRaisesRegex(ValueError, "wait exceeds"):
+            summarize(log.replace("ibm_wait_s=0.5", "ibm_wait_s=1"), 2, 1)
+
     def test_send_only_and_receive_only(self):
         sender = (
             record(0, 0, 10)
@@ -121,6 +133,40 @@ class MpiProfileTest(unittest.TestCase):
         ):
             with self.assertRaisesRegex(ValueError, error):
                 summarize(log.replace(before, after, 1), 2, 1)
+
+    def test_aa_route_fanout(self):
+        from Tests.Core.T74_mpi_profile import check_route_phases
+
+        rows = []
+        for rank in range(2):
+            row = dict(
+                route_calls=20,
+                route_send_peers=1 - rank,
+                route_send_bytes=80 * (1 - rank),
+                route_recv_bytes=80 * rank,
+            )
+            for phase in ("even", "odd"):
+                prefix = f"route_{phase}_"
+                send = int(phase == "odd" and rank == 0)
+                recv = int(phase == "odd" and rank == 1)
+                for key, value in dict(
+                    calls=10,
+                    send_peers=send,
+                    recv_peers=recv,
+                    max_bytes=8 * send,
+                    send_bytes=80 * send,
+                    recv_bytes=80 * recv,
+                    mpi_s=0,
+                ).items():
+                    row[prefix + key] = value
+            rows.append(row)
+        check_route_phases(rows, 2)
+        for key in ("route_send_peers", "route_odd_calls", "route_odd_max_bytes"):
+            with self.assertRaisesRegex(ValueError, "AA route"):
+                check_route_phases([{**rows[0], key: 0}, rows[1]], 2)
+        rows[1].pop("route_even_recv_peers")
+        with self.assertRaisesRegex(ValueError, "partial AA"):
+            check_route_phases(rows, 2)
 
     def test_gpu_permutation(self):
         def placement(order):

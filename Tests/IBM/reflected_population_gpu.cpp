@@ -389,7 +389,22 @@ void CheckBodyLoad() {
       cell.populations[incoming_direction] = 1.0;
     }
     lbm3d::ibm::ReflectedPopulationGpu gpu(sources, gradients, cells);
+    using Output = lbm3d::ibm::ReflectedPopulationGpu::SourceOutput;
+    amrex::Gpu::DeviceVector<CellValues> input(values.size());
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, values.begin(), values.end(),
+                     input.begin());
+    auto const& device = gpu.ComputeDevice(input, Output::RoutesOnly);
+    AMREX_ALWAYS_ASSERT(gpu.SourceStorageBytes() == 0);
+    std::vector<double> routes(device.size());
+    amrex::Gpu::copy(amrex::Gpu::deviceToHost, device.begin(), device.end(),
+                     routes.begin());
     auto const& transport = gpu.Compute(values, false);
+    AMREX_ALWAYS_ASSERT(std::equal(routes.begin(), routes.end(),
+                                   transport.route_masses.begin(),
+                                   transport.route_masses.end()));
+    AMREX_ALWAYS_ASSERT(gpu.SourceStorageBytes() ==
+                        sources.size() *
+                            sizeof(lbm3d::ibm::ReflectedSourceMass));
     if (transport.route_masses.size() != gpu.Routes().size() ||
         !transport.source_masses.empty()) {
       throw std::runtime_error("Compact reflected GPU output mismatch.");

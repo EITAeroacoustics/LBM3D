@@ -2,7 +2,7 @@
 
 import unittest
 
-from Tests.Core.trace_mpi_exit import inspect_exit
+from Tests.Core.trace_mpi_exit import inspect_exit, trace_command
 
 
 class ExitTest(unittest.TestCase):
@@ -76,6 +76,19 @@ class ExitTest(unittest.TestCase):
             self.assertTrue(
                 inspect_exit(bad, self.waits, 0, require_pmix=True)["issues"]
             )
+
+    def test_late_deregistration_with_clean_rank_exits(self):
+        command = trace_command(["mpirun"], "exit.so", ["contract"], "wait.log")
+        self.assertIn("PMIX_MCA_pmix_client_base_verbose=3", command)
+        log = self.log.replace(
+            "1] STATE WAITPID FIRED", "1] STATE TERMINATED WITHOUT SYNC"
+        )
+        log += "[node:101] pmix:client finwait timeout fired\n"
+        result = inspect_exit(log, self.waits, 1, require_pmix=True)
+        self.assertEqual(result["ranks"]["1"]["pmix"], ["timeout"])
+        self.assertIn(
+            "rank 1 pid 101 Open MPI reported TERMINATED WITHOUT SYNC", result["issues"]
+        )
 
     def test_replay_completion(self):
         for case, markers in (

@@ -47,6 +47,26 @@ LEDGER = re.compile(
 )
 
 
+def surfel_exits(log: str, ranks: int, trace: dict | None = None) -> dict:
+    """Rank-local teardown is independent of root's PASS and launcher status."""
+    records = re.findall(
+        r"^REFINED_SURFEL_EXIT rank=(\d+) pid=([1-9]\d*) teardown_us=(\d+)$", log, re.M
+    )
+    exits = {rank: {"pid": pid, "teardown_us": int(us)} for rank, pid, us in records}
+    if (
+        log.count("REFINED_SURFEL_EXIT") != ranks
+        or set(exits) != {str(rank) for rank in range(ranks)}
+        or "finwait timeout fired" in log
+    ):
+        raise ValueError("Incomplete rank teardown or PMIx timeout")
+    if trace is not None and any(
+        trace["ranks"].get(rank, {}).get("pid") != row["pid"]
+        for rank, row in exits.items()
+    ):
+        raise ValueError("Rank teardown PID differs from PMPI trace")
+    return exits
+
+
 def input_path(text: str, name: str, inputs: Path) -> Path:
     values = re.findall(rf"^{re.escape(name)}\s*=\s*(\S+)\s*$", text, re.M)
     if len(values) != 1:
@@ -507,9 +527,13 @@ def main() -> None:
                             observation.get("launcher_status"),
                             rank_count=ranks,
                             surfel=True,
+                            require_pmix=True,
                         )
                 if args.mpi_exit_trace and observation["exit_trace"]["issues"]:
                     raise RuntimeError(f"Incomplete MPI shutdown evidence: {log_path}")
+                observation["rank_exits"] = surfel_exits(
+                    log, ranks, observation.get("exit_trace")
+                )
                 marker = FIELD.search(log)
                 check = CHECK.search(log)
                 if (

@@ -23,7 +23,11 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <mpi.h>
+#include <unistd.h>
 #include <iomanip>
 #include <memory>
 #include <optional>
@@ -189,6 +193,7 @@ Four Incoming(lbm3d::LBM3D const& coarse,
 
 int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
+  int const rank = amrex::ParallelDescriptor::MyProc();
   {
     std::string directory;
     amrex::ParmParse("package").get("path", directory);
@@ -410,8 +415,23 @@ int main(int argc, char* argv[]) {
                    << " coarse_dt=" << coarse.TimeStep()
                    << " fluid_volume=" << fluid_volume
                    << " fluid_mass=" << fluid_mass << '\n';
-    amrex::Print() << "REFINED_SURFEL_PASS\n";
   }
+  // AMReX owns MPI. Report each process only after local teardown has returned.
+  auto const start = std::chrono::steady_clock::now();
   amrex::Finalize();
+  auto const elapsed = std::chrono::steady_clock::now() - start;
+  int finalized = 0;
+  if (MPI_Finalized(&finalized) != MPI_SUCCESS || !finalized) {
+    return 1;
+  }
+  std::fprintf(
+      stderr, "REFINED_SURFEL_EXIT rank=%d pid=%ld teardown_us=%lld\n", rank,
+      static_cast<long>(getpid()),
+      static_cast<long long>(
+          std::chrono::duration_cast<std::chrono::microseconds>(elapsed)
+              .count()));
+  if (rank == 0) {
+    std::puts("REFINED_SURFEL_PASS");
+  }
   return 0;
 }

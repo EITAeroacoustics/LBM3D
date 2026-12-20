@@ -1,6 +1,7 @@
 #ifndef LBM3D_IBM_REFLECTED_TARGET_ROUTES_H_
 #define LBM3D_IBM_REFLECTED_TARGET_ROUTES_H_
 
+#include "ReflectedExchange.H"
 #include <PopulationMessages.H>
 #include <ReflectedTransportData.H>
 #include <AMReX_GpuContainers.H>
@@ -60,6 +61,8 @@ public:
 
 private:
   void ExchangeMasses();
+  bool const m_even;
+  detail::ReflectedExchange m_exchange;
   amrex::Gpu::DeviceVector<int> m_device_send_indices;
   amrex::Gpu::DeviceVector<int> m_device_target_sources;
   lbm3d::detail::ExchangeStaging<double> m_staging;

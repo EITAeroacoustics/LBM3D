@@ -198,16 +198,19 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
   CopyToDevice(neighbors, m_neighbors);
   CopyToDevice(routes, m_routes);
   m_route_masses.resize(m_route_keys.size());
-  m_source_masses.resize(jobs.size());
   m_status.resize(jobs.size());
   m_first_failure.resize(1);
-  m_load_partials.resize((jobs.size() + load_chunk_size - 1) / load_chunk_size);
-  if (!jobs.empty()) {
-    m_load_total.resize(1);
-    m_host_load.resize(1);
-  }
   m_host_first_failure.resize(1);
   m_host_failure_reason.resize(1);
+}
+
+void ReflectedPopulationGpu::ReserveLoads() {
+  if (m_jobs.empty() || !m_source_masses.empty())
+    return;
+  m_source_masses.resize(m_jobs.size());
+  m_load_partials.resize(1 + (m_jobs.size() - 1) / load_chunk_size);
+  m_load_total.resize(1);
+  m_host_load.resize(1);
 }
 
 void ReflectedPopulationGpu::ReleaseRouteMetadata() {
@@ -220,7 +223,8 @@ ReflectedPopulationGpuResult const& ReflectedPopulationGpu::Compute(
     bool include_source_masses) {
   amrex::Gpu::DeviceVector<PostCollisionCellValues> device_values;
   CopyToDevice(values, device_values);
-  Evaluate(device_values, include_source_masses);
+  Evaluate(device_values, include_source_masses ? SourceOutput::HostReference
+                                                : SourceOutput::Loads);
   m_result.route_masses.resize(m_route_masses.size());
   if (!m_route_masses.empty()) {
     amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_route_masses.begin(),
@@ -230,22 +234,24 @@ ReflectedPopulationGpuResult const& ReflectedPopulationGpu::Compute(
 }
 
 amrex::Gpu::DeviceVector<double> const& ReflectedPopulationGpu::ComputeDevice(
-    amrex::Gpu::DeviceVector<PostCollisionCellValues> const& values) {
-  Evaluate(values, false);
+    amrex::Gpu::DeviceVector<PostCollisionCellValues> const& values,
+    SourceOutput output) {
+  Evaluate(values, output);
   return m_route_masses;
 }
 
 void ReflectedPopulationGpu::Evaluate(
     amrex::Gpu::DeviceVector<PostCollisionCellValues> const& values,
-    bool include_source_masses) {
+    SourceOutput mode) {
+  bool const include_source_masses = mode == SourceOutput::HostReference;
   if (values.size() != m_cell_count) {
     throw std::invalid_argument(
         "Reflected population values do not match the sample cell list.");
   }
-  m_has_computed = false;
+  m_loads_valid = false;
   if (m_jobs.empty()) {
     m_result.source_masses.clear();
-    m_has_computed = true;
+    m_loads_valid = true;
     return;
   }
   auto const* jobs = m_jobs.data();
@@ -253,7 +259,10 @@ void ReflectedPopulationGpu::Evaluate(
   auto const* routes = m_routes.data();
   auto const* samples = values.data();
   auto* route_masses = m_route_masses.data();
-  auto* source_masses = m_source_masses.data();
+  bool const save = mode != SourceOutput::RoutesOnly;
+  if (save)
+    ReserveLoads();
+  auto* source_masses = save ? m_source_masses.data() : nullptr;
   auto* status = m_status.data();
   auto* first_failure = m_first_failure.data();
   int const source_count = CheckedCount(m_jobs.size());
@@ -352,7 +361,8 @@ void ReflectedPopulationGpu::Evaluate(
       }
       output.reflected_first_mass_moment[axis] = first_mass_moment;
     }
-    source_masses[source_index] = output;
+    if (source_masses)
+      source_masses[source_index] = output;
     if (!amrex::Math::isfinite(output.source_mass) ||
         !amrex::Math::isfinite(output.reflected_mass) ||
         output.reflected_mass < 0.0) {
@@ -418,7 +428,7 @@ void ReflectedPopulationGpu::Evaluate(
   } else {
     m_result.source_masses.clear();
   }
-  m_has_computed = true;
+  m_loads_valid = save;
 }
 
 namespace {
@@ -453,6 +463,7 @@ void ReflectedPopulationGpu::PlanBodyLoads(
   if (bodies.empty())
     return;
   ValidateBodyRegions(bodies);
+  ReserveLoads();
   std::vector<std::vector<int>> groups(bodies.size());
   for (int i = 0; i < CheckedCount(m_source_keys.size()); ++i) {
     auto const& c = m_source_keys[i].cell;
@@ -491,6 +502,7 @@ void ReflectedPopulationGpu::AccumulateBodyLoads(
     std::vector<double>& loads) {
   if (m_jobs.empty() || loads.empty())
     return;
+  AMREX_ALWAYS_ASSERT(m_loads_valid);
   auto const* chunks = m_body_chunks.data();
   auto const* ranges = m_body_ranges.data();
   auto const* indices = m_body_indices.data();
@@ -543,8 +555,7 @@ ReflectedBodyLoad ReflectedPopulationGpu::ReduceBodyLoad(
     amrex::Geometry const& geometry,
     std::array<double, 3> const& moment_center) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      m_has_computed,
-      "Reflected body load needs a completed source transport step.");
+      m_loads_valid, "Reflected body load needs this step's source masses.");
   ReflectedBodyLoad result;
   if (m_jobs.empty()) {
     return result;

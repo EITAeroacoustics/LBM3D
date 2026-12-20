@@ -9,7 +9,7 @@ INJECT = """
     // Test-only moments in finest-level cell units, upstream of the EB mask.
     const char* mode_text=std::getenv("FWH_R0_MODE");
     int mode=mode_text ? std::atoi(mode_text) : 0;
-    if(mode && N==4){
+    if(mode && N==4 && !direct){
       amrex::ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE(int i,int j,int k) noexcept {
         const bool back=mode==1 ? i<128 : mode==2 ? i>=128 : false;
         output(i,j,k)=back?1.003:1.;
@@ -27,7 +27,7 @@ INJECT = """
 
 # Manufactured smooth fields in physical coordinates, R4 isolated build only.
 R4_INJECT = """
-    if constexpr (N==4) {
+    if constexpr (N==4 && !direct) {
       double h=1.0/(1<<finest_level);
       bool curved=solver.Step()>(1<<finest_level);
       amrex::ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE(int i,int j,int k) noexcept {
@@ -55,7 +55,8 @@ def stage(path, r4=False):
     )
     file = path / "Source/Sampling/SurfelSampler.cpp"
     text = file.read_text()
-    marker = "    // The package records every solid or cut cell"
+    # Inject after computing physical moments and before invalidating EB slots.
+    marker = "    auto const local = mfi.LocalIndex();\n    auto const start = work.starts[local];"
     if text.count(marker) != 1:
         raise RuntimeError("review moment injection point")
     file.write_text(

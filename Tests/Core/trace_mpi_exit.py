@@ -1,4 +1,4 @@
-"""Diagnose T16 and T21 shutdowns on one Linux/Open MPI host. Not a timing run."""
+"""Diagnose MPI shutdowns on one Linux/Open MPI host. Not a timing run."""
 
 import argparse
 import json
@@ -96,6 +96,7 @@ def trace_command(launcher, library, program, wait_path):
         *launcher[1:],
         "/usr/bin/env",
         f"LD_PRELOAD={library}",
+        "PMIX_MCA_pmix_client_base_verbose=3",
         *program,
     ]
 
@@ -201,6 +202,10 @@ def inspect_exit(
             issues.append(f"rank {rank} incomplete Open MPI lifecycle")
         pid = row["pid"]
         row["pmix"] = replies.get(pid, [])
+        if "TERMINATED WITHOUT SYNC" in row["states"]:
+            issues.append(
+                f"rank {rank} pid {pid} Open MPI reported TERMINATED WITHOUT SYNC"
+            )
         if require_pmix and row["pmix"] != ["callback"]:
             issues.append(f"rank {rank} missing unique PMIx finalize callback")
         row["wait"] = [
@@ -250,7 +255,6 @@ def main():
     )
     env = dict(
         os.environ,
-        PMIX_MCA_pmix_client_base_verbose="3",
         PMIX_MCA_pmix_server_base_verbose="3",
     )
     if gpu_map is None:

@@ -172,8 +172,9 @@ struct ReflectedTransportCorrection::Impl {
     for (auto const* rows : {even_rows.get(), odd_rows.get()}) {
       for (auto const& row : rows->Rows()) {
         if (row.has_implicit_predecessor) {
-          needed_values.push_back(
-              {row.implicit_predecessor_cell, row.outgoing_direction});
+          needed_values.push_back({row.implicit_predecessor_cell,
+                                   row.outgoing_direction,
+                                   rows == odd_rows.get()});
         }
       }
     }
@@ -184,6 +185,8 @@ struct ReflectedTransportCorrection::Impl {
         distribution, std::move(needed_values));
     gpu = std::make_unique<ReflectedPopulationGpu>(
         std::move(sources), std::move(gradients), gather->Cells());
+    if (collect_loads)
+      gpu->ReserveLoads();
     CheckRouteOrder(*gpu, *even_routes);
     CheckRouteOrder(*gpu, *odd_routes);
     gpu->ReleaseRouteMetadata();
@@ -264,10 +267,11 @@ void ReflectedTransportCorrection::Prepare(
       state.gather, "Initialize reflected transport before its first step.");
   auto const& samples = [&]() -> auto const& {
     profile::HostTimer const timer(&profile::Metrics::gather_s);
-    return state.gather->Gather(physical, tau);
+    return state.gather->Gather(physical, tau, old_step_even);
   }();
   if (auto* stats = profile::current) {
     stats->sources += state.gpu->Sources().size();
+    stats->ibm_source_storage_bytes = state.gpu->SourceStorageBytes();
 #if LBM_ENABLE_TEST_HOOKS
     stats->even_target_slots = state.even_writer->TargetSlots();
     stats->odd_target_slots = state.odd_writer->TargetSlots();
@@ -277,7 +281,9 @@ void ReflectedTransportCorrection::Prepare(
   }
   auto const& masses = [&]() -> auto const& {
     profile::HostTimer const timer(&profile::Metrics::reflect_s);
-    return state.gpu->ComputeDevice(samples);
+    using Output = ReflectedPopulationGpu::SourceOutput;
+    return state.gpu->ComputeDevice(
+        samples, state.collect_loads ? Output::Loads : Output::RoutesOnly);
   }();
   if (state.collect_loads) {
     state.AccumulateLoad();

@@ -90,6 +90,14 @@ void CheckGather(TestMesh const& mesh, bool forced) {
     sparse.push_back(
         {{gathered_cells[3], gathered_cells[4], gathered_cells[5]}, 18});
   lbm3d::ibm::ReflectedPopulationGather one_way(state, sparse);
+  // A remote predecessor used only on odd steps has no even payload.
+  // Duplicate requests shared with the gradient must survive both steps.
+  if (!sparse.empty()) {
+    sparse.front().odd_only = true;
+    sparse.push_back({sparse.front().cell, 0, true});
+    sparse.push_back({sparse.front().cell, 0});
+  }
+  lbm3d::ibm::ReflectedPopulationGather phased(state, sparse);
 
   for (int step = 0; step < 3; ++step) {
     auto const physical = solver.MakePhysicalPopulationReader();
@@ -104,7 +112,10 @@ void CheckGather(TestMesh const& mesh, bool forced) {
     amrex::Gpu::copy(amrex::Gpu::deviceToHost, sampled.begin(), sampled.end(),
                      local_values.begin());
     auto const& remote = one_way.Gather(physical, solver.RelaxationTime());
-    AMREX_ALWAYS_ASSERT(remote.size() == sparse.size());
+    auto const& active =
+        phased.Gather(physical, solver.RelaxationTime(), step % 2 == 0);
+    AMREX_ALWAYS_ASSERT(remote.size() == one_way.Cells().size());
+    AMREX_ALWAYS_ASSERT(active.size() == remote.size());
     if (!remote.empty()) {
       lbm3d::ibm::PostCollisionCellValues result{};
       amrex::Gpu::copy(amrex::Gpu::deviceToHost, remote.begin(), remote.end(),
@@ -112,6 +123,13 @@ void CheckGather(TestMesh const& mesh, bool forced) {
       auto const pos =
           std::lower_bound(cells.begin(), cells.end(), sparse.front().cell) -
           cells.begin();
+      lbm3d::ibm::PostCollisionCellValues phase{};
+      amrex::Gpu::copy(amrex::Gpu::deviceToHost, active.begin(), active.end(),
+                       &phase);
+      AMREX_ALWAYS_ASSERT(phase.populations[0] == actual[pos].populations[0]);
+      if (step % 2 != 0)
+        AMREX_ALWAYS_ASSERT(phase.populations[18] ==
+                            actual[pos].populations[18]);
       AMREX_ALWAYS_ASSERT(std::memcmp(&result.populations[18],
                                       &actual[pos].populations[18],
                                       sizeof(double)) == 0);

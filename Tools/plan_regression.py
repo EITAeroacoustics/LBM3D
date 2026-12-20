@@ -248,6 +248,7 @@ SOURCE = {
         "CoarseFineInterface CoarseFineInterfacePlan CoarseFineStateAccess VolumetricTransfer CoarseFineExchange": f"{REFINEMENT} diag shear density 34 74 T76",
     },
     "IBM": {
+        "ReflectedExchange": f"bodies {REFLECTION} {SPHERE} 74 T76",
         "ReflectedTargetRoutes ReflectedTargetRows ReflectedTargetWriter SurfelGrid MpiOffsets": f"{REFLECTION} {SPHERE} T76",
         "ReflectedPopulationGather ReflectedPopulationGpu ReflectedTransportCorrection PostCollisionCellSampler": f"bodies {REFLECTION} 74 T76",
         "CompositeFluidVolumeCorrection": "27 31 33 34 71 82",
@@ -449,8 +450,8 @@ SCRIPTS = {
     "Tests/Core/installed_delivery.sh": "installed install",
     "Tests/Core/verify_state_contract.py": "verify-state",
     "Tests/Core/user_config.py": "user",
-    "Tests/Core/trace_mpi_exit.py": "61-sparse-sponge trace",
-    "Tests/Core/mpi_exit_trace.cpp": "61-sparse-sponge trace",
+    "Tests/Core/trace_mpi_exit.py": "34 61-sparse-sponge trace",
+    "Tests/Core/mpi_exit_trace.cpp": "34 61-sparse-sponge trace",
     "Tests/Core/MpiProfile.cpp": "74 T76",
     "Tests/Core/T74_mpi_profile.py": "74 T76 T77",
     "Tests/Core/T77_checkpoint_io.py": "T77 installed@RefinedTGV",

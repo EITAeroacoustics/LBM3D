@@ -68,10 +68,17 @@ public:
   // The correction checks route order once during initialization. Neither
   // route keys nor offsets are needed by the per-step GPU calculation.
   void ReleaseRouteMetadata();
+  std::size_t SourceStorageBytes() const noexcept {
+    return m_source_masses.size() * sizeof(ReflectedSourceMass);
+  }
 
-  // Production consumes these device values before the next calculation.
-  amrex::Gpu::DeviceVector<double> const& ComputeDevice(
-      amrex::Gpu::DeviceVector<PostCollisionCellValues> const& values);
+  // Reserve once during setup if any step can consume loads. RoutesOnly
+  // still evaluates and validates all moments, but persists no source rows.
+  enum class SourceOutput { RoutesOnly, Loads, HostReference };
+  void ReserveLoads();
+  amrex::Gpu::DeviceVector<double> const&
+  ComputeDevice(amrex::Gpu::DeviceVector<PostCollisionCellValues> const& values,
+                SourceOutput output = SourceOutput::Loads);
 
   // Host reference checks only. Source masses stay on GPU for load reduction
   // and validity checks. Request their host copy only for a diagnostic or
@@ -133,14 +140,14 @@ public:
 
   // CUDA requires the enclosing function of the device lambda to be public.
   void Evaluate(amrex::Gpu::DeviceVector<PostCollisionCellValues> const& values,
-                bool include_source_masses);
+                SourceOutput output);
 
 private:
   std::vector<ReflectedSourceKey> m_source_keys;
   std::vector<ReflectedRouteKey> m_route_keys;
   std::vector<int> m_route_offsets;
   std::size_t m_cell_count = 0;
-  bool m_has_computed = false;
+  bool m_loads_valid = false;
   amrex::Gpu::DeviceVector<SourceJob> m_jobs;
   amrex::Gpu::DeviceVector<NeighborJob> m_neighbors;
   amrex::Gpu::DeviceVector<RouteJob> m_routes;
