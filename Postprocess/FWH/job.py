@@ -468,7 +468,7 @@ def plan(path, pair, limit, target=None, *, workers=1, block_frames=None):
                         available_names += ", ..."
                     raise ValueError(
                         f"{locations[record['estimate_keys'][name]]}: unknown surface {surface!r}. "
-                        f"Use an archived surface name ({available_names}), legacy archives may use a different name from the body ID."
+                        f"Use an archived surface name ({available_names})."
                     )
         motions = read_motions(child(file, "Regions"))
         kinds = {}
@@ -561,7 +561,7 @@ def plan(path, pair, limit, target=None, *, workers=1, block_frames=None):
             ),
             metadata=meta,
             field_payload_checked=False,
-            declared_integrity=info.get("Integrity", "structure-only"),
+            declared_integrity=info["Integrity"],
             surface_panels=sizes,
             files={str(k): v for k, v in pair.files.items()},
             workers_requested=workers,

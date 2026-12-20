@@ -1,6 +1,8 @@
 """P2-B only: write the four-surface manufactured fixture, never solver data."""
 
 import argparse
+import runpy
+import struct
 import json
 from math import sqrt
 from pathlib import Path
@@ -127,11 +129,26 @@ def array(parent, dataset):
 
 
 def xdmf(file):
+    codec = runpy.run_path(
+        str(Path(__file__).resolve().parents[2] / "Postprocess/FWH/replay.py")
+    )
+    file["Metadata"].attrs["integrity"] = codec["PORTABLE"]
+    context = codec["portable_context"](file)
+    starts = set(file["Time/segment_start"][:])
+    for row, (step, time) in enumerate(zip(file["Time/step"], file["Time/time"])):
+        stamp = codec["digest"](
+            struct.pack("<qdQ", step, time, int(row in starts)), context
+        )
+        for surface in file["Surfaces"].values():
+            group = surface["Fields"][f"{row:08d}"]
+            values = np.column_stack([group[key][:] for key in codec["DYNAMIC"]])
+            group.attrs["checksum"] = np.uint64(codec["rows"](group.name, values)[1] ^ stamp)
     root = ET.Element("Xdmf", Version="3.0")
     domain = ET.SubElement(root, "Domain")
     for key, value in (
         ("Format", FORMAT),
         ("Storage", "PortableExample"),
+        ("Integrity", codec["PORTABLE"]),
         ("Metadata", "fwh.h5:/Metadata"),
         ("TimeIndex", "fwh.h5:/Time"),
         ("GeometryFrame", "inertial_zero_phase"),

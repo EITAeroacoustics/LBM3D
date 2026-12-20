@@ -64,8 +64,10 @@ MODULE_TARGETS = {
     "Output": "exaflow",
     "Application": "exaflow",
 }
-# Only the two public region APIs consume the shared motion definition.
+# Exact cross-module contracts only. The CPU writer consumes the host support API.
+SUPPORT_IMPORT = ("Source/Preprocess/preprocess.cpp", "Source/Sampling/SurfaceSupport.H")
 PUBLIC_IMPORTS = {
+    SUPPORT_IMPORT,
     ("Source/Solver/MultiRegionDriver.H", "Source/Model/CaseRegion.H"),
     ("Source/Application/JointSurfacePlan.H", "Source/Model/CaseRegion.H"),
 }
@@ -96,6 +98,8 @@ SPLIT_COMPONENTS = {
     "Source/Application/JointSurfacePlan": "lbm3d_fwh",
     "Source/Application/CheckpointBlocks": "lbm3d_fwh",
     "Source/Output/SurfaceSeries": "lbm3d_fwh",
+    "Source/Sampling/SurfaceSupport": "lbm3d_fwh",
+    "Source/Sampling/CentroidBudget": "lbm3d_fwh",
     "Source/Sampling/SurfelSampler": "lbm3d_fwh",
     "Source/Sampling/SurfaceExchange": "lbm3d_fwh",
     "Source/Sampling/SolidSurface": "lbm3d_fwh",
@@ -266,6 +270,11 @@ def check_target_links(root: Path) -> list[str]:
                         "exaflow_preprocess",
                     }:
                         continue
+                    if (
+                        unit == Path("Source/Sampling/SurfaceSupport.cpp")
+                        and owner == "exaflow_preprocess"
+                    ):
+                        continue
                     expected = source_target(unit)
                     if expected != owner:
                         findings.append(
@@ -368,14 +377,11 @@ def check_imports(root: Path, headers: dict[str, Path]) -> list[str]:
                         "instead of the PointLayout.H sampling contract"
                     )
                     continue
+                edge = relative.as_posix(), target.relative_to(root).as_posix()
                 if (
                     target_module != module.name
                     and target_module not in ALLOWED_IMPORTS[module.name]
-                    and (
-                        path.relative_to(root).as_posix(),
-                        target.relative_to(root).as_posix(),
-                    )
-                    not in PUBLIC_IMPORTS
+                    and edge not in PUBLIC_IMPORTS
                 ):
                     findings.append(
                         f"{path.relative_to(root)} includes {include} "
@@ -385,6 +391,7 @@ def check_imports(root: Path, headers: dict[str, Path]) -> list[str]:
                     owner
                     and dependency
                     and dependency != owner
+                    and edge != SUPPORT_IMPORT
                     and dependency not in ALLOWED_LINKS[owner]
                     and not (
                         owner == "lbm3d_fwh"

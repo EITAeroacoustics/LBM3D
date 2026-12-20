@@ -4,7 +4,6 @@
 #include "IntegrationBox.H"
 #include "SurfaceExchange.H"
 #include "SamplePointPlan.H"
-#include "StepObserver.H"
 #include <LBM3D.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <mpi.h>
@@ -22,7 +21,6 @@ namespace pd = amrex::ParallelDescriptor;
 using Cell = std::array<int, 4>; // global box, i, j, k
 
 class IntegrationSurfaceSampler {
-  using Levels = StepObserver::Levels;
   using Grid = std::vector<PointLevel>;
   // Keep support order fixed without padding every slot to double alignment.
   struct Stencil {
@@ -641,7 +639,10 @@ public:
     return result;
   }
 
-  void Initialize(Levels const& levels, bool report_storage) {
+  // Bind once after partitioning. Rows and segment names remain at stable
+  // addresses until destruction. Sampling overwrites values, never the layout.
+  void Initialize(std::vector<LBM3D const*> const& levels,
+                  bool report_storage) {
     std::vector<int> positions;
     std::vector<points::DeviceCell> local;
     batches =
@@ -693,15 +694,21 @@ public:
                         << " device_bytes=" << device_bytes << "\n";
     }
   }
-  std::size_t Sample(Levels const& levels, std::span<std::size_t const> slots,
-                     std::vector<RowView>& views) {
-    double time = levels.front()->Time();
-    if (std::abs(time - levels[level]->Time()) >
-        1.e-12 * std::max(1., std::abs(time)))
+  int Level() const { return level; }
+  template <typename Bind> void BindRows(Bind bind) const {
+    for (auto const& face : segments) {
+      auto data = std::span(rows).subspan(face.offset, face.count);
+      bind(RowView{face.name, face.first, data.size(), data.data()});
+    }
+  }
+
+  // Collective in plan order. Only the bound level is read at coarse time.
+  void Sample(LBM3D const& field, double time) {
+    if (std::abs(time - field.Time()) > 1.e-12 * std::max(1., std::abs(time)))
       throw std::runtime_error(segments.front().name + " unsynchronized level");
     // The synchronous device-to-host copy fences the same stream as the
     // read kernels. No sampler may return a view of the exchange buffers.
-    points::LaunchPointSampling(*levels[level], batches[level], cells.data(),
+    points::LaunchPointSampling(field, batches[level], cells.data(),
                                 device.data(), 0, int(cells.size()), 4,
                                 {0, 1, 2, 3});
     // MPI receives only touch the prefix, never the download range.
@@ -710,12 +717,6 @@ public:
       amrex::Gpu::copy(amrex::Gpu::deviceToHost, device.begin(), device.end(),
                        incoming.begin() + local_offset);
     Exchange(tag);
-    for (std::size_t i = 0; i < segments.size(); ++i) {
-      auto const& face = segments[i];
-      auto data = std::span(rows).subspan(face.offset, face.count);
-      views[slots[i]] = {face.name, face.first, data.size(), data.data()};
-    }
-    return segments.size();
   }
 };
 } // namespace lbm3d::surface

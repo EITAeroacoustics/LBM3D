@@ -130,11 +130,11 @@ def main() -> None:
             )
         if (package / "inputs").exists():
             raise ValueError("Case package must not contain runtime inputs")
-        if (package / "Complete").read_text().strip() != "LBM3D_CASE_V23":
+        if (package / "Complete").read_text().strip() != "LBM3D_CASE_V24":
             raise ValueError("Case package is missing its completion marker")
         header_lines = (package / "Header").read_text().splitlines()
         if (
-            header_lines[0] != "LBM3D_CASE_V23"
+            header_lines[0] != "LBM3D_CASE_V24"
             or header_lines[1] != "dimensionless"
             or header_lines[2].split() != ["0"] * 6
         ):

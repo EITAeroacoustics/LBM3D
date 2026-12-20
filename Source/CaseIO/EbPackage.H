@@ -17,9 +17,9 @@ struct EbBlockWork {
 void ReadEbWork(std::string const& directory, LoadedCasePackage const& package,
                 std::function<void(int, EbBlockWork)> const& consume);
 
-// Optional CPU hint. Each unordered block pair counts distinct FP64 sends
-// over one even/odd step pair. Root-only read. Missing means legacy V23,
-// malformed or stale hints throw before any ownership is published.
+// CPU routing table. Each unordered block pair counts distinct FP64 sends
+// over one even/odd step pair. Root-only read. Missing, malformed or
+// stale tables throw before ownership is published.
 struct EbRoutePair {
   int a, b;
   amrex::Long even, odd;
@@ -27,7 +27,7 @@ struct EbRoutePair {
 std::vector<EbRoutePair> ReadEbRoutes(std::string const& directory, int boxes);
 
 // One FP64 value per distinct remote rank. ids includes the donor and all
-// requesting boxes. Root-only optional hint with the same errors as EbRoutes.
+// requesting boxes. Root-only table with the same errors as EbRoutes.
 struct EbSampleGroup {
   std::vector<int> ids;
   amrex::Long even, odd;

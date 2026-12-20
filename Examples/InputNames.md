@@ -41,7 +41,7 @@ boundary.z_max.type = periodic
 
 **选择初始场**　所有案例都要填写域、网格、包目录和六面边界。只填写所选案例的专用键。预检会指出缺少的必填键和当前案例不使用的键。
 
-标准前处理程序支持下表的七种案例。精简版支持 `uniform`、`fixed_stl` 和 `assembly`。使用精简版时，若预检提示需要 `LBM_BUILD_BENCHMARK_CASES=ON`，请切换到包含开发案例的前处理程序。求解器继续读取同一种 V23 案例包。
+标准前处理程序支持下表的七种案例。精简版支持 `uniform`、`fixed_stl` 和 `assembly`。使用精简版时，若预检提示需要 `LBM_BUILD_BENCHMARK_CASES=ON`，请切换到包含开发案例的前处理程序。求解器继续读取同一种 V24 案例包。
 
 | `case.type` | 专用键 | 边界 |
 | --- | --- | --- |
@@ -57,9 +57,9 @@ boundary.z_max.type = periodic
 
 #### 单层均匀流的独立面值
 
-`case.type = uniform` 且不加密时，按上例逐面配置。初始流场与面值各自独立。六面独立状态采用 V23 Header 布局。只要有开放面，`force.density_x` 就必须为零或省略。
+`case.type = uniform` 且不加密时，按上例逐面配置。初始流场与面值各自独立。六面独立状态采用 V24 Header 布局。只要有开放面，`force.density_x` 就必须为零或省略。
 
-**[算例包升级与 EB2 说明](README.md#升级旧算例包)**　前处理和求解程序必须配套使用。所有算例统一为 V23，旧包均须[重新前处理](README.md#第一次运行)。`Header`、`Manifest`、`Complete` 的版本须一致，固定几何还会校验 `EbWork` 分区代价表。请完整复制整个目录。更改运行步数、黏度或求解进程数可以复用同一个 V23 包。
+**[算例包升级与 EB2 说明](README.md#升级旧算例包)**　前处理和求解程序必须配套使用。所有算例统一为 V24，旧包均须[重新前处理](README.md#第一次运行)。`Header`、`Manifest`、`Complete` 的版本须一致，固定几何还会校验 `EbWork` 分区代价表。请完整复制整个目录。更改运行步数、黏度或求解进程数可以复用同一个 V24 包。
 
 `boundary.<面>.type` 必须写齐六项。面名为 `x_min`、`x_max`、`y_min`、`y_max`、`z_min`、`z_max`。每个面的参数紧跟其类型，只填写下表要求的字段。即使两面数值相同，也要分别填写。
 
@@ -204,7 +204,7 @@ run.max_steps = 100
 
 固定 STL 的 `loads.interval_steps` 以粗步计，正整数启用周期载荷日志，0 关闭。
 
-固定 STL 保留普通 EB2 反射、力与力矩、质心输出和 FW-H 固壁采样。已移除的曲面 WMLES 输入 `wall.model = eb_spalding`、`surface.eb_wall_sampling` 和 `surface.eb_wall_guard` 会报错。含 02 或 05 研究块的旧包需从原始 STL 重新前处理。配置预检不读取完整 EB 输运块，不能代替正式启动时的块格式检查。先确认采用普通反射，再移除两项前处理开关、设置 `wall.model = resolved` 并写入新目录，从初态开始。保留普通 V23 包。
+固定 STL 保留普通 EB2 反射、力与力矩、质心输出和 FW-H 固壁采样。已移除的曲面 WMLES 输入 `wall.model = eb_spalding`、`surface.eb_wall_sampling` 和 `surface.eb_wall_guard` 会报错。含 02 或 05 研究块的旧包需从原始 STL 重新前处理。配置预检不读取完整 EB 输运块，不能代替正式启动时的块格式检查。先确认采用普通反射，再移除两项前处理开关、设置 `wall.model = resolved` 并写入新目录，从初态开始。所有旧版包都须重新生成。
 
 缺省采用 `turbulence.model = laminar` 和 `wall.model = resolved`，只使用分子黏度。能否视为 DNS 取决于空间和时间分辨率。启用局部 Smagorinsky LES 时，在求解输入中增加以下设置。
 
@@ -223,7 +223,7 @@ wall.model = resolved
 
 运行 `exaflow --check-config run.inputs`。普通求解的预检、启动日志和 `exaflow-solve-*.inputs` 生效记录会列出以下注释。预检本身不生成生效记录。纯推进计时省略这些注释。
 
-- `# model_identity` 给出 ν 和模型身份。Smagorinsky 路径复用断点的版本、参数顺序和数值精度，默认滤宽比 1 可能省略。层流路径显式标为 laminar 和 resolved，旧断点仍省略这两个标记。
+- `# model_identity` 给出 ν 和模型身份。Smagorinsky 路径复用断点的版本、参数顺序和数值精度，包括默认滤宽比 1。层流断点也显式标为 laminar 和 resolved。缺少这些标记的断点不可续算。
 - `# model_level` 按层给出无量纲格距 h 和分子松弛时间 `tau_molecular`。开启 Smagorinsky 后，`cs_delta_over_h` 等于 Cs 乘滤宽比。局部有效松弛时间还依赖当前格点的流动状态。
 - 只有平壁 Spalding 报告 `sample_distance`，即采样格心到壁面的无量纲距离。固定 STL 使用普通反射，不输出壁面函数采样距离。
 
@@ -242,7 +242,7 @@ wall.sample_layer = 1
 
 平壁 `wall.model = spalding` 可显式设置 `wall.reflection = shifted_centered`，采用切向位移和格面插值。沿对应切向按 1/4、1/2、1/4 插值剪切分量，系数由两次线性平均得到。仅用于单层光滑平壁通道，x/z 周期、y 两面无滑移。其他壁面请删除该键。省略或指定 `same_cell` 均沿用原同格算法。格面插值已在固定驱动、单层光滑平壁通道的 H48/L7 与 H35/L4 工况限定签收。平均速度剖面分别限 L7～24 与 L4～18。首格与短波分辨能力不在签收范围内。见[通道复核步骤](ChannelWMLES/README.md)。
 
-新路径断点身份含 `reflection=shifted_centered_v1`。切换反射方式时从原案例包初态重新计算，勿修改断点头。旧生产同格断点仍按同格恢复。部分旧研究断点与旧生产同格断点的标识相同，程序无法识别来源。只允许旧研究程序在隔离目录使用这类研究断点。
+平壁断点必须记录 `reflection=same_cell_v1` 或 `reflection=shifted_centered_v1`。切换反射方式或缺少显式身份时，从新案例包初态重新计算，勿修改断点头。
 
 平壁 Spalding 可在 `run.inputs` 指定 `wall.kappa` 和 `wall.intercept`，分别是无量纲 κ 和 B。κ 必须为正，指数因子和斜率须可表示。不收敛会报告采样位置。关闭壁面函数时删除这两项。求解参数变化可复用原几何包，需从初态重新求解。省略和显式指定默认值可互相续算。
 

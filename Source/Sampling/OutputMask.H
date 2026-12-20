@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <map>
+#include <span>
 #include <utility>
 
 namespace lbm3d {
@@ -83,6 +84,14 @@ public:
     if (entries.empty())
       return {};
     std::vector<CellMask> result(region.numPts());
+    FillSlice(entries, valid, region, result);
+    return result;
+  }
+
+  // Caller supplies a regular-fluid initialized tile in box index order.
+  static void FillSlice(std::span<Entry const> entries, amrex::Box const& valid,
+                        amrex::Box const& region, std::span<CellMask> result) {
+    AMREX_ALWAYS_ASSERT(result.size() == std::size_t(region.numPts()));
     for (auto const& cell : entries) {
       auto const iv = valid.atOffset(cell.offset);
       if (region.contains(iv))
@@ -90,7 +99,6 @@ public:
             cell.fraction,
             static_cast<std::uint8_t>(cell.fraction > 0. ? 2 : 1)};
     }
-    return result;
   }
 
 private:

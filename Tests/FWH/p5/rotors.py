@@ -6,12 +6,9 @@ import struct
 import numpy as np
 
 
-def blade(path, y, *, thick=False):
-    # Keep the original rotor for archived tests. The coarser V23 mesh needs
-    # a thicker profile without disconnected fluid pockets in a cut cell.
-    hub, span, thickness, twist = (
-        (5.15, 4.6, 3.472, 0.0002) if thick else (4.15, 5.6, 1.972, 0.0017)
-    )
+def blade(path, y):
+    # Keep cut cells connected on the current EB2 grid.
+    hub, span, thickness, twist = 5.15, 4.6, 3.472, 0.0002
     vertices = []
     rings = 30
     count = 180

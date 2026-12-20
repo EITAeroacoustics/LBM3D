@@ -1,4 +1,4 @@
-"""Profile the T76 five-level D96 fixture and remapped V23 reads on demand."""
+"""Profile the T76 five-level D96 fixture and remapped V24 reads on demand."""
 
 from __future__ import annotations
 
@@ -234,7 +234,7 @@ def rank_work(root: Path, mapping: list[dict], checksum=python_digest) -> list[d
     if len(mapping) != len(levels):
         raise ValueError("Missing D96 mapping level")
     work = [dict(sponge_cells=0, facets=0, weighted_updates=0) for _ in range(2)]
-    # V23 stores the block index inside the HDF5 archive. Read it once for
+    # V24 stores the block index inside the HDF5 archive. Read it once for
     # all ranks, retaining the solver's global box order.
     facets = blocks(package / f"Level{len(levels) - 1}/SurfelFacets")
     if len(facets) != len(levels[-1]):
@@ -281,7 +281,7 @@ def solver_report(root: Path, checksum=python_digest) -> dict:
     runs = RUN.findall(text)
     if (
         len(runs) != 1
-        or runs[0][:4] != ("LBM3D_CASE_V23", "dimensionless", "2", "5")
+        or runs[0][:4] != ("LBM3D_CASE_V24", "dimensionless", "2", "5")
         or DONE.findall(text) != [("2", "4", "32", "2,4,8,16,32")]
     ):
         raise ValueError("D96 solve did not complete two coarse steps at time 4")
@@ -349,7 +349,7 @@ def summarize(root: Path, checksum=python_digest) -> dict:
             raise ValueError("Missing D96 archive records")
         signature = digest.hexdigest()
         if reference is not None and reference != (signature, totals):
-            raise ValueError("V23 geometry changed with the writer partition")
+            raise ValueError("V24 geometry changed with the writer partition")
         reference = signature, totals
         report[str(ranks)] = {
             "case": "D96",

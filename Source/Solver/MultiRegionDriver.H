@@ -15,7 +15,7 @@ struct RegionStep {
   LBM3D* level;
   RigidRotation motion{};
   PopulationStepCorrection* correction = nullptr;
-  // Legacy unbound regions can advance but cannot supply physical samples.
+  // The stationary region has ID zero. Every moving region needs a positive ID.
   int id = -1, field_level = 0;
   VelocityFrame velocity = VelocityFrame::Unknown;
 };

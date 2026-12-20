@@ -198,6 +198,7 @@ runpy.run_module('Postprocess.FWH.acoustic',run_name='__main__')
                         for g in h["Surfaces/wall/Fields"].values():
                             g["density"][:] = 1.0
                             g["pressure_fluctuation"][:] = 0.0
+                        xdmf(h)
                 stream = acoustic.solve(self.job)
                 try:
                     next(stream)
@@ -400,7 +401,7 @@ runpy.run_module('Postprocess.FWH.acoustic',run_name='__main__')
         self.assertEqual(report["windows"], check["windows"])
         self.assertEqual(report["time_order"], 4)
         self.assertEqual(report["reference_velocity"], [0.0, 0.0, 0.0])
-        self.assertEqual(report["integrity"], "structure-only")
+        self.assertEqual(report["integrity"], "PORTABLE_ROWS_1")
         self.assertEqual(report["block_frames"], 4)
         self.assertEqual(list(report["windows"]), ["a", "独立"])
         for path, key in [

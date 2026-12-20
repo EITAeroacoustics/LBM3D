@@ -1,4 +1,4 @@
-"""Exercise production EB2 input, V23 publication and remapped CPU readback."""
+"""Exercise production EB2 input, V24 publication and remapped CPU readback."""
 
 from __future__ import annotations
 
@@ -87,7 +87,7 @@ def check_geometry(
                         )
     measured = math.fsum(solid)
     if not math.isclose(measured, float(fields["volume"]), rel_tol=1e-9):
-        raise AssertionError("V23 reader and integrated solid volume disagree")
+        raise AssertionError("V24 reader and integrated solid volume disagree")
     errors = (
         abs(measured / volume - 1),
         abs(float(fields["area"]) / area - 1),
@@ -232,10 +232,10 @@ case.kind = uniform
             *extra,
         )
         elapsed = time.monotonic() - start
-        if (case / "Complete").read_text().strip() != "LBM3D_CASE_V23":
+        if (case / "Complete").read_text().strip() != "LBM3D_CASE_V24":
             raise AssertionError("Incorrect version")
         rows = run(read_ranks, reader, f"package.path={case}")
-        (row,) = [line for line in rows.splitlines() if line.startswith("V23 ")]
+        (row,) = [line for line in rows.splitlines() if line.startswith("V24 ")]
         fields = dict(item.split("=") for item in row.split()[1:])
         if (
             int(fields["n"]) != n
@@ -296,10 +296,10 @@ case.kind = uniform
     output = run(4, reader, "package.path=single_case")
     if (
         output.count("target_rows=0") != 3
-        or "V23 n=2 sources=1711 boundaries=764" not in output
+        or "V24 n=2 sources=1711 boundaries=764" not in output
     ):
         raise AssertionError(output)
-    print("V23 empty owners passed", flush=True)
+    print("V24 empty owners passed", flush=True)
 
     for key in ("surface.eb_wall_guard", "surface.eb_wall_sampling"):
         run(
@@ -348,7 +348,7 @@ exec "$@"
     )
     if (root / "failed/Complete").exists():
         raise AssertionError("Failed shard was published")
-    print("V23 rejection checks passed")
+    print("V24 rejection checks passed")
 
 
 def main() -> None:

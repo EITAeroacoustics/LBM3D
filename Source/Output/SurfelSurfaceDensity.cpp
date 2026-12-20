@@ -2,6 +2,7 @@
 #include "ScientificOutput.H"
 #include <CasePackage.H>
 #include <SurfelPackage.H>
+#include <SurfaceSupportArchive.H>
 #include <LBM3D.H>
 #include <AMReX_BLProfiler.H>
 
@@ -11,21 +12,29 @@ void WriteSurfelSurfaceDensity(LBM3D const& finest,
                                std::string const& package_directory,
                                OutputMask const& mask,
                                std::unique_ptr<SurfaceOutputPlan>& plan,
-                               std::string const& output_path, int first_step) {
+                               std::string const& output_path, int first_step,
+                               CentroidBudget* budget) {
   BL_PROFILE("LBM.WriteSurfelSurfaceDensity");
+  auto const& state = finest.DistributionState();
   if (!plan) {
-    auto facets = ReadRefinedSurfelFacetBoxes(
-        package_directory, package,
-        finest.DistributionState().DistributionMap());
+    auto facets = ReadRefinedSurfelFacetBoxes(package_directory, package,
+                                              state.DistributionMap());
+    auto tables = case_io::ReadSurfaceSupport(
+        package_directory, package.surfel_level, finest.DomainGeometry(),
+        state.boxArray(), state.DistributionMap(), facets);
     plan = std::make_unique<SurfaceOutputPlan>();
     plan->sampling = MakeSurfaceSamplingPlan(
-        finest.DomainGeometry(), finest.DistributionState().boxArray(),
-        finest.DistributionState().DistributionMap(), mask,
-        package.surfel_level, std::move(facets), "native surface");
+        finest.DomainGeometry(), state.boxArray(), state.DistributionMap(),
+        mask, package.surfel_level, std::move(facets), "native surface",
+        nullptr, SupportSearch::Standard, std::move(tables));
+    if (budget)
+      budget->Cache(plan->sampling);
   }
   auto samples = SampleSurfaceDensity(finest, mask, package.surfel_level,
                                       plan->sampling, plan->frame);
-  WriteSurfaceXdmf(output_path, finest, finest.Step() >> package.surfel_level,
-                   plan->sampling.facets, samples, plan->layout, first_step);
+  SurfaceMeshView mesh{state.boxArray(), state.DistributionMap(), finest.Time(),
+                       finest.Step() >> package.surfel_level};
+  WriteSurfaceXdmf(output_path, mesh, plan->sampling.facets, samples,
+                   plan->layout, first_step, plan->encoding);
 }
 } // namespace lbm3d

@@ -293,9 +293,13 @@ public:
     for (size_t b = 0; b < plan.facets.size(); ++b) {
       auto patch =
           amrex::grow(boxes[plan.facets[b].box_id], surface_ghost_cells);
-      for (int offset : plan.tables[b].offsets)
-        if (!valid(patch.atOffset(offset)))
-          bad = 1;
+      std::visit(
+          [&](auto const& offsets) {
+            for (int offset : offsets)
+              if (!valid(patch.atOffset(offset)))
+                bad = 1;
+          },
+          plan.tables[b].offsets);
     }
     amrex::ParallelDescriptor::ReduceIntMax(bad);
     if (bad)
@@ -304,12 +308,11 @@ public:
   // Called once before the first wall frame. Bound total device residency
   // on this rank and leave room for the uncached streaming path.
   static std::size_t
-  CacheWalls(std::vector<std::unique_ptr<SolidSurface>> const& walls) {
-    auto const budget = std::min<std::size_t>(
-        32u << 20, amrex::Gpu::Device::freeMemAvailable() / 64);
+  CacheWalls(std::vector<std::unique_ptr<SolidSurface>> const& walls,
+             CentroidBudget& budget) {
     std::size_t used = 0;
     for (auto const& wall : walls)
-      used += wall->Cache(budget - used);
+      used += budget.Cache(wall->plan);
     return used;
   }
   std::size_t Cache(std::size_t budget) { return CacheCentroids(plan, budget); }

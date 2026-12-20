@@ -25,12 +25,12 @@ def main(preprocess, solver):
             ),
             ("surface_sampling.bodies = envelope", "sampling surface name conflict"),
             ("surface_sampling.bodies = bad/name", "invalid sampling body"),
-            (short + legacy, "duplicate surface_sampling body"),
+            (legacy, "use surface_sampling.bodies"),
             ("surface_sampling.bodies = phantom", "unknown body"),
         ]:
             run(solver, w, base + box + extra + "\n", check=True, reject=reason)
             assert not list(w.glob("fwh.*"))
-        data = base + legacy
+        data = base + short
         run(
             solver,
             w,
@@ -52,7 +52,7 @@ def main(preprocess, solver):
         area = a.surfaces["envelope"]["geometry"]["area"]
         np.testing.assert_array_equal(area, np.ones(6 * 28**2))
         assert (
-            set(a.fields) == {"wall", "envelope"}
+            set(a.fields) == {"lower", "envelope"}
             and b.step == 2
             and a.step == first.step == 1
         )
@@ -80,8 +80,10 @@ def main(preprocess, solver):
                     for field, x in old.fields[key].items():
                         np.testing.assert_array_equal(x, new.fields[key][field])
 
-        restart(w, "renamed", short, "original surface names")
-        restart(w, "legacy", legacy)
+        restart(
+            w, "renamed", "surface_sampling.bodies = upper\n", "original surface names"
+        )
+        restart(w, "named", short)
         fresh = w / "fresh"
         fresh.mkdir()
         (fresh / "package").symlink_to(w / "package")
@@ -91,12 +93,13 @@ def main(preprocess, solver):
         for name in ("lower", "upper"):
             assert first.surfaces[name]["attributes"]["body_id"] == name
         for k, x in first.fields["lower"].items():
-            np.testing.assert_array_equal(x, a.fields["wall"][k])
+            np.testing.assert_array_equal(x, a.fields["lower"][k])
         restart(fresh, "reordered", "surface_sampling.bodies = upper lower\n")
         restart(
             fresh,
             "explicit",
             "surface_sampling.lower.body = lower\nsurface_sampling.upper.body = upper\n",
+            "use surface_sampling.bodies",
         )
         print("PASS mixed authorized prefix, alias protection and 2->1 restart")
 

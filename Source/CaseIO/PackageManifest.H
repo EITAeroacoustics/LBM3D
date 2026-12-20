@@ -17,9 +17,10 @@ namespace lbm3d::case_io::detail {
 inline std::string PackageManifest(std::string const& directory, int levels,
                                    bool eb, bool sponge,
                                    std::uint64_t* facets = nullptr,
-                                   std::uint64_t* support = nullptr) {
+                                   std::uint64_t* support = nullptr,
+                                   std::uint64_t* native = nullptr) {
   std::ostringstream out;
-  out << case_version_v23 << " levels=" << levels << " eb2=" << eb
+  out << case_version_v24 << " levels=" << levels << " eb2=" << eb
       << " sponge=" << sponge;
   if (levels > 1)
     out << " " << NumericalModel::refinement;
@@ -67,6 +68,15 @@ inline std::string PackageManifest(std::string const& directory, int levels,
   if (eb) {
     archive("EB2");
     bind("EbWork");
+    bind("EbRoutes");
+    bind("EbSamples");
+    // Geometry without a usable native stencil remains valid for flow only.
+    bool const prepared =
+        std::filesystem::exists(directory + "/SurfaceSupportV2");
+    if (native)
+      *native = prepared;
+    if (prepared)
+      archive("SurfaceSupportV2");
   }
   if (sponge)
     archive("SpongeStrength");

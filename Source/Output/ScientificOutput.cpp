@@ -1,6 +1,8 @@
 #include "ScientificOutput.H"
 #include <SurfelData.H>
-#include <LBM3D.H>
+#include <AMReX_BoxArray.H>
+#include <AMReX_DistributionMapping.H>
+#include <AMReX_Geometry.H>
 #include <map>
 #include <set>
 #include <cmath>
@@ -25,22 +27,32 @@ void PublishSeries(std::string const& path) {
 namespace {
 using Count = std::int64_t;
 
-MeshRows NumberRows(Count size) {
-  MeshRows rows;
-  auto& [local, offset, total, maximum] = rows;
-  local = size;
-  BL_MPI_REQUIRE(MPI_Exscan(&local, &offset, 1, MPI_INT64_T, MPI_SUM,
-                            mpi::Communicator()));
-  if (mpi::MyProc() == 0)
-    offset = 0;
-  BL_MPI_REQUIRE(MPI_Allreduce(&local, &total, 1, MPI_INT64_T, MPI_SUM,
+// Points, connectivity and cells have the same numbering collectives.
+void NumberRows(MeshLayout& layout, Count vertices, Count indices,
+                Count cells) {
+  Count local[]{vertices, indices, cells}, offset[3]{}, total[3], maximum[3];
+  if (mpi::NProcs() == 1) {
+    AMREX_ALWAYS_ASSERT(vertices > 0 && indices > 0 && cells > 0);
+    layout = {{vertices, 0, vertices, vertices},
+              {indices, 0, indices, indices},
+              {cells, 0, cells, cells}};
+    return;
+  }
+  BL_MPI_REQUIRE(
+      MPI_Exscan(local, offset, 3, MPI_INT64_T, MPI_SUM, mpi::Communicator()));
+  BL_MPI_REQUIRE(MPI_Allreduce(local, total, 3, MPI_INT64_T, MPI_SUM,
                                mpi::Communicator()));
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(total > 0 && offset >= 0 &&
-                                       offset <= total - local,
-                                   "Invalid scientific output dimensions.");
-  BL_MPI_REQUIRE(MPI_Allreduce(&local, &maximum, 1, MPI_INT64_T, MPI_MAX,
+  BL_MPI_REQUIRE(MPI_Allreduce(local, maximum, 3, MPI_INT64_T, MPI_MAX,
                                mpi::Communicator()));
-  return rows;
+  MeshRows* rows[]{&layout.points, &layout.connectivity, &layout.faces};
+  for (int i = 0; i < 3; ++i) {
+    if (mpi::MyProc() == 0)
+      offset[i] = 0;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(total[i] > 0 && offset[i] >= 0 &&
+                                         offset[i] <= total[i] - local[i],
+                                     "Invalid scientific output dimensions.");
+    *rows[i] = {local[i], offset[i], total[i], maximum[i]};
+  }
 }
 
 using Key = std::array<double, 3>;
@@ -103,7 +115,15 @@ public:
       m_peers[peer].insert(key);
   }
   template <class Pack, class Unpack>
-  MeshRows Number(Pack pack, Unpack unpack) {
+  void Number(MeshLayout& layout, Count indices, Count cells, Pack pack,
+              Unpack unpack) {
+    if (mpi::NProcs() == 1) {
+      NumberRows(layout, m_entries.size(), indices, cells);
+      Count next = 0;
+      for (auto& item : m_entries)
+        item.second.id = next++;
+      return;
+    }
     using Query = Vertex<decltype(pack(Key{}))>;
     std::vector<Count> send(mpi::NProcs()), recv(send.size());
     std::map<int, std::vector<Query>> queries, incoming;
@@ -135,8 +155,8 @@ public:
     Count count = 0;
     for (auto const& item : m_entries)
       count += item.second.owned;
-    auto rows = NumberRows(count);
-    Count next = rows.offset;
+    NumberRows(layout, count, indices, cells);
+    Count next = layout.points.offset;
     for (auto& item : m_entries)
       if (item.second.owned)
         item.second.id = next++;
@@ -159,7 +179,6 @@ public:
           AMREX_ALWAYS_ASSERT(entry.id < 0);
           entry.id = values[i];
         }
-    return rows;
   }
   Count Id(Key const& key) const {
     Count id = m_entries.at(key).id;
@@ -173,115 +192,9 @@ public:
   }
 };
 
-} // namespace
-
-void WritePlaneXdmf(std::string const& path,
-                    std::vector<LBM3D const*> const& levels,
-                    std::vector<amrex::BoxArray> const& covered, int axis,
-                    int index, std::vector<PlaneCell> const& cells,
-                    MeshLayout& layout_plan, int first_step) {
-  BL_PROFILE("LBM.WritePlaneXdmf");
-  auto const& fine = levels.back()->DomainGeometry();
-  int const offset = index - fine.Domain().smallEnd(axis);
-  int const u = (axis + 1) % 3, v = (axis + 2) % 3;
-  SharedPoints unique;
-  std::vector<Key> corners;
-  std::vector<Count> ends;
-  AMREX_ALWAYS_ASSERT(levels.size() <= 31);
-  auto& [points, mixed, faces] = layout_plan;
-  if (!faces.total) {
-    BL_PROFILE("LBM.BuildPlaneTopology");
-    for (auto const& cell : cells) {
-      int lev = cell.level;
-      auto const& domain = levels[lev]->DomainGeometry().Domain();
-      int const stride = 1 << (levels.size() - 1 - lev);
-      Key lo{};
-      for (int d : {u, v})
-        lo[d] = Count(cell.iv[d] - domain.smallEnd(d)) * stride;
-      // The normal coordinate identifies this slice. Tangential coordinates
-      // are exact integer indices within the finest IntVect domain.
-      lo[axis] = offset;
-      auto add = [&](Key const& key) {
-        unique.Add(key, (Count(lev) << 32) + cell.block);
-        corners.push_back(key);
-      };
-      int edge = 0;
-      for (int corner : {0, 1, 3, 2}) {
-        auto key = lo;
-        if (corner & 1)
-          key[u] += stride;
-        if (corner & 2)
-          key[v] += stride;
-        add(key);
-        if (lev < int(covered.size())) {
-          auto adjacent = amrex::IntVect(cell.iv);
-          adjacent[edge % 2 ? u : v] += (edge == 1 || edge == 2) ? 1 : -1;
-          // With nested 2:1 patches a coarse edge abuts at most two
-          // children. EB2 cut cells are strictly inside the finest patch.
-          if (covered[lev].contains(adjacent)) {
-            key[edge % 2 ? v : u] += edge < 2 ? stride / 2 : -stride / 2;
-            add(key);
-          }
-        }
-        ++edge;
-      }
-      ends.push_back(corners.size());
-    }
-    // Query only the leaf cells touching a vertex, including diagonals.
-    unique.Owned([&](Key const& key) {
-      for (int lev = 0; lev < int(levels.size()); ++lev) {
-        auto const& solver = *levels[lev];
-        auto const& state = solver.DistributionState();
-        auto const& origin = solver.DomainGeometry().Domain().smallEnd();
-        int stride = 1 << (levels.size() - 1 - lev);
-        auto first = origin, last = origin;
-        for (int d = 0; d < 3; ++d) {
-          last[d] += int(key[d]) / stride;
-          first[d] = last[d] - (d != axis && int(key[d]) % stride == 0);
-        }
-        amrex::Box nearby(first, last);
-        if (lev < int(covered.size()) && covered[lev].contains(nearby))
-          continue;
-        for (auto const& hit : state.boxArray().intersections(nearby))
-          unique.Share(key, state.DistributionMap()[hit.first]);
-      }
-    });
-    faces = NumberRows(cells.size());
-    mixed = NumberRows(corners.size() + 2 * ends.size());
-    // The normal index is common to this slice. Tangential indices fit
-    // IntVect, as required by the leaf lookup above (including 2:1 edges).
-    using Index = std::array<int, 2>;
-    points = unique.Number(
-        [=](Key const& key) { return Index{int(key[u]), int(key[v])}; },
-        [=](Index ij) {
-          Key key{};
-          key[axis] = offset;
-          key[u] = ij[0];
-          key[v] = ij[1];
-          return key;
-        });
-  }
-  AMREX_ALWAYS_ASSERT(faces.local == static_cast<Count>(cells.size()));
-  MeshFile file(path, levels.front()->Time(), levels.front()->Step(), "Plane",
-                first_step);
-  file.Topology(mixed, faces.total, [&](auto emit) {
-    Count start = 0;
-    for (auto end : ends) {
-      emit(3);
-      emit(end - start);
-      while (start < end)
-        emit(unique.Id(corners[start++]));
-    }
-  });
-  file.Points(points, [&](auto emit) {
-    unique.Owned([&](Key const& key) {
-      Key x{};
-      for (int d = 0; d < 3; ++d)
-        x[d] = fine.ProbLo(d) +
-               (key[d] + (axis == d ? 0.5 : 0.)) * fine.CellSize(d);
-      emit(x[0], x[1], x[2]);
-    });
-  });
+void WritePlaneFields(MeshFile& file, MeshRows const& faces,
+                      std::span<PlaneLevelView const> levels,
+                      std::span<PlaneCell const> cells) {
   file.Field(FieldDescriptor{"fluid_fraction", H5T_NATIVE_DOUBLE, 1,
                              FieldLifetime::Static},
              faces, [&](auto emit) {
@@ -322,26 +235,145 @@ void WritePlaneXdmf(std::string const& path,
                              FieldLifetime::Static},
              faces, [&](auto emit) {
                for (auto const& cell : cells)
-                 emit(levels[cell.level]->DomainGeometry().CellSize(0));
+                 emit(levels[cell.level].geometry.CellSize(0));
              });
+}
+
+} // namespace
+
+void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
+                    std::span<PlaneCell const> cells, MeshLayout& layout_plan,
+                    int first_step, std::vector<double>& encoding) {
+  auto const& [levels, covered, axis, index, time, step] = mesh;
+  BL_PROFILE("LBM.WritePlaneXdmf");
+  auto const& fine = levels.back().geometry;
+  int const offset = index - fine.Domain().smallEnd(axis);
+  int const u = (axis + 1) % 3, v = (axis + 2) % 3;
+  SharedPoints unique;
+  std::vector<Key> corners;
+  std::vector<Count> ends;
+  AMREX_ALWAYS_ASSERT(levels.size() <= 31);
+  auto& [points, mixed, faces] = layout_plan;
+  if (!faces.total) {
+    BL_PROFILE("LBM.BuildPlaneTopology");
+    corners.reserve(4 * cells.size());
+    ends.reserve(cells.size());
+    for (auto const& cell : cells) {
+      int lev = cell.level;
+      auto const& domain = levels[lev].geometry.Domain();
+      int const stride = 1 << (levels.size() - 1 - lev);
+      Key lo{};
+      for (int d : {u, v})
+        lo[d] = Count(cell.iv[d] - domain.smallEnd(d)) * stride;
+      // The normal coordinate identifies this slice. Tangential coordinates
+      // are exact integer indices within the finest IntVect domain.
+      lo[axis] = offset;
+      auto add = [&](Key const& key) {
+        unique.Add(key, (Count(lev) << 32) + cell.block);
+        corners.push_back(key);
+      };
+      int edge = 0;
+      for (int corner : {0, 1, 3, 2}) {
+        auto key = lo;
+        if (corner & 1)
+          key[u] += stride;
+        if (corner & 2)
+          key[v] += stride;
+        add(key);
+        if (lev < int(covered.size())) {
+          auto adjacent = amrex::IntVect(cell.iv);
+          adjacent[edge % 2 ? u : v] += (edge == 1 || edge == 2) ? 1 : -1;
+          // With nested 2:1 patches a coarse edge abuts at most two
+          // children. EB2 cut cells are strictly inside the finest patch.
+          if (covered[lev].contains(adjacent)) {
+            key[edge % 2 ? v : u] += edge < 2 ? stride / 2 : -stride / 2;
+            add(key);
+          }
+        }
+        ++edge;
+      }
+      ends.push_back(corners.size());
+    }
+    // Query only the leaf cells touching a vertex, including diagonals.
+    if (mpi::NProcs() > 1) {
+      std::vector<std::pair<int, amrex::Box>> hits;
+      unique.Owned([&](Key const& key) {
+        for (int lev = 0; lev < int(levels.size()); ++lev) {
+          auto const& grid = levels[lev];
+          auto const& origin = grid.geometry.Domain().smallEnd();
+          int stride = 1 << (levels.size() - 1 - lev);
+          auto first = origin, last = origin;
+          for (int d = 0; d < 3; ++d) {
+            last[d] += int(key[d]) / stride;
+            first[d] = last[d] - (d != axis && int(key[d]) % stride == 0);
+          }
+          amrex::Box nearby(first, last);
+          if (lev < int(covered.size()) && covered[lev].contains(nearby))
+            continue;
+          hits.clear();
+          grid.layout.intersections(nearby, hits);
+          for (auto const& hit : hits)
+            unique.Share(key, grid.mapping[hit.first]);
+        }
+      });
+    }
+    // The normal index is common to this slice. Tangential indices fit
+    // IntVect, as required by the leaf lookup above (including 2:1 edges).
+    using Index = std::array<int, 2>;
+    unique.Number(
+        layout_plan, corners.size() + 2 * ends.size(), cells.size(),
+        [=](Key const& key) { return Index{int(key[u]), int(key[v])}; },
+        [=](Index ij) {
+          Key key{};
+          key[axis] = offset;
+          key[u] = ij[0];
+          key[v] = ij[1];
+          return key;
+        });
+  }
+  AMREX_ALWAYS_ASSERT(faces.local == static_cast<Count>(cells.size()));
+  MeshFile file(path, time, step, "Plane", first_step, encoding);
+  file.Topology(mixed, faces.total, [&](auto emit) {
+    Count start = 0;
+    for (auto end : ends) {
+      emit(3);
+      emit(end - start);
+      while (start < end)
+        emit(unique.Id(corners[start++]));
+    }
+  });
+  std::vector<Key>().swap(corners);
+  std::vector<Count>().swap(ends);
+  file.Points(points, [&](auto emit) {
+    unique.Owned([&](Key const& key) {
+      Key x{};
+      for (int d = 0; d < 3; ++d)
+        x[d] = fine.ProbLo(d) +
+               (key[d] + (axis == d ? 0.5 : 0.)) * fine.CellSize(d);
+      emit(x[0], x[1], x[2]);
+    });
+  });
+  unique = {};
+  WritePlaneFields(file, faces, levels, cells);
   file.Publish();
   amrex::Print() << "LBM_SAMPLE_PLANE path=" << path << " axis=" << axis
                  << " cells=" << faces.total << '\n';
 }
 
-void WriteSurfaceXdmf(std::string const& path, LBM3D const& finest,
-                      int coarse_step, std::vector<SurfelBoxData> const& boxes,
+void WriteSurfaceXdmf(std::string const& path, SurfaceMeshView mesh,
+                      std::vector<SurfelBoxData> const& boxes,
                       std::span<double const> densities,
-                      MeshLayout& layout_plan, int first_step) {
+                      MeshLayout& layout_plan, int first_step,
+                      std::vector<double>& encoding) {
   BL_PROFILE("LBM.WriteSurfaceXdmf");
-  auto const& state = finest.DistributionState();
-  auto const& layout = state.boxArray();
-  auto const& mapping = state.DistributionMap();
+  auto const& layout = mesh.layout;
+  auto const& mapping = mesh.mapping;
   SharedPoints unique;
   auto& [points, mixed, faces] = layout_plan;
   if (!faces.total) {
     BL_PROFILE("LBM.BuildSurfaceTopology");
     Count length = 0, polygons = 0;
+    std::vector<std::pair<int, amrex::Box>> hits;
     for (std::size_t i = 0; i < boxes.size(); ++i) {
       auto const& box = boxes[i];
       for (auto const& face : box.facets) {
@@ -352,19 +384,21 @@ void WriteSurfaceXdmf(std::string const& path, LBM3D const& finest,
         ++polygons;
         for (auto const& key : face.vertices)
           unique.Add(key, box.box_id);
-        if (!layout[box.box_id].contains(neighbours))
-          for (auto const& hit : layout.intersections(neighbours))
+        if (mpi::NProcs() > 1 && !layout[box.box_id].contains(neighbours)) {
+          hits.clear();
+          layout.intersections(neighbours, hits);
+          for (auto const& hit : hits)
             for (auto const& key : face.vertices)
               unique.Share(key, mapping[hit.first]);
+        }
       }
     }
     auto identity = [](Key key) { return key; };
-    points = unique.Number(identity, identity);
-    mixed = NumberRows(length);
-    faces = NumberRows(polygons);
+    unique.Number(layout_plan, length, polygons, identity, identity);
   }
   AMREX_ALWAYS_ASSERT(densities.size() == std::size_t(faces.local));
-  MeshFile file(path, finest.Time(), coarse_step, "Surface", first_step);
+  MeshFile file(path, mesh.time, mesh.coarse_step, "Surface", first_step,
+                encoding);
   file.Topology(mixed, faces.total, [&](auto emit) {
     for (auto const& box : boxes)
       for (auto const& face : box.facets) {
@@ -377,6 +411,7 @@ void WriteSurfaceXdmf(std::string const& path, LBM3D const& finest,
   file.Points(points, [&](auto emit) {
     unique.Owned([&](Key const& key) { emit(key[0], key[1], key[2]); });
   });
+  unique = {};
   file.Field(
       FieldDescriptor{"rho", H5T_NATIVE_DOUBLE, 1, FieldLifetime::PerFrame},
       faces, [&](auto emit) {

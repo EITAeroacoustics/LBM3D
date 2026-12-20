@@ -76,8 +76,6 @@ def calibrate(levels, work):
 def check_route_cut(package, text, levels):
     """Reconcile preprocessed AA edges against the measured FP64 sends."""
     path = package / "EbRoutes"
-    if not path.exists():
-        return
     level = levels[-1]["level"]
     owners = {}
     for rank, ids in re.findall(
@@ -112,8 +110,6 @@ def check_route_cut(package, text, levels):
             raise ValueError(f"{phase} AA sends {measured} expected {expected}")
 
     path = package / "EbSamples"
-    if not path.exists():
-        return
     counts = [0, 0]
     with path.open() as groups:
         if not next(groups).startswith("AA1 "):

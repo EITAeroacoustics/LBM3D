@@ -70,6 +70,8 @@ ReflectedPopulationGather::ReflectedPopulationGather(
     if (!request.odd_only)
       masks.back()[1] |= 1 << request.direction;
   }
+  // Only the compact cell masks are needed during the MPI plan exchange.
+  decltype(requested_values)().swap(requested_values);
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const my_rank = amrex::ParallelDescriptor::MyProc();
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();

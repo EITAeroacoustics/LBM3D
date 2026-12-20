@@ -13,7 +13,7 @@ SPEC = importlib.util.spec_from_file_location("exaflow_verify", SCRIPT)
 verify = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(verify)
 
-PACKAGE_HEADER = "LBM3D_CASE_V23\nsphere metadata\n"
+PACKAGE_HEADER = "LBM3D_CASE_V24\nsphere metadata\n"
 
 
 class VerificationTest(unittest.TestCase):

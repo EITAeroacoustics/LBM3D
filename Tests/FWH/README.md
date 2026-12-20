@@ -92,7 +92,7 @@ for frame in read_frames("Tests/FWH/sample/fwh.xdmf"):
 
 运行 `python3 -B Tests/FWH/check_p2d.py` 验证双桨、同区桨毂、时钟与速度转换。每次只保留一对临时文件，详细结果见[验收记录](P2D_results.md)。
 
-P2-E 至 G 的旧并行写入试验已归档。生产归档复验使用 P3、[联合断点](p5/check_joint.py)、[在线多域](p5/check_online.py)及[后处理交付](check_p6_delivery.py)。P2 离线人工样本显式标记 PortableExample。
+P2-E 至 G 的旧并行写入试验已归档。生产归档复验使用 P3、[联合断点](p5/check_joint.py)、[在线多域](p5/check_online.py)及[后处理交付](check_p6_delivery.py)。P2 离线人工样本显式标记 PortableExample 和 PORTABLE_ROWS_1，逐帧校验字段。
 
 ## P3 固定盒真实流场接入
 
@@ -142,24 +142,24 @@ python3 -B Tests/FWH/check_p3_r2.py --preprocess "$PREPROCESS" --build "$BUILD" 
 python3 -B Tests/FWH/check_p3_history.py --preprocess "$PREPROCESS" --build "$BUILD" --hdf5 "$HDF5_ROOT"
 ```
 
-可另传 `--baseline /path/to/previous/exaflow` 取代第二条中的 `--pvpython`，单独比较旧程序、关闭采样、同时写普通科学场三条路径。验收以六条必测命令退出码为零及两个 ParaView 读取器真实返回数据为准。测试工作目录自动清除。见[生产验证记录](P3_production.md)。
+使用第二条命令的 `--compare-sampling` 可独立比较两次关闭采样与联合输出的平面、体场和 AA 数据。ParaView 验收仍须使用真实读取器。
 
-P3 定版复验时，第三条追加 `--old-core "$CORE_BEFORE_SAMPLING" --previous "$PRE_INTEGRATION"`，第四条追加 `--old-reader "$V1_REPLAY" --conflict`。另核对旧布局迁移、混合字段拒绝及四卡专项。修订前 P3 程序缺失，未实测 `--legacy`，批准的替代组合见[定版审查](P3_integration.md)。
+第三条覆盖校验声明残缺或完全缺失时的拒收。第四条用独立脚本校验修复结果。
 
-第四条追加 `--old-reader /path/to/R0/replay.py --conflict` 可验证旧读者和真实发布冲突。默认测试用固定哨兵复现冲突后状态。
+第四条可追加 `--conflict` 验证真实发布冲突。
 
-第五条使用已构建 `exaflow` 的 CMake Unix Makefiles 目录 `BUILD`，CPU 版 AMReX 安装前缀 `CPU_AMREX` 及并行 HDF5 安装前缀 `HDF5_ROOT`。测试需要 C++20、Open MPI 和 GNU ld。它在临时目录链接故障副本，不修改生产程序。R2 对照另执行第二条的 `--baseline` 模式，使用同输入版本的 R1 生产程序。见[归档与异常退出验收](P3_R2.md)。
+第五条使用已构建 `exaflow` 的 CMake Unix Makefiles 目录 `BUILD`，CPU 版 AMReX 安装前缀 `CPU_AMREX` 及并行 HDF5 安装前缀 `HDF5_ROOT`。测试需要 C++20、Open MPI 和 GNU ld。它在临时目录链接故障副本，不修改生产程序。见[归档与异常退出验收](P3_R2.md)。
 
 第六条复用第五条的 CUDA 构建与并行 HDF5，检查 257 个段首、时钟跨块、单次读取和失败回收。历史读写、分块或校验策略变更另跑 [R3 性能矩阵](P3_R3.md)。
 
 ### P3-R4 集成复核
 
-第三条同时检查混合校验字段拒绝和人工旧布局向带校验归档迁移。缺少历史程序时，仍可用 `--old-core "$CORE_BEFORE_SAMPLING"` 单独复测普通断点。此项不能替代旧采样程序双向互读。第四条把回放、修复脚本复制到独立目录，并比较迁移后的逻辑摘要。`--old-reader` 可指向原始 P2-G 移交包解压出的 `Postprocess/FWH/replay.py`。
+旧档仅可使用对应历史发行包离线处理。新版本从重新前处理的初态开始。
 
-集成后，平面与体场的配置统一采用无扩展名的输出前缀。用同一主线输入对照旧核心，在第三条另加 `--previous "$PRE_INTEGRATION"` 可同时核对集成前 R4 的带校验断点。实际四卡复测须在四张卡均可用时单独运行第二个命令。该命令仅在读取两卡断点时启动四卡任务，L0、L1 各验证奇偶步。
+四卡复测须在四张卡均可用时单独运行，覆盖两卡断点的奇偶步恢复。
 
 ```bash
-python3 -B Tests/FWH/check_p3_archive.py --preprocess "$PREPROCESS" --solver "$SOLVER" --baseline "$CORE_BEFORE_SAMPLING"
+python3 -B Tests/FWH/check_p3_archive.py --preprocess "$PREPROCESS" --solver "$SOLVER" --compare-sampling
 CUDA_VISIBLE_DEVICES=0,1,2,3 python3 -B Tests/FWH/check_p3.py --preprocess "$PREPROCESS" --solver "$SOLVER" --restart-four
 ```
 
@@ -181,7 +181,7 @@ CUDA_VISIBLE_DEVICES=0,1,2,3 python3 -B Tests/FWH/check_p3.py --preprocess "$PRE
 
 ## P5 旋转固壁
 
-按[独立复审与复现步骤](P5_F4.md)检查 SDK、安装版及选测清单。普通包绑定见 [C3](P5_C3.md)，核心多域在线发布见 [C6](P5_C6.md)。[C3.1](P5_C31.md)使用已封存的真实流场。J1 单列完整耦合在线验收。旧隔离运行器不在交付范围内。
+[历史独立候选](P5_F4.md)及 P5_candidate.sha256 仅用于对应封存版本，当前集成树使用本轮制品清单。普通包绑定见 [C3](P5_C3.md)，核心多域在线发布见 [C6](P5_C6.md)。[C3.1](P5_C31.md)仅作历史记录。当前夹具用两个 V24 叶片包生成独立周期域，在第 2、4 步写入并重读联合断点。运行 `python3 -B Tests/FWH/p5/check_online.py --preprocess "$PREPROCESS" --owner "$BUILD/fwh_joint_case" --with-joint`，复用两份包，覆盖单域与双域对照、两卡转四卡及异常退出恢复。J1 单列完整耦合在线验收。旧隔离运行器不在交付范围内。
 
 ## 平壁 LES 与 FW-H 联合回归
 
@@ -191,11 +191,11 @@ CUDA_VISIBLE_DEVICES=0,1,2,3 python3 -B Tests/FWH/check_p3.py --preprocess "$PRE
 CUDA_VISIBLE_DEVICES=0,1 python3 -B Tests/FWH/check_planar_les.py --preprocess "$PREP" --solver "$SOLVER"
 ```
 
-48×16×24 通道运行 5 步，在第 3 步从 1 卡切到 2 卡。对照默认分子路径与显式零系数的状态及断点身份、旧同格反射、平壁插值在开关采样前后的 AA 数据和 5 帧可穿透面数据。检查平面及体场发布、实际壁面剪切和剖面日志，以及模型参数或扩展不匹配的拒绝路径。非默认参数仅用于测试身份校验。
+48×16×24 通道运行 5 步，在第 3 步从 1 卡切到 2 卡。对照默认分子路径与显式零系数的状态及断点身份、显式同格反射身份、平壁插值在开关采样前后的 AA 数据和 5 帧可穿透面数据。检查平面及体场发布、实际壁面剪切和剖面日志，以及模型参数或扩展不匹配的拒绝路径。非默认参数仅用于测试身份校验。
 
 ## I0～I6 输入及分级预检回归
 
-- `check_p3_archive.py` 和 `check_p4_mixed.py` 覆盖形状、实体自动判型，显式类型兼容与冲突、对齐后重合、空窗口、容量报告及真实归档恢复。
+- `check_p3_archive.py` 和 `check_p4_mixed.py` 覆盖形状、实体自动判型，显式类型与形状冲突、对齐后重合、空窗口、容量报告及真实归档恢复。
 - `check_p6_stability.py` 和 `check_p6_shared.py` 覆盖必填 `reference.velocity`、旧键拒绝、组合限制、读取批长和时间轴异常。动态场尾帧损坏由正式运行拒绝，配置预检不对动态场内容作保证。
 - `check_p6_delivery.py` 在独立安装目录核对固定面和旋转面的预检接收窗与正式输出。固定面允许直接频点，旋转面生产作业只输出时迹。给出求解器和前处理程序后还会核对真实静止壁面归档修复与声压结果。
 
@@ -205,4 +205,4 @@ CUDA_VISIBLE_DEVICES=0,1 python3 -B Tests/FWH/check_planar_les.py --preprocess "
 
 I4～I5 改动路径、观测点、频率或记录时，运行 check_p6_stability.py、check_p6_shared.py 和 check_p6_delivery.py。检查同名冲突与缺件、重复坐标、首帧到面距离、逐点窗交集、频点与 CSV 一致性，并从另一目录预检两个安装示例。
 
-I6 命名规则变更选测 check_p4_mixed.py、p5/check_c3.py、check_p6_stability.py、check_p6_shared.py 和 check_p6_delivery.py。覆盖重复绑定、包络同名、旧别名续算及改名拒绝、换序与跨分区恢复、匿名单体、旋转实体及逐面与联合结果冲突。
+I6 命名规则变更选测 check_p4_mixed.py、p5/check_c3.py、check_p6_stability.py、check_p6_shared.py 和 check_p6_delivery.py。覆盖重复绑定、包络同名、拒绝旧别名及续算改名、换序与跨分区恢复、匿名单体、旋转实体及逐面与联合结果冲突。

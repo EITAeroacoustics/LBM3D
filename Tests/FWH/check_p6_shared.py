@@ -111,7 +111,7 @@ def mixed_estimates(path):
     print("PASS separate envelope and walls accepted, mixed group rejected at estimate")
 
 
-def measure(cfg, workers, baseline):
+def measure(cfg, workers):
     out = cfg.parent / "bench.csv"
     scans = []
     original = acoustic.read_frames
@@ -124,23 +124,19 @@ def measure(cfg, workers, baseline):
 
     acoustic.read_frames = tracked
     start = perf_counter()
-    if baseline:
-        acoustic.publish(cfg, out)
-    else:
-        acoustic.publish(cfg, out, workers=workers)
+    acoustic.publish(cfg, out, workers=workers)
     wall = perf_counter() - start
     peak = next(
         int(line.split()[1])
         for line in Path("/proc/self/status").read_text().splitlines()
         if line.startswith("VmHWM:")
     )
-    assert scans == [128] * (4 if baseline else 1), scans
+    assert scans == [128], scans
     record = json.loads(Path(str(out) + ".json").read_text())
     print(
         json.dumps(
             dict(
                 workers=workers,
-                baseline=baseline,
                 elapsed=wall,
                 scans=scans,
                 rss_kib=peak,
@@ -152,16 +148,12 @@ def measure(cfg, workers, baseline):
     )
 
 
-def benchmark(path, baseline):
+def benchmark(path):
     cfg, _, _ = fixture(path, 6, 128)
-    legacy = path / "baseline.inputs"
-    if baseline:
-        # Pre-I0 baseline assumes the same still medium by default.
-        legacy.write_text(cfg.read_text().replace("reference.velocity = 0 0 0\n", ""))
     print(json.dumps({k: (path / k).stat().st_size for k in ("fwh.h5", "fwh.xdmf")}))
     runs = []
     for repeat in range(2):
-        for workers in ([0] if baseline else []) + (
+        for workers in (
             [1, 2, 4] if not repeat else [4, 2, 1]
         ):
             cmd = [
@@ -171,8 +163,8 @@ def benchmark(path, baseline):
                 """from pathlib import Path
 from Postprocess.FWH import acoustic
 from check_p6_shared import measure
-measure(Path(%r),%d,%r)"""
-                % (str(cfg if workers else legacy), workers or 1, workers == 0),
+measure(Path(%r),%d)"""
+                % (str(cfg), workers),
             ]
             env = dict(
                 os.environ,
@@ -185,7 +177,7 @@ measure(Path(%r),%d,%r)"""
             raw = subprocess.check_output(
                 cmd,
                 text=True,
-                cwd=baseline if not workers else Path(__file__).resolve().parents[2],
+                cwd=Path(__file__).resolve().parents[2],
                 env=env,
                 timeout=90,
             )
@@ -195,7 +187,7 @@ measure(Path(%r),%d,%r)"""
             for suffix in ("", ".json"):
                 (path / ("bench.csv" + suffix)).unlink()
     assert len({r["sha"] for r in runs}) == 1
-    assert all(r["perf"]["decoded_frames"] == 128 for r in runs if not r["baseline"])
+    assert all(r["perf"]["decoded_frames"] == 128 for r in runs)
 
 
 if __name__ == "__main__":
@@ -203,11 +195,10 @@ if __name__ == "__main__":
         raise SystemExit("enable assertions")
     ap = argparse.ArgumentParser()
     ap.add_argument("--benchmark", action="store_true")
-    ap.add_argument("--baseline", type=Path)
     args = ap.parse_args()
     with TemporaryDirectory() as folder:
         if args.benchmark:
-            benchmark(Path(folder), args.baseline)
+            benchmark(Path(folder))
         else:
             compare(Path(folder))
             mixed_estimates(Path(folder))

@@ -130,8 +130,8 @@ int main(int argc, char* argv[]) {
     amrex::ParmParse("package").get("path", directory);
     auto const package = lbm3d::ReadCasePackage(directory);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        package.has_surfels && package.version == "LBM3D_CASE_V23",
-        "V23 reflected transport contract needs a complete V23 package.");
+        package.has_surfels && package.version == "LBM3D_CASE_V24",
+        "V24 reflected transport contract needs a complete V24 package.");
     int const level = lbm3d::LevelCount(package) - 1;
     auto const& boxes = lbm3d::LevelBoxes(package, level);
     auto const first =
@@ -146,8 +146,8 @@ int main(int argc, char* argv[]) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         first == second && first.counts[0] == boxes.size() &&
             first.counts[1] > 0 && first.counts[2] > 0,
-        "V23 transport changes when MPI box ownership changes.");
-    amrex::Print() << "V23_TRANSPORT_CONTRACT boxes=" << first.counts[0]
+        "V24 transport changes when MPI box ownership changes.");
+    amrex::Print() << "V24_TRANSPORT_CONTRACT boxes=" << first.counts[0]
                    << " sources=" << first.counts[1]
                    << " targets=" << first.counts[2]
                    << " gradients=" << first.counts[3] << " hash=" << std::hex

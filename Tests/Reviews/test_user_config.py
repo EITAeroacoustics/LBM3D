@@ -50,7 +50,7 @@ class UserConfigSelectionTest(unittest.TestCase):
                 self.assertEqual(name, "preprocess.inputs")
                 package = work / "package"
                 package.mkdir()
-                (package / "Header").write_text("LBM3D_CASE_V23\n")
+                (package / "Header").write_text("LBM3D_CASE_V24\n")
                 (package / "Complete").touch()
             elif name == "test.inputs":
                 (work / f"centerline-{ranks}.csv").write_text(

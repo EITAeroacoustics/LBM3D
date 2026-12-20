@@ -1,4 +1,4 @@
-"""Read genuine single/dual rotor checkpoints. All mutations stay in scratch."""
+"""Create independent V24 blades and read current even-step joint checkpoints."""
 
 import argparse
 import math
@@ -10,6 +10,7 @@ import tempfile
 
 import numpy as np
 
+from rotors import blade
 from verify import close, geometry, moving_surfaces, read_frames, same
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -18,7 +19,7 @@ from rank_gpu import selected_devices  # noqa: E402
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from check_p3 import archive_fixture  # noqa: E402
+from check_p3 import archive_fixture, run  # noqa: E402
 
 
 def launch(folder, binary, tag, mode, ranks=1):
@@ -117,12 +118,34 @@ def verify(frames, raw, ids):
     print("PASS physical", ids, "peak absolute velocity error", peak, flush=True)
 
 
+def prepare(root, preprocess):
+    """Share the same V24 blade for the single and dual declarations."""
+    template = Path(__file__).with_name("region.inputs").read_text()
+    for rid, y in ((2, 24), (7, 72)):
+        folder = root / str(rid)
+        folder.mkdir()
+        blade(folder / "body.stl", y)
+        text = (
+            template.replace("0 -8 -8", "0 0 0")
+            .replace("64 56 56", "64 96 48")
+            .replace("32 32 32", "32 48 24")
+            .replace("16 8 8", f"16 {y - 16} 8")
+            .replace("48 40 40", f"48 {y + 16} 40")
+        )
+        run(preprocess, folder, text)
+    for name, ids in (("single", (7,)), ("dual", (2, 7))):
+        directory = root / name / "package"
+        directory.mkdir(parents=True)
+        for rid in ids:
+            (directory / str(rid)).symlink_to(root / str(rid) / "package")
+
+
 def check(source, binary, dual, first=1):
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        for name in ("package", "run_2", "run_4", "child"):
-            if name != "child" or dual:
-                (folder / name).symlink_to((source / name).resolve(strict=True))
+        (folder / "package").symlink_to(source / "package")
+        seed = launch(folder, binary, "seed", "live-seed", first)
+        assert seed.returncode == 0, seed.stdout
         parent = sample(folder, binary, "parent", "parent", first)
         if first == 1:
             raw = sample(folder, binary, "reference", "raw")
@@ -168,21 +191,28 @@ def check(source, binary, dual, first=1):
         return parent
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    for key in ("owner", "single", "dual"):
-        parser.add_argument("--" + key, type=Path, required=True)
-    parser.add_argument("--four", type=Path)
-    args = parser.parse_args()
-    if not __debug__:
-        parser.error("enable assertions")
-    one = check(args.single, args.owner.resolve(), False)
-    both = check(args.dual, args.owner.resolve(), True)
+def exercise(root, binary, four):
+    one = check(root / "single", binary, False)
+    both = check(root / "dual", binary, True)
     for a, b in zip(one, both, strict=True):
         for key, value in a.fields["rotor_7"].items():
             np.testing.assert_array_equal(value, b.fields["rotor_7"][key])
     print("PASS unchanged rotor 7 in single and dual short runs")
 
-    if args.four:
-        same(both, check(args.four, args.owner.resolve(), True, first=2))
+    if four:
+        same(both, check(root / "dual", binary, True, first=2))
         print("PASS 1/2/4 split and restart bitwise")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    for key in ("owner", "preprocess"):
+        parser.add_argument("--" + key, type=Path, required=True)
+    parser.add_argument("--four", action="store_true")
+    args = parser.parse_args()
+    if not __debug__:
+        parser.error("enable assertions")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        prepare(root, args.preprocess.resolve())
+        exercise(root, args.owner.resolve(), args.four)

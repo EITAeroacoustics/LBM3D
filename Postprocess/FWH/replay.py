@@ -37,7 +37,7 @@ class Frame:
     motions: dict
     surfaces: dict
     fields: dict
-    integrity: str = "structure-only"
+    integrity: str
     field_digest: int = 0
 
 
@@ -451,7 +451,7 @@ def frame_fields(grid, filename, surfaces, groups, row, *, timeline=False):
 
 
 INTEGRITY = "P3_ROWS_1"
-SOLID_PROFILE = "P4_ROWS_1"
+PORTABLE = "PORTABLE_ROWS_1"
 ORDERED_PROFILE = "P4_ROWS_2"
 ROTOR_PROFILE = "P5_ROWS_1"
 ORDERED = (ORDERED_PROFILE, ROTOR_PROFILE)
@@ -491,31 +491,43 @@ def unsigned(group, key):
     return int(value)
 
 
+def portable_context(file):
+    """Bind manufactured examples to their metadata, motion and polygon tables."""
+    h = hashlib.sha256()
+
+    def add(data):
+        h.update(struct.pack("<Q", len(data)))
+        h.update(data)
+
+    def attributes(group):
+        add(group.name.encode())
+        for key, value in sorted(group.attrs.items()):
+            add(key.encode())
+            add(
+                value.encode()
+                if isinstance(value, str)
+                else np.asarray(value, dtype="<f8").tobytes()
+            )
+
+    attributes(file["Metadata"])
+    for name in sorted(file["Regions"]):
+        attributes(file["Regions"][name]["Motion"])
+    for name in sorted(file["Surfaces"]):
+        group = file["Surfaces"][name]
+        attributes(group)
+        for key, data in sorted(group["Geometry"].items()):
+            add(key.encode())
+            add(data[...].tobytes())
+    return int.from_bytes(h.digest()[:8], "little")
+
+
 def integrity_context(file, info, meta, motions, surfaces):
     group = file["Metadata"]
-    attrs = group.attrs
-    if "Integrity" not in info and "integrity" not in attrs:
-        require(
-            "SamplingSignature" not in info
-            and not {"sampling_signature", "time_step", "surface_count"}.intersection(
-                attrs
-            )
-            and all(
-                "checksum" not in file["Surfaces"][name]["Geometry"].attrs
-                for name in surfaces
-            ),
-            "missing integrity declaration",
-        )
-        return None
-    profile = (
-        (info["Integrity"] if info.get("Integrity") in ORDERED else SOLID_PROFILE)
-        if any(s["attributes"]["body_id"] for s in surfaces.values())
-        else INTEGRITY
-    )
-    require(
-        info.get("Integrity") == attrs.get("integrity") == profile,
-        "unknown or inconsistent integrity profile",
-    )
+    if info["Integrity"] == PORTABLE:
+        return portable_context(file), None
+    solid = any(s["attributes"]["body_id"] for s in surfaces.values())
+    profile = info["Integrity"]
+    require(profile in ORDERED if solid else profile == INTEGRITY, "inconsistent integrity profile")
     signature = unsigned(group, "sampling_signature")
     require(
         info.get("SamplingSignature") == str(signature), "sampling signature mismatch"
@@ -596,7 +608,7 @@ def integrity_context(file, info, meta, motions, surfaces):
 
 def verify_fields(groups, fields, row, step, time, start, profile):
     context, dt = profile
-    require(time == step * dt, "time step mismatch")
+    require(dt is None or time == step * dt, "time step mismatch")
     stamp = digest(struct.pack("<qdQ", step, time, int(start)), context)
     result = 0
     for name, values in fields.items():
@@ -636,6 +648,21 @@ def open_pair(entry):
         example = info.get("Storage") == "PortableExample"
         with h5py.File(archive, "r") if example else open_archive(archive) as file:
             meta = header(file, info)
+            profile = info.get("Integrity")
+            attrs = file["Metadata"].attrs
+            require(profile and "integrity" in attrs, "missing integrity declaration")
+            require(
+                profile == attrs["integrity"]
+                and (
+                    (
+                        profile == PORTABLE
+                        and attrs["solver_version"] == "P2-A-synthetic"
+                    )
+                    if example
+                    else profile in (INTEGRITY, *ORDERED)
+                ),
+                "unknown or inconsistent integrity profile",
+            )
             yield source, file, filename, stream, info, meta
 
 
@@ -673,7 +700,7 @@ def _frames(entry, *, on_open, identify, timing, timeline):
         profile = integrity_context(file, info, meta, motions, surfaces)
         if on_open is not None:
             # Borrow handles only for this call. Replay itself accepts irregular times.
-            on_open(source, file, times, profile[1] if profile else None)
+            on_open(source, file, times, profile[1])
         for name in surfaces:
             require(
                 len(child(groups[name], "Fields")) == count,
@@ -735,18 +762,7 @@ def _frames(entry, *, on_open, identify, timing, timeline):
                     continue
                 if timing is not None:
                     started = perf_counter()
-                if not profile:
-                    for name in fields:
-                        group = groups[name]["Fields"][f"{row:08d}"]
-                        require(
-                            "checksum" not in group.attrs,
-                            f"{group.name} missing integrity declaration",
-                        )
-                raw = (
-                    verify_fields(groups, fields, row, step, time, start, profile)
-                    if profile
-                    else 0
-                )
+                raw = verify_fields(groups, fields, row, step, time, start, profile)
                 for name, values in fields.items():
                     p = values["pressure_fluctuation"]
                     expected = (values["density"] - meta["reference_density"]) * meta[
@@ -775,7 +791,7 @@ def _frames(entry, *, on_open, identify, timing, timeline):
                 motions,
                 surfaces,
                 fields,
-                info["Integrity"] if profile else "structure-only",
+                info["Integrity"],
                 raw,
             )
             last_step, last_time = step, time

@@ -29,7 +29,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
     if (bytes.size() <= 1)
       throw std::runtime_error(
           "Missing or empty " + directory +
-          "/Complete. This solver requires a published " + case_version_v23 +
+          "/Complete. This solver requires a published " + case_version_v24 +
           " case. A transport-only package cannot supply "
           "synchronized region fields. Do not copy completion markers.");
     case_io::MemoryInputBuffer input_buffer(bytes.data(), bytes.size() - 1);
@@ -40,8 +40,8 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
         !(input >> extra), "Case package Complete has extra records.");
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      marker == case_version_v23,
-      std::string("Case package Complete requires ") + case_version_v23 + ": " +
+      marker == case_version_v24,
+      std::string("Case package Complete requires ") + case_version_v24 + ": " +
           directory + "/Complete. Regenerate the package with this release.");
   Vector<char> buffer;
   ParallelDescriptor::ReadAndBcastFile(directory + "/Header", buffer);
@@ -94,7 +94,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !input.fail() && (!eb || has_refined_levels) &&
           !(has_refined_levels && package.boundary.per_face),
-      "Invalid V23 Header flags (per_face, refined, EB2).");
+      "Invalid V24 Header flags (per_face, refined, EB2).");
   if (package.boundary.per_face) {
     for (auto& state : package.boundary.states)
       input >> state.density >> state.velocity[0] >> state.velocity[1] >>
@@ -145,13 +145,13 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
         !input.fail() && origin == "AMReX_EB2" &&
             (named || scheme == "D3Q19_SUBSTEP_V1") && package.has_surfels &&
             (n == 2 || n == 4 || n == 8) && threshold == 1.e-12 && !cover,
-        "Invalid V23 EB2 reconstruction or transport metadata.");
+        "Invalid V24 EB2 reconstruction or transport metadata.");
   }
   int region_count = -1;
   input >> region_count;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !input.fail() && region_count >= 0 && region_count <= 6,
-      "V23 sponge Header requires zero to six regions.");
+      "V24 sponge Header requires zero to six regions.");
   bool const has_precomputed_sponge = region_count > 0;
   if (has_precomputed_sponge) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -189,7 +189,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         SpongeDefinitionValid(sponge, package.boxes.minimalBox()) &&
             SpongeFacesMatchBoundary(sponge, package.boundary),
-        "V23 sponge regions need valid open or compatible mirror faces.");
+        "V24 sponge regions need valid open or compatible mirror faces.");
     package.sponge_layout = BuildSpongeLayout(package.boxes, sponge);
   }
   int reserved_rank_count = -1;
@@ -264,7 +264,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
             !(amrex::grow(region.cells, 1) &
               package.refined_levels.front().coarse_region)
                  .ok(),
-            "V23 sponge must stay one level-0 cell outside the first "
+            "V24 sponge must stay one level-0 cell outside the first "
             "refined patch.");
       }
     }
@@ -284,11 +284,11 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   // Complete closes the layout. The manifest binds the package before mapping.
   // Do not silently fall back to an unsealed format if Manifest is lost.
   int verified = 0;
-  std::uint64_t wall[2]{};
+  std::uint64_t wall[3]{};
   if (ParallelDescriptor::IOProcessor()) {
-    auto const expected =
-        PackageManifest(directory, LevelCount(package), package.has_surfels,
-                        !package.sponge_layout.boxes.empty(), wall, wall + 1);
+    auto const expected = PackageManifest(
+        directory, LevelCount(package), package.has_surfels,
+        !package.sponge_layout.boxes.empty(), wall, wall + 1, wall + 2);
     std::ifstream manifest(directory + "/Manifest", std::ios::binary);
     std::string data(expected.size(), '\0');
     manifest.read(data.data(), data.size());
@@ -298,10 +298,12 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
                             ParallelDescriptor::IOProcessorNumber());
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       verified, "Missing or inconsistent Manifest (Header, algorithm, archive "
-                "Identity or EB2 EbWork). V23 required. "
+                "Identity, SurfaceSupportV2, EbRoutes, EbSamples or EB2 "
+                "EbWork). V24 required. "
                 "Regenerate the case package.");
   if (package.has_surfels) {
-    ParallelDescriptor::Bcast(wall, 2, ParallelDescriptor::IOProcessorNumber());
+    ParallelDescriptor::Bcast(wall, 3, ParallelDescriptor::IOProcessorNumber());
+    package.has_native_support = wall[2] != 0;
     if (wall[0])
       package.facet_identity = std::to_string(wall[0]);
     if (wall[1])
@@ -377,7 +379,7 @@ ReadRefinedSurfelFacetBoxes(std::string const& directory,
                             LoadedCasePackage const& package,
                             DistributionMapping const& finest_mapping) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      package.eb_subdivisions > 0 && package.version == case_version_v23 &&
+      package.eb_subdivisions > 0 && package.version == case_version_v24 &&
           package.has_surfels &&
           package.surfel_level == LevelCount(package) - 1,
       "Surfel facet geometry requires a finest-level Surfel package.");
@@ -391,7 +393,7 @@ ReadRefinedFluidBoxes(std::string const& directory,
                       LoadedCasePackage const& package, int level,
                       DistributionMapping const& mapping) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      package.version == case_version_v23 && package.has_surfels &&
+      package.version == case_version_v24 && package.has_surfels &&
           level >= 0 && level < LevelCount(package),
       "Multilevel fluid-volume records require a sparse Surfel package.");
   auto const& boxes = LevelBoxes(package, level);

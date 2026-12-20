@@ -48,11 +48,13 @@ class RankTotalsTest(unittest.TestCase):
         levels = [dict(level=1, rows=rows)]
         with TemporaryDirectory() as folder:
             package = Path(folder)
-            check_route_cut(package, text, levels)
+            with self.assertRaises(FileNotFoundError):
+                check_route_cut(package, text, levels)
             (package / "EbRoutes").write_text(
                 "AA1 fixture\n0 1 3 2\n0 2 80 90\nend 0\n"
             )
-            check_route_cut(package, text, levels)
+            with self.assertRaises(FileNotFoundError):
+                check_route_cut(package, text, levels)
             (package / "EbSamples").write_text(
                 "AA1 fixture\n2 3 0 1 2\n4 4 0 2\nend 0\n"
             )

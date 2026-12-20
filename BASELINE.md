@@ -21,7 +21,7 @@ exaflow --config run.inputs
 preprocess.inputs + 可选二进制 STL
         │
         ▼
-CPU MPI/OpenMP ── AMReX AmrMesh、EB2 ──► V23 分布式案例包
+CPU MPI/OpenMP ── AMReX AmrMesh、EB2 ──► V24 分布式案例包
                                               │
 run.inputs + 可选 HDF5 V2 断点 ──► 运行计划、分区、状态恢复
                                               │

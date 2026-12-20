@@ -1,5 +1,6 @@
 // Use the production visibility and weight builder, with a CPU-only
 // AMReX fixture. No solver state, MPI archive or GPU allocation is required.
+#include "SurfaceSupport.cpp"
 #include "SurfelSampler.cpp"
 #include <SolidSurface.H>
 #include <cassert>
@@ -9,6 +10,7 @@ int main(int argc, char** argv) {
   amrex::Initialize(argc, argv);
   {
     using namespace lbm3d;
+    using namespace lbm3d::support;
     amrex::Box domain(amrex::IntVect(0), amrex::IntVect(8));
     amrex::RealBox physical({0., 0., 0.}, {9., 9., 9.});
     amrex::Geometry geom(domain, physical, 0, {0, 0, 0});
@@ -37,6 +39,26 @@ int main(int argc, char** argv) {
     surface::WallTransfer transfer;
     MomentCost moments;
     MomentFrame frame;
+    // A larger block that misses the budget must not prevent a later
+    // narrow block from fitting. A repeated request must not upload twice.
+    {
+      SurfaceSamplingPlan partial;
+      partial.tables.resize(3);
+      auto& wide = partial.tables[0];
+      auto& small = partial.tables[1];
+      wide.starts = small.starts = {0, 4};
+      wide.offsets = std::vector<int>{0, 1, 2, 65536};
+      small.offsets = std::vector<std::uint16_t>{0, 1, 2, 65535};
+      wide.weights = small.weights = {0.25, 0.25, 0.25, 0.25};
+      auto bytes = 2 * sizeof(std::size_t) +
+                   4 * (sizeof(double) + sizeof(std::uint16_t));
+      assert(CacheCentroids(partial, bytes - 1) == 0);
+      assert(CacheCentroids(partial, bytes) == bytes);
+      assert(!wide.resident && wide.weights.size() == 4);
+      assert(small.resident && small.weights.empty() && small.starts.empty());
+      assert(!partial.tables.back().resident);
+      assert(CacheCentroids(partial, bytes) == 0);
+    }
     assert(wall.Cache(0) == 0);
     for (int step : {1, 2, 3, 4}) {
       if (step == 3) {
@@ -79,14 +101,15 @@ int main(int argc, char** argv) {
         return table;
       }
       assert(error.empty() && cost.expanded == expected);
+      auto const& offsets = std::get<std::vector<int>>(table.offsets);
       assert(table.starts.size() == 2 &&
-             table.starts.back() == table.offsets.size() &&
-             table.offsets.size() == table.weights.size());
+             table.starts.back() == offsets.size() &&
+             offsets.size() == table.weights.size());
       auto extent = amrex::grow(domain, 3);
       std::array<double, 4> sums{};
       bool far = false;
-      for (std::size_t k = 0; k < table.offsets.size(); k++) {
-        auto cell = extent.atOffset(table.offsets[k]);
+      for (std::size_t k = 0; k < offsets.size(); k++) {
+        auto cell = extent.atOffset(offsets[k]);
         auto w = table.weights[k];
         if (expected) {
           assert(cell[0] >= 6);
@@ -121,7 +144,7 @@ int main(int argc, char** argv) {
       cell.second.solid = true;
     make(-1);
     std::cout << "PASS thin screen, affine expansion and blocked fit, supports "
-              << initial.offsets.size() << " / " << a.offsets.size() << "\n";
+              << initial.weights.size() << " / " << a.weights.size() << "\n";
   }
   amrex::Finalize();
 }

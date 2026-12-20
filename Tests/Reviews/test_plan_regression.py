@@ -177,6 +177,17 @@ class SelectionTest(unittest.TestCase):
         sampler = regression.plan(["Source/Sampling/SurfelSampler.cpp"])
         self.assertLessEqual({"67", "73", "78", "80"}, sampler["jobs"].keys())
 
+    def test_surface_support_lifecycle(self):
+        for path in (
+            "Sampling/SurfaceSupport.cpp",
+            "Case/SurfaceStencil.H",
+            "Sampling/CentroidBudget.H",
+            "CaseIO/SurfaceSupportArchive.cpp",
+            "CaseIO/RecordView.H",
+        ):
+            jobs = regression.plan(["Source/" + path])["jobs"]
+            self.assertLessEqual({"67", "78", "80"}, jobs.keys())
+
     def test_fwh_solid_r0(self):
         scripts = ["Tests/FWH/check_p4_r0.py", "Tests/FWH/p4_r0_fixture.py"]
         self.assertEqual(

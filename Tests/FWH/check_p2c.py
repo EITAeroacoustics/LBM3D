@@ -13,6 +13,7 @@ import h5py
 import numpy as np
 
 from p2a_reference import analytic_faces
+from write_p2b import xdmf
 
 HERE = Path(__file__).resolve().parent
 MODULE = HERE.parents[1] / "Postprocess/FWH/replay.py"
@@ -138,7 +139,7 @@ def permute(entry, mode):
         entry.write_text(entry.read_text().replace("fwh.h5:", "data renamed.h5:"))
 
 
-def negative_cases(entry, baseline):
+def negative_cases(entry):
     original = entry.read_text()
     archive = entry.with_suffix(".h5")
     for old, new, reason in (
@@ -176,6 +177,7 @@ def negative_cases(entry, baseline):
                 surface["Fields"].create_group("00000004")
             elif case == "pressure":
                 fields["pressure_fluctuation"][0] += 1
+                xdmf(file)  # Isolate the physical check from checksum rejection.
             elif case == "missing":
                 del fields["pressure_fluctuation"]
             elif case == "complete":
@@ -205,9 +207,7 @@ def negative_cases(entry, baseline):
     shutil.copyfile(HERE / "sample/fwh.h5", archive)
     with h5py.File(archive, "r+") as file:
         file["Surfaces/rear_blades/Fields/00000003/velocity"][7, 2] += 1
-    require(
-        summarize(entry)["sha256"] != baseline["sha256"], "digest missed changed field"
-    )
+    reject(entry, "checksum mismatch")
 
 
 def reject(entry, reason):
@@ -247,7 +247,7 @@ def main():
             print("PASS", mode, "96 samples, max geometry error", compare(entry))
             shutil.rmtree(entry.parent)
         negative_cases(
-            Path(shutil.copytree(HERE / "sample", root / "bad")) / "fwh.xdmf", baseline
+            Path(shutil.copytree(HERE / "sample", root / "bad")) / "fwh.xdmf"
         )
     print("PASS P2-C", baseline["sha256"])
 

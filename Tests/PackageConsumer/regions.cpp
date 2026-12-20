@@ -51,7 +51,10 @@ int main(int argc, char* argv[]) {
         motion.axis = {0, 0, 2};
       }
       regions.push_back({name, levels.back().get(), motion});
-      if (name != "stationary") {
+      if (name == "stationary") {
+        regions.back().id = 0;
+        regions.back().velocity = VelocityFrame::InertialAbsolute;
+      } else {
         auto& entry = regions.back();
         entry.id = name == "rear" ? 7 : name == "front" ? 2 : 9;
         entry.velocity = VelocityFrame::InertialAbsolute;
@@ -70,6 +73,13 @@ int main(int argc, char* argv[]) {
     try {
       MultiRegionDriver duplicate(invalid);
       amrex::Abort("Duplicate name accepted");
+    } catch (std::invalid_argument const&) {
+    }
+    invalid = regions;
+    invalid.front().id = -1;
+    try {
+      MultiRegionDriver unbound(invalid);
+      amrex::Abort("Unbound region accepted");
     } catch (std::invalid_argument const&) {
     }
     auto unlabelled = regions;

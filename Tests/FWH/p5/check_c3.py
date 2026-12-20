@@ -18,7 +18,7 @@ from check_p3 import archive_fixture, run  # noqa: E402
 
 
 def check(root, prep, solver, owner):
-    blade(root / "body.stl", 24, thick=True)
+    blade(root / "body.stl", 24)
     run(prep, root, (HERE / "region.inputs").read_text())
 
     def solve(label, mode, ranks=1, restart=False, reject=None):
@@ -32,12 +32,7 @@ run.max_steps = 4
 surface_sampling.output = fwh
 surface_sampling.interval_steps = 1
 """
-        if label == "parent":
-            text += "surface_sampling.rotor_2.body = rotor_2\n"
-        else:
-            text += (
-                "surface_sampling.bodies = " + ("solid" if fixed else "rotor_2") + "\n"
-            )
+        text += "surface_sampling.bodies = " + ("solid" if fixed else "rotor_2") + "\n"
         if label == "parent":
             text += "checkpoint.prefix = state\ncheckpoint.interval = 2\ncheckpoint.hdf5_driver = subfiling\n"
         if restart:

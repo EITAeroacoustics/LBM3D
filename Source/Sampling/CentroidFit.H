@@ -69,11 +69,11 @@ inline bool AffineWeights(std::vector<FitPoint> const& points,
 }
 
 // A missing sample is never silently dropped or substituted after planning.
-template <int N>
-AMREX_GPU_DEVICE inline int ApplyCentroid(double* out, double const* field,
-                                          long long stride, int const* offsets,
-                                          double const* weights, size_t begin,
-                                          size_t end) noexcept {
+template <int N, class Offset>
+AMREX_GPU_DEVICE inline int
+ApplyCentroid(double* out, double const* field, long long stride,
+              Offset const* offsets, double const* weights, size_t begin,
+              size_t end) noexcept {
   // Accumulate locally in support order. The output may be global device
   // memory and must not be reread on every support.
   double sum[N]{};

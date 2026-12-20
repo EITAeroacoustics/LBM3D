@@ -832,7 +832,7 @@ def main() -> None:
                         flush=True,
                     )
                     if not passed:
-                        raise RuntimeError(f"Production V23 failed: {key}")
+                        raise RuntimeError(f"Production V24 failed: {key}")
 
             report["structural_status"] = "passed"
             save()

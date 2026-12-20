@@ -16,7 +16,7 @@
 
 namespace lbm3d::case_io::detail {
 
-inline constexpr char const* case_version_v23 = "LBM3D_CASE_V23";
+inline constexpr char const* case_version_v24 = "LBM3D_CASE_V24";
 
 inline std::string RefinedSurfelDirectory(std::string const& directory,
                                           int level) {

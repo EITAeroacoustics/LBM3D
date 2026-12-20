@@ -66,6 +66,7 @@ add_library(lbm3d_caseio STATIC
     Source/CaseIO/BlockArchive.cpp
     Source/CaseIO/Hdf5Archive.cpp
     Source/CaseIO/SpongePackage.cpp
+    Source/CaseIO/SurfaceSupportArchive.cpp
     Source/CaseIO/SurfelPackage.cpp)
 add_library(LBM3D::caseio ALIAS lbm3d_caseio)
 set_target_properties(lbm3d_caseio PROPERTIES EXPORT_NAME caseio)
@@ -225,6 +226,7 @@ setup_target_for_cuda_compilation(lbm3d_ibm)
 add_library(lbm3d_fwh STATIC
     Source/Application/JointSurfacePlan.cpp
     Source/Output/SurfaceSeries.cpp
+    Source/Sampling/SurfaceSupport.cpp
     Source/Sampling/SurfelSampler.cpp)
 add_library(LBM3D::fwh ALIAS lbm3d_fwh)
 set_target_properties(lbm3d_fwh PROPERTIES EXPORT_NAME fwh)
@@ -442,6 +444,11 @@ install(FILES
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/lbm3d)
 set(LBM_PACKAGE_BACKEND CUDA)
 include(cmake/ExportPackage.cmake)
+
+add_executable(lbm3d_p4_affine EXCLUDE_FROM_ALL Tests/FWH/P4Affine.cu)
+target_include_directories(lbm3d_p4_affine PRIVATE Source/Sampling)
+target_link_libraries(lbm3d_p4_affine PRIVATE AMReX::amrex_3d)
+setup_target_for_cuda_compilation(lbm3d_p4_affine)
 
 add_executable(lbm3d_lifecycle_contract EXCLUDE_FROM_ALL
     Tests/Core/lifecycle_contract.cpp

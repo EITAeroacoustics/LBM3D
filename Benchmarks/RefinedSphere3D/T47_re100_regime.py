@@ -206,7 +206,7 @@ def fluid_fractions(
         width = coarse_width / (1 << level)
         with path.open() as stream:
             header = stream.readline().split()
-            if len(header) != 4 or header[:2] != ["LBM3D_EB2_FLUID_V23", str(box_id)]:
+            if len(header) != 4 or header[:2] != ["LBM3D_EB2_FLUID_V24", str(box_id)]:
                 raise ValueError(f"Invalid Surfel volume box: {path}")
             for _ in range(int(header[2])):
                 fields = stream.readline().split()

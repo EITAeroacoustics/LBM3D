@@ -1,3 +1,4 @@
+#include <AMReX_BLassert.H>
 #include <semaphore>
 #include <thread>
 #include <set>
@@ -108,10 +109,9 @@ char const* Profile(SurfaceList const& list) {
              ? "P4_ROWS_2"
              : "P3_ROWS_1";
 }
-bool Schema(std::string const& path, SurfaceList const& boxes,
+void Schema(std::string const& path, SurfaceList const& boxes,
             SamplingWindow window, I prefix, bool read, U signature,
             double dt) {
-  int sealed = 1;
   if (pd::IOProcessor()) {
     auto status = fs::symlink_status(path);
     Check(read ? subfiling::Files{}.Load(path) : !fs::exists(status), path);
@@ -142,22 +142,13 @@ bool Schema(std::string const& path, SurfaceList const& boxes,
     }
     auto m = OpenGroup(f, "/Metadata", !read);
     text(m, "format", "EXAFLOW_FWH_V1");
-    if (read) {
-      auto present = H5Aexists(m, "integrity");
-      Check(present >= 0, path + " integrity");
-      sealed = present > 0;
-      if (!sealed)
-        Check(H5Aexists(m, "sampling_signature") == 0 &&
-                  H5Aexists(m, "time_step") == 0 &&
-                  H5Aexists(m, "surface_count") == 0,
-              path + " missing integrity");
-    }
-    if (sealed) {
-      text(m, "integrity", Profile(boxes));
-      number(m, "sampling_signature", signature);
-      number(m, "time_step", dt);
-      number(m, "surface_count", I(boxes.size()));
-    }
+    if (read)
+      Check(H5Aexists(m, "integrity") > 0,
+            path + " missing integrity declaration");
+    text(m, "integrity", Profile(boxes));
+    number(m, "sampling_signature", signature);
+    number(m, "time_step", dt);
+    number(m, "surface_count", I(boxes.size()));
     // Producer version is provenance. The format and field meanings govern
     // compatibility.
     if (read) {
@@ -232,8 +223,6 @@ bool Schema(std::string const& path, SurfaceList const& boxes,
         CheckLinks(f, Base(box) + "/Motion");
       auto g = OpenGroup(f, Base(box), !read);
       text(g, "surface_id", box.name);
-      if (box.polygons)
-        Check(sealed, path + " missing solid integrity");
       text(g, "surface_type", box.polygons ? "solid" : "permeable");
       text(g, "body_id", box.polygons ? box.polygons->body : "");
       text(g, "region_id", box.motion.region);
@@ -258,14 +247,13 @@ bool Schema(std::string const& path, SurfaceList const& boxes,
     }
     Check(H5Fclose(f) >= 0, path);
   }
-  pd::Bcast(&sealed, 1, pd::IOProcessorNumber());
-  return sealed;
+  // The collective open must follow the root-only metadata close.
+  pd::Barrier();
 }
 
 U Digest(std::string const& s);
 U Global(U local);
 // Hash the same logical row on every partition, then mix before XOR reduction.
-// The legacy checkpoint digest below remains byte-compatible.
 U Mix(U x) {
   x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
   x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
@@ -292,17 +280,9 @@ void Seal(File const& f, std::string const& key, U value, bool read) {
   EndGroup(group);
 }
 
-void CheckLegacyGroup(File const& f, std::string const& key) {
-  auto group = OpenGroup(f.Id(), key);
-  Check(H5Aexists(group, "checksum") == 0,
-        key + " missing integrity declaration");
-  EndGroup(group);
-}
-
 // Geometry is deterministic across decompositions. Compare the authorized
 // parent against regenerated rows before creating any output.
-U GeometryRows(File const& f, QuadSurface const& b, bool read, U context,
-               bool sealed) {
+U GeometryRows(File const& f, QuadSurface const& b, bool read, U context) {
   U sum = 0;
   auto base = Base(b) + "/Geometry/";
   auto write = [&](std::string field, I total, int width, int scale,
@@ -362,12 +342,8 @@ U GeometryRows(File const& f, QuadSurface const& b, bool read, U context,
         [&](int i, int c) { return b.panel(i).normal[c]; });
   write("centroid", b.panels, 3, 1,
         [&](int i, int c) { return b.panel(i).center[c]; });
-  U seal = 0;
-  if (sealed) {
-    seal = Global(sum) ^ context;
-    Seal(f, Base(b) + "/Geometry", seal, read);
-  } else
-    CheckLegacyGroup(f, Base(b) + "/Geometry");
+  U const seal = Global(sum) ^ context;
+  Seal(f, Base(b) + "/Geometry", seal, read);
   return seal;
 }
 
@@ -609,7 +585,7 @@ public:
   bool Ready() const { return occupied; }
   bool Enabled() const { return enabled; }
   std::size_t Bytes() const { return storage.capacity() * sizeof(double); }
-  bool TryPush(std::vector<RowView> const& views) {
+  bool TryPush(std::span<RowView const> views) {
     if (!enabled || occupied)
       return false;
     auto remaining = std::span<double>(storage);
@@ -621,7 +597,9 @@ public:
     occupied = true;
     return true;
   }
+  // Consume in archive order. No borrowed producer data survives TryPush.
   std::span<double> Take() {
+    AMREX_ALWAYS_ASSERT(occupied);
     occupied = false;
     return storage;
   }
@@ -825,22 +803,22 @@ class Series final : public Receiver {
   }
   // Bind each geometry seal exactly once to the authorized history, including
   // envelopes in a mixed series. Pure P3 keeps its original checkpoint format.
-  U Geometry(File const& file, bool read, bool sealed) {
+  U Geometry(File const& file, bool read) {
     U seed = 0;
     bool solid = false;
     for (auto const& b : boxes) {
       solid |= bool(b.polygons);
-      seed = Append(seed, GeometryRows(file, b, read, Context(), sealed));
+      seed = Append(seed, GeometryRows(file, b, read, Context()));
     }
     return solid && pd::IOProcessor() ? seed : 0;
   }
   void Restore(bool copy) {
     double begin = MPI_Wtime(), write = 0;
     Phase phase([this] { stage.Discard(); });
-    bool sealed = Schema(parent, boxes, window, prefix, true, signature, dt);
+    Schema(parent, boxes, window, prefix, true, signature, dt);
     File src;
     src.Read(parent);
-    U hash = Geometry(src, true, sealed);
+    U hash = Geometry(src, true);
     if (copy) {
       auto start = MPI_Wtime();
       auto const& temp = stage.Begin(path);
@@ -848,7 +826,7 @@ class Series final : public Receiver {
       stage.Claim();
       out.Append(temp);
       for (auto const& b : boxes)
-        GeometryRows(out, b, false, Context(), true);
+        GeometryRows(out, b, false, Context());
       write += MPI_Wtime() - start;
     }
     std::array<I, block> boundaries, steps;
@@ -904,10 +882,7 @@ class Series final : public Receiver {
           double const verify = MPI_Wtime();
           auto const key = Base(b) + FrameKey(r);
           digest.content = Global(mixed) ^ stamp;
-          if (sealed)
-            Seal(src, key, digest.content, true);
-          else
-            CheckLegacyGroup(src, key);
+          Seal(src, key, digest.content, true);
           bool valid = true;
           for (std::size_t i = 0; i < columns.density.size() && valid; ++i)
             valid = Physical(columns.Panel(i));
@@ -965,7 +940,7 @@ class Series final : public Receiver {
       else
         VerifyName(true);
       out.Append(target);
-      local = Geometry(out, false, true);
+      local = Geometry(out, false);
     }
     if (count == prefix) {
       out.WriteAxis("/Time/segment_start", segments, count);
@@ -996,19 +971,14 @@ class Series final : public Receiver {
 
   // A queued frame owns its columns. Direct submissions use the one-surface
   // workspace. Empty ranks participate in both paths in the same order.
-  void StageFrame(std::vector<RowView> const* views) {
+  template <typename Source> void StageFrame(Source source) {
     Phase phase([this] { stage.Discard(); });
     double started = MPI_Wtime();
     if (!pending)
       BeginBatch();
-    auto remaining = views ? std::span<double>(data) : queue.Take();
     for (std::size_t i = 0; i < boxes.size(); ++i) {
       auto n = Values{}.size() * Count(boxes[i].panels);
-      Columns columns(remaining.first(n));
-      if (views)
-        columns.Copy((*views)[i].data);
-      else
-        remaining = remaining.subspan(n);
+      Columns columns = source(i, n);
       local ^=
           Fields(out, boxes[i], count + pending, columns, false, mixed[used++]);
       if (used == block)
@@ -1049,8 +1019,15 @@ class Series final : public Receiver {
     double started = MPI_Wtime();
     PublishBatch();
     write_seconds += MPI_Wtime() - started;
-    if (queue.Ready())
-      StageFrame(nullptr);
+    if (queue.Ready()) {
+      auto remaining = queue.Take();
+      StageFrame([&](std::size_t, std::size_t n) {
+        Columns columns(remaining.first(n));
+        remaining = remaining.subspan(n);
+        return columns;
+      });
+      AMREX_ALWAYS_ASSERT(remaining.empty());
+    }
   }
 
   void PublishBatch() {
@@ -1126,8 +1103,7 @@ public:
               (prefix ? fs::path(parent).is_absolute()
                       : parent.empty() && !authorized),
           "surface_sampling missing or incompatible checkpoint authorization. "
-          "Keep the original surface names and body bindings for restart. "
-          "For legacy aliases restore surface_sampling.<name>.body.");
+          "Keep the original surface names and body bindings for restart.");
       in >> std::ws;
       Check(in.eof(), "invalid surface_sampling checkpoint record");
     }
@@ -1175,7 +1151,11 @@ public:
     if (flush.Busy() && queue.TryPush(views))
       return;
     Drain();
-    StageFrame(&views);
+    StageFrame([&](std::size_t i, std::size_t n) {
+      Columns columns(std::span<double>(data).first(n));
+      columns.Copy(views[i].data);
+      return columns;
+    });
     if (pending >= I(batch))
       CommitBatch(false, step < overlap_until);
   }

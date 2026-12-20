@@ -33,7 +33,7 @@ class ContractDevicesTest(unittest.TestCase):
         if log.stem == "preprocess":
             package = log.parent / "package"
             package.mkdir()
-            (package / "Complete").write_text("LBM3D_CASE_V23")
+            (package / "Complete").write_text("LBM3D_CASE_V24")
             (package / "Header").write_text("fixture")
         elif log.stem.startswith("package_contract_"):
             levels = " ".join(
@@ -45,12 +45,12 @@ class ContractDevicesTest(unittest.TestCase):
             )
         elif log.stem.startswith("transport_contract_"):
             stdout.write(
-                "V23_TRANSPORT_CONTRACT boxes=1 sources=1 targets=1 gradients=1 hash=ac\n"
+                "V24_TRANSPORT_CONTRACT boxes=1 sources=1 targets=1 gradients=1 hash=ac\n"
             )
         else:
             counts = ",".join(map(str, sphere.layout_counts(sphere.DEFAULT_LAYOUT)))
             stdout.write(
-                "LBM_RUN_REFINED package=p version=LBM3D_CASE_V23 units=dimensionless "
+                "LBM_RUN_REFINED package=p version=LBM3D_CASE_V24 units=dimensionless "
                 f"ranks={ranks} levels=4 level_cells={counts} ratio=2 nu=0.0048\n"
                 "CASE PACKAGE completed step=10 time=10 fine_step=80 level_steps=10,20,40,80\n"
                 f"LBM_IBM_MASS step=10 fluid_volume={384 * 192 * 192 - 100} fluid_mass=1\n"

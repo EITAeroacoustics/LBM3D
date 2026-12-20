@@ -1,4 +1,5 @@
 #include "SurfacePlan.H"
+#include <StepObserver.H>
 #include "Checkpoint.H"
 #include "RunDiagnostics.H"
 #include <SurfaceSeries.H>
@@ -25,7 +26,10 @@ namespace lbm3d {
 namespace {
 // One observation, one complete multi-surface frame, one publication owner.
 class SurfaceObserver final : public StepObserver {
+  CentroidBudget& budget;
+
 public:
+  explicit SurfaceObserver(CentroidBudget& cache) : budget(cache) {}
   bool report_storage = false;
   surface::SamplingWindow window;
   // Geometry is constructed walls first, then integration samplers. Bind
@@ -109,8 +113,13 @@ public:
     Synchronize(levels, true);
     sink->Prepare(false);
     views.resize(slots.size());
-    for (auto& sampler : samplers)
+    std::size_t next = walls.size();
+    for (auto& sampler : samplers) {
       sampler->Initialize(levels, report_storage);
+      sampler->BindRows(
+          [&](surface::RowView view) { views.at(slots.at(next++)) = view; });
+    }
+    AMREX_ALWAYS_ASSERT(next == slots.size());
   }
   void AfterStep(Levels const& levels) override {
     int step = levels.front()->Step();
@@ -122,14 +131,14 @@ public:
     Synchronize(levels, false);
     bool const measure = report_storage || !walls.empty();
     double start = measure ? amrex::second() : 0.;
-    std::size_t next = walls.size();
+    double const time = levels.front()->Time();
     for (auto& batch : samplers)
-      next += batch->Sample(levels, std::span(slots).subspan(next), views);
+      batch->Sample(*levels.at(batch->Level()), time);
     double sampled = measure ? amrex::second() : 0.;
     if (!walls.empty())
       SampleWalls(*levels.back(), sampled);
     double ready = measure ? amrex::second() : 0.;
-    sink->Frame(step, levels.front()->Time(), views);
+    sink->Frame(step, time, views);
     if (measure) {
       envelope += sampled - start;
       sample += ready - start;
@@ -194,7 +203,7 @@ public:
 private:
   void SampleWalls(LBM3D const& finest, double started) {
     if (!frames) {
-      cache_bytes = surface::SolidSurface::CacheWalls(walls);
+      cache_bytes = surface::SolidSurface::CacheWalls(walls, budget);
       upload = amrex::second() - started;
     }
     frame.Begin();
@@ -414,7 +423,7 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
   pp.query("end_step", window.end);
   pp.getarr("names", names);
   bool const moving = !package.regions.empty();
-  auto observer = std::make_unique<SurfaceObserver>();
+  auto observer = std::make_unique<SurfaceObserver>(prepared.centroid_budget);
   if (!moving && (regions || package.hierarchy_region))
     throw std::runtime_error(directory +
                              " missing explicit case region metadata");

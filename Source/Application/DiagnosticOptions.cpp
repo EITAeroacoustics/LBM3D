@@ -105,7 +105,7 @@ void ReadSurfaces(input::OptionReader& options) {
     if (end.Integer(1) / every <= (start - 1) / every)
       end.Fail("empty sampling window");
   }
-  // Expand into the same sorted plan as the explicit legacy declarations.
+  // Named solids use the body ID as the archive surface name.
   // Keep the short key in the replayable user configuration.
   std::set<std::string> bodies;
   if (options.Has(prefix + "bodies")) {
@@ -128,7 +128,6 @@ void ReadSurfaces(input::OptionReader& options) {
   }
   if (names.empty())
     output.Fail("declare at least one named sampling surface");
-  auto selected = bodies;
   for (auto const& id : names) {
     if (bodies.count(id))
       continue;
@@ -136,34 +135,21 @@ void ReadSurfaces(input::OptionReader& options) {
     if (options.Has(k + "spacing"))
       options.Read(k + "spacing")
           .Fail("remove spacing; permeable panels follow the local flow grid");
-    bool shape_set = options.Has(k + "shape"),
-         body_set = options.Has(k + "body");
-    if (shape_set && body_set)
-      options.Read(k + "body").Fail("body and shape are mutually exclusive");
-    if (!shape_set && !body_set && !options.Has(k + "type"))
-      output.Fail(k +
-                  "specify shape, body, or type = solid for an anonymous wall");
+    if (options.Has(k + "body"))
+      options.Read(k + "body")
+          .Fail("use surface_sampling.bodies for named solids");
+    bool const shape_set = options.Has(k + "shape");
+    if (!shape_set && !options.Has(k + "type"))
+      output.Fail(k + "specify shape or type = solid for an anonymous wall");
     auto const& type = options.Read(k + "type", k + "type", 1,
                                     {shape_set ? "permeable" : "solid"});
     if (type.words.front() == "solid") {
       if (shape_set)
         type.Fail("solid cannot specify shape");
-      if (body_set) {
-        auto const& entry = options.Read(k + "body", k + "body");
-        auto const& body = entry.words.front();
-        if (!selected.insert(body).second)
-          entry.Fail("duplicate surface_sampling body " + body);
-        options.Report(
-            "legacy " + k + "body: keep surface " + id +
-            " for restart. For new runs use surface_sampling.bodies = " + body +
-            " if it is a valid surface name");
-      }
       continue;
     }
     if (type.words.front() != "permeable")
       type.Fail("expected permeable or solid");
-    if (body_set)
-      type.Fail("permeable cannot specify body");
     auto const& shape = options.Read(k + "shape", k + "shape");
     if (shape.words.front() == "cylinder") {
       auto const& axis = options.Read(k + "axis");

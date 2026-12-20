@@ -1,4 +1,5 @@
 #include "BlockArchive.H"
+#include "RecordView.H"
 #include <AMReX_BLProfiler.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
@@ -220,7 +221,8 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
                      amrex::Vector<int> const& ids, BlockBytes const& bytes,
                      Encode const& encode, Decode const& decode, Word identity,
                      amrex::BoxArray const* boxes = nullptr,
-                     StatePacking const* packing = nullptr) {
+                     StatePacking const* packing = nullptr,
+                     RecordView const& view = {}) {
   BL_PROFILE("LBM.Hdf5Archive");
   bool write = packing || static_cast<bool>(encode);
   bool state = kind == Payload::State;
@@ -315,12 +317,15 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
 
   // Bound the staging buffer even when a single FAB exceeds one batch.
   std::vector<std::pair<std::size_t, Word>> batches;
+  // A view consumer expands each record while the input is still live.
+  // Limit aggregation only. Keep the existing large-record transfer size.
+  Word const group_limit = view ? 1024 * 1024 : batch_bytes;
   Word staging_bytes = 0;
   for (std::size_t i = 0; i < rows.size();) {
     auto first = i;
     Word length = 0;
     while (i < rows.size() && i - first < batch_boxes &&
-           rows[i][3] <= batch_bytes - length)
+           rows[i][3] <= group_limit - length)
       length += rows[i++][3];
     if (i == first) {
       for (Word begin = 0; begin < rows[i][3]; begin += batch_bytes)
@@ -443,19 +448,28 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
           else
             std::memcpy(buffer.data() + cursor, block.data(), count);
         } else {
-          if (!skip)
-            block.resize(row[3]);
-          if (block.size() != row[3])
-            throw std::runtime_error("Incomplete archive block");
-          if (direct)
-            io.Move(data, type, space, count / width, block.data() + skip,
-                    false);
-          else
-            std::memcpy(block.data(), buffer.data() + cursor, count);
+          std::string_view record;
+          if (view && !direct) {
+            record = {buffer.data() + cursor, count};
+          } else {
+            if (!skip)
+              block.resize(row[3]);
+            if (block.size() != row[3])
+              throw std::runtime_error("Incomplete archive block");
+            if (direct)
+              io.Move(data, type, space, count / width, block.data() + skip,
+                      false);
+            else
+              std::memcpy(block.data() + skip, buffer.data() + cursor, count);
+            record = block;
+          }
           if (skip + count == row[3]) {
-            if (Digest(block.data(), block.size()) != row[4])
+            if (Digest(record.data(), record.size()) != row[4])
               throw std::runtime_error("Invalid archive checksum " + name);
-            decode(id, block);
+            if (view)
+              view(id, record);
+            else
+              decode(id, block);
           }
         }
         cursor += count;
@@ -707,6 +721,14 @@ void ReadArchive(std::string const& path,
   auto ids = Owned(mapping);
   TransferArchive(path, Payload::Records, H5T_NATIVE_UCHAR, mapping, ids, {},
                   {}, decode, 0);
+}
+
+void ReadRecordViews(std::string const& path,
+                     amrex::DistributionMapping const& mapping,
+                     RecordView const& consume) {
+  auto ids = Owned(mapping);
+  TransferArchive(path, Payload::Records, H5T_NATIVE_UCHAR, mapping, ids, {},
+                  {}, {}, 0, nullptr, nullptr, consume);
 }
 
 // A surface or slice may request just one local box, with no matching call on

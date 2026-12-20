@@ -174,7 +174,7 @@ def load_case(entry: dict, name: str) -> dict:
     ):
         raise ValueError(f"{name}: case files differ from their static manifest")
     version = (package / "Complete").read_text().strip()
-    if version != manifest.get("package_version_requested", "LBM3D_CASE_V23"):
+    if version != manifest.get("package_version_requested", "LBM3D_CASE_V24"):
         raise ValueError(f"{name}: package version differs from its case")
     levels = read_layout(layout, expected_levels=6)
     if (
@@ -190,7 +190,7 @@ def load_case(entry: dict, name: str) -> dict:
     sponge_thicknesses = input_sponge_thicknesses(source)
     has_sponge = int((package / "Header").read_text().splitlines()[7]) > 0
     if has_sponge != any(sponge_thicknesses):
-        raise ValueError(f"{name}: V23 sponge metadata disagrees with inputs")
+        raise ValueError(f"{name}: V24 sponge metadata disagrees with inputs")
     physical = {
         "prob_lo": prob_lo,
         "prob_hi": prob_hi,

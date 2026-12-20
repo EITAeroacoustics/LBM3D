@@ -1,6 +1,8 @@
 #ifndef LBM3D_SURFEL_SAMPLER_H_
 #define LBM3D_SURFEL_SAMPLER_H_
-#include <SurfelData.H>
+#include "SurfaceSupport.H"
+#include "CentroidBudget.H"
+#include <optional>
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Geometry.H>
@@ -16,14 +18,10 @@ class LBM3D;
 class OutputMask;
 // Each local box has one packed CSR table. Offsets index the identically
 // grown, cell-centred moment shell including its MPI ghost region.
-inline constexpr int surface_ghost_cells = 3;
 struct DeviceCentroids;
 struct MomentGrid;
-struct CentroidTable {
+struct CentroidTable : SurfaceStencil {
   std::shared_ptr<DeviceCentroids const> resident;
-  std::vector<std::size_t> starts{0};
-  std::vector<int> offsets;
-  std::vector<double> weights;
 };
 
 // Static local facet vertices and the boxes needed for their density stencil.
@@ -38,21 +36,17 @@ struct SurfaceSamplingPlan {
 
 // The caller owns the plan for a fixed layout and partition. Each batch
 // follows exactly the box and facet order supplied at construction.
-enum class SupportSearch { Standard, VisibleThreeCellRetry };
-SurfaceSamplingPlan
-MakeSurfaceSamplingPlan(amrex::Geometry const&, amrex::BoxArray const&,
-                        amrex::DistributionMapping const&, OutputMask const&,
-                        int level, std::vector<SurfelBoxData> facets,
-                        std::string label,
-                        std::vector<SurfelBoxData> const* all_bodies = nullptr,
-                        SupportSearch search = SupportSearch::Standard);
+SurfaceSamplingPlan MakeSurfaceSamplingPlan(
+    amrex::Geometry const&, amrex::BoxArray const&,
+    amrex::DistributionMapping const&, OutputMask const&, int level,
+    std::vector<SurfelBoxData> facets, std::string label,
+    std::vector<SurfelBoxData> const* all_bodies = nullptr,
+    SupportSearch search = SupportSearch::Standard,
+    std::optional<std::vector<SurfaceStencil>> prepared = {});
 // Only for fixed walls of one source partition. Union the already global
 // patch selections once, without changing any per-facet interpolation table.
 void ShareMomentGrid(std::vector<SurfaceSamplingPlan*> const& plans,
                      amrex::BoxArray const&, amrex::DistributionMapping const&);
-// Same projected polygon fan used by the density and acoustic paths.
-std::array<double, 3> FacetCentroid(SurfelFacetData const&,
-                                    double* area = nullptr);
 // Return logical device bytes cached. Tables above the budget stay on host.
 std::size_t CacheCentroids(SurfaceSamplingPlan&, std::size_t budget);
 // Local elapsed wall time. GPU stages include launch and associated waits.

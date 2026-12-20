@@ -243,8 +243,8 @@ def main() -> None:
             )
         header = (package / "Header").read_text().splitlines()
         if (
-            (package / "Complete").read_text().strip() != "LBM3D_CASE_V23"
-            or header[0] != "LBM3D_CASE_V23"
+            (package / "Complete").read_text().strip() != "LBM3D_CASE_V24"
+            or header[0] != "LBM3D_CASE_V24"
             or header[2].split() != face_codes
             or header[4] != "0 0 0"
         ):

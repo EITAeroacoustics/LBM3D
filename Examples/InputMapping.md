@@ -34,7 +34,7 @@
 | `grid.cell_counts` | `amr.n_cell` | 三个正整数 |
 | `grid.max_block_size_cells` | `amr.max_grid_size` | 单值或三轴值，三轴时分别设置 amr.max_grid_size_x/y/z |
 | `grid.blocking_factors` | `amr.blocking_factor_x/y/z` | 拆成三项 |
-| `boundary.<面>.type` | `case.<面>.type` | 单层 uniform 逐面状态，六面必填，周期成对，写 V23 |
+| `boundary.<面>.type` | `case.<面>.type` | 单层 uniform 逐面状态，六面必填，周期成对，写 V24 |
 | `boundary.<面>.velocity` | `case.<面>.velocity` | velocity_inlet、far_field，三分量 |
 | `boundary.<面>.density` | `case.<面>.density` | density_outlet、far_field，正数 |
 | `boundary.{轴}_{min,max}.type` | 固定几何和共用参考状态下，逐面校验后转为轴向参数 | 六面须写齐，按轴键已停用。 `slip_wall` 归为 `symmetry`。球体分别写入 `sphere.inlet_outlet`、`sphere.boundary_y` 和 `sphere.boundary_z` |
@@ -76,7 +76,7 @@
 | 示例域上界 x = 128 处放探针 | 拒绝该点并报告点位文件和行号 |
 | 省略分块参数 | 记录实际生效的分块值。复现示例时显式指定 32 和 8 8 8，不将其推广至其他案例 |
 
-源码仓库中的集成测试 `Tests/Core/user_config.py` 使用前处理程序与生产求解器运行示例，检查无写入预检、错误输入、V23 包、分组探针、终止记录和多卡一致性。
+源码仓库中的集成测试 `Tests/Core/user_config.py` 使用前处理程序与生产求解器运行示例，检查无写入预检、错误输入、V24 包、分组探针、终止记录和多卡一致性。
 
 使用 `--config` 或 `--check-config` 时，前处理按 `case.type` 选择案例。生效配置保留用户填写的名称。例如 `fixed_stl` 与 `uniform` 共用均匀初态，重放 `fixed_stl` 时仍要求 STL 和加密设置。
 

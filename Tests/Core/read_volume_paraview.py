@@ -1,4 +1,4 @@
-"""pvpython read_volume_paraview.py OUTPUT SOLVER_LOG [--package V23] [--reference OUTPUT]."""
+"""pvpython read_volume_paraview.py OUTPUT SOLVER_LOG [--package V24] [--reference OUTPUT]."""
 
 import argparse
 import hashlib

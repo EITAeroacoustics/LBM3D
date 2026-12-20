@@ -19,20 +19,16 @@ CONTROL = """package.directory = package
 fluid.kinematic_viscosity = 0.02
 run.max_steps = 8
 """
-LOWER = """surface_sampling.wall.type = solid
-surface_sampling.wall.body = lower
-"""
-UPPER = """surface_sampling.top.type = solid
-surface_sampling.top.body = upper
-"""
+LOWER = "surface_sampling.bodies = lower\n"
+BOTH = "surface_sampling.bodies = lower upper\n"
 BASE = """surface_sampling.output = fwh
 surface_sampling.interval_steps = 1
 """
 MODES = dict(
     off="",
     single=LOWER + BASE,
-    dual=LOWER + UPPER + BASE,
-    mixed=LOWER + UPPER + options("2 2 2 30 30 30 1"),
+    dual=BOTH + BASE,
+    mixed=BOTH + options("2 2 2 30 30 30 1"),
 )
 
 
@@ -151,8 +147,8 @@ def main():
             proof = json.loads(args.reference.read_text())["hash"]
             reference = dict(
                 off={},
-                single={"wall": proof["wall"]},
-                dual={k: proof[k] for k in ("top", "wall")},
+                single={"lower": proof["lower"]},
+                dual={k: proof[k] for k in ("upper", "lower")},
                 mixed=proof,
             )
         else:

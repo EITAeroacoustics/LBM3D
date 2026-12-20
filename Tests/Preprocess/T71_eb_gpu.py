@@ -1,4 +1,4 @@
-"""Check V23 multiple returns, AA slot ownership and the periodic body impulse ledger."""
+"""Check V24 multiple returns, AA slot ownership and the periodic body impulse ledger."""
 
 from __future__ import annotations
 
@@ -204,7 +204,7 @@ amrex.the_arena_init_size = 0
                     reference = digest, loads
                 elif reference[0] != digest or not same_loads(loads, reference[1]):
                     raise AssertionError(
-                        "V23 AA state or loads changed after remapping"
+                        "V24 AA state or loads changed after remapping"
                     )
                 print(
                     f"speed={speed} steps={steps} ranks={ranks} sha256={digest} Fx={loads[-1][0]:.12g}",
@@ -313,7 +313,7 @@ amrex.the_arena_init_size = 0
             write_work(valid)
             if "CASE PACKAGE completed step=10" not in mapped_run("automatic"):
                 raise AssertionError("Automatic mapping failed after restoring EbWork")
-            print("V23 mapping and EbWork validation passed", flush=True)
+            print("V24 mapping and EbWork validation passed", flush=True)
         # This speed is complete. Never retain two HDF5 packages at once.
         shutil.rmtree(package)
 

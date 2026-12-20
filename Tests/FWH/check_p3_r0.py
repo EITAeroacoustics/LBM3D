@@ -48,7 +48,6 @@ def check(args, root, prepared=None):
         name,
         source=None,
         enabled=True,
-        exe=solver,
         preflight=False,
         reason=None,
         ranks=1,
@@ -58,13 +57,13 @@ def check(args, root, prepared=None):
         control = save if source is None else f"restart.path = {source}/state_{step}\n"
         inputs = base + control + (sample if enabled else "")
         if coarse and name in ("off", "original") and not (preflight or reason):
-            cached = prepared.pop((exe, ranks, inputs), None)
+            cached = prepared.pop((solver, ranks, inputs), None)
             if cached:
                 # Sealed headers bind absolute paths. R0 takes sole ownership after P3.
                 return cached
         work.mkdir()
         (work / "package").symlink_to(root / "package")
-        run(exe, work, inputs, ranks, check=preflight, reject=reason)
+        run(solver, work, inputs, ranks, check=preflight, reject=reason)
         if preflight or reason:
             assert not list(work.glob("fwh.*")) and not list(work.glob("state_*"))
         return work
@@ -81,37 +80,6 @@ def check(args, root, prepared=None):
     reference = list(read_frames(original / "fwh.xdmf"))
     job("disabled", original, False, preflight=True, reason="requires surface_sampling")
     job("noauth", off, preflight=True, reason="missing checkpoint authorization")
-    if args.old_core:
-        old = job("core", enabled=False, exe=args.old_core)
-        for filename in ("Header", "Complete"):
-            assert (old / "state_3" / filename).read_bytes() == (
-                off / "state_3" / filename
-            ).read_bytes()
-        job("core_to_new", old, False)
-        job("new_to_core", off, False, args.old_core)
-        job(
-            "unsupported",
-            original,
-            False,
-            args.old_core,
-            True,
-            "Incompatible or incomplete checkpoint",
-        )
-        print(
-            "PASS pre-sampling core, disabled byte identity, both directions and refusal",
-            flush=True,
-        )
-    if args.previous:
-        old = job("previous", exe=args.previous)
-        compare(job("previous_to_new", old, ranks=2))
-        compare(job("new_to_previous", original, exe=args.previous, ranks=2))
-        print("PASS previous <-> current sealed V1, steps 2 and 4 bitwise", flush=True)
-    if args.legacy:
-        old = job("legacy", exe=args.legacy)
-        compare(job("legacy_to_new", old))
-        compare(job("new_to_legacy", original, exe=args.legacy))
-        print("PASS P3 <-> R0 V1, steps 2 and 4 bitwise", flush=True)
-
     header = original / "state_3/Header"
     seal = header.with_name("Complete")
     saved = header.read_bytes()
@@ -176,8 +144,6 @@ def check(args, root, prepared=None):
             if value is not None:
                 attrs[key] = value
         before = fixture_payload(parent).read_bytes()
-        if args.legacy and name in ("missing", "unexpected", "real"):
-            job(name + "_old", original, exe=args.legacy, preflight=True)
         job(
             name,
             original,
@@ -190,14 +156,6 @@ def check(args, root, prepared=None):
     fixture_payload(parent).write_bytes(pristine)
     with archive_fixture(parent, "r+") as f:
         f["Metadata"].attrs.modify("solver_version", "exaflow-0.1.1")
-    if args.legacy:
-        job(
-            "patch_old",
-            original,
-            exe=args.legacy,
-            preflight=True,
-            reason="solver_version",
-        )
     compare(job("patch", original, ranks=2))
     with archive_fixture(parent, "r+") as f:
         f["Metadata"].attrs.modify("complete", 0)
@@ -244,10 +202,10 @@ def check(args, root, prepared=None):
     )
 
     entry.write_bytes(xml)
-    check_migration(original, job, compare)
+    check_unsealed_parent(original, job)
 
 
-def check_migration(original, job, compare):
+def check_unsealed_parent(original, job):
     """Recreate the pre-seal layout. This is not an old executable test."""
     entry = original / "fwh.xdmf"
     data = entry.with_suffix(".h5")
@@ -287,13 +245,15 @@ def check_migration(original, job, compare):
     with archive_fixture(data, "r+") as f:
         del f["Surfaces/envelope/Fields/00000001"].attrs["checksum"]
     before = data.read_bytes()
-    frames = list(read_frames(entry))
-    assert len(frames) == 2 and all(f.integrity == "structure-only" for f in frames)
-    child = job("migrate", original, ranks=2)
-    compare(child)
-    assert all(f.integrity == "P3_ROWS_1" for f in read_frames(child / "fwh.xdmf"))
+    try:
+        list(read_frames(entry))
+    except ValueError as exc:
+        assert "missing integrity" in str(exc), exc
+    else:
+        raise AssertionError("unsealed archive accepted")
+    job("unsealed_parent", original, ranks=2, reason="missing integrity")
     assert data.read_bytes() == before
-    print("PASS mixed integrity refused, synthetic V1 migration 1->2 bitwise")
+    print("PASS partial and absent integrity refused")
 
 
 def check_with_p3(args, root):
@@ -306,11 +266,11 @@ def check_with_p3(args, root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("solver", "preprocess", "legacy", "old-core", "previous"):
+    for name in ("solver", "preprocess"):
         parser.add_argument(
             "--" + name,
             type=lambda x: Path(x).resolve(),
-            required=name in ("solver", "preprocess"),
+            required=True,
         )
     parser.add_argument(
         "--with-p3",

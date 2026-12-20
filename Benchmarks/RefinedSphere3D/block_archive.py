@@ -1,4 +1,4 @@
-"""Read V23 indexed records in analysis scripts without loading entire shards."""
+"""Read V24 indexed records in analysis scripts without loading entire shards."""
 
 from __future__ import annotations
 

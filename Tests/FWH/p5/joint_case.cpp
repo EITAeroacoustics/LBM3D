@@ -7,6 +7,8 @@
 #include <SurfelPackage.H>
 #include <StagedTextFile.H>
 #include <Moments.H>
+#include <CasePackage.H>
+#include <filesystem>
 #include <AMReX.H>
 #include <AMReX_Print.H>
 #include <iomanip>
@@ -31,21 +33,13 @@ std::string Text(std::string const& path) {
 std::uint64_t Hash(std::string const& text) {
   return case_io::Digest(text.data(), text.size());
 }
-std::string Checked(std::string const& dir, std::string const& marker) {
-  auto text = Text(dir + "/Header");
-  Check(Text(dir + "/" + marker) == std::to_string(Hash(text)) + "\n",
-        "invalid marker " + dir);
-  return text;
-}
 struct Domain {
   CaseRegion region;
   amrex::BoxArray boxes;
   amrex::DistributionMapping mapping;
   amrex::MultiFab field;
-  int lo = 0, hi = 0, n = 0;
-  double radius = 0;
-  void Define(std::istream& input) {
-    boxes.readFrom(input);
+  void Define(amrex::BoxArray const& layout) {
+    boxes = layout;
     mapping.define(boxes);
     field.define(boxes, mapping, 4, 0);
   }
@@ -80,128 +74,55 @@ struct Domain {
                             values.size() * sizeof(double));
   }
 };
-// The original fixture uses V20 records. Do not relax the V23 case reader.
-std::vector<SurfelBoxData> Fluid(std::string const& path, Domain const& d) {
-  std::vector<SurfelBoxData> blocks;
-  case_io::ReadArchive(
-      path + "/Surfels", d.mapping, [&](int id, std::string const& bytes) {
-        std::istringstream in(bytes);
-        std::string version;
-        int key, count, links;
-        in >> version >> key >> count >> links;
-        Check(in && version == "LBM3D_EB2_FLUID_V20" && key == id && !links &&
-                  count >= 0 && count <= d.boxes[id].numPts(),
-              "invalid fluid header");
-        auto& b = blocks.emplace_back();
-        b.box_id = id;
-        for (int i = 0; i < count; ++i) {
-          auto& c = b.fluid_cells.emplace_back();
-          for (int& x : c.cell)
-            in >> x;
-          in >> c.volume;
-          for (double& x : c.centroid)
-            in >> x;
-          Check(in && c.volume >= 0 && c.volume <= 1. &&
-                    d.boxes[id].contains(amrex::IntVect(c.cell)),
-                "invalid fluid record");
-        }
-        in >> std::ws;
-        Check(in.eof(), "unexpected fluid payload");
-      });
-  return blocks;
-}
 struct Fixture {
   std::map<int, Domain> domains;
   std::uint64_t signature;
   std::vector<RegionGrid> grids;
   bool raw;
+  std::vector<int> ids{0};
   Fixture(bool reference) : raw(reference) {
-    std::string root = "package";
-    auto text = Checked(root, "TransportComplete");
-    std::ostringstream config;
-    config << std::setprecision(17) << .06 << " 4 1 "
-           << Text(root + "/TransportComplete");
-    signature = Hash(config.str());
-    std::istringstream in(text);
-    std::string line;
-    for (auto prefix : {"LBM3D_SLIDING_GEOMETRY_3 dimensionless inertial",
-                        "levels 1 periodic"}) {
-      std::getline(in, line);
-      Check(line == prefix, "unsupported fixture geometry");
-    }
-    std::getline(in, line);
-    std::string prefix = "stationary 0 64 96 48 0 0 0 64 96 48 1 ";
-    Check(line == prefix + "1" || line == prefix + "2",
-          "unsupported domain count");
-    int count = line.back() - '0';
-    for (int i = 0; i < count; ++i) {
-      int parent, id;
-      std::string tag, a, b;
-      double y, z, turn, step;
-      in >> tag >> parent >> id;
-      Check(in && tag == "interface" && parent == 0 && id > 0 &&
-                !domains.count(id),
-            "invalid fixture region");
+    std::string identity = "joint-even-v1";
+    if (std::filesystem::exists("package/2"))
+      ids.push_back(2);
+    ids.push_back(7);
+    for (int id : ids) {
+      if (!id)
+        continue;
+      auto path = "package/" + std::to_string(id);
+      auto pkg = ReadCasePackage(path);
+      Check(pkg.surfel_level == 1 && pkg.eb_subdivisions == 2,
+            "expected refined blade");
+      identity += " " + std::to_string(id) + " " + Text(path + "/Manifest");
+      if (!domains.count(0))
+        domains[0].Define(LevelBoxes(pkg, 0));
       auto& d = domains[id];
-      in >> d.lo >> d.hi >> y >> z >> d.radius >> turn >> step >> a >> b >> d.n;
-      Check(in && d.n == 2 && d.radius > 0 && d.hi > d.lo,
-            "unsupported region metadata");
+      d.Define(LevelBoxes(pkg, 1));
       auto& r = d.region;
       r.id = id;
       r.body = "rotor_" + std::to_string(id);
       r.field_level = r.motion_level = 0;
-      r.motion.center = {.5 * (d.lo + d.hi), y, z};
-      r.SetIncrement(turn, step, 1.);
+      r.motion.center = {32., id == 2 ? 24. : 72., 24.};
+      r.SetIncrement(id == 2 ? .0625 : .125, id == 2 ? .001 : -.0015, 1.);
       r.velocity = raw ? VelocityFrame::InertialAbsolute
                        : VelocityFrame::CorrectedRelative;
-    }
-    domains[0].Define(in);
-    amrex::Box box({0, 0, 0}, {63, 95, 47});
-    amrex::RealBox real({0., 0., 0.}, {64., 96., 48.});
-    amrex::Geometry geom(box, real, 0, {1, 1, 1});
-    for (auto& [id, d] : domains) {
-      if (!id)
-        continue;
-      d.Define(in);
-      amrex::BoxArray section;
-      section.readFrom(in);
-      auto name = "Domains/" + std::to_string(id);
-      auto path = root + "/" + name;
-      auto identity = [&](std::string kind) {
-        auto value = Text(path + "/" + kind + "/Identity");
-        Check(text.find(name + "/" + kind + " " + value) != std::string::npos,
-              "detached region geometry");
-        return std::to_string(Hash(value));
+      r.facet_identity = pkg.facet_identity;
+      r.support_identity = pkg.support_identity;
+      auto valid = [box = d.boxes.minimalBox()](amrex::IntVect const& c) {
+        return box.contains(c);
       };
-      d.region.facet_identity = identity("SurfelFacets");
-      d.region.support_identity = identity("Surfels");
-      auto valid = [ptr = &d](amrex::IntVect const& c) {
-        auto const& center = ptr->region.motion.center;
-        return c[0] >= ptr->lo && c[0] < ptr->hi &&
-               std::hypot(c[1] + .5 - center[1], c[2] + .5 - center[2]) <
-                   ptr->radius;
-      };
-      grids.push_back({d.region, geom, d.boxes, d.mapping, d.n, valid,
-                       Fluid(path, d),
-                       ReadSurfelFacetBoxes(path, d.boxes, d.mapping)});
+      grids.push_back({r, LevelGeometry(pkg, 1), d.boxes, d.mapping,
+                       pkg.eb_subdivisions, valid,
+                       ReadRefinedFluidBoxes(path, pkg, 1, d.mapping),
+                       ReadRefinedSurfelFacetBoxes(path, pkg, d.mapping)});
     }
+    signature = Hash(identity);
   }
-  JointState Load(std::string const& dir, int step) {
-    auto header = Checked(dir, "Complete");
-    std::istringstream in(header);
-    std::string tag, driver;
-    JointState s{};
-    s.manifest = Hash(header);
-    double mass;
-    in >> tag >> s.package >> driver >> s.step >> mass;
-    Check(in && tag == "LBM3D_SI_HDF5_1" && s.package == signature &&
-              driver == "subfiling" && s.step == step && !(step % 2) &&
-              mass > 0,
-          "invalid joint header");
+  JointState Load(int step) {
+    auto dir = "run_" + std::to_string(step);
+    JointRestart source(dir, signature, ids);
+    auto s = source.State();
+    Check(s.step == step && !(step % 2), "invalid joint clock");
     for (auto& [id, d] : domains) {
-      int key = -1;
-      in >> key >> s.domains[id];
-      Check(in && key == id, "missing joint domain");
       case_io::ReadStateArchive(
           case_io::StateStorage::Hdf5Float, s.domains[id],
           dir + "/Domain_" + std::to_string(id), d.field,
@@ -211,8 +132,6 @@ struct Fixture {
               d.Decode(b, data, raw);
           });
     }
-    in >> std::ws;
-    Check(in.eof(), "unexpected extra states");
     return s;
   }
   std::vector<RegionMoments> Views(JointState const& s) {
@@ -238,7 +157,10 @@ void Online(std::string const& label, std::string const& mode) {
                                         : "";
   if (mode == "live-invalid" && pd::MyProc() == 1)
     ids.push_back(0);
-  auto key = Hash("periodic-v1-0.06-" + std::to_string(fixture.signature));
+  bool const seed = mode == "live-seed";
+  auto key =
+      seed ? fixture.signature
+           : Hash("periodic-v1-0.06-" + std::to_string(fixture.signature));
   JointRestart load(restart, key, ids);
   std::vector<std::unique_ptr<LBM3D>> levels;
   std::vector<RegionStep> regions;
@@ -259,10 +181,11 @@ void Online(std::string const& label, std::string const& mode) {
         g.geometry = geom;
       }
     CaseDefinition def;
-    def.initial_condition = [id](InitialStateWriter& writer) {
+    def.initial_condition = [id, seed](InitialStateWriter& writer) {
       writer.Fill([=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-        return Moments{1. + .0001 * id + .00001 * (i % 7), .001 * id,
-                       .0001 * (j % 3), .0001 * (k % 5)};
+        return Moments{1. + (seed ? .001 * id + .00025 * (j % 32)
+                                  : .0001 * id + .00001 * (i % 7)),
+                       .001 * id, .0001 * (j % 3), .0001 * (k % 5)};
       });
     };
     load.Configure(id, def);
@@ -281,15 +204,18 @@ void Online(std::string const& label, std::string const& mode) {
     driver.Advance();
     return;
   }
-  JointSurfacePlan plan(label, {2, 1, 6}, 1., std::move(fixture.grids),
+  int const stop = seed ? 4 : 6;
+  JointSurfacePlan plan(label, {2, 1, stop}, 1., std::move(fixture.grids),
                         load.State(), load.Extension());
-  while (driver.Step() < 6) {
+  while (driver.Step() < stop) {
     driver.Advance({}, [&](auto const&) {
       int step = driver.Step();
       std::string path;
       if ((mode == "live-save" && step <= 3) ||
           (mode == "live-stop" && step == 3))
         path = "state_" + std::to_string(step);
+      if (seed && step % 2 == 0)
+        path = "run_" + std::to_string(step);
       plan.Publish(driver, path);
       if (mode == "live-stop" && step == 3)
         std::_Exit(47);
@@ -308,7 +234,7 @@ void Run(std::string const& label, std::string const& mode) {
     initial.domains.emplace(d.first, 0);
   std::string record;
   if (restart) {
-    initial = owner.Load("run_2", 2);
+    initial = owner.Load(2);
     record = Text("joint.auth");
     if (mode == "manifest")
       initial.manifest ^= 1;
@@ -317,7 +243,7 @@ void Run(std::string const& label, std::string const& mode) {
     if (mode == "background")
       initial.domains.at(0) ^= 1;
     if (mode == "stale")
-      initial = owner.Load("run_4", 4);
+      initial = owner.Load(4);
     if (mode == "broken")
       record.back() ^= 1;
     std::reverse(owner.grids.begin(), owner.grids.end());
@@ -335,8 +261,7 @@ void Run(std::string const& label, std::string const& mode) {
   JointSurfacePlan plan(label, {2, 1, 4}, 1., std::move(owner.grids), initial,
                         record);
   for (int step = initial.step + 2; step <= 4; step += 2) {
-    auto state = owner.Load(
-        (restart ? "child/run_" : "run_") + std::to_string(step), step);
+    auto state = owner.Load(step);
     auto views = owner.Views(state);
     if (restart)
       std::reverse(views.begin(), views.end());

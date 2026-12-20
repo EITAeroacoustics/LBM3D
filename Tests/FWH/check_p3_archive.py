@@ -291,7 +291,7 @@ def check(args, root):
         "conflict",
         control=inner + "surface_sampling.envelope.body = wall\n",
         check=True,
-        reason="mutually exclusive",
+        reason="use surface_sampling.bodies",
     )
     job(
         "conflict_type",
@@ -369,10 +369,10 @@ def check(args, root):
     )
 
 
-def compare_baseline(args, root):
+def compare_sampling(args, root):
     run(args.preprocess, root, CORE["TGV"] + CORE["PATCH"])
     for name, exe, spec in [
-        ("base", args.baseline, None),
+        ("base", args.solver, None),
         ("off", args.solver, None),
         ("both", args.solver, SPEC),
     ]:
@@ -426,7 +426,7 @@ def compare_baseline(args, root):
                     w / "state_2" / file
                 ).read_bytes()
     print(
-        "PASS original vs disabled vs combined L1 plane/volume series, AA, disabled checkpoint header"
+        "PASS repeated disabled vs combined L1 plane/volume series, AA, disabled checkpoint header"
     )
 
 
@@ -438,11 +438,11 @@ def main():
         )
     if not __debug__:
         parser.error("enable assertions")
-    parser.add_argument("--baseline", type=lambda p: Path(p).resolve())
+    parser.add_argument("--compare-sampling", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
-        if args.baseline:
-            compare_baseline(args, Path(temp))
+        if args.compare_sampling:
+            compare_sampling(args, Path(temp))
         else:
             check(args, Path(temp))
 

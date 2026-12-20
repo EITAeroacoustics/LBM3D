@@ -16,12 +16,14 @@
 #include <type_traits>
 #include <vector>
 
-// Existing V23 writers need no precomputed routing or sampling hints.
+// EB2 publication includes both routing and sampling metadata.
 using EbWriter = void (*)(std::string const&, int, int, amrex::Geometry const&,
                           amrex::BoxArray const&,
                           amrex::DistributionMapping const&,
-                          std::vector<lbm3d::case_io::EbBlock> const&);
-static_assert(std::is_same_v<decltype(&lbm3d::WriteEbBlocks), EbWriter>);
+                          std::vector<lbm3d::case_io::EbBlock> const&,
+                          std::string const&);
+static_assert(
+    std::is_same_v<decltype(&lbm3d::WriteEbBlocksWithSamples), EbWriter>);
 
 int main(int argc, char* argv[]) {
   int provided = MPI_THREAD_SINGLE;
