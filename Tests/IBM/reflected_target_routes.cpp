@@ -14,6 +14,7 @@
 
 #include <AMReX.H>
 #include <AMReX_MFIter.H>
+#include <AMReX_GpuLaunch.H>
 #include <AMReX_ParallelDescriptor.H>
 
 #include <mpi.h>
@@ -139,7 +140,12 @@ void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
       target_values(expected.size());
   amrex::Gpu::copy(amrex::Gpu::hostToDevice, masses.begin(), masses.end(),
                    source.begin());
-  routes.RouteDevice(source, target_values);
+  auto const routed = routes.RouteDevice(source);
+  AMREX_ALWAYS_ASSERT(routed.size == expected.size());
+  auto* output = target_values.data();
+  amrex::ParallelFor(
+      static_cast<int>(routed.size),
+      [=] AMREX_GPU_DEVICE(int i) noexcept { output[i] = routed[i]; });
   std::vector<double> actual(expected.size());
   amrex::Gpu::streamSynchronize();
   if (!actual.empty())

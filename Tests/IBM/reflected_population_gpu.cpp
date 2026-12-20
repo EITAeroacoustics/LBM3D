@@ -296,6 +296,26 @@ void CheckOrderAndBadInputs() {
     }
   }
 
+  // Two failed threads must report the first canonical source. A later
+  // launch must clear that key even when only the second source fails.
+  auto second = std::find(cells.begin(), cells.end(), sources[1].source_cell);
+  AMREX_ALWAYS_ASSERT(second != cells.end());
+  bad_values[second - cells.begin()].populations[incoming_direction] = -0.01;
+  for (auto expected :
+       {"source 0 cell=(0,0,0) q=7", "source 1 cell=(3,4,5) q=7"}) {
+    rejected = false;
+    try {
+      (void)ordered.Compute(bad_values, false);
+    } catch (std::runtime_error const& error) {
+      std::string const message = error.what();
+      rejected = message.find(expected) != std::string::npos &&
+                 message.find("Invalid postcollision") != std::string::npos;
+    }
+    AMREX_ALWAYS_ASSERT(rejected);
+    bad_values[0] = StepValues(cells, 0)[0];
+  }
+  CheckValues(ordered, cells, sources, gradients, StepValues(cells, 0), false);
+
   auto missing_route = sources[1];
   missing_route.targets.pop_back();
   rejected = false;

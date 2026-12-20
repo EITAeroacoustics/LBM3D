@@ -39,6 +39,7 @@ add_library(exaflow_preprocess_objects OBJECT
     Source/Preprocess/EbSurface.cpp
     Source/Preprocess/EbGeometry.cpp
     Source/Preprocess/EbAudit.cpp
+    Source/Preprocess/EbSamplePlan.cpp
     Source/Preprocess/EbTransport.cpp
     Source/Preprocess/PreprocessGrid.cpp
     Source/Preprocess/SolidCoarsening.cpp

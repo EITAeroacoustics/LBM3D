@@ -17,6 +17,20 @@ class Geometry;
 
 namespace lbm3d::ibm {
 
+// Non-owning device view in canonical target order. The source and exchange
+// buffers must remain unchanged until the current AA step has been applied.
+struct RoutedMassView {
+  int const* indices{};
+  double const* local{};
+  double const* received{};
+  std::size_t size{};
+
+  AMREX_GPU_DEVICE AMREX_FORCE_INLINE double operator[](int i) const noexcept {
+    int const slot = indices[i];
+    return slot >= 0 ? local[slot] : received[-1 - slot];
+  }
+};
+
 // Route each aggregated source/q contribution to the owner of its AA output
 // slot. Source-route indices match the flattened, sorted transport records.
 // The returned order is independent of the current rank mapping.
@@ -54,10 +68,10 @@ public:
   std::vector<double> const& Route(double const* source_masses,
                                    std::size_t source_count);
 
-  // Writes the writer-owned buffer in canonical row order on the current
-  // stream. The writer finishes the stream before AA overwrites old state.
-  void RouteDevice(amrex::Gpu::DeviceVector<double> const& source,
-                   amrex::Gpu::DeviceVector<double>& target);
+  // Enqueues received masses on the current stream. The returned view is
+  // valid until source or this plan's staging buffer is reused.
+  [[nodiscard]] RoutedMassView
+  RouteDevice(amrex::Gpu::DeviceVector<double> const& source);
 
 private:
   void ExchangeMasses();

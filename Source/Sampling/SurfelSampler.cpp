@@ -17,6 +17,7 @@
 #include <AMReX_Math.H>
 #include <AMReX_MultiFab.H>
 #include <AMReX_ParallelDescriptor.H>
+#include <AMReX_Utility.H>
 
 #include <AMReX_BoxIterator.H>
 #include <numeric>
@@ -86,11 +87,7 @@ std::vector<int> NeededBoxes(amrex::BoxArray const& boxes,
   for (SurfelBoxData const& box : local_facets) {
     active[box.box_id] = !box.facets.empty();
   }
-  int const status =
-      MPI_Allreduce(MPI_IN_PLACE, active.data(), boxes.size(), MPI_INT, MPI_MAX,
-                    amrex::ParallelDescriptor::Communicator());
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(status == MPI_SUCCESS,
-                                   "MPI_Allreduce failed for Surfel boxes.");
+  amrex::ParallelDescriptor::ReduceIntMax(active.data(), boxes.size());
   std::vector<int> needed(boxes.size(), 0);
   for (int box_id = 0; box_id < boxes.size(); ++box_id) {
     if (!active[box_id]) {
@@ -140,7 +137,7 @@ template <int N, class Source>
 void FillMomentShell(Source const& solver, OutputMask const& mask,
                      int finest_level, SurfaceSamplingPlan const& plan,
                      MomentCost& cost, MomentFrame::Storage& work) {
-  double start = MPI_Wtime();
+  double start = amrex::second();
   constexpr bool direct = std::is_same_v<Source, amrex::MultiFab>;
   auto const& distribution = [&]() -> auto const& {
     if constexpr (direct)
@@ -195,10 +192,10 @@ void FillMomentShell(Source const& solver, OutputMask const& mask,
                          });
     }
   }
-  double halo = MPI_Wtime();
+  double halo = amrex::second();
   rho.FillBoundary();
   cost.shell += halo - start;
-  cost.halo += MPI_Wtime() - halo;
+  cost.halo += amrex::second() - halo;
 }
 
 } // namespace
@@ -251,15 +248,13 @@ using Cell = std::array<int, 3>;
 using Point = FitPoint;
 void CheckRanks(std::string const& message) {
   int rank = pd::MyProc(), owner = message.empty() ? pd::NProcs() : rank;
-  auto comm = pd::Communicator();
-  BL_MPI_REQUIRE(
-      MPI_Allreduce(MPI_IN_PLACE, &owner, 1, MPI_INT, MPI_MIN, comm));
+  pd::ReduceIntMin(owner);
   if (owner == pd::NProcs())
     return;
   char text[1024]{};
   if (rank == owner)
     std::snprintf(text, sizeof(text), "%s", message.c_str());
-  BL_MPI_REQUIRE(MPI_Bcast(text, sizeof(text), MPI_CHAR, owner, comm));
+  pd::Bcast(text, sizeof(text), owner);
   throw std::runtime_error("Surfel centroid reconstruction failed rank=" +
                            std::to_string(owner) + " " + text);
 }
@@ -685,7 +680,7 @@ template <int N>
 static std::span<double const>
 SampleFields(int step, MomentFrame::Storage& work,
              SurfaceSamplingPlan const& plan, MomentCost& cost) {
-  double start = MPI_Wtime();
+  double start = amrex::second();
   auto const& local = plan.facets;
   auto& samples = work.samples;
   std::string error;
@@ -703,7 +698,7 @@ SampleFields(int step, MomentFrame::Storage& work,
   if (!error.empty())
     error += " step=" + std::to_string(step);
   CheckRanks(error);
-  cost.reconstruction += MPI_Wtime() - start;
+  cost.reconstruction += amrex::second() - start;
   return samples;
 }
 std::span<double const> SampleSurfaceDensity(LBM3D const& finest,

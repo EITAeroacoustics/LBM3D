@@ -198,10 +198,8 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
   CopyToDevice(neighbors, m_neighbors);
   CopyToDevice(routes, m_routes);
   m_route_masses.resize(m_route_keys.size());
-  m_status.resize(jobs.size());
   m_first_failure.resize(1);
   m_host_first_failure.resize(1);
-  m_host_failure_reason.resize(1);
 }
 
 void ReflectedPopulationGpu::ReserveLoads() {
@@ -263,10 +261,9 @@ void ReflectedPopulationGpu::Evaluate(
   if (save)
     ReserveLoads();
   auto* source_masses = save ? m_source_masses.data() : nullptr;
-  auto* status = m_status.data();
   auto* first_failure = m_first_failure.data();
   int const source_count = CheckedCount(m_jobs.size());
-  m_host_first_failure[0] = source_count;
+  m_host_first_failure[0] = Failure(source_count) << 8;
   // The sample, route kernel and pinned status transfers share the
   // current stream. Complete it before inspecting or reusing host storage.
   amrex::Gpu::copyAsync(amrex::Gpu::hostToDevice, m_host_first_failure.begin(),
@@ -277,8 +274,8 @@ void ReflectedPopulationGpu::Evaluate(
     int const q = job.incoming_direction;
     double const mean = samples[job.cell_index].populations[q];
     if (!(mean >= 0.0) || !amrex::Math::isfinite(mean)) {
-      status[source_index] = 1;
-      amrex::Gpu::Atomic::Min(first_failure, source_index);
+      amrex::Gpu::Atomic::Min(first_failure,
+                              (Failure(source_index) << 8) | 1ULL);
       return;
     }
     double slope[3];
@@ -291,8 +288,8 @@ void ReflectedPopulationGpu::Evaluate(
       NeighborJob const& neighbor = neighbors[job.first_neighbor + index];
       double const value = samples[neighbor.cell_index].populations[q];
       if (!(value >= 0.0) || !amrex::Math::isfinite(value)) {
-        status[source_index] = 1;
-        amrex::Gpu::Atomic::Min(first_failure, source_index);
+        amrex::Gpu::Atomic::Min(first_failure,
+                                (Failure(source_index) << 8) | 1ULL);
         return;
       }
       for (int axis = 0; axis < 3; ++axis) {
@@ -317,6 +314,7 @@ void ReflectedPopulationGpu::Evaluate(
     }
     double reflected_mass = 0.0;
     double target_mass = 0.;
+    double routed_mass = 0.;
     for (int index = 0; index < job.route_count; ++index) {
       RouteJob const& route = routes[job.first_route + index];
       double correction = 0.0;
@@ -326,8 +324,8 @@ void ReflectedPopulationGpu::Evaluate(
       }
       double const mass = route.volume * mean + limiter * correction;
       if (!(mass >= 0.0)) {
-        status[source_index] = 2;
-        amrex::Gpu::Atomic::Min(first_failure, source_index);
+        amrex::Gpu::Atomic::Min(first_failure,
+                                (Failure(source_index) << 8) | 2ULL);
         return;
       }
       target_mass += mass;
@@ -335,6 +333,8 @@ void ReflectedPopulationGpu::Evaluate(
           routes[job.first_route + index + 1].output_index !=
               route.output_index) {
         route_masses[route.output_index] = target_mass;
+        // Accumulate only completed groups, in the original FP64 output order.
+        routed_mass += target_mass;
         target_mass = 0.;
       }
       if (route.reflected) {
@@ -366,30 +366,23 @@ void ReflectedPopulationGpu::Evaluate(
     if (!amrex::Math::isfinite(output.source_mass) ||
         !amrex::Math::isfinite(output.reflected_mass) ||
         output.reflected_mass < 0.0) {
-      status[source_index] = 3;
-      amrex::Gpu::Atomic::Min(first_failure, source_index);
+      amrex::Gpu::Atomic::Min(first_failure,
+                              (Failure(source_index) << 8) | 3ULL);
       return;
     }
     for (double const moment : output.reflected_first_mass_moment) {
       if (!amrex::Math::isfinite(moment)) {
-        status[source_index] = 4;
-        amrex::Gpu::Atomic::Min(first_failure, source_index);
+        amrex::Gpu::Atomic::Min(first_failure,
+                                (Failure(source_index) << 8) | 4ULL);
         return;
       }
-    }
-    double routed_mass = 0.0;
-    int const last_output =
-        routes[job.first_route + job.route_count - 1].output_index;
-    for (int route = routes[job.first_route].output_index; route <= last_output;
-         ++route) {
-      routed_mass += route_masses[route];
     }
     double const tolerance = route_closure_roundoff_ulps *
                              std::numeric_limits<double>::epsilon() *
                              (job.route_count + 1) * output.source_mass;
     if (::fabs(routed_mass - output.source_mass) > tolerance) {
-      status[source_index] = 5;
-      amrex::Gpu::Atomic::Min(first_failure, source_index);
+      amrex::Gpu::Atomic::Min(first_failure,
+                              (Failure(source_index) << 8) | 5ULL);
     }
   });
   if (include_source_masses) {
@@ -401,13 +394,10 @@ void ReflectedPopulationGpu::Evaluate(
                         m_first_failure.end(), m_host_first_failure.begin());
   amrex::Gpu::streamSynchronize();
 
-  int const failed_source = m_host_first_failure[0];
+  auto const failure = m_host_first_failure[0];
+  int const failed_source = int(failure >> 8);
   if (failed_source != source_count) {
-    amrex::Gpu::copyAsync(
-        amrex::Gpu::deviceToHost, m_status.begin() + failed_source,
-        m_status.begin() + failed_source + 1, m_host_failure_reason.begin());
-    amrex::Gpu::streamSynchronize();
-    int const reason_code = m_host_failure_reason[0];
+    int const reason_code = int(failure & 0xffULL);
     char const* reason =
         reason_code <= 2   ? "Invalid postcollision population or route mass"
         : reason_code == 3 ? "Invalid reflected source hit mass"

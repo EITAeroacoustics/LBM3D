@@ -3,6 +3,7 @@
 
 #include "PostCollisionCellSampler.H"
 #include "ReflectedTargetRows.H"
+#include "ReflectedTargetRoutes.H"
 #include "SurfelGrid.H"
 
 #include <D3Q19.H>
@@ -86,7 +87,7 @@ ReflectedTargetWriter::ReflectedTargetWriter(
   }
   m_target_boxes = by_box.size();
   m_jobs.resize(ordered.size());
-  m_route_masses.resize(route_count);
+  m_route_count = route_count;
   m_sample_count = sample_cells.size();
   if (!m_implicit_requests.empty()) {
     m_device_requests.resize(m_implicit_requests.size());
@@ -129,7 +130,7 @@ void ReflectedTargetWriter::PrepareImplicit(
                           m_first_failure.end(), m_host_failure.begin());
   }
   // RouteDevice and the implicit reads above use this same stream.
-  // Finish route reordering even on ranks without implicit predecessors.
+  // Complete staged receives even on ranks without implicit predecessors.
   amrex::Gpu::streamSynchronize();
   if (count && m_host_failure[0] != count) {
     auto const& request = m_implicit_requests[m_host_failure[0]];
@@ -146,7 +147,7 @@ void ReflectedTargetWriter::PrepareImplicit(
 namespace {
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE double
 RowMass(ReflectedTargetWriter::SlotJob const& job,
-        double const* implicit_values, double const* route_masses) noexcept {
+        double const* implicit_values, RoutedMassView route_masses) noexcept {
   double mass = 0.0;
   if (job.implicit_sample_index >= 0) {
     mass = job.implicit_volume * implicit_values[job.implicit_sample_index];
@@ -158,10 +159,11 @@ RowMass(ReflectedTargetWriter::SlotJob const& job,
   return mass;
 }
 } // namespace
-void ReflectedTargetWriter::Apply(DistributionFab& state) {
+void ReflectedTargetWriter::Apply(DistributionFab& state,
+                                  RoutedMassView route_masses) {
   BL_PROFILE("LBM.ReflectedTargetWriter::Apply");
   auto const* jobs = m_jobs.data();
-  auto const* route_masses = m_route_masses.data();
+  AMREX_ALWAYS_ASSERT(route_masses.size == m_route_count);
   auto const* implicit_values = m_implicit_values.data();
   int const count = static_cast<int>(m_jobs.size());
   if (count != 0) {

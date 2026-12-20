@@ -10,6 +10,7 @@
 #include <ParallelGeometry.H>
 #include "EbGeometry.H"
 #include "EbAudit.H"
+#include "EbSamplePlan.H"
 #include "SolidCoarsening.H"
 #include <EbPackageWriter.H>
 #include <SpongeData.H>
@@ -417,6 +418,7 @@ int main(int argc, char* argv[]) {
       auto const refined_levels = grid.FineLevels();
       lbm3d::preprocess::WriteLayout(config.layout_output, grid);
       std::vector<lbm3d::case_io::EbBlock> plans;
+      std::string sample_plan;
       lbm3d::RefinedSurfelFill fill_surfels;
       lbm3d::RefinedTransportWrite write_transport;
       if (config.has_stl) {
@@ -433,6 +435,8 @@ int main(int argc, char* argv[]) {
             stage_start = resources.Start();
             lbm3d::preprocess::AuditEbTransport(boxes, mapping, level_geometry,
                                                 fluid, plans);
+            sample_plan = lbm3d::preprocess::BuildEbSamplePlan(
+                boxes, mapping, level_geometry, fluid, plans);
             resources.Report("transport_audit", stage_start, -1, level);
           }
           return fluid;
@@ -442,8 +446,9 @@ int main(int argc, char* argv[]) {
                               amrex::BoxArray const& boxes,
                               amrex::DistributionMapping const& mapping) {
           auto const start = resources.Start();
-          lbm3d::WriteEbBlocks(package_directory, level, config.subdivisions,
-                               level_geometry, boxes, mapping, plans);
+          lbm3d::WriteEbBlocksWithSamples(package_directory, level,
+                                          config.subdivisions, level_geometry,
+                                          boxes, mapping, plans, sample_plan);
           resources.Report("transport_write", start, -1, level);
         };
       }

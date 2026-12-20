@@ -389,16 +389,13 @@ ReflectedTargetRows::ReflectedTargetRows(
   // Construction is collective. Report the first bad row on every rank so
   // callers can catch the failure without leaving peers in a later MPI call.
   int failing_rank = mismatch.empty() ? ranks : my_rank;
-  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, &failing_rank, 1, MPI_INT, MPI_MIN,
-                               amrex::ParallelDescriptor::Communicator()));
+  namespace pd = amrex::ParallelDescriptor;
+  pd::ReduceIntMin(failing_rank);
   if (failing_rank < ranks) {
     int message_size = static_cast<int>(mismatch.size());
-    BL_MPI_REQUIRE(MPI_Bcast(&message_size, 1, MPI_INT, failing_rank,
-                             amrex::ParallelDescriptor::Communicator()));
+    pd::Bcast(&message_size, 1, failing_rank);
     mismatch.resize(message_size);
-    BL_MPI_REQUIRE(MPI_Bcast(mismatch.data(), message_size, MPI_CHAR,
-                             failing_rank,
-                             amrex::ParallelDescriptor::Communicator()));
+    pd::Bcast(mismatch.data(), message_size, failing_rank);
     throw std::runtime_error(mismatch);
   }
   // A validated zero-volume row carries no population and must not be written.

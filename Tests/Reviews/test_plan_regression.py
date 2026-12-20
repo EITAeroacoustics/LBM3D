@@ -191,6 +191,11 @@ class SelectionTest(unittest.TestCase):
             )
         self.assertIn("fwh-p4-r0", regression.plan([], full=True)["additional"])
 
+    def test_surface_exchange_consumers(self):
+        jobs = regression.plan(["Source/Sampling/SurfaceExchange.H"])["additional"]
+        for name in ("fwh-p3", "fwh-p4", "fwh-p4-r3", "fwh-p5"):
+            self.assertIn(name, jobs)
+
     def test_fwh_solid_r3(self):
         paths = [
             "Source/Sampling/CentroidFit.H",
@@ -318,6 +323,7 @@ class SelectionTest(unittest.TestCase):
                 "fwh-planar": sorted([inputs[2], inputs[4]]),
                 "fwh-p4": sorted([*inputs[:6], *inputs[14:17]]),
                 "fwh-p4-r0": [inputs[4]],
+                "T76": [inputs[4]],
                 **(
                     {"fwh-p4-p6": [inputs[2]], "fwh-p6-delivery": [inputs[15]]}
                     if regression.ACOUSTIC_JOBS

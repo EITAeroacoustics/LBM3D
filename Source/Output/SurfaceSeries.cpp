@@ -258,8 +258,7 @@ bool Schema(std::string const& path, SurfaceList const& boxes,
     }
     Check(H5Fclose(f) >= 0, path);
   }
-  BL_MPI_REQUIRE(MPI_Bcast(&sealed, 1, MPI_INT, pd::IOProcessorNumber(),
-                           pd::Communicator()));
+  pd::Bcast(&sealed, 1, pd::IOProcessorNumber());
   return sealed;
 }
 
@@ -938,8 +937,7 @@ class Series final : public Receiver {
     double elapsed = MPI_Wtime() - begin;
     double values[] = {elapsed, elapsed - write, write, phase.agreements,
                        digest.seconds};
-    BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, values, 5, MPI_DOUBLE, MPI_MAX,
-                                 pd::Communicator()));
+    pd::ReduceRealMax(values, 5);
     amrex::Print() << (copy ? "FWH_RESTORE" : "FWH_VALIDATE")
                    << " frames=" << prefix << " payload_bytes=" << bytes
                    << " seconds=" << values[0]
@@ -1239,8 +1237,7 @@ public:
       // flushes for payload, committed prefix and final seal.
       double timings[] = {data_flush,    marker_flush,  close_time,     xml,
                           flush_seconds, write_seconds, payload_seconds};
-      BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, timings, 7, MPI_DOUBLE,
-                                   MPI_MAX, pd::Communicator()));
+      pd::ReduceRealMax(timings, 7);
       if (report_storage || boxes.front().motion.region != "fixed")
         amrex::Print() << "FWH_IO data_flush=" << timings[0]
                        << " marker_flush=" << timings[1]

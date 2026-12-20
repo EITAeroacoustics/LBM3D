@@ -228,6 +228,7 @@ struct ReflectedTransportCorrection::Impl {
   std::unique_ptr<ReflectedTargetWriter> odd_writer;
   std::array<double, 3> accumulated_body_impulse{};
   std::array<double, 3> accumulated_body_torque_impulse{};
+  RoutedMassView prepared_masses;
   bool prepared_even = false;
   bool prepared = false;
 };
@@ -293,7 +294,7 @@ void ReflectedTransportCorrection::Prepare(
   auto& writer = old_step_even ? *state.even_writer : *state.odd_writer;
   {
     profile::HostTimer const timer(&profile::Metrics::route_s);
-    routes.RouteDevice(masses, writer.RouteMassBuffer());
+    state.prepared_masses = routes.RouteDevice(masses);
   }
   {
     profile::HostTimer const timer(&profile::Metrics::writer_s);
@@ -312,7 +313,9 @@ void ReflectedTransportCorrection::Apply(DistributionFab& next_state,
       "Reflected transport correction AA parity differs.");
   {
     profile::HostTimer const timer(&profile::Metrics::apply_s);
-    (old_step_even ? state.even_writer : state.odd_writer)->Apply(next_state);
+    (old_step_even ? state.even_writer : state.odd_writer)
+        ->Apply(next_state, state.prepared_masses);
+    state.prepared_masses = {};
   }
 
   state.prepared = false;

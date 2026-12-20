@@ -4,10 +4,12 @@
 #include <SurfaceSeries.H>
 #include <SurfelPackage.H>
 #include <SolidSurface.H>
+#include <algorithm>
 #include <set>
 #include <map>
 #include <cmath>
 #include <AMReX_ParallelDescriptor.H>
+#include <AMReX_Utility.H>
 #include <IntegrationSurfaceObserver.H>
 #include <IntegrationCylinder.H>
 #include <AMReX_EB2_IF_Cylinder.H>
@@ -119,19 +121,19 @@ public:
       return;
     Synchronize(levels, false);
     bool const measure = report_storage || !walls.empty();
-    double start = measure ? MPI_Wtime() : 0.;
+    double start = measure ? amrex::second() : 0.;
     std::size_t next = walls.size();
     for (auto& batch : samplers)
       next += batch->Sample(levels, std::span(slots).subspan(next), views);
-    double sampled = measure ? MPI_Wtime() : 0.;
+    double sampled = measure ? amrex::second() : 0.;
     if (!walls.empty())
       SampleWalls(*levels.back(), sampled);
-    double ready = measure ? MPI_Wtime() : 0.;
+    double ready = measure ? amrex::second() : 0.;
     sink->Frame(step, levels.front()->Time(), views);
     if (measure) {
       envelope += sampled - start;
       sample += ready - start;
-      submit += MPI_Wtime() - ready;
+      submit += amrex::second() - ready;
     }
     ++frames;
   }
@@ -139,21 +141,21 @@ public:
     if (last != levels.front()->Step())
       throw std::runtime_error(
           "surface_sampling checkpoint precedes observation");
-    double start = MPI_Wtime();
+    double start = amrex::second();
     Synchronize(levels, false);
     sink->Flush(last, false);
-    checkpoint += MPI_Wtime() - start;
+    checkpoint += amrex::second() - start;
   }
   void Finish(Levels const& levels) override {
     if (last != levels.front()->Step())
       throw std::runtime_error("surface_sampling final step not observed");
-    double begin = MPI_Wtime();
+    double begin = amrex::second();
     Synchronize(levels, false);
     sink->Flush(last, true);
     if ((!report_storage && walls.empty()) || !frames)
       return;
     // Report local accumulated durations without a barrier on each sample.
-    double finish = MPI_Wtime() - begin;
+    double finish = amrex::second() - begin;
     constexpr char const* labels[] = {
         "shell", "halo",   "reconstruct", "pack",   "exchange",
         "box",   "sample", "submit",      "finish", "checkpoint",
@@ -173,18 +175,18 @@ public:
                        double(cache_bytes)};
     constexpr int count = std::size(labels);
     static_assert(std::size(totals) == count);
-    double high[count], sum[count];
-    auto comm = amrex::ParallelDescriptor::Communicator();
-    BL_MPI_REQUIRE(
-        MPI_Reduce(totals, high, count, MPI_DOUBLE, MPI_MAX, 0, comm));
-    BL_MPI_REQUIRE(
-        MPI_Reduce(totals, sum, count, MPI_DOUBLE, MPI_SUM, 0, comm));
-    if (amrex::ParallelDescriptor::MyProc() == 0) {
+    namespace pd = amrex::ParallelDescriptor;
+    double high[count];
+    std::copy_n(totals, count, high);
+    int const root = pd::IOProcessorNumber();
+    pd::ReduceRealMax(high, count, root);
+    pd::ReduceRealSum(totals, count, root);
+    if (pd::IOProcessor()) {
       amrex::Print out;
       out << "FWH_COST frames=" << frames;
       for (int i = 0; i < count; ++i)
         out << " " << labels[i] << "_max=" << high[i] << " " << labels[i]
-            << "_mean=" << sum[i] / amrex::ParallelDescriptor::NProcs();
+            << "_mean=" << totals[i] / pd::NProcs();
       out << "\n";
     }
   }
@@ -193,7 +195,7 @@ private:
   void SampleWalls(LBM3D const& finest, double started) {
     if (!frames) {
       cache_bytes = surface::SolidSurface::CacheWalls(walls);
-      upload = MPI_Wtime() - started;
+      upload = amrex::second() - started;
     }
     frame.Begin();
     for (std::size_t i = 0; i < walls.size(); ++i) {
@@ -266,7 +268,130 @@ void ReportSampling(std::string const& path, surface::SamplingWindow window,
     throw std::runtime_error("surface_sampling.output " + path +
                              " insufficient disk space: " + out.str());
 }
+
+struct Envelope {
+  int layer;
+  bool cylinder;
+  int axis;
+  double radius, length;
+  surface::Point lo, hi, dx;
+  surface::QuadSurface face;
+};
+
+Envelope DescribeEnvelope(std::string const& id, amrex::ParmParse& q,
+                          std::vector<PointLevel> const& grid) {
+  std::string shape;
+  q.get("shape", shape);
+  bool cylinder = shape == "cylinder";
+  auto point = [&](char const* key) {
+    amrex::Vector<double> v;
+    q.getarr(key, v);
+    return surface::Point{v.at(0), v.at(1), v.at(2)};
+  };
+  int axis = 0;
+  double radius = 0, length = 0;
+  surface::Point lo{}, hi{}, center{}, anchor{};
+  if (cylinder) {
+    q.get("axis", axis);
+    q.get("radius", radius);
+    q.get("length", length);
+    center = point("center");
+    for (int k = 0; k < 3; ++k) {
+      double offset = k == axis ? .5 * length : radius;
+      lo[k] = center[k] - offset;
+      hi[k] = center[k] + offset;
+    }
+    anchor = center;
+    anchor[(axis + 1) % 3] += radius;
+  } else {
+    anchor = lo = point("lower_corner");
+    hi = point("upper_corner");
+  }
+  int layer = surface::IntegrationSurfaceSampler::SurfaceLevel(grid, anchor);
+  if (layer < 0)
+    throw std::runtime_error(id + " outside grid");
+  auto const& g = grid[layer].geometry;
+  surface::Point origin{}, dx{};
+  for (int k = 0; k < 3; ++k) {
+    if (!(lo[k] >= g.ProbLo(k) && hi[k] <= g.ProbHi(k) && hi[k] > lo[k]))
+      throw std::runtime_error(id + " invalid extent or outside grid");
+    origin[k] = g.ProbLo(k);
+    dx[k] = g.CellSize(k);
+  }
+  // Test the cell midpoint against the requested EB2 plane in local
+  // coordinates. Equal distances select the higher grid face.
+  auto snap = [](int a, double fraction) {
+    amrex::RealArray point{}, normal{}, midpoint{};
+    point[a] = fraction;
+    normal[a] = 1.;
+    midpoint[a] = .5;
+    return amrex::EB2::PlaneIF(point, normal)(midpoint) <= 0.;
+  };
+  // For the unit cylinder F(t d) = t^2 |d|^2 - 1. Intersect each
+  // transverse ray once analytically, then scale the concentric rings.
+  auto project = [axis](double u, double v) {
+    amrex::RealArray d{};
+    d[(axis + 1) % 3] = u;
+    d[(axis + 2) % 3] = v;
+    return 1. / std::sqrt(1. + amrex::EB2::CylinderIF(
+                                   1., axis, amrex::RealArray{}, true)(d));
+  };
+  auto face = cylinder
+                  ? surface::Cylinder(id, center, axis, radius, length, origin,
+                                      dx, layer, snap, project)
+                  : surface::IntegrationBox(id, lo, hi, origin, dx, layer, snap)
+                        .Describe();
+  return {layer, cylinder, axis, radius, length, lo, hi, dx, std::move(face)};
+}
 } // namespace
+
+std::vector<PlacementHint> SurfacePlacement(LoadedCasePackage const& package,
+                                            int level) {
+  std::vector<PlacementHint> hints;
+  amrex::ParmParse pp("surface_sampling");
+  if (!pp.contains("output") || !package.regions.empty())
+    return hints;
+  std::vector<PointLevel> grid;
+  for (int l = 0; l < LevelCount(package); ++l)
+    grid.push_back({LevelGeometry(package, l), LevelBoxes(package, l), {}});
+  amrex::Vector<std::string> names;
+  pp.getarr("names", names);
+  int const ranks = amrex::ParallelDescriptor::NProcs();
+  auto const& boxes = grid[level].boxes;
+  auto const& g = grid[level].geometry;
+  for (auto const& id : names) {
+    amrex::ParmParse q("surface_sampling." + id);
+    std::string type;
+    q.query("type", type);
+    if (type == "solid")
+      continue;
+    auto const envelope = DescribeEnvelope(id, q, grid);
+    if (envelope.layer != level)
+      continue;
+    auto const& face = envelope.face;
+    // Stratify by archive owner. Bound preflight work by the number of
+    // boxes and ranks, even when a surface has many more panels.
+    auto const quota = 1 + (boxes.size() - 1) / ranks;
+    for (int r = 0; r < ranks; ++r) {
+      auto first = face.panels * r / ranks;
+      auto end = face.panels * (r + 1) / ranks;
+      auto stride = 1 + (end - first - 1) / quota;
+      for (auto j = first; j < end; j += stride) {
+        auto n = std::min(stride, end - j);
+        auto x = face.panel(j + n / 2).center;
+        amrex::IntVect iv;
+        for (int d = 0; d < 3; ++d)
+          iv[d] = g.Domain().smallEnd(d) +
+                  int(std::floor((x[d] - g.ProbLo(d)) / g.CellSize(d) - .5));
+        for (auto const& hit :
+             boxes.intersections(amrex::Box(iv, iv + amrex::IntVect(1))))
+          hints.push_back({hit.first, r, double(n) * hit.second.numPts() / 8});
+      }
+    }
+  }
+  return hints;
+}
+
 void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
                     LoadedCasePackage const& package,
                     std::vector<PointLevel> const& grid,
@@ -470,68 +595,9 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
       observer->walls.push_back(std::move(wall));
       continue;
     }
-    std::string shape;
-    q.get("shape", shape);
-    bool cylinder = shape == "cylinder";
-    auto point = [&](char const* key) {
-      amrex::Vector<double> v;
-      q.getarr(key, v);
-      return surface::Point{v.at(0), v.at(1), v.at(2)};
-    };
-    int axis = 0;
-    double radius = 0, length = 0;
-    surface::Point lo{}, hi{}, center{}, anchor{};
-    if (cylinder) {
-      q.get("axis", axis);
-      q.get("radius", radius);
-      q.get("length", length);
-      center = point("center");
-      for (int k = 0; k < 3; ++k) {
-        double offset = k == axis ? .5 * length : radius;
-        lo[k] = center[k] - offset;
-        hi[k] = center[k] + offset;
-      }
-      anchor = center;
-      anchor[(axis + 1) % 3] += radius;
-    } else {
-      anchor = lo = point("lower_corner");
-      hi = point("upper_corner");
-    }
-    int layer = surface::IntegrationSurfaceSampler::SurfaceLevel(grid, anchor);
-    if (layer < 0)
-      throw std::runtime_error(id + " outside grid");
-    auto const& g = grid[layer].geometry;
-    surface::Point origin{}, dx{};
-    for (int k = 0; k < 3; ++k) {
-      if (!(lo[k] >= g.ProbLo(k) && hi[k] <= g.ProbHi(k) && hi[k] > lo[k]))
-        throw std::runtime_error(id + " invalid extent or outside grid");
-      origin[k] = g.ProbLo(k);
-      dx[k] = g.CellSize(k);
-    }
-    // Test the cell midpoint against the requested EB2 plane in local
-    // coordinates. Equal distances select the higher grid face.
-    auto snap = [](int a, double fraction) {
-      amrex::RealArray point{}, normal{}, midpoint{};
-      point[a] = fraction;
-      normal[a] = 1.;
-      midpoint[a] = .5;
-      return amrex::EB2::PlaneIF(point, normal)(midpoint) <= 0.;
-    };
-    // For the unit cylinder F(t d) = t^2 |d|^2 - 1. Intersect each
-    // transverse ray once analytically, then scale the concentric rings.
-    auto project = [axis](double u, double v) {
-      amrex::RealArray d{};
-      d[(axis + 1) % 3] = u;
-      d[(axis + 2) % 3] = v;
-      return 1. / std::sqrt(1. + amrex::EB2::CylinderIF(
-                                     1., axis, amrex::RealArray{}, true)(d));
-    };
-    fixed.emplace_back(
-        layer,
-        cylinder ? surface::Cylinder(id, center, axis, radius, length, origin,
-                                     dx, layer, snap, project)
-                 : surface::IntegrationBox(id, lo, hi, origin, dx, layer, snap)
-                       .Describe());
+    auto envelope = DescribeEnvelope(id, q, grid);
+    auto& [layer, cylinder, axis, radius, length, lo, hi, dx, face] = envelope;
+    fixed.emplace_back(layer, std::move(face));
     auto const& box = fixed.back().second;
     std::ostringstream identity;
     identity << std::setprecision(17) << box.region_binding;

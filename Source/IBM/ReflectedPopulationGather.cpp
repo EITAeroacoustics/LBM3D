@@ -211,6 +211,8 @@ ReflectedPopulationGather::Gather(PhysicalPopulationReader const& physical,
                                      m_odd.pack.size() + m_odd.unpack.size()) *
                                     sizeof(DirectionSlot);
     stats->samples += m_sampler->Cells().size();
+    if (old_step_even)
+      stats->sample_even_send_bytes += plan.pack.size() * sizeof(double);
     stats->sample_send_bytes += plan.pack.size() * sizeof(double);
     stats->sample_recv_bytes += plan.unpack.size() * sizeof(double);
     stats->sample_d2h_bytes += plan.pack.size() * sizeof(double);

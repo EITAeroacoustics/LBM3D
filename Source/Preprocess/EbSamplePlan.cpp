@@ -1,0 +1,142 @@
+#include "EbSamplePlan.H"
+#include "DistributedRecords.H"
+#include <LatticeShift.H>
+#include <AMReX_ParallelDescriptor.H>
+#include <algorithm>
+#include <map>
+#include <sstream>
+
+namespace lbm3d::preprocess {
+using case_io::CellIndex;
+
+std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
+                              amrex::DistributionMapping const& mapping,
+                              amrex::Geometry const& geometry,
+                              std::vector<SurfelBoxData> const& fluid,
+                              std::vector<case_io::EbBlock> const& plans) {
+  namespace pd = amrex::ParallelDescriptor;
+  struct Request {
+    CellIndex cell;
+    int box, gradient, implicit;
+  };
+  auto locate = [&](CellIndex const& cell) {
+    amrex::IntVect iv(cell);
+    auto hits = boxes.intersections(amrex::Box(iv, iv));
+    return hits.empty() ? -1 : hits.front().first;
+  };
+  // Route only box-boundary requests to the CPU owner of the sampled cell.
+  // The owner's explicit-source and solid masks decide implicit eligibility.
+  using Masks = std::array<int, 2>;
+  using Key = std::pair<CellIndex, int>;
+  std::map<Key, Masks> requests;
+  std::map<CellIndex, int> excluded;
+  auto predecessor = [&](CellIndex const& target, int q) {
+    CellIndex cell;
+    if (!ShiftCell(target, q, -1, geometry, cell))
+      return;
+    int const receiver = locate(target);
+    if (receiver >= 0 && !boxes[receiver].contains(amrex::IntVect(cell)) &&
+        locate(cell) >= 0)
+      requests[{cell, receiver}][1] |= 1 << q;
+  };
+  for (auto const& block : fluid)
+    for (auto const& f : block.fluid_cells) {
+      if (f.volume <= 0.)
+        excluded[f.cell] = ~0;
+      for (int q = 1; q < d3q19::ndir; ++q) {
+        predecessor(f.cell, q);
+        CellIndex target;
+        if (f.volume > 0. && ShiftCell(f.cell, q, 1, geometry, target) &&
+            !boxes[block.box_id].contains(amrex::IntVect(target)))
+          predecessor(target, q);
+      }
+    }
+  for (auto const& block : plans) {
+    for (auto const& source : block.sources)
+      for (int q = 1; q < d3q19::ndir; ++q) {
+        auto const& routes = source.directions[q].routes;
+        if (routes.empty())
+          continue;
+        excluded[source.source] |= 1 << q;
+        for (auto const& route : routes)
+          predecessor(route.target, route.outgoing_direction);
+      }
+    for (auto const& gradient : block.gradients) {
+      int const mask = excluded.at(gradient.source_cell);
+      for (auto const& n : gradient.neighbors)
+        if (!boxes[block.box_id].contains(amrex::IntVect(n.cell)))
+          requests[{n.cell, block.box_id}][0] |= mask;
+    }
+  }
+  RecordBuffers send(pd::NProcs());
+  for (auto const& [key, m] : requests) {
+    int const donor = locate(key.first);
+    AMREX_ALWAYS_ASSERT(donor >= 0);
+    AppendRecord(send[mapping[donor]],
+                 Request{key.first, key.second, m[0], m[1]});
+  }
+  requests.clear();
+  ExchangeByteChunks(std::move(send))
+      .ForEach<Request>([&](Request const& r, int) {
+        auto& m = requests[{r.cell, r.box}];
+        m[0] |= r.gradient;
+        m[1] |= r.implicit;
+      });
+
+  // For one (cell,q), sends = distinct ranks in {donor, consumers} minus
+  // one. Store identical incidence sets once, with separate phase counts.
+  using Groups = std::map<std::vector<int>, std::array<amrex::Long, 2>>;
+  Groups groups;
+  std::vector<int> pins;
+  for (auto it = requests.begin(); it != requests.end();) {
+    auto first = it;
+    auto cell = first->first.first;
+    while (it != requests.end() && it->first.first == cell)
+      ++it;
+    auto mask = excluded.find(cell);
+    int const available = mask == excluded.end() ? ~0 : ~mask->second;
+    int const donor = locate(cell);
+    for (int phase = 0; phase < 2; ++phase)
+      for (int q = 1; q < d3q19::ndir; ++q) {
+        pins.clear();
+        for (auto j = first; j != it; ++j) {
+          auto const& m = j->second;
+          if ((m[0] | (phase ? m[1] & available : 0)) & (1 << q))
+            pins.push_back(j->first.second);
+        }
+        if (!pins.empty()) {
+          pins.insert(std::lower_bound(pins.begin(), pins.end(), donor), donor);
+          ++groups[pins][phase];
+        }
+      }
+  }
+  RecordBuffers compact(pd::NProcs());
+  auto& payload = compact[pd::IOProcessorNumber()];
+  for (auto const& [ids, counts] : groups)
+    for (int id : ids)
+      AppendRecord(payload, std::array<amrex::Long, 3>{
+                                id, id == ids.back() ? counts[0] : 0,
+                                id == ids.back() ? counts[1] : 0});
+  groups.clear();
+  pins.clear();
+  ExchangeByteChunks(std::move(compact))
+      .ForEach<std::array<amrex::Long, 3>>([&](auto const& r, int) {
+        pins.push_back(int(r[0]));
+        if (r[1] || r[2]) {
+          auto& count = groups[pins];
+          count[0] += r[1];
+          count[1] += r[2];
+          pins.clear();
+        }
+      });
+  AMREX_ALWAYS_ASSERT(pins.empty());
+  std::ostringstream out;
+  for (auto const& [ids, counts] : groups) {
+    out << counts[0] << ' ' << counts[1];
+    for (int id : ids)
+      out << ' ' << id;
+    out << '\n';
+  }
+  return out.str();
+}
+} // namespace lbm3d::preprocess

@@ -8,6 +8,15 @@ struct LoadedCasePackage;
 struct PointLevel;
 class CheckpointPlan;
 class MultiRegionDriver;
+// Sampling work expressed in panel equivalents. Root-only planning hint,
+// independent of the final distribution. Never replaces support validation.
+struct PlacementHint {
+  int box, rank;
+  double rows;
+};
+std::vector<PlacementHint> SurfacePlacement(LoadedCasePackage const&,
+                                            int level);
+
 // Fixed at preflight. A zero-step restart verifies the authorized prefix
 // without creating an output stream.
 struct SurfaceRun {

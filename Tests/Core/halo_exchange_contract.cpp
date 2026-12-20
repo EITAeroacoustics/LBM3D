@@ -291,31 +291,38 @@ int main(int argc, char* argv[]) {
     halo.BeginScatterAA();
     halo.Finish();
     auto const reverse_arrays = populations.const_arrays();
-    amrex::Long reverse_mismatches = amrex::ParReduce(
-        amrex::TypeList<amrex::ReduceOpSum>{}, amrex::TypeList<amrex::Long>{},
-        populations, amrex::IntVect(0),
-        [=] AMREX_GPU_DEVICE(int box, int i, int j,
-                             int k) noexcept -> amrex::GpuTuple<amrex::Long> {
-          amrex::Long count = 0;
+    auto const reverse_counts = amrex::ParReduce(
+        amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum>{},
+        amrex::TypeList<amrex::Long, amrex::Long>{}, populations,
+        amrex::IntVect(0),
+        [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
+            -> amrex::GpuTuple<amrex::Long, amrex::Long> {
+          auto const& values = reverse_arrays[box];
+          // The fixture has one ghost layer and a fully periodic domain.
+          // Only slots whose odd AA producer lies outside this valid box
+          // belong to reverse exchange. All others must retain the sentinel.
+          auto const lo = amrex::lbound(values);
+          auto const hi = amrex::ubound(values);
+          amrex::Long mismatched = 0;
+          amrex::Long written = 0;
           for (int q = 0; q < lbm3d::d3q19::ndir; ++q) {
-            auto const actual = reverse_arrays[box](i, j, k, q);
+            int const x = i - cx[q];
+            int const y = j - cy[q];
+            int const z = k - cz[q];
+            bool const incoming = x == lo.x || x == hi.x || y == lo.y ||
+                                  y == hi.y || z == lo.z || z == hi.z;
             auto const expected =
-                static_cast<lbm3d::Population>(EncodedValue(q, i, j, k));
-            count += actual != lbm3d::Population(-1) && actual != expected;
+                incoming
+                    ? static_cast<lbm3d::Population>(EncodedValue(q, i, j, k))
+                    : lbm3d::Population(-1);
+            auto const actual = values(i, j, k, q);
+            mismatched += actual != expected;
+            written += actual != lbm3d::Population(-1);
           }
-          return {count};
+          return {mismatched, written};
         });
-    amrex::Long reverse_written = amrex::ParReduce(
-        amrex::TypeList<amrex::ReduceOpSum>{}, amrex::TypeList<amrex::Long>{},
-        populations, amrex::IntVect(0),
-        [=] AMREX_GPU_DEVICE(int box, int i, int j,
-                             int k) noexcept -> amrex::GpuTuple<amrex::Long> {
-          amrex::Long count = 0;
-          for (int q = 0; q < lbm3d::d3q19::ndir; ++q) {
-            count += reverse_arrays[box](i, j, k, q) != lbm3d::Population(-1);
-          }
-          return {count};
-        });
+    auto reverse_mismatches = amrex::get<0>(reverse_counts);
+    auto reverse_written = amrex::get<1>(reverse_counts);
     amrex::ParallelDescriptor::ReduceLongSum(reverse_mismatches);
     amrex::ParallelDescriptor::ReduceLongSum(reverse_written);
     amrex::Print() << "HALO_REVERSE ranks="

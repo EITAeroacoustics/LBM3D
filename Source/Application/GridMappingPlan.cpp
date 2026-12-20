@@ -1,4 +1,6 @@
 #include "GridMappingPlan.H"
+#include "SurfacePlan.H"
+#include <array>
 #include <CasePackage.H>
 #include <EbPackage.H>
 #include <LBM3D.H>
@@ -18,6 +20,7 @@
 #include <stdexcept>
 #include <sstream>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -67,7 +70,8 @@ void ReportMapping(LoadedCasePackage const& package, int level,
 
 amrex::Vector<double> Costs(std::string const& directory,
                             LoadedCasePackage const& package, int level,
-                            amrex::Vector<double> const& weights) {
+                            amrex::Vector<double> const& weights,
+                            std::vector<EbBlockWork>* records = nullptr) {
   auto const& boxes = LevelBoxes(package, level);
   amrex::Vector<double> cost(boxes.size());
   amrex::BoxArray covered;
@@ -101,6 +105,8 @@ amrex::Vector<double> Costs(std::string const& directory,
   }
   if (package.has_surfels && level == package.surfel_level) {
     ReadEbWork(directory, package, [&](int box, EbBlockWork work) {
+      if (records)
+        (*records)[box] = work;
       cost[box] += weights[2] * work.sources + weights[3] * work.arrivals;
     });
   }
@@ -112,6 +118,227 @@ amrex::Vector<double> Costs(std::string const& directory,
 }
 
 using amrex::DistributionMapping;
+
+// Only the I/O rank evaluates SFC cuts. Loads and edges are geometric
+// estimates, not fitted to timings or to a particular device topology.
+amrex::Vector<int> LocalityMapping(std::string const& directory,
+                                   LoadedCasePackage const& package, int level,
+                                   PartitionOptions const& options,
+                                   DistributionMapping const& parent) {
+  auto const& boxes = LevelBoxes(package, level);
+  int const ranks = amrex::ParallelDescriptor::NProcs();
+  std::vector<EbBlockWork> work(boxes.size());
+  auto const costs = Costs(directory, package, level, options.weights, &work);
+  bool const eb = package.has_surfels && level == package.surfel_level;
+  amrex::Vector<amrex::Long> cells(boxes.size());
+  using Load = std::array<double, 5>;
+  std::vector<Load> demand(boxes.size());
+  struct Link {
+    int peer;
+    double weight;
+  };
+  std::vector<Link> links;
+  std::vector<std::size_t> begin(boxes.size() + 1);
+  auto hints = SurfacePlacement(package, level);
+  auto density = [&](int b) {
+    return (double(work[b].sources) + work[b].arrivals) / boxes[b].numPts();
+  };
+  for (int i = 0; i < boxes.size(); ++i) {
+    cells[i] = boxes[i].numPts();
+    demand[i] = {double(cells[i]), costs[i], double(work[i].sources),
+                 double(work[i].arrivals),
+                 double(amrex::grow(boxes[i], LBM3D::nghost).numPts())};
+    // One-cell contact area and mean EB work density approximate the cost
+    // of separating the two boxes, without gathering individual paths.
+    for (auto const& [j, region] :
+         boxes.intersections(amrex::grow(boxes[i], 1)))
+      if (j != i)
+        links.push_back(
+            {j, region.numPts() * (1. + .5 * (density(i) + density(j)))});
+    begin[i + 1] = links.size();
+    if (level) {
+      auto coarse = amrex::coarsen(boxes[i], 2);
+      for (auto const& [j, overlap] :
+           LevelBoxes(package, level - 1).intersections(coarse))
+        hints.push_back({i, parent[j], double(overlap.numPts())});
+    }
+  }
+
+  Load limit{};
+  amrex::Vector<int> best;
+  std::vector<Load> load(ranks);
+  auto measure = [&](auto const& owner) {
+    std::fill(load.begin(), load.end(), Load{});
+    Load peak{};
+    for (int i = 0; i < boxes.size(); ++i)
+      for (int k = 0; k < int(peak.size()); ++k) {
+        auto& total = load[owner[i]][k];
+        total += demand[i][k];
+        peak[k] = std::max(peak[k], total);
+      }
+    return peak;
+  };
+  double best_cut = std::numeric_limits<double>::infinity();
+  auto consider = [&](amrex::BoxArray const& order, auto const& weights) {
+    DistributionMapping buckets;
+    buckets.SFCProcessorMap(order, weights, ranks, false);
+    auto const& owner = buckets.ProcessorMap();
+    auto peak = measure(owner);
+    if (best.empty())
+      limit = peak;
+    for (int k = 0; k < int(peak.size()); ++k)
+      if (peak[k] > limit[k])
+        return;
+
+    // A cyclic relabeling leaves the partition intact. Accumulate all
+    // shifts in one pass without a dense rank-by-rank matrix.
+    std::vector<double> saved(ranks);
+    double cut = 0;
+    for (auto const& h : hints) {
+      int shift = h.rank - owner[h.box];
+      saved[shift < 0 ? shift + ranks : shift] += h.rows;
+      cut += h.rows;
+    }
+    auto match = std::max_element(saved.begin(), saved.end());
+    cut -= *match;
+    for (int i = 0; i < boxes.size(); ++i)
+      for (auto k = begin[i]; k < begin[i + 1]; ++k)
+        if (i < links[k].peer && owner[i] != owner[links[k].peer])
+          cut += links[k].weight;
+    if (cut < best_cut) {
+      best_cut = cut;
+      best = owner;
+      for (auto& r : best)
+        r = int((r + (match - saved.begin())) % ranks);
+    }
+  };
+  auto const weighted = DistributionMapping::ConvertCostRealToLong(costs);
+  std::array<int, 3> axes{0, 1, 2};
+  do {
+    amrex::Vector<amrex::Box> reordered;
+    reordered.reserve(boxes.size());
+    for (int i = 0; i < boxes.size(); ++i) {
+      auto box = boxes[i];
+      amrex::IntVect lo, hi;
+      for (int d = 0; d < 3; ++d) {
+        lo[d] = box.smallEnd(axes[d]);
+        hi[d] = box.bigEnd(axes[d]);
+      }
+      reordered.emplace_back(lo, hi);
+    }
+    amrex::BoxArray order{amrex::BoxList(std::move(reordered))};
+    consider(order, cells);
+    if (eb)
+      consider(order, weighted);
+  } while (std::next_permutation(axes.begin(), axes.end()));
+
+  if (!eb)
+    return best;
+  // First reproduce the geometric plan, then refine actual AA cuts when
+  // present. Both passes enforce the same five reference capacities.
+  measure(best);
+  std::vector<double> score(ranks), routed(ranks);
+  std::vector<int> touched;
+  std::sort(hints.begin(), hints.end(), [](auto const& a, auto const& b) {
+    return std::tie(a.box, a.rank) < std::tie(b.box, b.rank);
+  });
+  using Graph = std::vector<std::vector<Link>>;
+  auto sweep = [&](Graph const& routes,
+                   std::vector<EbSampleGroup> const& groups) {
+    std::vector<std::vector<std::size_t>> incident;
+    std::vector<double> sampled;
+    std::vector<int> seen;
+    if (!groups.empty()) {
+      incident.resize(boxes.size());
+      for (std::size_t j = 0; j < groups.size(); ++j)
+        for (int id : groups[j].ids)
+          incident[id].push_back(j);
+      sampled.resize(ranks);
+      seen.assign(ranks, -1);
+    }
+    auto hint = hints.begin();
+    for (int i = 0; i < boxes.size(); ++i) {
+      auto add = [&](int r, double weight) {
+        if (!score[r])
+          touched.push_back(r);
+        score[r] += weight;
+      };
+      for (; hint != hints.end() && hint->box == i; ++hint)
+        add(hint->rank, hint->rows);
+      for (auto k = begin[i]; k < begin[i + 1]; ++k)
+        add(best[links[k].peer], links[k].weight);
+      if (!routes.empty())
+        for (auto const& edge : routes[i]) {
+          int r = best[edge.peer];
+          routed[r] += edge.weight;
+          add(r, edge.weight);
+        }
+      // A rank already present among the other pins saves exactly one send,
+      // regardless of how many of its boxes request this population.
+      if (!groups.empty())
+        for (auto j : incident[i]) {
+          auto const& group = groups[j];
+          double weight = .5 * (double(group.even) + group.odd);
+          for (int id : group.ids) {
+            int r = best[id];
+            if (id == i || seen[r] == i)
+              continue;
+            seen[r] = i;
+            sampled[r] += weight;
+            add(r, weight);
+          }
+          for (int id : group.ids)
+            seen[best[id]] = -1;
+        }
+      int const from = best[i];
+      int to = from;
+      if (load[from][0] > demand[i][0])
+        for (int r : touched) {
+          bool const reject =
+              groups.empty()
+                  ? (!routes.empty() && routed[r] <= routed[from])
+                  : (sampled[r] <= sampled[from] || routed[r] < routed[from]);
+          if (reject || score[r] <= score[from] || score[r] < score[to] ||
+              (score[r] == score[to] && r > to))
+            continue;
+          bool fits = true;
+          for (int k = 0; k < int(limit.size()); ++k)
+            fits &= load[r][k] + demand[i][k] <= limit[k];
+          if (fits)
+            to = r;
+        }
+      if (to != from) {
+        best[i] = to;
+        for (int k = 0; k < int(limit.size()); ++k) {
+          load[from][k] -= demand[i][k];
+          load[to][k] += demand[i][k];
+        }
+      }
+      for (int r : touched) {
+        score[r] = routed[r] = 0;
+        if (!groups.empty())
+          sampled[r] = 0;
+      }
+      touched.clear();
+    }
+  };
+  sweep({}, {});
+  auto const pairs = ReadEbRoutes(directory, boxes.size());
+  if (!pairs.empty()) {
+    std::vector<std::vector<Link>> routes(boxes.size());
+    for (auto const& edge : pairs) {
+      // Mean FP64 sends per fine step. Direction is immaterial to cut size.
+      double weight = .5 * (double(edge.even) + edge.odd);
+      routes[edge.a].push_back({edge.b, weight});
+      routes[edge.b].push_back({edge.a, weight});
+    }
+    sweep(routes, {});
+    auto const groups = ReadEbSamples(directory, level, boxes.size());
+    if (!groups.empty())
+      sweep(routes, groups);
+  }
+  return best;
+}
 
 // Partition without collective rank sorting. Only the I/O rank holds the
 // per-box costs and AMReX partitioner's temporary storage.
@@ -161,7 +388,8 @@ amrex::Vector<int> AssignBoxes(std::string const& directory,
 
 DistributionMapping WeightedMapping(std::string const& directory,
                                     LoadedCasePackage const& package, int level,
-                                    PartitionOptions const& options) {
+                                    PartitionOptions const& options,
+                                    DistributionMapping const& parent) {
   namespace mpi = amrex::ParallelDescriptor;
   auto const& boxes = LevelBoxes(package, level);
   if (boxes.size() >= std::numeric_limits<int>::max())
@@ -169,7 +397,8 @@ DistributionMapping WeightedMapping(std::string const& directory,
         "Too many boxes for weighted mapping. Increase the block size.");
 
   DistributionMapping rank_order;
-  if (options.mode == "weighted_knapsack" || LevelCount(package) == 1) {
+  if (options.mode == "weighted_knapsack" ||
+      (options.mode == "weighted_sfc" && LevelCount(package) == 1)) {
     // This AMReX call collectively orders ranks by existing FAB memory.
     rank_order.RoundRobinProcessorMap(mpi::NProcs(), mpi::NProcs());
   }
@@ -179,7 +408,10 @@ DistributionMapping WeightedMapping(std::string const& directory,
   std::string error;
   if (mpi::IOProcessor()) {
     try {
-      owners = AssignBoxes(directory, package, level, options, rank_order);
+      if (options.mode == "locality_sfc")
+        owners = LocalityMapping(directory, package, level, options, parent);
+      else
+        owners = AssignBoxes(directory, package, level, options, rank_order);
     } catch (std::exception const& e) {
       error = e.what();
     }
@@ -219,10 +451,11 @@ PartitionOptions ReadPartitionOptions() {
         !pp.contains("mapping_weights"),
         "mapping_weights requires a weighted mapping.");
   } else {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(options.mode == "weighted_sfc" ||
-                                         options.mode == "weighted_knapsack",
-                                     "Invalid lbm3d.mapping. Select automatic, "
-                                     "weighted_sfc or weighted_knapsack.");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        options.mode == "weighted_sfc" || options.mode == "locality_sfc" ||
+            options.mode == "weighted_knapsack",
+        "Invalid lbm3d.mapping. Select automatic, "
+        "weighted_sfc, locality_sfc or weighted_knapsack.");
     pp.queryarr("mapping_weights", options.weights);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         options.weights.size() == 4 &&
@@ -249,7 +482,9 @@ GridMappingPlan::SelectLevel(std::string const& directory,
   if (mode == "automatic") {
     mapping = amrex::DistributionMapping(boxes);
   } else {
-    mapping = WeightedMapping(directory, package, level, options);
+    mapping = WeightedMapping(directory, package, level, options, m_parent);
+    if (mode == "locality_sfc" && amrex::ParallelDescriptor::IOProcessor())
+      m_parent = mapping;
   }
   if (options.population_budget_mib || options.estimate_storage) {
     // Use the actual processor map. No cost or memory table is replicated.

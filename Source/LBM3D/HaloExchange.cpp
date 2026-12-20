@@ -9,6 +9,7 @@
 #include <mpi.h>
 
 #include <algorithm>
+#include <type_traits>
 
 #ifdef BL_USE_TEAM
 #error "LBM3D HaloExchange does not support AMReX MPI teams."
@@ -22,11 +23,15 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 ApplyHaloExchange(MultiArray4<Population> fields, HaloExchangeTag const& tag,
                   Long global_index, Population* buffer,
                   HaloOperation operation) noexcept {
-  Long const cell = global_index - tag.offset;
-  int const i = tag.lo[0] + static_cast<int>(cell % tag.len[0]);
-  int const j = tag.lo[1] + static_cast<int>((cell / tag.len[0]) % tag.len[1]);
-  int const k =
-      tag.lo[2] + static_cast<int>(cell / (Long(tag.len[0]) * tag.len[1]));
+  // Segment offsets are nonnegative. Preserve the full AMReX index range
+  // and reuse both quotients instead of dividing by the plane area again.
+  using Offset = std::make_unsigned_t<Long>;
+  Offset const cell = Offset(global_index - tag.offset);
+  Offset const row = cell / Offset(tag.len[0]);
+  Offset const plane = row / Offset(tag.len[1]);
+  int const i = tag.lo[0] + int(cell - row * tag.len[0]);
+  int const j = tag.lo[1] + int(row - plane * tag.len[1]);
+  int const k = tag.lo[2] + int(plane);
   int const q = tag.q;
   if (operation == HaloOperation::ForwardPack) {
     buffer[global_index] = fields[tag.src](i + tag.shift[0], j + tag.shift[1],
@@ -196,6 +201,22 @@ void HaloExchange::Finish(detail::AAStreamLayout streams) {
                         MessageDirection::Send);
   }
 
+  // Without interior streams all collision reads are complete. Queue the
+  // local copy on stream zero while MPI progresses. Overlapping forward
+  // targets still unpack later on the same stream.
+  auto copy_local = [&] {
+    profile::StreamTimer const timer(&profile::Metrics::local_ms,
+                                     !m_plan.local_tags.empty());
+    CopySegments(m_plan.local, m_plan.local_tags, m_plan.local_groups, nullptr,
+                 reverse ? HaloOperation::ReverseLocal
+                         : HaloOperation::ForwardLocal,
+                 reverse ? false : m_plan.serial_local);
+  };
+  if (streams.interior_count == 0) {
+    Gpu::Device::resetStreamIndex();
+    copy_local();
+  }
+
   {
     profile::HostTimer const timer(&profile::Metrics::wait_recv_s);
     for (auto& receive : m_receives) {
@@ -227,13 +248,8 @@ void HaloExchange::Finish(detail::AAStreamLayout streams) {
     }
   }
   Gpu::Device::resetStreamIndex();
-  {
-    profile::StreamTimer const timer(&profile::Metrics::local_ms,
-                                     !m_plan.local_tags.empty());
-    CopySegments(m_plan.local, m_plan.local_tags, m_plan.local_groups, nullptr,
-                 reverse ? HaloOperation::ReverseLocal
-                         : HaloOperation::ForwardLocal,
-                 reverse ? false : m_plan.serial_local);
+  if (streams.interior_count > 0) {
+    copy_local();
   }
 
   // Unpack follows H2D on its own stream. Local copies read valid slots

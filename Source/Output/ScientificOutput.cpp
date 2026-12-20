@@ -44,8 +44,8 @@ MeshRows NumberRows(Count size) {
 }
 
 using Key = std::array<double, 3>;
-struct Vertex {
-  Key key;
+template <class K> struct Vertex {
+  K key;
   Count block;
 };
 
@@ -56,24 +56,28 @@ void Exchange(std::map<int, std::vector<T>> const& outgoing,
               std::map<int, std::vector<T>>& incoming) {
   static_assert(std::is_trivially_copyable_v<T>);
   constexpr std::size_t batch = 1 << 18;
-  std::vector<MPI_Request> requests;
-  int tag = mpi::SeqNum();
+  // Reserve before posting. Both maps stay alive and immutable in size
+  // through completion, including on ranks with only one direction of traffic.
+  std::size_t count = 0;
+  for (auto const& entry : incoming)
+    count += entry.second.size() / batch + (entry.second.size() % batch != 0);
+  std::vector<mpi::Message> requests;
+  requests.reserve(count);
+  int const tag = mpi::SeqNum();
   for (auto& [peer, values] : incoming)
     for (std::size_t i = 0; i < values.size(); i += batch) {
       auto n = std::min(batch, values.size() - i);
-      requests.emplace_back();
-      BL_MPI_REQUIRE(MPI_Irecv(values.data() + i, int(n * sizeof(T)), MPI_BYTE,
-                               peer, tag, mpi::Communicator(),
-                               &requests.back()));
+      requests.push_back(mpi::Arecv(reinterpret_cast<char*>(values.data() + i),
+                                    n * sizeof(T), peer, tag));
     }
   for (auto const& [peer, values] : outgoing)
     for (std::size_t i = 0; i < values.size(); i += batch) {
       auto n = std::min(batch, values.size() - i);
-      BL_MPI_REQUIRE(MPI_Send(values.data() + i, int(n * sizeof(T)), MPI_BYTE,
-                              peer, tag, mpi::Communicator()));
+      mpi::Send(reinterpret_cast<char const*>(values.data() + i), n * sizeof(T),
+                peer, tag);
     }
   for (auto& request : requests)
-    BL_MPI_REQUIRE(MPI_Wait(&request, MPI_STATUS_IGNORE));
+    request.wait();
 }
 
 class SharedPoints {
@@ -98,18 +102,21 @@ public:
     if (peer != mpi::MyProc())
       m_peers[peer].insert(key);
   }
-  MeshRows Number() {
+  template <class Pack, class Unpack>
+  MeshRows Number(Pack pack, Unpack unpack) {
+    using Query = Vertex<decltype(pack(Key{}))>;
     std::vector<Count> send(mpi::NProcs()), recv(send.size());
-    std::map<int, std::vector<Vertex>> queries, incoming;
+    std::map<int, std::vector<Query>> queries, incoming;
     std::map<int, std::vector<Count>> answers, returned;
     for (auto const& [peer, keys] : m_peers) {
       send[peer] = keys.size();
-      returned[peer].resize(keys.size());
+      queries[peer].reserve(keys.size());
       for (auto const& key : keys) {
         auto const& entry = m_entries.at(key);
-        queries[peer].push_back({key, entry.block});
+        queries[peer].push_back({pack(key), entry.block});
       }
     }
+    m_peers.clear();
     BL_MPI_REQUIRE(MPI_Alltoall(send.data(), 1, MPI_INT64_T, recv.data(), 1,
                                 MPI_INT64_T, mpi::Communicator()));
     for (int peer = 0; peer < mpi::NProcs(); ++peer)
@@ -118,7 +125,7 @@ public:
     Exchange(queries, incoming);
     for (auto const& [peer, values] : incoming)
       for (auto const& v : values) {
-        auto it = m_entries.find(v.key);
+        auto it = m_entries.find(unpack(v.key));
         if (it == m_entries.end())
           continue;
         auto& entry = it->second;
@@ -133,20 +140,25 @@ public:
     for (auto& item : m_entries)
       if (item.second.owned)
         item.second.id = next++;
-    for (auto const& [peer, values] : incoming)
+    for (auto const& [peer, values] : incoming) {
+      auto& reply = answers[peer];
+      reply.reserve(values.size());
       for (auto const& v : values) {
-        auto it = m_entries.find(v.key);
-        answers[peer].push_back(it == m_entries.end() ? -1 : it->second.id);
+        auto it = m_entries.find(unpack(v.key));
+        reply.push_back(it == m_entries.end() ? -1 : it->second.id);
       }
+    }
+    incoming.clear();
+    for (auto const& [peer, values] : queries)
+      returned[peer].resize(values.size());
     Exchange(answers, returned);
     for (auto const& [peer, values] : returned)
       for (std::size_t i = 0; i < values.size(); ++i)
         if (values[i] >= 0) {
-          auto& entry = m_entries.at(queries.at(peer)[i].key);
+          auto& entry = m_entries.at(unpack(queries.at(peer)[i].key));
           AMREX_ALWAYS_ASSERT(entry.id < 0);
           entry.id = values[i];
         }
-    m_peers.clear();
     return rows;
   }
   Count Id(Key const& key) const {
@@ -236,7 +248,18 @@ void WritePlaneXdmf(std::string const& path,
     });
     faces = NumberRows(cells.size());
     mixed = NumberRows(corners.size() + 2 * ends.size());
-    points = unique.Number();
+    // The normal index is common to this slice. Tangential indices fit
+    // IntVect, as required by the leaf lookup above (including 2:1 edges).
+    using Index = std::array<int, 2>;
+    points = unique.Number(
+        [=](Key const& key) { return Index{int(key[u]), int(key[v])}; },
+        [=](Index ij) {
+          Key key{};
+          key[axis] = offset;
+          key[u] = ij[0];
+          key[v] = ij[1];
+          return key;
+        });
   }
   AMREX_ALWAYS_ASSERT(faces.local == static_cast<Count>(cells.size()));
   MeshFile file(path, levels.front()->Time(), levels.front()->Step(), "Plane",
@@ -335,7 +358,8 @@ void WriteSurfaceXdmf(std::string const& path, LBM3D const& finest,
               unique.Share(key, mapping[hit.first]);
       }
     }
-    points = unique.Number();
+    auto identity = [](Key key) { return key; };
+    points = unique.Number(identity, identity);
     mixed = NumberRows(length);
     faces = NumberRows(polygons);
   }

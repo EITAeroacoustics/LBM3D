@@ -151,9 +151,8 @@ void LBM3D::BuildAARegionGroups(int parity, int interior_stream_count) {
     for (Box const& box : regions.after_remote_cells) {
       // Large regular regions amortize one kernel launch. Keep thin
       // fragments and boxes with sponge patches in the grouped kernels.
-      constexpr int min_box_groups = 512;
       if (patches[local_box].empty() &&
-          box.numPts() >= min_box_groups * detail::aa_group_size) {
+          box.numPts() >= detail::aa_regular_box_cells) {
         interior[stream].regular_boxes.push_back({global_box, box});
       } else {
         AppendSplitGroups(after[stream], after_absorbed[stream], box, local_box,

@@ -7,8 +7,6 @@
 #include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>
 
-#include <mpi.h>
-
 #include <algorithm>
 #include <cstddef>
 #include <exception>
@@ -101,12 +99,7 @@ void WriteSurfelBoxes(std::string const& directory,
   int write_facets = std::any_of(
       owned_boxes.begin(), owned_boxes.end(),
       [](SurfelBoxData const* box) { return !box->facets.empty(); });
-  int const mpi_status =
-      MPI_Allreduce(MPI_IN_PLACE, &write_facets, 1, MPI_INT, MPI_MAX,
-                    amrex::ParallelDescriptor::Communicator());
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      mpi_status == MPI_SUCCESS,
-      "MPI_Allreduce failed for Surfel facet package output.");
+  amrex::ParallelDescriptor::ReduceIntMax(write_facets);
   std::vector<SurfelBoxData const*> records(boxes.size());
   for (auto box : owned_boxes)
     records[box->box_id] = box;

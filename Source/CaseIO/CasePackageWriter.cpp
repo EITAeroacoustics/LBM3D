@@ -13,8 +13,6 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
 
-#include <mpi.h>
-
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -420,8 +418,7 @@ void WriteRefinedCasePackage(
                         has_surfels, sparse_sponge);
   }
   ParallelDescriptor::Barrier();
-  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, phase_seconds, 4, MPI_DOUBLE,
-                               MPI_MAX, ParallelDescriptor::Communicator()));
+  ParallelDescriptor::ReduceRealMax(phase_seconds, 4);
   amrex::Print() << "PREPROCESS package rank-max seconds: initial_macros="
                  << phase_seconds[0] << " surfel_geometry=" << phase_seconds[1]
                  << " surfel_write=" << phase_seconds[2]

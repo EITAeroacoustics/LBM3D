@@ -153,8 +153,9 @@ private:
   amrex::Gpu::DeviceVector<RouteJob> m_routes;
   amrex::Gpu::DeviceVector<double> m_route_masses;
   amrex::Gpu::DeviceVector<ReflectedSourceMass> m_source_masses;
-  amrex::Gpu::DeviceVector<int> m_status;
-  amrex::Gpu::DeviceVector<int> m_first_failure;
+  // Lowest source index first, then its diagnostic code in the low byte.
+  using Failure = unsigned long long;
+  amrex::Gpu::DeviceVector<Failure> m_first_failure;
   amrex::Gpu::DeviceVector<int> m_body_indices;
   amrex::Gpu::DeviceVector<LoadRange> m_body_chunks, m_body_ranges;
   amrex::Gpu::DeviceVector<BodyLoadPartial> m_body_totals;
@@ -162,8 +163,7 @@ private:
   amrex::Gpu::DeviceVector<BodyLoadPartial> m_load_partials;
   amrex::Gpu::DeviceVector<BodyLoadPartial> m_load_total;
   amrex::Gpu::PinnedVector<ReflectedSourceMass> m_host_source_masses;
-  amrex::Gpu::PinnedVector<int> m_host_first_failure;
-  amrex::Gpu::PinnedVector<int> m_host_failure_reason;
+  amrex::Gpu::PinnedVector<Failure> m_host_first_failure;
   amrex::Gpu::PinnedVector<BodyLoadPartial> m_host_load;
   ReflectedPopulationGpuResult m_result;
 };

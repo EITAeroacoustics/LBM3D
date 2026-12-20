@@ -8,8 +8,6 @@
 #include <AMReX_GpuContainers.H>
 #include <AMReX_ParallelDescriptor.H>
 
-#include <mpi.h>
-
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -45,7 +43,6 @@ struct ProbeSeries::Impl {
                                      "Probe series requires a solver level.");
     int const rank = amrex::ParallelDescriptor::MyProc();
     int const root = amrex::ParallelDescriptor::IOProcessorNumber();
-    MPI_Comm const communicator = amrex::ParallelDescriptor::Communicator();
     field_count = static_cast<int>(fields.size());
     for (int component = 0; component < field_count; ++component) {
       field_indices[component] = fields[component] == "rho"  ? 0
@@ -54,7 +51,7 @@ struct ProbeSeries::Impl {
                                                              : 3;
     }
     int point_count = static_cast<int>(distributed.all.size());
-    BL_MPI_REQUIRE(MPI_Bcast(&point_count, 1, MPI_INT, root, communicator));
+    amrex::ParallelDescriptor::Bcast(&point_count, 1, root);
     buffer_steps = std::max(
         1, std::min(maximum_probe_buffer_steps,
                     static_cast<int>(

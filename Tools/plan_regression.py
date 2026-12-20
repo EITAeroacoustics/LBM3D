@@ -161,7 +161,7 @@ CORE = "08 aa 11 13 14 17 18 21 24 27 31 34 74 81 T16"
 # Match exact module and stem. Unknown source files must remain visible.
 SOURCE = {
     "Application": {
-        "SurfacePlan": "82@probes fwh-p3 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4 fwh-planar",
+        "SurfacePlan": "T76 82@probes fwh-p3 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4 fwh-planar",
         "JointSurfacePlan": "82@probes fwh-p5",
         # Former paths still occur as deletions in a baseline diff.
         "ProbeSeries": PROBE_SERIES,
@@ -175,7 +175,7 @@ SOURCE = {
         "ScientificFile ScientificOutput OutputMask VolumeOutput": f"{FIELDS} 82@probes user@fields",
         "SurfelSurfaceDensity": "67 78 80 fwh-p4-r4 fwh-p4@native",
         "Checkpoint CheckpointBlocks": CHECKPOINT_IO,
-        "GridMappingPlan": "15 27 33 34 74 T76 81 T16",
+        "GridMappingPlan": "15 27 33 34 74 T76 81 T16 fwh-p4-r3",
         "PackageInitialState": "08 15 27 33 34 83",
         "SurfelRunAdapter": f"bodies {REFLECTION} 67 78 82@restart fwh-p4-r4 fwh-p4@native",
         "RunDiagnosticsInput": f"user 17 22 82 {FIELDS} installed T84",
@@ -189,6 +189,7 @@ SOURCE = {
     },
     "Sampling": {
         "SurfelSampler CentroidFit": "67 73 78 80 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
+        "SurfaceExchange": "67 82@probes fwh-p3 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
         "SolidSurface": "67 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
         "IntegrationBox IntegrationCylinder IntegrationSurfaceObserver": "82@probes fwh-p3 fwh-p4",
         "SurfaceData": "82@probes fwh-p3 fwh-p4 fwh-p4-r4",
@@ -257,7 +258,8 @@ SOURCE = {
     "CaseIO": {
         "CasePackage CasePackagePrivate CasePackageWriter PackageManifest": f"bodies 15 19 23 24 {REFINEMENT} 33 34 62 70 83 user@boundary",
         "SpongePackage SpongePackageWriter": "15 24 62 61-sparse-sponge 61-mixed-sponge 83",
-        "EbBlockCodec EbPackage EbPackageWriter SurfelBoxWriter SurfelPackage SurfelPackagePrivate": "33 34 58 70 71 83@manifest",
+        "EbPackage EbPackageWriter": "33 34 58 70 71 83@manifest T76",
+        "EbBlockCodec SurfelBoxWriter SurfelPackage SurfelPackagePrivate": "33 34 58 70 71 83@manifest",
         "MemoryInputBuffer": "15 33 34 70 83",
         "BlockArchive Hdf5Archive Subfiles Subfiling": f"15 33 34 70 83 {RESTART} {FIELDS}",
     },
@@ -268,6 +270,7 @@ SOURCE = {
     },
     "Preprocess": {
         "PreprocessGrid SolidCoarsening TaggedGrid": "regions 15 27 31 33 34 58 70 T76",
+        "EbSamplePlan": "33 34 83@manifest T76 fwh-p4-r3",
         "EbAudit EbGeometry EbSurface EbTransport PopulationGradientPlan SurfelTypes": "bodies 33 34 58 67 69 70 71 73 72",
         "DistributedRecords": "stl-contract 33 34 58 69 70 71 72",
         "DistributedSurfaceIntersection DistributedSurfaceValidation StlSurface SurfaceIntersection": "stl-contract 33 34 58 70 71 72",
@@ -279,6 +282,7 @@ SOURCE = {
         "CaseRegion": "consumer regions fwh-p5",
         "BodyForce": "08 14 sponge_force_exclusion-1",
         "BoundaryConditions BoundaryGridValidation": f"13 19 21 23 24 83@input,inlet user@boundary {SPHERE} {FAR_FIELD}",
+        "LatticeShift": f"{REFLECTION} {SPHERE} 83@manifest T76",
         "D3Q19 NumericalModel": f"{CORE} {REFINEMENT} {REFLECTION} 69 70",
         "FixedLevelGeometry RefinedLevelInput RefinementBoxLimits": f"regions {REFINEMENT} 33 34 83",
         "SpongeData SpongeLayout": SPONGE,
@@ -525,6 +529,8 @@ LOCAL = {
     "Tools/check_module_boundaries.py",
     "Tools/check_style.py",
     "Tools/plan_regression.py",
+    "Tools/incremental_build.py",
+    "Tests/Reviews/test_incremental_build.py",
     "Tools/review_case_versions.py",
     "Tools/style-requirements.txt",
     *(f"Tests/Reviews/t16_ucx_20261215/{grid}.json" for grid in (128, 256, 512)),
@@ -738,6 +744,7 @@ def affected(path: str) -> str | None:
                     "SurfelSampler",
                     "CentroidFit",
                     "SolidSurface",
+                    "SurfaceExchange",
                 }:
                     jobs += " fwh-p5"
                 return jobs
@@ -884,7 +891,7 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
                 selected.remove("geometry")
                 if "r0" not in selected:
                     steps.append(
-                        "cmake --build <cpu-build> --target lbm3d_p3_geometry"
+                        "python3 Tools/incremental_build.py <cpu-build> lbm3d_p3_geometry"
                         " && <cpu-build>/lbm3d_p3_geometry"
                     )
             if not selected <= P3_COMMANDS.keys():
@@ -1096,7 +1103,9 @@ def show(result: dict, explain: bool) -> None:
         batch = result["build_batch"]
         print("  本批构建对应任务  " + (" ".join(batch["jobs"]) or "无"))
         for backend, targets in batch["targets"].items():
-            print(f'  cmake --build "${backend}" --target {" ".join(targets)}')
+            print(
+                f'  python3 Tools/incremental_build.py "${backend}" {" ".join(targets)}'
+            )
         if not batch["targets"]:
             print("  本批无需编译")
         for job, command in batch["fixture_commands"].items():

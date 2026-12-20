@@ -44,7 +44,11 @@ struct Builder {
            static_cast<int>(std::min<Long>(cells - first, tile_size)),
            fine_local,
            shell_local,
-           q,
+           static_cast<unsigned char>(q),
+           static_cast<unsigned char>(d3q19::opposite[q]),
+           {static_cast<signed char>(d3q19::cx[q]),
+            static_cast<signed char>(d3q19::cy[q]),
+            static_cast<signed char>(d3q19::cz[q])},
            reentry});
     }
   }
@@ -68,13 +72,6 @@ void Copy(Gpu::DeviceVector<Tile> const& tiles, FineTransfer phase,
   auto const* jobs = tiles.data();
   auto const level_fields = level.arrays();
   auto const shell_fields = shell.arrays();
-  // Stencil tables are captured by value, independent of the current AA parity.
-  GpuArray<IntVect, d3q19::ndir> shifts;
-  GpuArray<int, d3q19::ndir> opposite;
-  for (int q = 0; q < d3q19::ndir; ++q) {
-    shifts[q] = IntVect(AMREX_D_DECL(d3q19::cx[q], d3q19::cy[q], d3q19::cz[q]));
-    opposite[q] = d3q19::opposite[q];
-  }
   ParallelFor<tile_size>(
       Long(tiles.size()) * tile_size,
       [=] AMREX_GPU_DEVICE(Long thread) noexcept {
@@ -84,7 +81,8 @@ void Copy(Gpu::DeviceVector<Tile> const& tiles, FineTransfer phase,
           return;
         IntVect const b = tile.Cell(lane);
         int const q = tile.q;
-        auto const a = b - shifts[q];
+        IntVect const shift(tile.delta[0], tile.delta[1], tile.delta[2]);
+        auto const a = b - shift;
         Long const index = tile.offset + lane;
         bool const incoming = phase == FineTransfer::ShiftedRestriction ||
                               phase == FineTransfer::HalfIncoming ||
@@ -96,8 +94,8 @@ void Copy(Gpu::DeviceVector<Tile> const& tiles, FineTransfer phase,
           value = shell_fields[tile.shell_box](b, q);
         } else {
           auto const src = level_fields[tile.level_box];
-          value =
-              phase == FineTransfer::Snapshot ? src(a, opposite[q]) : src(b, q);
+          value = phase == FineTransfer::Snapshot ? src(a, tile.opposite)
+                                                  : src(b, q);
         }
         if (Op == Operation::Pack) {
           buffer[index] = value;
@@ -106,11 +104,10 @@ void Copy(Gpu::DeviceVector<Tile> const& tiles, FineTransfer phase,
           if (phase == FineTransfer::HalfIncoming)
             dst(b, q) = value;
           else
-            dst(a, opposite[q]) = value;
+            dst(a, tile.opposite) = value;
         } else {
-          auto const target = phase == FineTransfer::Snapshot && !tile.reentry
-                                  ? b + shifts[q]
-                                  : b;
+          auto const target =
+              phase == FineTransfer::Snapshot && !tile.reentry ? b + shift : b;
           shell_fields[tile.shell_box](target, q) = value;
         }
       });
@@ -277,8 +274,16 @@ void CoarseFineExchange::Transfer(FineTransfer phase, DistributionFab& level,
                     MessageDirection::Send);
   }
   Copy<Operation::Local>(plan.local.tiles, phase, level, shell, nullptr);
-  for (std::size_t i = 0; i < receives; ++i)
-    m_requests[i].wait();
+  bool const parent = phase == FineTransfer::CoarseSnapshot ||
+                      phase == FineTransfer::ShiftedRestriction;
+  auto wait = [&](std::size_t begin, std::size_t end) {
+    profile::HostTimer const timer(parent ? &profile::Metrics::parent_wait_s
+                                          : &profile::Metrics::interface_wait_s,
+                                   begin != end);
+    for (std::size_t i = begin; i < end; ++i)
+      m_requests[i].wait();
+  };
+  wait(0, receives);
   // The synchronous D2H above released the device staging range. Let
   // unpack proceed while MPI still reads the independent host send buffer.
   if (receive.size) {
@@ -288,12 +293,10 @@ void CoarseFineExchange::Transfer(FineTransfer phase, DistributionFab& level,
     Copy<Operation::Unpack>(receive.tiles, phase, level, shell,
                             m_staging.device.data());
   }
-  for (std::size_t i = receives; i < m_requests.size(); ++i)
-    m_requests[i].wait();
+  wait(receives, m_requests.size());
   Gpu::streamSynchronize();
   if (auto* stats = profile::current) {
-    if (phase == FineTransfer::CoarseSnapshot ||
-        phase == FineTransfer::ShiftedRestriction) {
+    if (parent) {
       if (phase == FineTransfer::CoarseSnapshot)
         stats->shell_updates += m_shell_cells;
       stats->parent_send_bytes += send.size * sizeof(Population);

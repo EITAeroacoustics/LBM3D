@@ -84,6 +84,7 @@ set(lbm3d_caseio_headers
     Source/Case/CaseData.H
     Source/Model/NumericalModel.H
     Source/Model/D3Q19.H
+    Source/Model/LatticeShift.H
     Source/Model/BodyForce.H
     Source/Model/BoundaryConditions.H
     Source/Model/BoundaryGridValidation.H

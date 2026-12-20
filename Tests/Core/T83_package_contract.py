@@ -132,6 +132,22 @@ def check_targets(work, launch, writer, solver, selected):
             "Level3/Surfels/Identity",
         ):
             assert expected in manifest, manifest
+        routes = package / "EbRoutes"
+        locality = zero + "run.mapping = locality_sfc\n"
+        saved = routes.read_bytes()
+        routes.write_bytes(saved + b"extra")
+        launch(solver, locality, ranks=2, check=True, error="EbRoutes")
+        routes.unlink()
+        launch(solver, locality, ranks=2, check=True)
+        routes.write_bytes(saved)
+        launch(solver, locality, ranks=2, check=True)
+        samples = package / "EbSamples"
+        saved_samples = samples.read_bytes()
+        samples.write_bytes(saved_samples + b"extra")
+        launch(solver, locality, ranks=2, check=True, error="EbSamples")
+        samples.unlink()
+        launch(solver, locality, ranks=2, check=True)
+        samples.write_bytes(saved_samples)
         work_file = package / "EbWork"
         original = work_file.read_text()
         records = original.splitlines()

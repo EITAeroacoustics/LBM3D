@@ -83,10 +83,8 @@ SpatialBins MakeBins(StlShard const& shard, SurfaceBounds const& bounds) {
           local_maximum_span, candidate.upper[axis] - candidate.lower[axis]);
     }
   }
-  double maximum_span = 0.0;
-  BL_MPI_REQUIRE(MPI_Allreduce(&local_maximum_span, &maximum_span, 1,
-                               MPI_DOUBLE, MPI_MAX,
-                               amrex::ParallelDescriptor::Communicator()));
+  double maximum_span = local_maximum_span;
+  amrex::ParallelDescriptor::ReduceRealMax(maximum_span);
   double const nominal_width =
       std::max(std::cbrt(volume / desired_bins),
                maximum_span / maximum_facet_span_in_bins);
@@ -200,10 +198,9 @@ void ValidateDistributedSurfaceIntersections(StlShard const& shard,
       best == std::array<std::uint64_t, 2>{global_first, global_second}
           ? rank
           : std::numeric_limits<int>::max();
-  int owner = 0;
-  BL_MPI_REQUIRE(
-      MPI_Allreduce(&local_owner, &owner, 1, MPI_INT, MPI_MIN, comm));
-  BL_MPI_REQUIRE(MPI_Bcast(location.data(), 3, MPI_DOUBLE, owner, comm));
+  int owner = local_owner;
+  amrex::ParallelDescriptor::ReduceIntMin(owner);
+  amrex::ParallelDescriptor::Bcast(location.data(), 3, owner, comm);
   std::ostringstream message;
   message << std::setprecision(17) << "STL facets " << global_first << " and "
           << global_second << " intersect near (" << location[0] << ", "
