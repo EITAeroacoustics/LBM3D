@@ -2,8 +2,7 @@
 
 > 本版本以[LES 冻结范围](https://github.com/EITAeroacoustics/LBM3D/blob/exaflow-les-baseline-20261219/Release/LES/README.md)为准。仅接受 resolved 和平壁 spalding。曲面壁面函数及其专用采样已退出。普通固定 STL 的质心输出、载荷与 FW-H 固壁采样继续保留。
 
-当前阶段的架构、已交付能力和后续工作见[核心开发基线](../BASELINE.md)。历史试验按各自版本与验收范围解读。
-
+当前范围见[项目目标](../项目目标.md)，进度见[实施任务](../LBM3D实施任务.md)。[核心开发基线](../BASELINE.md)仅记录对应版本。
 
 以下 AMReX 参数示例仅供[开发测试](../Tools/regression_selection.md#开发测试入口)。交付命令只接受 `--config FILE` 或 `--check-config FILE`。
 

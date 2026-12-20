@@ -1,4 +1,4 @@
-# AMReX 网格管理统一实施计划
+# AMReX 网格管理统一实施记录
 
 2026-12-13 · G0～G5 已实施，G6 验证结果及限制见[验证记录](Tests/Reviews/amrex_grid_20261213.md)。代码交付范围见[定版审查](Tests/Reviews/amrex_grid_release_20261213.md)。16³ 四层 TGV 物理判据仍失败。适用范围为三维固定层级、CPU 前处理、GPU 求解、案例包及测试工具。以[现有用户输入](Examples/RefinementDesign.md)、[网格回归记录](Tests/Reviews/refinement_regions_20261213.md)和[开发规则](AGENTS.md)为基线。
 
