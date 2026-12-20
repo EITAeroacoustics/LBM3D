@@ -1,0 +1,3 @@
+# 主会话负责总控，至多同时委派三名专业人员。审查按需单独启动。
+[agents]
+max_concurrent_threads_per_session = 3
