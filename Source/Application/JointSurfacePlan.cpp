@@ -361,9 +361,10 @@ void JointSurfacePlan::Publish(MultiRegionDriver const& driver,
   if (failed)
     throw std::runtime_error("cannot reserve joint checkpoint " + path);
   amrex::Long extra = 0;
+  std::vector<char> archive_buffer;
   for (auto [id, level] : levels)
-    current.domains.at(id) =
-        checkpoint_blocks::Write(*level, DomainPath(path, id), extra);
+    current.domains.at(id) = checkpoint_blocks::Write(
+        *level, DomainPath(path, id), extra, archive_buffer);
   auto meta = Metadata(current);
   current.manifest = Identity(meta);
   auto header = meta + Checkpoint();

@@ -316,6 +316,7 @@ struct RunSession {
   // Observe completed coarse steps only. A checkpoint commits the probe
   // prefix before its marker, independently of final diagnostic publication.
   void AfterStep() {
+    writer.Poll();
     std::optional<double> mass;
     if (diagnostics.ObservesSteps()) {
       if (hierarchy)
@@ -406,6 +407,7 @@ struct RunSession {
           callback, surface ? surface->Correction() : nullptr, initialize);
     }
     auto const& solver = *levels.front();
+    writer.Drain();
     resources.Report("run", advance_start, solver.Step());
     Save(true);
     auto const finish_start = resources.Start();

@@ -1,5 +1,7 @@
 #pragma once
 #include <OddBoundaryLinks.H>
+#include <limits>
+#include <optional>
 #include <BlockArchive.H>
 #include <LBM3D.H>
 #include <AMReX_Print.H>
@@ -40,24 +42,60 @@ struct BoundaryLinks {
   BoundaryLinks(int index, amrex::Box const& box, amrex::Geometry const& geom,
                 int step)
       : id(index), count(BoundaryCount(box, geom, step, &segments)) {}
-  void Apply(DistributionFab& state) const {
-    amrex::Gpu::DeviceVector<Population> incoming(count);
-    amrex::Gpu::htod_memcpy(incoming.data(), data.data(), data.size());
+  void Apply(DistributionFab& state, Population* incoming) const {
+    amrex::Gpu::htod_memcpy(incoming, data.data(), data.size());
     for (auto const& segment : segments)
       state[id].copyFromMem<amrex::RunOn::Device>(
-          segment.box, segment.component, 1, incoming.data() + segment.offset);
+          segment.box, segment.component, 1, incoming + segment.offset);
     amrex::Gpu::streamSynchronize();
   }
 };
-case_io::BlockBytes Sizes(DistributionFab const& state,
-                          amrex::Geometry const& geom, int step) {
-  return [&state, &geom, step](int id) {
-    auto box = state.boxArray()[id];
-    return (box.numPts() * d3q19::ndir + BoundaryCount(box, geom, step)) *
-           sizeof(Population);
-  };
-}
-void CheckRaw(std::string const& data) {
+// One level, one archive operation. CaseIO sizes every local block before
+// its first transfer. Borrow the scratch only until the synchronous copy
+// (write) or stream fence (read). Never retain the largest FAB across steps.
+struct Workspace {
+  amrex::Gpu::DeviceVector<Population> packed;
+  enum class Operation { Read, Write };
+  Operation operation;
+  explicit Workspace(Operation mode) : operation(mode) {}
+  amrex::Long max_values = 0, max_links = 0;
+
+  case_io::BlockBytes Sizes(DistributionFab const& state,
+                            amrex::Geometry const& geom, int step) {
+    return [this, &state, &geom, step](int id) {
+      auto box = state.boxArray()[id];
+      auto links = BoundaryCount(box, geom, step);
+      auto cells = box.numPts();
+      constexpr auto limit = std::numeric_limits<amrex::Long>::max() /
+                             amrex::Long(sizeof(Population));
+      AMREX_ALWAYS_ASSERT(cells <= (limit - links) / d3q19::ndir);
+      auto n = cells * d3q19::ndir;
+      max_values =
+          std::max(max_values, operation == Operation::Read ? n : n + links);
+      if (operation == Operation::Read)
+        max_links = std::max(max_links, links);
+      return (n + links) * sizeof(Population);
+    };
+  }
+  Population* Borrow(amrex::Long size) {
+    if (packed.empty())
+      packed = amrex::Gpu::DeviceVector<Population>(max_values);
+    AMREX_ALWAYS_ASSERT(std::size_t(size) <= packed.size());
+    return packed.data();
+  }
+  void Report(char const* phase, int level, int step,
+              std::size_t host_bytes) const {
+    amrex::AllPrint() << "LBM_CHECKPOINT_BUFFER phase=" << phase
+                      << " rank=" << amrex::ParallelDescriptor::MyProc()
+                      << " level=" << level << " step=" << step
+                      << " device_bytes="
+                      << packed.capacity() * sizeof(Population)
+                      << " host_aux_bytes=" << host_bytes
+                      << " deferred_device_bytes="
+                      << max_links * sizeof(Population) << '\n';
+  }
+};
+void CheckRaw(std::span<char const> data) {
   for (std::size_t offset = 0; offset < data.size();
        offset += sizeof(Population)) {
     Population value;
@@ -73,22 +111,24 @@ case_io::StateStorage Storage() {
 }
 std::function<void()> Restore(std::uint64_t identity, DistributionFab& state,
                               std::string const& path,
-                              amrex::Geometry const& geom, int step) {
+                              amrex::Geometry const& geom, int step,
+                              std::optional<int> report_level = std::nullopt) {
   BL_PROFILE("LBM.CheckpointRead");
   double start = amrex::second();
   std::vector<BoundaryLinks> pending;
+  Workspace work(Workspace::Operation::Read);
   case_io::ReadStateArchive(
-      Storage(), identity, path, state, Sizes(state, geom, step),
+      Storage(), identity, path, state, work.Sizes(state, geom, step),
       [&](int id, std::string const& data) {
         auto box = state.boxArray()[id];
         BoundaryLinks links(id, box, geom, step);
         auto count = box.numPts() * d3q19::ndir;
         CheckRaw(data);
-        amrex::Gpu::DeviceVector<Population> packed(count);
-        amrex::Gpu::htod_memcpy(packed.data(), data.data(),
+        auto* packed = work.Borrow(count);
+        amrex::Gpu::htod_memcpy(packed, data.data(),
                                 count * sizeof(Population));
         state[id].copyFromMem<amrex::RunOn::Device>(box, 0, d3q19::ndir,
-                                                    packed.data());
+                                                    packed);
         amrex::Gpu::streamSynchronize();
         if (links.count) {
           links.data = data.substr(count * sizeof(Population));
@@ -97,33 +137,54 @@ std::function<void()> Restore(std::uint64_t identity, DistributionFab& state,
       });
   amrex::Print() << "LBM_RESTART_LEVEL path=" << path
                  << " seconds=" << amrex::second() - start << '\n';
-  return [&state, pending = std::move(pending)]() {
+  if (report_level) {
+    auto bytes = pending.capacity() * sizeof(BoundaryLinks);
     for (auto const& links : pending)
-      links.Apply(state);
+      bytes +=
+          links.segments.capacity() * sizeof(Segment) + links.data.capacity();
+    work.Report("read", *report_level, step, bytes);
+  }
+  return [&state, pending = std::move(pending), capacity = work.max_links]() {
+    amrex::Gpu::DeviceVector<Population> incoming(capacity);
+    for (auto const& links : pending)
+      links.Apply(state, incoming.data());
   };
 }
 std::uint64_t Write(LBM3D const& level, std::string const& path,
-                    amrex::Long& extra_bytes) {
+                    amrex::Long& extra_bytes, std::vector<char>& buffer,
+                    std::optional<int> report_level = std::nullopt,
+                    std::future<bool>* persistence = nullptr,
+                    bool writeback = false) {
   auto const& state = level.DistributionState();
-  return case_io::WriteStateArchive(
+  Workspace work(Workspace::Operation::Write);
+  std::vector<Segment> segments;
+  auto identity = case_io::WritePackedState(
       Storage(), path, state,
-      Sizes(state, level.DomainGeometry(), level.Step()), [&](int id) {
-        auto box = state.boxArray()[id];
-        BoundaryLinks links(id, box, level.DomainGeometry(), level.Step());
-        auto count = box.numPts() * d3q19::ndir;
-        amrex::Gpu::DeviceVector<Population> packed(count + links.count);
-        state[id].copyToMem<amrex::RunOn::Device>(box, 0, d3q19::ndir,
-                                                  packed.data());
-        for (auto const& segment : links.segments)
-          state[id].copyToMem<amrex::RunOn::Device>(
-              segment.box, segment.component, 1,
-              packed.data() + count + segment.offset);
-        extra_bytes += links.count * sizeof(Population);
-        std::string data(packed.size() * sizeof(Population), '\0');
-        amrex::Gpu::dtoh_memcpy(data.data(), packed.data(), data.size());
-        CheckRaw(data);
-        return data;
-      });
+      work.Sizes(state, level.DomainGeometry(), level.Step()),
+      {buffer,
+       [&](int id, std::span<char> data) {
+         auto box = state.boxArray()[id];
+         segments.clear();
+         auto links = BoundaryCount(box, level.DomainGeometry(), level.Step(),
+                                    &segments);
+         auto count = box.numPts() * d3q19::ndir;
+         auto* packed = work.Borrow(count + links);
+         state[id].copyToMem<amrex::RunOn::Device>(box, 0, d3q19::ndir, packed);
+         for (auto const& segment : segments)
+           state[id].copyToMem<amrex::RunOn::Device>(
+               segment.box, segment.component, 1,
+               packed + count + segment.offset);
+         extra_bytes += links * sizeof(Population);
+         AMREX_ALWAYS_ASSERT(data.size() ==
+                             (count + links) * sizeof(Population));
+         amrex::Gpu::dtoh_memcpy(data.data(), packed, data.size());
+         CheckRaw(data);
+       },
+       persistence, writeback});
+  if (report_level)
+    work.Report("write", *report_level, level.Step(),
+                segments.capacity() * sizeof(Segment) + buffer.capacity());
+  return identity;
 }
 } // namespace
 } // namespace lbm3d::checkpoint_blocks

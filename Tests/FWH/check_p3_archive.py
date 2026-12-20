@@ -149,6 +149,8 @@ def check(args, root):
         stop=12,
     )
     batches = {}
+    overlap = {}
+    wire_bytes = logical_bytes = 0
     peers = {}
     requested = {}
     rows = {}
@@ -164,6 +166,8 @@ def check(args, root):
             if line.startswith("FWH_BATCH "):
                 assert rank not in batches and int(values["surfaces"]) == 3
                 batches[rank] = int(values["reads"])
+                overlap[rank] = int(values["local_rows"]), int(values["local_runs"])
+                wire_bytes += int(values["remote_bytes"])
                 sends = int(values["send_peers"])
                 peers[rank] = (sends, int(values["recv_peers"]))
                 assert sends == int(int(values["remote_bytes"]) > 0)
@@ -177,11 +181,17 @@ def check(args, root):
                 frame_rows[rank] = frame_rows.get(rank, 0) + int(values["rows"])
                 rows[rank] = max(rows.get(rank, 0), int(values["rows"]))
                 if line.split()[1] != "alias":
+                    logical_bytes += int(values["remote"]) * 4 * 8
                     requested[rank] = requested.get(rank, 0) + int(values["reads"])
     assert batches.keys() == requested.keys() == {0, 1}
     assert peers[0] == peers[1][::-1]
+    # The duplicate surface must not increase the per-frame payload.
+    assert 0 < wire_bytes <= logical_bytes
     for rank in batches:
         assert log.count(f"LBM_RESOURCE phase=sampling_plan rank={rank} ") == 1
+        local, runs = overlap[rank]
+        assert 0 <= runs <= local <= frame_rows[rank]
+        assert bool(runs) == bool(local and peers[rank][1])
         slots, size = queues[rank]
         assert slots in (0, 1) and size == slots * frame_rows[rank] * 5 * 8
     assert queues.keys() == batches.keys()

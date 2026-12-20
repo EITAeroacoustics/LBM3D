@@ -502,6 +502,7 @@ SCRIPTS = {
     "CMakeLists.txt": "build consumer checkdeps installed install verify verify-state 08",
 }
 LOCAL = {
+    "Tests/Core/resource_summary.py",
     "Docs/fwh-handoff.csv",
     "Tests/FWH/P2F_ranks.csv",
     "Tests/Reviews/test_plan_regression.py",

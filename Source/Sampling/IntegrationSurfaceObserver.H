@@ -11,7 +11,7 @@
 #include <memory>
 #include <AMReX_Print.H>
 #include <functional>
-#include <map>
+#include <unordered_map>
 #include <sstream>
 #include <span>
 
@@ -37,7 +37,15 @@ class IntegrationSurfaceSampler {
   };
   int level;
   std::vector<Segment> segments;
+  struct Run {
+    int begin, end;
+  };
+  std::vector<Run> local_runs;
   std::vector<Stencil> terms;
+  // Negative row indices encode a direct incoming slot as -1-slot.
+  // Negative send indices similarly select a source-side stencil.
+  std::vector<int> row_index;
+  std::vector<Stencil> source_terms;
   std::vector<Values> rows;
   struct Peer {
     int rank, offset, count;
@@ -50,50 +58,98 @@ class IntegrationSurfaceSampler {
   std::vector<std::vector<points::BoxBatch>> batches;
   amrex::Gpu::DeviceVector<points::DeviceCell> cells;
   amrex::Gpu::DeviceVector<amrex::Real> device;
-  std::vector<amrex::Real> host;
   std::vector<double> incoming, outgoing;
 
   // Each rank keeps its own row order. Slots are local to a peer and follow
   // first occurrence in request order at both ends of the exchange.
+  using CellIndex =
+      std::unordered_map<amrex::IntVect, int, amrex::IntVect::hasher>;
   struct Routes {
-    std::vector<std::map<Cell, int>> peers;
-    explicit Routes(int ranks) : peers(ranks) {}
-
-    // Record the slot in the destination peer only on the requesting side.
-    void Merge(std::vector<int> const& data, std::vector<int> const& counts,
-               std::vector<int> const& offsets,
-               std::vector<std::pair<int, int>>* slots) {
-      for (int r = 0; r < int(peers.size()); ++r) {
-        auto& peer = peers[r];
-        for (int i = offsets[r]; i < offsets[r] + counts[r]; i += 4) {
-          Cell key{data[i], data[i + 1], data[i + 2], data[i + 3]};
-          int slot = peer.try_emplace(key, int(peer.size())).first->second;
-          if (slots)
-            slots->emplace_back(r, slot);
-        }
+    std::vector<CellIndex> peers;
+    std::vector<int> counts;
+    explicit Routes(bool merge)
+        : peers(merge ? pd::NProcs() : 0), counts(pd::NProcs()) {}
+    // Each face already has unique peer requests. Only distinct faces
+    // need a second lookup. Slot order never depends on hash iteration.
+    int Slot(int rank, amrex::IntVect const& cell) {
+      int& next = counts[rank];
+      if (!peers.empty()) {
+        auto [entry, inserted] = peers[rank].try_emplace(cell, next);
+        if (!inserted)
+          return entry->second;
       }
+      return next++;
     }
   };
 
-  static std::string Reconstruct(Segment const& face, std::span<Values> rows,
-                                 std::span<Stencil const> terms,
-                                 std::span<double const> incoming) {
-    std::string error;
+  struct Routing {
+    Routes requests, supplies;
+    std::vector<std::pair<int, int>> slots;
+    std::vector<std::vector<int>> reads;
+    CellIndex owners;
+    explicit Routing(bool merge)
+        : requests(merge), supplies(merge), reads(pd::NProcs()) {}
+  };
+
+  static void Interpolate(Stencil const& stencil, std::span<double const> data,
+                          double* dst) {
+    std::array<double, 4> result{};
+    for (std::size_t k = 0; k < stencil.slots.size(); ++k)
+      for (int c = 0; c < 4; ++c)
+        result[c] += stencil.weights[k] * data[4 * stencil.slots[k] + c];
+    std::copy(result.begin(), result.end(), dst);
+  }
+
+  int RowTerm(int i) const { return row_index.empty() ? i : row_index[i]; }
+
+  void PlanOverlap() {
+    // Slots below the download region belong to outstanding receives.
+    // Negative ids are already interpolated on a remote rank.
+    if (receives.empty())
+      return;
     for (int i = 0; i < int(rows.size()); ++i) {
-      auto& v = rows[i];
-      v = {};
-      auto const& stencil = terms[i];
-      for (std::size_t k = 0; k < stencil.slots.size(); ++k)
-        for (int c = 0; c < 4; ++c)
-          v[c] += stencil.weights[k] * incoming[4 * stencil.slots[k] + c];
-      v[4] = (v[0] - 1.) / 3.;
-      if (!(v[0] > 0) || !std::all_of(v.begin(), v.end(), [](double x) {
-            return std::isfinite(x);
-          }))
-        error = face.name + " invalid field at row " +
-                std::to_string(face.first + i);
+      int id = RowTerm(i);
+      if (id < 0)
+        continue;
+      auto const& slots = terms[id].slots;
+      if (std::any_of(slots.begin(), slots.end(),
+                      [&](int slot) { return slot < local_offset / 4; }))
+        continue;
+      if (local_runs.empty() || local_runs.back().end != i)
+        local_runs.push_back({i, i + 1});
+      else
+        ++local_runs.back().end;
     }
-    return error;
+  }
+
+  static bool Valid(Values const& v) {
+    return v[0] > 0 && std::all_of(v.begin(), v.end(),
+                                   [](double x) { return std::isfinite(x); });
+  }
+
+  bool Reconstruct(int begin, int end) {
+    bool valid = true;
+    for (int i = begin; i < end; ++i) {
+      auto& v = rows[i];
+      int id = RowTerm(i);
+      if (id < 0)
+        std::copy_n(incoming.data() + 4 * (-1 - id), 4, v.data());
+      else
+        Interpolate(terms[id], incoming, v.data());
+      v[4] = (v[0] - 1.) / 3.;
+      valid &= Valid(v);
+    }
+    return valid;
+  }
+
+  // Keep the original first failing surface and last failing row on it.
+  std::string InvalidRow() const {
+    for (auto const& face : segments)
+      for (int i = face.count - 1; i >= 0; --i)
+        if (!Valid(rows[face.offset + i]))
+          return face.name + " invalid field at row " +
+                 std::to_string(face.first + i);
+    return {};
   }
 
   static void Check(std::string message) {
@@ -162,14 +218,13 @@ public:
 
   IntegrationSurfaceSampler(std::span<Surface const> faces,
                             SamplingWindow window, Grid const& grid,
-                            Exclusion const& exclude)
+                            Exclusion const& exclude, std::int64_t frames)
       : level(faces.front().first) {
     std::vector<PlanCounts> counts;
     counts.reserve(faces.size());
     int incoming_values = 0, outgoing_values = 0;
     {
-      Routes requests(pd::NProcs()), supplies(pd::NProcs());
-      std::vector<std::pair<int, int>> slots;
+      Routing routing(faces.size() > 1);
       segments.reserve(faces.size());
       std::size_t count = 0;
       for (auto const& entry : faces)
@@ -177,23 +232,19 @@ public:
                  entry.second.panels * pd::MyProc() / pd::NProcs();
       terms.reserve(count);
       for (auto const& entry : faces)
-        counts.push_back(Plan(entry.second, window, grid, exclude, requests,
-                              supplies, slots));
-      // Rebase the compact peer slots once. No per-frame searches or sorting.
-      std::vector<int> need(pd::NProcs()), provide(pd::NProcs());
+        counts.push_back(Plan(entry.second, window, grid, exclude, routing));
+      auto& need = routing.requests.counts;
+      auto& provide = routing.supplies.counts;
       std::vector<int> in_offset, out_offset;
-      for (int r = 0; r < pd::NProcs(); ++r) {
-        need[r] = int(requests.peers[r].size());
-        provide[r] = int(supplies.peers[r].size());
-      }
       // Reserve the local receive interval but never send it through MPI.
       // Self requests and supplies use the same first-encounter order.
       int const self = pd::MyProc();
       int const local = provide[self];
-      incoming_values = Offsets(need, in_offset);
       need[self] = provide[self] = 0;
+      local_offset = Offsets(need, in_offset);
+      in_offset[self] = local_offset;
+      incoming_values = local_offset + 4 * local;
       outgoing_values = Offsets(provide, out_offset);
-      local_offset = in_offset[self];
       for (int r = 0; r < pd::NProcs(); ++r) {
         if (need[r])
           receives.push_back({r, in_offset[r], need[r]});
@@ -203,42 +254,39 @@ public:
       messages.reserve(receives.size() + sends.size());
       for (auto& stencil : terms)
         for (auto& slot : stencil.slots) {
-          auto [peer, index] = slots[slot];
+          auto [peer, index] = routing.slots[slot];
           slot = index + in_offset[peer] / 4;
         }
-      requests.peers.clear();
-      std::map<Cell, int> reads;
       send_index.resize(outgoing_values / 4 + local);
       for (int r = 0; r < pd::NProcs(); ++r) {
-        auto& peer = supplies.peers[r];
-        int const first = (r == self ? outgoing_values : out_offset[r]) / 4;
-        // Transfer nodes in the original cell order without duplicating the
-        // routing tree. Duplicate keys share the first device read.
-        while (!peer.empty()) {
-          auto node = peer.extract(peer.begin());
-          int const index = node.mapped();
-          node.mapped() = int(reads.size());
-          auto result = reads.insert(std::move(node));
-          auto const& [cell, read] = *result.position;
-          if (result.inserted)
-            owned.push_back(
-                {{cell[1], cell[2], cell[3]}, level, cell[0], read});
-          send_index[first + index] = read;
-        }
+        int first = (r == self ? outgoing_values : out_offset[r]) / 4;
+        auto const& reads = routing.reads[r];
+        std::copy(reads.begin(), reads.end(), send_index.begin() + first);
       }
     }
     // Allocate steady-state payloads only after the temporary routes expire.
     rows.resize(terms.size());
-    incoming.resize(incoming_values);
+    if (pd::NProcs() > 1 && frames > 0)
+      Compact(incoming_values, outgoing_values, frames);
+    // The prefix receives remote values. Reuse the device download in
+    // the tail for every local reference, including split stencils.
+    for (auto& t : terms)
+      for (auto& slot : t.slots)
+        if (slot >= local_offset / 4)
+          slot = local_offset / 4 +
+                 send_index[outgoing_values / 4 + slot - local_offset / 4];
+    send_index.resize(outgoing_values / 4);
+    send_index.shrink_to_fit();
+    incoming.resize(local_offset + 4 * owned.size());
     outgoing.resize(outgoing_values);
+    PlanOverlap();
     Validate(faces, counts, grid[level].geometry, window);
   }
 
 private:
   PlanCounts Plan(QuadSurface const& box, SamplingWindow window,
-                  Grid const& grid, Exclusion const& exclude, Routes& requests,
-                  Routes& supplies,
-                  std::vector<std::pair<int, int>>& route_slots) {
+                  Grid const& grid, Exclusion const& exclude,
+                  Routing& routing) {
     if (window.interval <= 0 || grid.empty() || !exclude)
       throw std::invalid_argument(box.name + " invalid sampling inputs");
     std::vector<int> requests_per_rank(pd::NProcs()),
@@ -262,7 +310,10 @@ private:
       throw std::runtime_error(describe(0) + "outside grid");
     auto const& layer = grid[level];
     auto const& g = layer.geometry;
-    std::map<Cell, int> unique;
+    CellIndex unique;
+    std::vector<Cell> cells;
+    std::vector<std::pair<int, amrex::Box>> hits;
+    int const base_slot = int(routing.slots.size());
     std::string error;
     for (int row = first; row < end && error.empty(); ++row) {
       auto panel = box.panel(row);
@@ -293,17 +344,23 @@ private:
           y[a] = g.ProbLo(a) +
                  (iv[a] - g.Domain().smallEnd(a) + .5) * g.CellSize(a);
         }
-        auto hits = layer.boxes.intersections(amrex::Box(iv, iv));
-        if (hits.size() != 1 || Locate(grid, y) != level) {
-          std::ostringstream s;
-          s << describe(row) << "invalid L" << level << " support " << iv;
-          error = s.str();
-          break;
+        auto [it, inserted] = unique.try_emplace(iv, int(cells.size()));
+        if (inserted) {
+          hits.clear();
+          layer.boxes.intersections(amrex::Box(iv, iv), hits);
+          if (hits.size() != 1 || Locate(grid, y) != level) {
+            std::ostringstream s;
+            s << describe(row) << "invalid L" << level << " support " << iv;
+            error = s.str();
+            break;
+          }
+          int id = hits.front().first;
+          cells.push_back({id, iv[0], iv[1], iv[2]});
+          int owner = layer.mapping[id];
+          ++requests_per_rank[owner];
+          routing.slots.emplace_back(owner, routing.requests.Slot(owner, iv));
         }
-        int id = hits.front().first;
-        Cell key{id, iv[0], iv[1], iv[2]};
-        auto it = unique.try_emplace(key, int(unique.size())).first;
-        stencils[row - first].slots[k] = it->second;
+        stencils[row - first].slots[k] = base_slot + it->second;
         stencils[row - first].weights[k] = w;
         sum += w;
         for (int a = 0; a < 3; ++a)
@@ -317,25 +374,18 @@ private:
           error = describe(row) + "invalid interpolation moments";
     }
     Check(error);
-    for (auto const& entry : unique)
-      ++requests_per_rank[layer.mapping[entry.first[0]]];
     auto comm = pd::Communicator();
     BL_MPI_REQUIRE(MPI_Alltoall(requests_per_rank.data(), 1, MPI_INT,
                                 supplies_per_rank.data(), 1, MPI_INT, comm));
     int ni = Offsets(requests_per_rank, request_offsets),
         no = Offsets(supplies_per_rank, supply_offsets);
-    std::vector<int> request(ni), supply(no), cursor = request_offsets,
-                                              slots(unique.size());
-    for (auto const& [key, index] : unique) {
+    std::vector<int> request(ni), supply(no), cursor = request_offsets;
+    for (auto const& key : cells) {
       auto& offset = cursor[layer.mapping[key[0]]];
-      slots[index] = offset / 4;
       std::copy(key.begin(), key.end(), request.begin() + offset);
       offset += 4;
     }
-    int const base = int(route_slots.size());
-    for (auto& stencil : stencils)
-      for (auto& slot : stencil.slots)
-        slot = base + slots[slot];
+    std::vector<Cell>().swap(cells);
     BL_MPI_REQUIRE(MPI_Alltoallv(request.data(), requests_per_rank.data(),
                                  request_offsets.data(), MPI_INT, supply.data(),
                                  supplies_per_rank.data(),
@@ -343,33 +393,174 @@ private:
     // Different output ranks can request the same cell. Read it once on
     // its owner, then fan out in the original MPI request order.
     unique.clear();
-    for (int i = 0; i < no; i += 4) {
-      int id = supply[i];
-      amrex::IntVect iv(supply[i + 1], supply[i + 2], supply[i + 3]);
-      Cell key{id, iv[0], iv[1], iv[2]};
-      auto [entry, inserted] = unique.try_emplace(key, int(unique.size()));
-      if (!inserted)
-        continue;
-      auto reason = exclude(level, id, iv);
-      if (!reason.empty()) {
-        std::ostringstream s;
-        s << box.name << " invalid L" << level << " support " << iv << " "
-          << reason;
-        error = s.str();
-        break;
+    for (int r = 0; r < nr && error.empty(); ++r) {
+      for (int i = supply_offsets[r];
+           i < supply_offsets[r] + supplies_per_rank[r]; i += 4) {
+        int id = supply[i];
+        amrex::IntVect iv(supply[i + 1], supply[i + 2], supply[i + 3]);
+        auto [entry, inserted] =
+            routing.owners.try_emplace(iv, int(owned.size()));
+        if (inserted) {
+          auto reason = exclude(level, id, iv);
+          if (!reason.empty()) {
+            std::ostringstream s;
+            s << box.name << " invalid L" << level << " support " << iv << " "
+              << reason;
+            error = s.str();
+            break;
+          }
+          owned.push_back({{iv[0], iv[1], iv[2]}, level, id, entry->second});
+        }
+        if (!routing.supplies.peers.empty())
+          unique.try_emplace(iv, 0);
+        int slot = routing.supplies.Slot(r, iv);
+        if (slot == int(routing.reads[r].size()))
+          routing.reads[r].push_back(entry->second);
       }
     }
     Check(error);
-    int const reads = int(unique.size());
-    unique.clear();
-    requests.Merge(request, requests_per_rank, request_offsets, &route_slots);
-    supplies.Merge(supply, supplies_per_rank, supply_offsets, nullptr);
+    int const reads =
+        int(routing.supplies.peers.empty() ? owned.size() : unique.size());
     return {ni / 4, (ni - requests_per_rank[rank]) / 4, reads};
+  }
+
+  // Assign a whole row to one remote owner only when doing so reduces
+  // its payload after retaining all raw slots needed by split rows.
+  void Compact(int& in_size, int& out_size, std::int64_t frames) {
+    // All ranks advance the same tag, including those with no routes.
+    int const tag = pd::SeqNum();
+    if (sends.empty() && receives.empty())
+      return;
+    int const ranks = pd::NProcs();
+    std::vector<int> owner(in_size / 4, pd::MyProc()), remap(in_size / 4, -1);
+    std::vector<std::vector<int>> candidates(ranks);
+    for (auto peer : receives)
+      std::fill_n(owner.begin() + peer.offset / 4, peer.count / 4, peer.rank);
+    row_index.resize(terms.size());
+    for (int i = 0; i < int(terms.size()); ++i) {
+      auto const& slots = terms[i].slots;
+      int rank = owner[slots.front()];
+      if (rank != pd::MyProc() &&
+          std::all_of(slots.begin(), slots.end(),
+                      [&](int slot) { return owner[slot] == rank; }))
+        candidates[rank].push_back(i);
+      else
+        for (int slot : slots)
+          remap[slot] = 0;
+    }
+    // Startup only. One FP64 stream per changed peer: raw count, raw
+    // indices, then eight indices and eight weights per row. All indices
+    // are bounded by BatchSize and exactly representable in double.
+    std::vector<double> plan;
+    std::vector<int> offsets;
+    offsets.reserve(receives.size() + 1);
+    int cursor = 0;
+    for (auto& peer : receives) {
+      int const first = peer.offset / 4, count = peer.count / 4;
+      auto const& ids = candidates[peer.rank];
+      int const raw =
+          std::count(remap.begin() + first, remap.begin() + first + count, 0);
+      peer.offset = 4 * cursor;
+      // Compare FP64 values saved over the remaining window against
+      // the descriptor itself, without counting the affine preflight.
+      std::int64_t const saved = count - raw - int(ids.size());
+      if (saved <= 0 ||
+          4 * saved * frames <= 1 + raw + 16 * std::int64_t(ids.size())) {
+        plan.push_back(-1.);
+        offsets.push_back(int(plan.size()) - 1);
+        for (int i = 0; i < count; ++i)
+          remap[first + i] = cursor++;
+        continue;
+      }
+      offsets.push_back(int(plan.size()));
+      plan.push_back(raw);
+      for (int i = 0; i < count; ++i)
+        if (remap[first + i] == 0) {
+          plan.push_back(i);
+          remap[first + i] = cursor++;
+        }
+      for (int id : ids) {
+        row_index[id] = -1 - cursor++;
+        auto const& t = terms[id];
+        for (int slot : t.slots)
+          plan.push_back(slot - first);
+        plan.insert(plan.end(), t.weights.begin(), t.weights.end());
+      }
+
+      peer.count = 4 * cursor - peer.offset;
+    }
+    int const local = int(send_index.size()) - out_size / 4;
+    for (int i = 0; i < local; ++i)
+      remap[local_offset / 4 + i] = cursor + i;
+    local_offset = 4 * cursor;
+    in_size = 4 * (cursor + local);
+    int retained = 0;
+    for (int i = 0; i < int(terms.size()); ++i)
+      if (row_index[i] >= 0) {
+        row_index[i] = retained;
+        terms[retained] = terms[i];
+        for (auto& slot : terms[retained].slots)
+          slot = remap[slot];
+        ++retained;
+      }
+    terms.resize(retained);
+    terms.shrink_to_fit();
+    if (retained == int(row_index.size()))
+      std::vector<int>().swap(row_index);
+    offsets.push_back(int(plan.size()));
+    PrepareSends(plan, offsets, tag, local, out_size);
+  }
+
+  // Only existing peers participate. Post all descriptions first, then
+  // consume one peer at a time. A negative count retains the original map.
+  void PrepareSends(std::span<double> plan, std::vector<int> const& offsets,
+                    int tag, int local, int& out_size) {
+    auto comm = pd::Communicator();
+    for (std::size_t i = 0; i < receives.size(); ++i)
+      messages.push_back(pd::Asend(plan.data() + offsets[i],
+                                   offsets[i + 1] - offsets[i],
+                                   receives[i].rank, tag, comm));
+    std::vector<double> received;
+    std::vector<int> indices;
+    for (auto& peer : sends) {
+      auto original = send_index.begin() + peer.offset / 4;
+      peer.offset = int(indices.size()) * 4;
+      MPI_Status status;
+      BL_MPI_REQUIRE(MPI_Probe(peer.rank, tag, comm, &status));
+      int end = 0;
+      BL_MPI_REQUIRE(MPI_Get_count(&status, MPI_DOUBLE, &end));
+      received.resize(end);
+      pd::Recv(received.data(), end, peer.rank, tag, comm);
+      if (received.front() < 0) {
+        indices.insert(indices.end(), original, original + peer.count / 4);
+        continue;
+      }
+      int pos = 0;
+      int raw = int(received[pos++]);
+      for (int i = 0; i < raw; ++i)
+        indices.push_back(original[int(received[pos++])]);
+      while (pos < end) {
+        indices.push_back(-1 - int(source_terms.size()));
+        auto& t = source_terms.emplace_back();
+        for (auto& slot : t.slots)
+          slot = original[int(received[pos++])];
+        for (auto& weight : t.weights)
+          weight = received[pos++];
+      }
+      peer.count = int(indices.size()) * 4 - peer.offset;
+    }
+    for (auto& message : messages)
+      message.wait();
+    messages.clear();
+    source_terms.shrink_to_fit();
+    out_size = int(indices.size()) * 4;
+    indices.insert(indices.end(), send_index.end() - local, send_index.end());
+    send_index.swap(indices);
   }
 
   // Remote entries occupy the prefix. Local entries go directly to their
   // disjoint receive interval. Preflight and production share this layout.
-  template <class Fill> void Exchange(Fill fill) {
+  int PostReceives() {
     // Even ranks with no peers advance the same tag sequence.
     int const tag = pd::SeqNum();
     auto const comm = pd::Communicator();
@@ -377,17 +568,35 @@ private:
     for (auto p : receives)
       messages.push_back(
           pd::Arecv(incoming.data() + p.offset, p.count, p.rank, tag, comm));
-    std::size_t next = 0;
-    for (std::size_t i = 0; i < outgoing.size(); i += 4)
-      fill(send_index[next++], outgoing.data() + i);
+    return tag;
+  }
+  void Exchange(int tag) {
+    auto const comm = pd::Communicator();
+    auto host = std::span(incoming).subspan(local_offset);
+    for (std::size_t i = 0; i < outgoing.size(); i += 4) {
+      int index = send_index[i / 4];
+      if (index < 0)
+        Interpolate(source_terms[-1 - index], host, outgoing.data() + i);
+      else
+        std::copy_n(host.data() + 4 * index, 4, outgoing.data() + i);
+    }
     for (auto p : sends)
       messages.push_back(
           pd::Asend(outgoing.data() + p.offset, p.count, p.rank, tag, comm));
-    for (std::size_t i = local_offset; next < send_index.size(); i += 4)
-      fill(send_index[next++], incoming.data() + i);
-    for (auto& message : messages)
-      message.wait();
-    ReconstructRows();
+    bool valid = true;
+    for (auto run : local_runs)
+      valid &= Reconstruct(run.begin, run.end);
+    for (std::size_t i = 0; i < receives.size(); ++i)
+      messages[i].wait();
+    int next = 0;
+    for (auto run : local_runs) {
+      valid &= Reconstruct(next, run.begin);
+      next = run.end;
+    }
+    valid &= Reconstruct(next, int(rows.size()));
+    for (std::size_t i = receives.size(); i < messages.size(); ++i)
+      messages[i].wait();
+    Check(valid ? std::string{} : InvalidRow());
   }
 
   // Exercise the actual merged routes, including send fan-out, before AA
@@ -395,13 +604,16 @@ private:
   void Validate(std::span<Surface const> faces,
                 std::vector<PlanCounts> const& counts, amrex::Geometry const& g,
                 SamplingWindow window) {
-    Exchange([&](int index, double* dst) {
+    auto host = std::span(incoming).subspan(local_offset);
+    for (std::size_t index = 0; index < owned.size(); ++index) {
+      auto* dst = host.data() + 4 * index;
       auto const& cell = owned[index].cell;
       dst[0] = 1.;
       for (int a = 0; a < 3; ++a)
         dst[a + 1] = g.ProbLo(a) +
                      (cell[a] - g.Domain().smallEnd(a) + .5) * g.CellSize(a);
-    });
+    }
+    Exchange(PostReceives());
     for (std::size_t j = 0; j < segments.size(); ++j) {
       auto const& face = segments[j];
       auto const& box = faces[j].second;
@@ -431,31 +643,17 @@ private:
     }
   }
 
-  void ReconstructRows() {
-    std::string error;
-    for (std::size_t i = 0; i < segments.size(); ++i) {
-      auto const& face = segments[i];
-      auto data = std::span(rows).subspan(face.offset, face.count);
-      error = Reconstruct(face, data,
-                          std::span(terms).subspan(face.offset, face.count),
-                          incoming);
-      if (!error.empty())
-        break;
-    }
-    Check(error);
-  }
-
 public:
   // Group only adjacent same-level surfaces. Preserve configured collective
   // order and each producer's position in the canonical archive.
   static std::vector<std::unique_ptr<IntegrationSurfaceSampler>>
   Prepare(std::span<Surface const> faces, SamplingWindow window,
-          Grid const& grid, Exclusion const& exclude) {
+          Grid const& grid, Exclusion const& exclude, std::int64_t frames) {
     std::vector<std::unique_ptr<IntegrationSurfaceSampler>> result;
     while (!faces.empty()) {
       auto count = BatchSize(faces);
       result.push_back(std::make_unique<IntegrationSurfaceSampler>(
-          faces.first(count), window, grid, exclude));
+          faces.first(count), window, grid, exclude, frames));
       faces = faces.subspan(count);
     }
     return result;
@@ -472,18 +670,29 @@ public:
     for (int i = 0; i < int(positions.size()); ++i)
       inverse[positions[i]] = i;
     for (auto& index : send_index)
-      index = inverse[index];
+      if (index >= 0)
+        index = inverse[index];
+    for (auto& t : source_terms)
+      for (auto& slot : t.slots)
+        slot = inverse[slot];
     device.resize(4 * local.size());
-    host.resize(device.size());
+    for (auto& t : terms)
+      for (auto& slot : t.slots)
+        if (slot >= local_offset / 4)
+          slot = local_offset / 4 + inverse[slot - local_offset / 4];
     if (!local.empty())
       amrex::Gpu::copy(amrex::Gpu::hostToDevice, local.begin(), local.end(),
                        cells.begin());
     if (report_storage) {
+      int local_rows = receives.empty() ? int(rows.size()) : 0;
+      for (auto run : local_runs)
+        local_rows += run.end - run.begin;
       auto const host_bytes =
-          host.capacity() * sizeof(amrex::Real) +
           (incoming.capacity() + outgoing.capacity()) * sizeof(double) +
+          local_runs.capacity() * sizeof(Run) +
           rows.capacity() * sizeof(Values) +
-          terms.capacity() * sizeof(terms.front()) +
+          (terms.capacity() + source_terms.capacity()) * sizeof(terms.front()) +
+          row_index.capacity() * sizeof(int) +
           send_index.capacity() * sizeof(int) +
           (receives.capacity() + sends.capacity()) * sizeof(Peer) +
           messages.capacity() * sizeof(pd::Message);
@@ -495,6 +704,8 @@ public:
                         << " send_peers=" << sends.size()
                         << " recv_peers=" << receives.size()
                         << " remote_bytes=" << outgoing.size() * sizeof(double)
+                        << " local_rows=" << local_rows
+                        << " local_runs=" << local_runs.size()
                         << " host_bytes=" << host_bytes
                         << " device_bytes=" << device_bytes << "\n";
     }
@@ -510,12 +721,12 @@ public:
     points::LaunchPointSampling(*levels[level], batches[level], cells.data(),
                                 device.data(), 0, int(cells.size()), 4,
                                 {0, 1, 2, 3});
-    if (!host.empty())
+    // MPI receives only touch the prefix, never the download range.
+    int const tag = PostReceives();
+    if (!device.empty())
       amrex::Gpu::copy(amrex::Gpu::deviceToHost, device.begin(), device.end(),
-                       host.begin());
-    Exchange([&](int index, double* dst) {
-      std::copy_n(host.data() + 4 * index, 4, dst);
-    });
+                       incoming.begin() + local_offset);
+    Exchange(tag);
     for (std::size_t i = 0; i < segments.size(); ++i) {
       auto const& face = segments[i];
       auto data = std::span(rows).subspan(face.offset, face.count);

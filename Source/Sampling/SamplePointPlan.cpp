@@ -331,17 +331,21 @@ BuildPointBatches(std::vector<LBM3D const*> const& levels,
   std::vector<std::vector<BoxBatch>> batches(levels.size());
   cells.reserve(owned.size());
   positions.reserve(owned.size());
+  amrex::Box box;
   for (auto const& point : owned) {
     auto& level = batches[point.level];
     if (level.empty() || level.back().box != point.box) {
+      box = levels[point.level]->DistributionState().boxArray()[point.box];
       int local =
           levels[point.level]->DistributionState().localindex(point.box);
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           local >= 0, "Sample point owner must hold its grid block.");
-      level.push_back({point.box, local, static_cast<int>(cells.size()), 0});
+      level.push_back({point.box, local, static_cast<int>(cells.size()), 0,
+                       amrex::BoxIndexer(box)});
     }
     ++level.back().count;
-    cells.push_back({point.cell[0], point.cell[1], point.cell[2]});
+    cells.push_back({box.index(
+        amrex::IntVect(point.cell[0], point.cell[1], point.cell[2]))});
     positions.push_back(point.position);
   }
   return batches;
@@ -356,14 +360,15 @@ void LaunchPointSampling(LBM3D const& solver,
     return;
   auto const& distribution = solver.DistributionState();
   auto const physical = solver.MakePhysicalPopulationReader();
-  for (auto const batch : batches) {
+  for (auto const& batch : batches) {
     int const local_box = batch.local_box;
     auto const field = distribution[batch.box].const_array();
+
     amrex::ParallelFor(batch.count, [=] AMREX_GPU_DEVICE(int index) noexcept {
       int const position = batch.first + index;
-      auto const& cell = cells[position];
+      auto const cell = batch.indexer(cells[position].offset);
       auto const macro =
-          physical.ReadMoments(field, local_box, cell.i, cell.j, cell.k);
+          physical.ReadMoments(field, local_box, cell.x, cell.y, cell.z);
       int const offset = field_count * (slot * local_point_count + position);
       amrex::Real const moments[4]{macro.rho, macro.ux, macro.uy, macro.uz};
       for (int component = 0; component < field_count; ++component) {
