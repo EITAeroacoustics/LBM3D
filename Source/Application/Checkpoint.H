@@ -1,6 +1,7 @@
 #ifndef LBM3D_CHECKPOINT_H_
 #define LBM3D_CHECKPOINT_H_
 #include <BlockArchive.H>
+#include <mpi.h>
 #include <filesystem>
 #include <string>
 #include <map>
@@ -48,6 +49,8 @@ private:
   void ReadExtensions(std::string const& suffix);
   std::string EncodeExtensions() const;
   std::vector<std::uint64_t> m_identities;
+  bool m_report_storage = false;
+  bool m_has_probes = false;
   int m_interval = 0, m_step = 0;
 };
 
@@ -59,11 +62,39 @@ public:
     return !m_plan.m_prefix.empty() && step != m_last &&
            (final || (m_plan.m_interval && step % m_plan.m_interval == 0));
   }
+  ~CheckpointWriter();
+  CheckpointWriter(CheckpointWriter const&) = delete;
+  CheckpointWriter& operator=(CheckpointWriter const&) = delete;
+  // Main thread only. Poll existing work at completed coarse steps.
+  void Poll() {
+    if (m_phase != Phase::Idle)
+      Progress(false);
+  }
+  void Drain();
   bool Save(std::vector<LBM3D const*> const& levels,
             RunDiagnostics& diagnostics, bool final);
 
 private:
   CheckpointPlan const& m_plan;
+  // Shared by all levels and periodic writes, never by concurrent writers.
+  std::vector<char> m_archive_buffer;
+  struct Publication {
+    std::future<bool> persistence;
+    std::string path, probes, header;
+    int step;
+    std::uint64_t bytes;
+    double start;
+  };
+  static int WriteMarker(Publication const& pending);
+  void Report(Publication const& pending);
+  void Progress(bool wait);
+  // Stable storage for exactly one nonblocking vote or acknowledgement.
+  enum class Phase { Idle, Persist, Vote, Authorize };
+  Phase m_phase = Phase::Idle;
+  MPI_Comm m_comm = MPI_COMM_NULL;
+  MPI_Request m_request = MPI_REQUEST_NULL;
+  int m_local_error = 0, m_error = 0;
+  Publication m_pending{};
   int m_last = -1;
 };
 } // namespace lbm3d

@@ -5,7 +5,10 @@
 #include <AMReX_FabArrayBase.H>
 #include <cstdint>
 #include <functional>
+#include <future>
+#include <span>
 #include <string>
+#include <vector>
 namespace lbm3d::case_io {
 std::uint64_t Digest(char const* data, std::size_t size,
                      std::uint64_t seed = 14695981039346656037ULL);
@@ -21,6 +24,22 @@ std::uint64_t WriteStateArchive(StateStorage storage, std::string const& path,
                                 amrex::FabArrayBase const& layout,
                                 BlockBytes const& bytes,
                                 std::function<std::string(int)> const& encode);
+// Writer owns scratch across sequential calls. Fill exactly one complete
+// block in archive order. The borrowed range expires on return. Throw on
+// failure; all ranks must finish the archive before publication.
+struct StatePacking {
+  std::vector<char>& scratch;
+  std::function<void(int, std::span<char>)> fill;
+  // Optional single closed archive. The caller must join and agree on
+  // success across ranks before publishing any restart marker.
+  std::future<bool>* persistence = nullptr;
+  // Hint only for synchronous archives. Never substitutes for final sync.
+  bool writeback = false;
+};
+std::uint64_t WritePackedState(StateStorage storage, std::string const& path,
+                               amrex::FabArrayBase const& layout,
+                               BlockBytes const& bytes,
+                               StatePacking const& packing);
 void ReadStateArchive(
     StateStorage storage, std::uint64_t identity, std::string const& path,
     amrex::FabArrayBase const& layout, BlockBytes const& bytes,

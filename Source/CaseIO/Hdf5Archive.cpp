@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <climits>
+#include <cerrno>
 #include <cstring>
 #include <limits>
 #include <stdexcept>
@@ -26,6 +27,45 @@ using Entry = std::array<Word, 6>;
 static_assert(sizeof(Entry) == 48);
 constexpr Word batch_bytes = 32 * 1024 * 1024;
 constexpr std::size_t batch_boxes = 1024;
+
+// Bounded writeback hint for synchronous checkpoints. Only the rank
+// responsible for syncing a shard can hold it, at most one fd per rank.
+// Submission may block. Persist still performs the final fsync.
+struct ShardWriteback {
+  int fd = -1;
+  bool active = false;
+  ShardWriteback() = default;
+  ShardWriteback(ShardWriteback const&) = delete;
+  ShardWriteback& operator=(ShardWriteback const&) = delete;
+  ~ShardWriteback() { Close(); }
+  bool Close() {
+    int old = fd;
+    fd = -1;
+    return old < 0 || ::close(old) == 0;
+  }
+  void Start(std::string const& name) {
+#ifdef SYNC_FILE_RANGE_WRITE
+    subfiling::Files files;
+    int rank = mpi::MyProc();
+    if (files.Load(name, rank, mpi::NProcs()) &&
+        std::size_t(rank) < files.shards.size()) {
+      fd = ::open(files.shards[rank].c_str(), O_RDWR | O_NOFOLLOW | O_CLOEXEC);
+      active = fd >= 0;
+    }
+#else
+    (void)name;
+#endif
+  }
+  bool Submit() {
+#ifdef SYNC_FILE_RANGE_WRITE
+    if (::sync_file_range(fd, 0, 0, SYNC_FILE_RANGE_WRITE)) {
+      active = false;
+      return errno == EINVAL || errno == ENOSYS || errno == EOPNOTSUPP;
+    }
+#endif
+    return true;
+  }
+};
 
 void Require(bool ok, std::string const& name) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -179,9 +219,10 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
                      amrex::DistributionMapping const& mapping,
                      amrex::Vector<int> const& ids, BlockBytes const& bytes,
                      Encode const& encode, Decode const& decode, Word identity,
-                     amrex::BoxArray const* boxes = nullptr) {
+                     amrex::BoxArray const* boxes = nullptr,
+                     StatePacking const* packing = nullptr) {
   BL_PROFILE("LBM.Hdf5Archive");
-  bool write = static_cast<bool>(encode);
+  bool write = packing || static_cast<bool>(encode);
   bool state = kind == Payload::State;
   auto name = path + (state ? "/State.h5" : "/Blocks.h5");
   char const* key = state                    ? "AA"
@@ -291,12 +332,47 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
         staging_bytes = std::max(staging_bytes, length);
     }
   }
+  // For contiguous AA writes, share a short tail with its predecessor.
+  // Move whole blocks only when the larger payload strictly decreases.
+  // Never split a block, add a transfer or disturb oversized block rounds.
+  if (packing) {
+    staging_bytes = 0;
+    auto offset_of = [&](std::size_t i) {
+      return i == rows.size() ? offset + local : rows[i][2];
+    };
+    auto end = rows.size();
+    for (auto i = batches.size(); i > 0; --i) {
+      auto& first = batches[i - 1].first;
+      if (rows[first][3] <= batch_bytes) {
+        if (i > 1) {
+          auto prev = batches[i - 2].first;
+          while (first > prev + 1 && end - first < batch_boxes &&
+                 offset_of(end) - offset_of(first - 1) <
+                     offset_of(first) - offset_of(prev))
+            --first;
+        }
+        staging_bytes =
+            std::max(staging_bytes, offset_of(end) - offset_of(first));
+      }
+      end = first;
+    }
+  }
   Require(batches.size() <= INT_MAX, name);
   int rounds = static_cast<int>(batches.size());
   auto space = H5Dget_space(data);
   Require(space >= 0, name);
-  std::vector<char> buffer;
-  buffer.reserve(staging_bytes);
+  std::vector<char> temporary;
+  auto& buffer = packing ? packing->scratch : temporary;
+  if (!packing)
+    buffer.reserve(staging_bytes);
+  else if (buffer.capacity() < staging_bytes) {
+    // No previous contents survive the end of a blocking transfer.
+    std::vector<char>().swap(buffer);
+    buffer.resize(staging_bytes);
+  }
+  ShardWriteback writeback;
+  if (packing && packing->writeback && !packing->persistence)
+    writeback.Start(name);
   std::string block;
   for (int round = 0; round < rounds; ++round) {
     Require(H5Sselect_none(space) >= 0, name);
@@ -323,10 +399,16 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
     Require(length <= batch_bytes &&
                 H5Sget_select_npoints(space) == length / width,
             name);
-    // A single block already owns contiguous storage, even across rounds.
-    bool const direct = end == first + 1;
-    if (!direct)
-      buffer.resize(length);
+    // Legacy callbacks and oversized AA blocks own contiguous block storage.
+    // Other packed blocks go directly into the writer's reusable batch.
+    bool const direct =
+        end == first + 1 && (!packing || rows[first][3] > batch_bytes);
+    if (!direct) {
+      if (packing)
+        Require(length <= buffer.size(), name);
+      else
+        buffer.resize(length);
+    }
     io.peak = std::max(io.peak, length);
     if (!write && !direct)
       io.Move(data, type, space, length / width, buffer.data(), false);
@@ -336,9 +418,18 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
         auto& row = rows[i];
         int id = static_cast<int>(row[0] - 1);
         auto count = std::min(batch_bytes, row[3] - skip);
-        if (write) {
+        if (packing && !direct) {
+          auto target = std::span(buffer).subspan(cursor, count);
+          packing->fill(id, target);
+          row[4] = Digest(target.data(), target.size());
+          row[5] = Checksum(row);
+        } else if (write) {
           if (!skip) {
-            block = encode(id);
+            if (packing) {
+              block.resize(row[3]);
+              packing->fill(id, block);
+            } else
+              block = encode(id);
             if (block.size() != row[3])
               throw std::runtime_error("archive block size changed");
             row[4] = Digest(block.data(), block.size());
@@ -375,6 +466,8 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
     }
     if (write && !direct)
       io.Move(data, type, space, length / width, buffer.data(), true);
+    if (!io.failed && writeback.active && !writeback.Submit())
+      io.failed = 1;
   }
   if (write) {
     io.Index(index, rows, true);
@@ -391,10 +484,21 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
   if (io.failed)
     throw std::runtime_error("Parallel HDF5 transfer failed for " + name);
   if (write && state) {
-    subfiling::Files files;
-    int failed = !files.Persist(name, mpi::MyProc(), mpi::NProcs());
-    mpi::ReduceIntMax(failed);
-    Require(!failed, name);
+    auto persist = [name, rank = mpi::MyProc(), ranks = mpi::NProcs(),
+                    held = writeback.fd] {
+      subfiling::Files files;
+      return files.Persist(name, rank, ranks, held);
+    };
+    if (packing && packing->persistence) {
+      // No HDF5, MPI, device or borrowed packing state on the worker.
+      *packing->persistence =
+          std::async(std::launch::async | std::launch::deferred, persist);
+    } else {
+      int failed = !persist();
+      failed |= !writeback.Close();
+      mpi::ReduceIntMax(failed);
+      Require(!failed, name);
+    }
   }
   if (!state) {
     if (write) {
@@ -497,12 +601,13 @@ void CheckStateArchive(StateStorage storage, std::string const& path,
 namespace {
 Word Hdf5Archive(StateStorage storage, std::string const& path,
                  amrex::FabArrayBase const& layout, BlockBytes const& bytes,
-                 Encode const& encode, Decode const& decode, Word identity) {
+                 Encode const& encode, Decode const& decode, Word identity,
+                 StatePacking const* packing = nullptr) {
   return TransferArchive(path, Payload::State,
                          storage == StateStorage::Hdf5Float ? H5T_NATIVE_FLOAT
                                                             : H5T_NATIVE_DOUBLE,
                          layout.DistributionMap(), layout.IndexArray(), bytes,
-                         encode, decode, identity);
+                         encode, decode, identity, nullptr, packing);
 }
 } // namespace
 
@@ -519,6 +624,14 @@ Word WriteStateArchive(StateStorage storage, std::string const& path,
   AMREX_ALWAYS_ASSERT(encode);
   CreateDirectory(path);
   return Hdf5Archive(storage, path, layout, bytes, encode, {}, 0);
+}
+
+Word WritePackedState(StateStorage storage, std::string const& path,
+                      amrex::FabArrayBase const& layout,
+                      BlockBytes const& bytes, StatePacking const& packing) {
+  AMREX_ALWAYS_ASSERT(packing.fill);
+  CreateDirectory(path);
+  return Hdf5Archive(storage, path, layout, bytes, {}, {}, 0, &packing);
 }
 
 void WriteField(std::string const& path, amrex::MultiFab const& field) {

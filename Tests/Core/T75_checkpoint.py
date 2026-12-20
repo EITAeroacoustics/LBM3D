@@ -209,6 +209,12 @@ def check(root, writer, solver, refined, subfiling, core_only=False, two_gpu=Fal
         return result
 
     reference = loads(solve(2, "base", 4, "checkpoint.interval=1", *extra))
+    if not refined:
+        # The next due write consumes slot one. Run completion drains slot two.
+        solve(2, "spaced", 4, "checkpoint.interval=2")
+        for step in (2, 4):
+            compare(f"base_{step}", f"spaced_{step}")
+        assert not (root / "spaced_3").exists()
     assert (root / "base_1/AA_0/State.h5").exists()
     assert not (root / "base_1/AA_0/Index").exists()
     assert (root / "base_1/Header").read_text().startswith("LBM3D_RESTART_HDF5_2 ")

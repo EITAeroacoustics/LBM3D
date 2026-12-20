@@ -86,11 +86,29 @@ struct Files {
     return ::close(fd) == 0 && ok;
   }
 
-  bool Persist(std::filesystem::path const& path, int rank, int ranks) {
-    if (!Load(path, rank, ranks) || (!rank && (!Sync(config) || !Sync(path))))
+  bool Persist(std::filesystem::path const& path, int rank, int ranks,
+               int held = -1) {
+    if (!Load(path, rank, ranks))
       return false;
+    // HDF5 is closed. Give the config and stub to the first rank
+    // without a shard, if any. The caller agrees on all errors before
+    // publication, so the three file types need no mutual ordering.
+    int metadata = shards.size() < static_cast<std::size_t>(ranks)
+                       ? static_cast<int>(shards.size())
+                       : 0;
+    if (rank == metadata && (!Sync(config) || !Sync(path)))
+      return false;
+    // A descriptor held since before the writes also reports delayed I/O
+    // errors. Never authorize a path that no longer names that file.
+    if (held >= 0) {
+      struct stat a{}, b{};
+      if (std::size_t(rank) >= shards.size() || ::fstat(held, &a) ||
+          ::lstat(shards[rank].c_str(), &b) || a.st_dev != b.st_dev ||
+          a.st_ino != b.st_ino || ::fsync(held))
+        return false;
+    }
     for (std::size_t i = rank; i < shards.size(); i += ranks)
-      if (!Sync(shards[i]))
+      if ((held < 0 || i != std::size_t(rank)) && !Sync(shards[i]))
         return false;
     return true;
   }

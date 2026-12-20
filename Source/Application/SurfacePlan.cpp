@@ -575,7 +575,9 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
   using Sampler = surface::IntegrationSurfaceSampler;
   for (auto const& entry : fixed)
     geometry.push_back(entry.second);
-  observer->samplers = Sampler::Prepare(fixed, window, grid, reject);
+  observer->samplers = Sampler::Prepare(
+      fixed, window, grid, reject,
+      window.Through(run.stop) - window.Through(checkpoint.StartStep()));
   observer->report_storage = run.report_storage;
   if (!moving && observer->walls.size() > 1)
     surface::SolidSurface::ShareFixedGrid(observer->walls, grid.back().boxes,

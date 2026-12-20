@@ -61,6 +61,28 @@ def signature(folder):
     return count, digest.hexdigest()
 
 
+def archive_buffers(text, phase):
+    """Check individual transfers and retained scratch separately from the FAB."""
+    rows = [
+        line
+        for line in text.splitlines()
+        if line.startswith(f"LBM_HDF5 {phase} driver=subfiling ")
+    ]
+    keys = ("max_batch_bytes", "max_block_bytes", "max_staging_bytes")
+    if not rows:
+        raise ValueError("missing HDF5 transfer statistics")
+    maxima = dict.fromkeys(keys, 0)
+    for row in rows:
+        fields = dict(item.split("=", 1) for item in row.split()[2:])
+        batch, block, staging = (int(fields.get(k, -1)) for k in keys)
+        limit = 32 * 2**20
+        if not (0 < batch <= limit and block > 0 and 0 <= staging <= limit):
+            raise ValueError(f"invalid archive buffer accounting: {row}")
+        for key in keys:
+            maxima[key] = max(maxima[key], int(fields[key]))
+    return maxima
+
+
 def run(args, work, trial, read):
     ranks = args.read_ranks if read else args.ranks
     command = ["mpirun", *shlex.split(args.mpi_options), "-np", str(ranks)]
@@ -124,18 +146,8 @@ def run(args, work, trial, read):
     nodes = node_placement(
         ((rank, host, gpu) for rank, host, _, gpu in samples), ranks, args.min_nodes
     )
-    buffers = re.findall(
-        rf"^LBM_HDF5 {phase} driver=subfiling .*max_batch_bytes=(\d+) max_block_bytes=(\d+)",
-        text,
-        re.M,
-    )
-    if not buffers or any(
-        not 0 < int(batch) <= 32 * 2**20 or int(block) <= 0 for batch, block in buffers
-    ):
-        raise RuntimeError(f"Invalid batch or block accounting in {log}")
     metrics = dict(
-        max_batch_bytes=max(int(batch) for batch, _ in buffers),
-        max_block_bytes=max(int(block) for _, block in buffers),
+        **archive_buffers(text, phase),
         wall_s=elapsed,
         ranks=ranks,
         log=log.name,

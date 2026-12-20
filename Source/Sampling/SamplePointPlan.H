@@ -17,9 +17,8 @@ class OutputMask;
 namespace sample_point_detail {
 
 struct DeviceCell {
-  int i;
-  int j;
-  int k;
+  // Offset in the valid box, independent of ghosts and AA parity.
+  amrex::Long offset;
 };
 
 struct BoxBatch {
@@ -27,6 +26,7 @@ struct BoxBatch {
   int local_box;
   int first = 0;
   int count = 0;
+  amrex::BoxIndexer indexer;
 };
 
 constexpr std::size_t sample_points_per_batch = 65536;

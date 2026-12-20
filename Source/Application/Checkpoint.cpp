@@ -1,3 +1,4 @@
+#include <ResourceLog.H>
 #include "CheckpointBlocks.H"
 #include <OddBoundaryLinks.H>
 #include "Checkpoint.H"
@@ -16,6 +17,7 @@
 #include <AMReX_Print.H>
 #include <AMReX_BLProfiler.H>
 #include <filesystem>
+#include <chrono>
 #include <charconv>
 #include <iomanip>
 #include <fstream>
@@ -271,7 +273,8 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
                                CheckpointConfig const& config,
                                DiagnosticsConfig const& diagnostics)
     : m_prefix(config.prefix), m_restart(config.restart),
-      m_interval(config.interval) {
+      m_report_storage(input::ResourceLog{}.Enabled()),
+      m_has_probes(diagnostics.HasProbes()), m_interval(config.interval) {
   auto const& parameters = input_options.parameters;
   auto const& driver = config.driver;
   if (!m_prefix.empty()) {
@@ -411,9 +414,10 @@ void CheckpointPlan::Configure(CaseDefinition& definition, int level) const {
   definition.initial_condition =
       [identity = m_identities.empty() ? 0 : m_identities.at(level),
        step = m_step << level,
+       report = m_report_storage ? std::optional{level} : std::nullopt,
        path = LevelPath(m_restart, level)](InitialStateWriter& writer) {
         writer.RestoreRaw(step, [&](DistributionFab& state) {
-          return Restore(identity, state, path, writer.Geom(), step);
+          return Restore(identity, state, path, writer.Geom(), step, report);
         });
       };
 }
@@ -422,6 +426,8 @@ bool CheckpointWriter::Save(std::vector<LBM3D const*> const& levels,
   int const step = levels.front()->Step();
   if (!Due(step, final))
     return false;
+  // Only a due write or run completion consumes the previous slot.
+  Drain();
   BL_PROFILE("LBM.CheckpointWrite");
   double start = amrex::second();
   for (auto const* level : levels)
@@ -440,7 +446,18 @@ bool CheckpointWriter::Save(std::vector<LBM3D const*> const& levels,
       "Cannot create checkpoint (existing directories are protected): " + path);
   // Commit the diagnostic prefix before publishing the restart marker.
   // No extra communication when no groups are enabled.
-  auto const probes = diagnostics.PrepareCheckpoint();
+  auto probes = diagnostics.PrepareCheckpoint();
+  // Diagnostic prefixes and extension payloads keep synchronous publication.
+  bool const standalone = !final && levels.size() == 1 &&
+                          !m_plan.m_has_probes && m_plan.m_extensions.empty();
+  bool const overlap = standalone && m_plan.m_interval > 1;
+  // Every-step checkpoints have no useful inter-step overlap window.
+  bool const writeback = standalone && m_plan.m_interval == 1;
+  // Local persistence may finish on different coarse steps. Never mix
+  // the ensuing collectives with solver traffic on the parent communicator.
+  if (overlap && m_comm == MPI_COMM_NULL)
+    BL_MPI_REQUIRE(MPI_Comm_dup(mpi::Communicator(), &m_comm));
+  Publication pending{};
   std::uint64_t bytes = 0;
   amrex::Long extra_bytes = 0;
   std::vector<std::uint64_t> identities(levels.size());
@@ -448,13 +465,108 @@ bool CheckpointWriter::Save(std::vector<LBM3D const*> const& levels,
     AMREX_ALWAYS_ASSERT(levels[i]->Step() == (std::int64_t(step) << i));
     auto const& state = levels[i]->DistributionState();
     bytes += state.boxArray().numPts() * d3q19::ndir * sizeof(Population);
-    identities[i] = Write(*levels[i], LevelPath(path, i), extra_bytes);
+    identities[i] =
+        Write(*levels[i], LevelPath(path, i), extra_bytes, m_archive_buffer,
+              m_plan.m_report_storage ? std::optional{i} : std::nullopt,
+              overlap ? &pending.persistence : nullptr, writeback);
   }
+  if (final)
+    std::vector<char>().swap(m_archive_buffer);
   mpi::ReduceLongSum(extra_bytes);
   bytes += extra_bytes;
+  if (mpi::IOProcessor())
+    pending.header =
+        Header(m_plan.m_metadata, step, levels.size(), identities) +
+        m_plan.EncodeExtensions();
+  pending.path = std::move(path);
+  pending.probes = std::move(probes);
+  pending.step = step;
+  pending.bytes = bytes;
+  pending.start = start;
+  if (overlap) {
+    m_pending = std::move(pending);
+    m_phase = Phase::Persist;
+  } else {
+    int error = WriteMarker(pending);
+    mpi::ReduceIntMax(error);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!error, "Failed to publish checkpoint " +
+                                                 pending.path);
+    Report(pending);
+  }
+  return true;
+}
+
+CheckpointWriter::~CheckpointWriter() {
+  Drain();
+  if (m_comm != MPI_COMM_NULL)
+    BL_MPI_REQUIRE(MPI_Comm_free(&m_comm));
+}
+
+void CheckpointWriter::Drain() {
+  if (m_phase != Phase::Idle)
+    Progress(true);
+}
+
+void CheckpointWriter::Progress(bool wait) {
+  auto const start = wait && m_plan.m_report_storage ? amrex::second() : 0.0;
+  if (m_phase == Phase::Persist) {
+    auto& task = m_pending.persistence;
+    if (!wait &&
+        task.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+      return;
+    try {
+      m_local_error = !task.get();
+    } catch (...) {
+      m_local_error = 1;
+    }
+    m_error = 0;
+    BL_MPI_REQUIRE(MPI_Ireduce(&m_local_error, &m_error, 1, MPI_INT, MPI_MAX,
+                               mpi::IOProcessorNumber(), m_comm, &m_request));
+    m_phase = Phase::Vote;
+  }
+  auto completed = [&] {
+    if (wait) {
+      BL_MPI_REQUIRE(MPI_Wait(&m_request, MPI_STATUS_IGNORE));
+      return true;
+    }
+    int done = 0;
+    BL_MPI_REQUIRE(MPI_Test(&m_request, &done, MPI_STATUS_IGNORE));
+    return done != 0;
+  };
+  if (m_phase == Phase::Vote) {
+    if (!completed())
+      return;
+    if (mpi::IOProcessor() && !m_error) {
+      try {
+        if (WriteMarker(m_pending))
+          m_error = 2;
+      } catch (...) {
+        m_error = 2;
+      }
+    }
+    BL_MPI_REQUIRE(MPI_Ibcast(&m_error, 1, MPI_INT, mpi::IOProcessorNumber(),
+                              m_comm, &m_request));
+    m_phase = Phase::Authorize;
+  }
+  if (!completed())
+    return;
+  m_phase = Phase::Idle;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      m_error != 1, "Failed to persist checkpoint " + m_pending.path);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!m_error, "Failed to publish checkpoint " +
+                                                 m_pending.path);
+  Report(m_pending);
+  if (m_plan.m_report_storage)
+    amrex::Print() << "LBM_CHECKPOINT_WAIT step=" << m_pending.step
+                   << " seconds=" << (wait ? amrex::second() - start : 0.0)
+                   << "\n";
+  m_pending = {};
+}
+
+int CheckpointWriter::WriteMarker(Publication const& pending) {
+  auto const& [persistence, path, probes, header, step, bytes, start] = pending;
+  int failed = 0;
   if (mpi::IOProcessor()) {
-    auto header = Header(m_plan.m_metadata, step, levels.size(), identities) +
-                  m_plan.EncodeExtensions();
     auto publish = [&](std::string const& name, std::string const& value) {
       // A late competing file must never be replaced, especially Complete.
       auto target = path + "/" + name;
@@ -467,14 +579,15 @@ bool CheckpointWriter::Save(std::vector<LBM3D const*> const& levels,
     failed = (!probes.empty() && !publish("ProbeSegments", probes)) ||
              !publish("Header", header) || !publish("Complete", Marker(header));
   }
-  mpi::ReduceIntMax(failed);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!failed,
-                                   "Failed to publish checkpoint " + path);
+  return failed;
+}
+
+void CheckpointWriter::Report(Publication const& pending) {
+  auto const& [persistence, path, probes, header, step, bytes, start] = pending;
   m_last = step;
   amrex::Print() << "LBM_CHECKPOINT path=" << path << " step=" << step
                  << " format=hdf5 driver=subfiling"
                  << " bytes=" << bytes << " seconds=" << amrex::second() - start
                  << '\n';
-  return true;
 }
 } // namespace lbm3d
