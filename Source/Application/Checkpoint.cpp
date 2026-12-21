@@ -448,7 +448,7 @@ bool CheckpointWriter::Save(std::vector<LBM3D const*> const& levels,
   // Local persistence may finish on different coarse steps. Never mix
   // the ensuing collectives with solver traffic on the parent communicator.
   if (overlap && m_comm == MPI_COMM_NULL)
-    BL_MPI_REQUIRE(MPI_Comm_dup(mpi::Communicator(), &m_comm));
+    mpi::Comm_dup(mpi::Communicator(), m_comm);
   Publication pending{};
   std::uint64_t bytes = 0;
   amrex::Long extra_bytes = 0;
@@ -517,12 +517,13 @@ void CheckpointWriter::Progress(bool wait) {
     m_phase = Phase::Vote;
   }
   auto completed = [&] {
+    MPI_Status status{};
     if (wait) {
-      BL_MPI_REQUIRE(MPI_Wait(&m_request, MPI_STATUS_IGNORE));
+      mpi::Wait(m_request, status);
       return true;
     }
     int done = 0;
-    BL_MPI_REQUIRE(MPI_Test(&m_request, &done, MPI_STATUS_IGNORE));
+    mpi::Test(m_request, done, status);
     return done != 0;
   };
   if (m_phase == Phase::Vote) {
