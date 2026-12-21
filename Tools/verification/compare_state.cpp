@@ -13,6 +13,10 @@
 #include <vector>
 
 namespace {
+// One comparison per process. Capture close errors without throwing during
+// unwinding or skipping the remaining handles and MPI_Finalize.
+bool close_failed = false;
+
 template <herr_t (*Close)(hid_t)> class Handle {
 public:
   explicit Handle(hid_t id) : m_id(id) {
@@ -21,7 +25,7 @@ public:
   }
   Handle(Handle const&) = delete;
   Handle& operator=(Handle const&) = delete;
-  ~Handle() { Close(m_id); }
+  ~Handle() { close_failed |= Close(m_id) < 0; }
   operator hid_t() const { return m_id; }
 
 private:
@@ -90,7 +94,8 @@ std::vector<Row> ReadIndex(hid_t file, hsize_t elements, Word identity) {
   return rows;
 }
 
-void Compare(hid_t reference, hid_t candidate, Word first_id, Word second_id) {
+std::string Compare(hid_t reference, hid_t candidate, Word first_id,
+                    Word second_id) {
   Handle<H5Dclose> first(H5Dopen2(reference, "AA", H5P_DEFAULT));
   Handle<H5Dclose> second(H5Dopen2(candidate, "AA", H5P_DEFAULT));
   auto const size = Length(first, H5T_IEEE_F32LE);
@@ -126,8 +131,8 @@ void Compare(hid_t reference, hid_t candidate, Word first_id, Word second_id) {
       throw std::runtime_error("AA checksum mismatch at box " +
                                std::to_string(box));
   }
-  std::cout << "AA identical boxes=" << left_index.size()
-            << " elements=" << size << '\n';
+  return "AA identical boxes=" + std::to_string(left_index.size()) +
+         " elements=" + std::to_string(size);
 }
 } // namespace
 
@@ -140,18 +145,26 @@ int main(int argc, char** argv) {
   if (MPI_Init_thread(&argc, &argv, MPI_THREAD_MULTIPLE, &provided) !=
       MPI_SUCCESS)
     return 1;
-  int result = 0;
+  std::string summary;
   try {
     Handle<H5Pclose> access(H5Pcreate(H5P_FILE_ACCESS));
     if (!lbm3d::subfiling::Configure(access, MPI_COMM_SELF))
       throw std::runtime_error("Subfiling requires MPI_THREAD_MULTIPLE");
     Handle<H5Fclose> first(H5Fopen(argv[1], H5F_ACC_RDONLY, access));
     Handle<H5Fclose> second(H5Fopen(argv[2], H5F_ACC_RDONLY, access));
-    Compare(first, second, ParseIdentity(argv[3]), ParseIdentity(argv[4]));
+    summary =
+        Compare(first, second, ParseIdentity(argv[3]), ParseIdentity(argv[4]));
   } catch (std::exception const& error) {
     std::cerr << error.what() << '\n';
-    result = 1;
   }
-  MPI_Finalize();
-  return result;
+  if (close_failed)
+    std::cerr << "Cannot close checkpoint HDF5 object\n";
+  if (MPI_Finalize() != MPI_SUCCESS) {
+    std::cerr << "MPI_Finalize failed\n";
+    return 1;
+  }
+  if (summary.empty() || close_failed)
+    return 1;
+  std::cout << summary << '\n';
+  return 0;
 }
