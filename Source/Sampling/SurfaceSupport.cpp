@@ -24,15 +24,31 @@ constexpr int stencil_radius_cells = 2;
 constexpr int density_ghost_cells = surface_ghost_cells;
 static_assert(density_ghost_cells == stencil_radius_cells + 1);
 
-SupportLayout NeededBoxes(amrex::BoxArray const& boxes,
+// Four components per facet are indexed with int in the sampling kernel.
+constexpr std::size_t max_patch_facets = INT_MAX / 4;
+
+namespace {
+SupportLayout SelectBoxes(amrex::BoxArray const& boxes,
                           std::vector<SurfelBoxData> const& local_facets,
-                          bool build_tables) {
+                          bool build_tables, std::string& error) {
+  namespace mpi = amrex::ParallelDescriptor;
+  if (boxes.size() > INT_MAX) {
+    error = "surface layout exceeds MPI box count";
+    return {};
+  }
+  constexpr int oversized = 2;
   SupportLayout layout;
   layout.needed.resize(boxes.size());
   grid::Hits scratch;
   for (auto const& box : local_facets) {
     if (box.facets.empty())
       continue;
+    // Neighbors grows the active box before the selection is shared.
+    if (box.facets.size() > max_patch_facets ||
+        !SurfacePatchCells(boxes[box.box_id])) {
+      layout.needed[box.box_id] = oversized;
+      break;
+    }
     auto& hits = build_tables ? layout.patches[box.box_id] : scratch;
     if (build_tables && !hits.empty())
       continue;
@@ -40,7 +56,37 @@ SupportLayout NeededBoxes(amrex::BoxArray const& boxes,
     for (auto const& hit : hits)
       layout.needed[hit.first] = 1;
   }
-  amrex::ParallelDescriptor::ReduceIntMax(layout.needed.data(), boxes.size());
+  // Neighbors without local facets also need halos. Native archives cover
+  // every box. Split the replicated layout check across ranks and reuse the
+  // selection reduction so an oversized box wins over any ordinary hit.
+  auto const count = static_cast<std::int64_t>(boxes.size());
+  int const rank = mpi::MyProc(), ranks = mpi::NProcs();
+  int const end = static_cast<int>(count * (rank + 1) / ranks);
+  for (int id = static_cast<int>(count * rank / ranks); id < end; ++id) {
+    if (!SurfacePatchCells(boxes[id])) {
+      layout.needed[id] = oversized;
+      break;
+    }
+  }
+  mpi::ReduceIntMax(layout.needed.data(), boxes.size());
+  auto const& needed = layout.needed;
+  auto const bad = std::find(needed.begin(), needed.end(), oversized);
+  if (bad != needed.end()) {
+    error =
+        "oversized surface patch box=" + std::to_string(bad - needed.begin());
+    return {};
+  }
+  return layout;
+}
+} // namespace
+
+SupportLayout NeededBoxes(amrex::BoxArray const& boxes,
+                          std::vector<SurfelBoxData> const& local_facets,
+                          bool build_tables) {
+  std::string error;
+  auto layout = SelectBoxes(boxes, local_facets, build_tables, error);
+  if (!error.empty())
+    throw std::runtime_error("Surfel centroid reconstruction failed: " + error);
   return layout;
 }
 
@@ -391,10 +437,9 @@ struct Patch {
   amrex::Box extent;
   std::vector<Obstacle const*> blocks;
   Obstacle missing{true, {}};
-  Patch(amrex::Box const& box, grid::Hits const& parts,
+  Patch(amrex::Box const& box, int cells, grid::Hits const& parts,
         ObstacleIndex const& obstacles)
-      : extent(amrex::grow(box, density_ghost_cells)),
-        blocks(extent.numPts(), &missing) {
+      : extent(amrex::grow(box, density_ghost_cells)), blocks(cells, &missing) {
     for (auto const& [id, part] : parts)
       obstacles.Fill(id, part, extent, blocks);
   }
@@ -458,11 +503,12 @@ SurfaceStencil MakeTable(amrex::Geometry const& geom,
   if (box.facets.empty())
     return table;
   auto const& valid = boxes[box.box_id];
-  Patch patch(valid, layout.patches.at(box.box_id), geometry);
-  if (patch.extent.numPts() > INT_MAX || box.facets.size() > INT_MAX / 4) {
-    error = name + " oversized surface patch";
+  int const cells = SurfacePatchCells(valid);
+  if (!cells || box.facets.size() > max_patch_facets) {
+    error = name + " oversized surface patch box=" + std::to_string(box.box_id);
     return table;
   }
+  Patch patch(valid, cells, layout.patches.at(box.box_id), geometry);
   auto& offsets = std::get<std::vector<int>>(table.offsets);
   std::vector<Point> points;
   std::vector<double> weights;
@@ -563,13 +609,19 @@ bool Precompute(amrex::Geometry const& geom, amrex::BoxArray const& boxes,
                 amrex::DistributionMapping const& mapping, int level,
                 std::vector<SurfelBoxData> const& facets,
                 std::vector<SurfaceStencil>& tables) {
-  auto layout = NeededBoxes(boxes, facets, true);
+  std::string error;
+  auto layout = SelectBoxes(boxes, facets, true, error);
+  if (!error.empty()) {
+    if (pd::IOProcessor())
+      std::fprintf(stderr, "Native surface output unavailable: %s\n",
+                   error.c_str());
+    return false;
+  }
   auto const& needed = layout.needed;
   if (std::none_of(needed.begin(), needed.end(), [](int n) { return n; }))
     return false;
   OutputMask mask;
   mask.AddLevel(level, geom, boxes, facets);
-  std::string error;
   tables = Build(geom, boxes, mapping, mask, level, facets, "native surface",
                  nullptr, SupportSearch::Standard, layout, error);
   int failed = !error.empty();

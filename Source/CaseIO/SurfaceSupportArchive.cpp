@@ -65,6 +65,7 @@ std::string Encode(Word identity, SurfaceStencil const& table,
                    SurfelBoxData const& block, amrex::Box const& box) {
   Check(offsets.size() == table.weights.size() &&
         table.starts.back() == table.weights.size());
+  Check(SurfacePatchCells(box) > 0);
   auto shell = amrex::grow(box, surface_ghost_cells);
   std::string data;
   data.reserve(2 * sizeof(Word) +
@@ -192,8 +193,8 @@ ReadSurfaceSupport(std::string const& directory, int level,
     Check(it != facets.end() && it->box_id == id);
     auto key = Identity(level, geom, boxes[id], *it);
     auto box = boxes[id];
-    auto cells = amrex::grow(box, surface_ghost_cells).numPts();
-    Check(cells > 0 && cells <= std::numeric_limits<int>::max());
+    int const cells = SurfacePatchCells(box);
+    Check(cells > 0);
     auto& table = tables[it - facets.begin()];
     if (cells - 1 <= std::numeric_limits<std::uint16_t>::max())
       table = Decode<std::uint16_t>(data, key, *it, box);
