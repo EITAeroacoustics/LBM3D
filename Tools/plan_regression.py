@@ -61,6 +61,7 @@ P3_COMMANDS = {
     "history": "python3 -B Tests/FWH/check_p3_history.py --preprocess <preprocess> --build <cuda-build> --hdf5 <parallel-hdf5-prefix>",
 }
 EXTRA = {
+    "callback-mpi": "CPU_AMREX=<CPU前缀> bash Tests/Core/collective_callback_contract.sh",
     "tgv-unit": "python3 -B -m unittest discover -s Benchmarks/TGV3D -p T08_gpu_smoke_unit.py",
     "p0-unit": "python3 -B -m unittest discover -s Tools/AcousticTunnel",
     "p0-report": "在 B、D 归档副本上用候选 report.py 和 view.py 复核，原档只读",
@@ -211,10 +212,10 @@ SOURCE = {
         "SurfelSurfaceDensity": "67 78 80 fwh-p4-r4 fwh-p4@native",
     },
     "Solver": {
-        "MultiRegionDriver": "consumer",
-        "RunControl": "08 10 17@state 22 75 82@control,paths,restart 83@control user@control",
-        "SingleLevelDriver": "08 10 17@state 22 75@single 82@control",
-        "FixedHierarchyDriver": f"10 17@state 22 {REFINEMENT} 34 75@refined 82@restart T76",
+        "MultiRegionDriver": "consumer callback-mpi T16",
+        "RunControl": "08 10 17@state 22 75 82@control,paths,restart 83@control user@control callback-mpi T16",
+        "SingleLevelDriver": "08 10 17@state 22 75@single 82@control callback-mpi T16",
+        "FixedHierarchyDriver": f"10 17@state 22 {REFINEMENT} 34 75@refined 82@restart T76 callback-mpi T16",
         "CompositeMetrics CompositeMetricsPlan CoveredCellPlan": "17@state 27 structure 31 34 78 82@probes",
         "PhysicalStateDiagnostics PhysicalStateDiagnosticsPlan": "08 17 27 34",
         "SolverParameters": CORE + " 10 smaginput",
@@ -228,7 +229,7 @@ SOURCE = {
     "LBM3D": {
         "CollectiveCallback": (
             f"08 10 11 15 17 22 {REFINEMENT} 34 T76 {RESTART} "
-            "82@control 83@control user@control consumer fwh-p5"
+            "82@control 83@control user@control consumer fwh-p5 T16 callback-mpi"
         ),
         "PopulationMessages": f"08 11 18 21 74 81 T76 T16 {REFINEMENT} diag shear density 34",
         "HaloExchange HaloExchangePlan": "08 11 18 21 31 74 81 T76 T16",
@@ -500,6 +501,8 @@ SCRIPTS = {
     "Tests/Core/read_volume_paraview.py": "79",
     "Tests/Core/read_series_paraview.py": "80",
     "Tests/Core/halo_exchange_contract.cpp": "18",
+    "Tests/Core/collective_callback_contract.cpp": "callback-mpi",
+    "Tests/Core/collective_callback_contract.sh": "callback-mpi",
     "Tests/Core/lifecycle_contract.cpp": "10",
     "Tests/Core/step_correction_contract.cpp": "correction",
     "Tests/Core/final_state_contract.cpp": "17",
