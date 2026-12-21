@@ -171,8 +171,7 @@ DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
     }
   }
   int local_count = 0;
-  BL_MPI_REQUIRE(MPI_Scatter(counts.data(), 1, MPI_INT, &local_count, 1,
-                             MPI_INT, root, comm));
+  amrex::ParallelDescriptor::Scatter(&local_count, 1, counts.data(), 1, root);
   points.local.resize(local_count);
   BL_MPI_REQUIRE(
       MPI_Scatterv(outgoing.data(), byte_counts.data(), byte_offsets.data(),

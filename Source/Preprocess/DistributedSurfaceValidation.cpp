@@ -182,8 +182,8 @@ RecordBuffers RouteNeighbors(std::vector<EdgeRecord> edges) {
   return outgoing;
 }
 
-void CheckConnected(RecordBuffers outgoing, StlShard const& shard,
-                    MPI_Comm comm) {
+void CheckConnected(RecordBuffers outgoing, StlShard const& shard) {
+  MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const rank = amrex::ParallelDescriptor::MyProc();
   std::unordered_map<std::uint64_t, std::size_t> local_index;
@@ -214,10 +214,8 @@ void CheckConnected(RecordBuffers outgoing, StlShard const& shard,
     for (unsigned char count : degree) {
       local_error |= count != 3;
     }
-    int error = 0;
-    BL_MPI_REQUIRE(
-        MPI_Allreduce(&local_error, &error, 1, MPI_INT, MPI_MAX, comm));
-    if (error) {
+    amrex::ParallelDescriptor::ReduceIntMax(local_error);
+    if (local_error) {
       throw std::invalid_argument(
           "Distributed STL facet adjacency is incomplete or duplicated.");
     }
@@ -336,7 +334,7 @@ void ValidateDistributedClosedSurface(StlShard const& shard) {
   CheckTopology(edges, count, comm);
   if (!(volume > 0.0))
     throw std::invalid_argument("Distributed STL must face outward.");
-  CheckConnected(RouteNeighbors(std::move(edges)), shard, comm);
+  CheckConnected(RouteNeighbors(std::move(edges)), shard);
   ValidateDistributedSurfaceIntersections(shard, bounds);
 }
 } // namespace lbm3d::preprocess
