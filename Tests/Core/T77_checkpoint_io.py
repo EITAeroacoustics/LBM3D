@@ -83,6 +83,36 @@ def archive_buffers(text, phase):
     return maxima
 
 
+def checkpoint_writes(text, read):
+    writes = re.findall(
+        r"^LBM_CHECKPOINT path=(\S+) step=(\d+) format=hdf5 driver=subfiling "
+        r"bytes=(\d+) seconds=(\S+)",
+        text,
+        re.M,
+    )
+    expected = [("resumed_2", 2)] if read else [("state_1", 1), ("state_2", 2)]
+    if [(path, int(step)) for path, step, _, _ in writes] != expected:
+        raise ValueError("Missing or unexpected checkpoint publication")
+    samples = [(int(size), float(t)) for _, _, size, t in writes]
+    if not all(size > 0 and math.isfinite(t) and t > 0 for size, t in samples):
+        raise ValueError("Invalid checkpoint size or duration")
+    return samples
+
+
+def restart_time(text, state):
+    samples = re.findall(r"^LBM_RESTART_LEVEL path=(\S+) seconds=(\S+)", text, re.M)
+    expected = {f"{state.name}/{path.name}" for path in state.glob("AA_*")}
+    times = [float(t) for _, t in samples]
+    if (
+        not expected
+        or len(samples) != len(expected)
+        or {path for path, _ in samples} != expected
+        or not all(math.isfinite(t) and t > 0 for t in times)
+    ):
+        raise ValueError("Missing, duplicate or invalid level timer")
+    return sum(times)
+
+
 def run(args, work, trial, read):
     ranks = args.read_ranks if read else args.ranks
     command = ["mpirun", *shlex.split(args.mpi_options), "-np", str(ranks)]
@@ -133,13 +163,7 @@ def run(args, work, trial, read):
         raise RuntimeError(f"Wrong checkpoint driver selection in {log}")
     if read and "LBM_RESTART path=state_1 step=1 driver=subfiling" not in text:
         raise RuntimeError(f"Wrong restart driver in {log}")
-    writes = re.findall(
-        r"^LBM_CHECKPOINT .* format=hdf5 driver=subfiling bytes=(\d+) seconds=(\S+)",
-        text,
-        re.M,
-    )
-    if len(writes) != (1 if read else 2):
-        raise RuntimeError(f"Missing checkpoint in {log}")
+    writes = checkpoint_writes(text, read)
     samples = re.findall(
         r"LBM_TEST_RSS rank=(\d+) host=(\S+) kib=(\d+) gpu=(\S+)", text
     )
@@ -156,13 +180,10 @@ def run(args, work, trial, read):
         peak_rss_kib={rank: int(value) for rank, _, value, _ in samples},
     )
     if read:
-        samples = re.findall(r"^LBM_RESTART_LEVEL .* seconds=(\S+)", text, re.M)
-        if len(samples) != len(list((work / "state_1").glob("AA_*"))):
-            raise ValueError("Missing level timer")
-        metrics["read_s"] = sum(map(float, samples))
+        metrics["read_s"] = restart_time(text, work / "state_1")
     else:
-        metrics["bytes"] = [int(x) for x, _ in writes]
-        metrics["write_s"] = [float(t) for _, t in writes]
+        metrics["bytes"] = [size for size, _ in writes]
+        metrics["write_s"] = [t for _, t in writes]
         metrics["files"] = sum(p.is_file() for p in (work / "state_1").rglob("*"))
     return metrics
 

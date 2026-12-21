@@ -2,14 +2,38 @@
 
 import sys
 import unittest
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Core"))
-from T77_checkpoint_io import archive_buffers, io_summary  # noqa: E402
+from T77_checkpoint_io import (
+    archive_buffers,
+    io_summary,
+    checkpoint_writes,
+    restart_time,
+)  # noqa: E402
 from resource_summary import summarize  # noqa: E402
 
 
 class CheckpointSummaryTest(unittest.TestCase):
+    def test_read_time_requires_each_level_once(self):
+        with tempfile.TemporaryDirectory() as root:
+            state = Path(root) / "state_1"
+            for i in range(2):
+                (state / f"AA_{i}").mkdir(parents=True)
+            log = "LBM_RESTART_LEVEL path=state_1/AA_0 seconds=2\nLBM_RESTART_LEVEL path=state_1/AA_1 seconds=1"
+            self.assertEqual(restart_time(log, state), 3)
+            for bad in (log.replace("AA_1", "AA_0"), log.replace("=1", "=-1")):
+                with self.assertRaises(ValueError):
+                    restart_time(bad, state)
+
+    def test_publication_must_match_measured_step(self):
+        line = "LBM_CHECKPOINT path=resumed_2 step=2 format=hdf5 driver=subfiling bytes=20 seconds=0.5"
+        self.assertEqual(checkpoint_writes(line, True), [(20, 0.5)])
+        for bad in (line.replace("step=2", "step=1"), line.replace("0.5", "nan")):
+            with self.assertRaises(ValueError):
+                checkpoint_writes(bad, True)
+
     def test_staging_and_oversized_fab(self):
         limit = 32 * 2**20
         line = f"LBM_HDF5 write driver=subfiling max_batch_bytes={limit} max_block_bytes={limit + 4}"
