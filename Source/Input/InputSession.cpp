@@ -149,19 +149,30 @@ void InputSession::Configure(int argc, char** argv, Stage stage,
   }
 }
 
-void InputSession::Report(std::string const& message) const {
+void InputSession::WriteRecord(std::string const& message, bool final) const {
   if (!m_enabled || !amrex::ParallelDescriptor::IOProcessor())
     return;
-  amrex::Print() << message << '\n';
   if (m_record && (std::fprintf(m_record.get(), "%s\n", message.c_str()) < 0 ||
                    std::fflush(m_record.get()) != 0))
     amrex::Abort("cannot write effective configuration record");
+  // Observe delayed I/O errors before reporting success or finalizing MPI.
+  if (final && m_record && std::fclose(m_record.release()) != 0)
+    amrex::Abort("cannot close effective configuration record");
+  amrex::Print() << message << '\n';
+}
+
+void InputSession::Report(std::string const& message) const {
+  WriteRecord(message, false);
+}
+
+void InputSession::FinishPackage(std::string const& directory) const {
+  WriteRecord("# completed package=" + directory, true);
 }
 
 void InputSession::Finish(RunResult const& result) const {
   std::ostringstream summary;
   summary << std::setprecision(17) << "# completed step=" << result.step
           << " time=" << result.time << " stop=" << result.reason;
-  Report(summary.str());
+  WriteRecord(summary.str(), true);
 }
 } // namespace lbm3d::input

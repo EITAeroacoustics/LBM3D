@@ -487,7 +487,7 @@ int main(int argc, char* argv[]) {
     if (!session.CheckOnly()) {
       resources.Report("package_build_write", write_start);
       amrex::Print() << "CASE PACKAGE written=" << directory << '\n';
-      session.Report("# completed package=" + directory);
+      session.FinishPackage(directory);
     }
     resources.Report("preprocess", preprocess_start);
   } catch (std::exception const& error) {

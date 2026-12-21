@@ -28,15 +28,18 @@ public:
   bool Enabled() const { return m_enabled; }
   void Report(std::string const& message) const;
   void Finish(RunResult const& result) const;
+  void FinishPackage(std::string const& directory) const;
 
 private:
+  void WriteRecord(std::string const& message, bool final) const;
   void Configure(int argc, char** argv, Stage stage, ReadOptions extra,
                  CheckRestartLocation check_restart_location);
   std::vector<OutputFile> m_outputs;
   bool m_check = false;
   bool m_enabled = false;
-  std::unique_ptr<std::FILE, decltype(&std::fclose)> m_record{nullptr,
-                                                              &std::fclose};
+  // Reporting changes the record, not the validated input configuration.
+  mutable std::unique_ptr<std::FILE, decltype(&std::fclose)> m_record{
+      nullptr, &std::fclose};
 };
 
 } // namespace lbm3d::input
