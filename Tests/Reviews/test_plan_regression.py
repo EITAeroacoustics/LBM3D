@@ -955,6 +955,30 @@ class SelectionTest(unittest.TestCase):
                 result["jobs"] or result["additional"] or result["unmapped"]
             )
 
+    def test_prose_does_not_suppress_contract_or_source_jobs(self):
+        prose = "Tools/regression_selection.md"
+        contract = "Docs/fwh-task.md"
+        source = "Source/IBM/ReflectedExchange.H"
+        self.assertEqual(regression.plan([prose])["local_only"], [prose])
+        acceptance = regression.plan(["Docs/fwh-acceptance.csv"])["additional"]
+        tasks = regression.plan([contract])["additional"]
+        self.assertEqual(set(tasks), set(acceptance))
+        self.assertIn("fwh-p5", tasks)
+        self.assertIn(
+            "fwh-p6-delivery", regression.plan(["Docs/FWH-install.md"])["additional"]
+        )
+        code = regression.plan([source])
+        self.assertIn("34", code["jobs"])
+        for paths in ([contract], [source], [source, contract]):
+            mixed = regression.plan([prose, *paths])
+            self.assertEqual(mixed["local_only"], [prose])
+            self.assertEqual(mixed["jobs"], code["jobs"] if source in paths else {})
+            self.assertEqual(
+                mixed["additional"],
+                (code["additional"] if source in paths else {})
+                | (tasks if contract in paths else {}),
+            )
+
     def test_probe_layout_and_gather_have_different_consumers(self):
         for stem in ("PointGather", "PointLayout", "SamplePointPlan"):
             with self.subTest(header=stem):

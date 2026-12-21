@@ -81,9 +81,16 @@ class BuildLockTest(unittest.TestCase):
             busy(child, check_p3_r2.cpu, args, root)
 
 
-@unittest.skipUnless(shutil.which("nvcc") and shutil.which("ninja"), "CUDA and Ninja")
+@unittest.skipUnless(shutil.which("cmake") and shutil.which("ninja"), "CMake and Ninja")
 class IncrementalBuildTest(unittest.TestCase):
+    def test_cxx_lost_depfile(self):
+        self.check_lost_depfile("CXX", "cpp")
+
+    @unittest.skipUnless(shutil.which("nvcc"), "CUDA")
     def test_lost_depfile(self):
+        self.check_lost_depfile("CUDA", "cu")
+
+    def check_lost_depfile(self, language, extension):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             build = root / "build"
@@ -104,12 +111,12 @@ class IncrementalBuildTest(unittest.TestCase):
                 return run(sys.executable, TOOL, build, "-j2", *args, success=success)
 
             (root / "CMakeLists.txt").write_text(
-                """cmake_minimum_required(VERSION 3.25)
-project(DependencyProbe LANGUAGES CUDA)
-add_library(pair STATIC a.cu b.cu)
-add_library(other STATIC other.cu)
-set_property(TARGET pair PROPERTY CUDA_COMPILER_LAUNCHER
-    "${CMAKE_CURRENT_SOURCE_DIR}/launcher")
+                f"""cmake_minimum_required(VERSION 3.25)
+project(DependencyProbe LANGUAGES {language})
+add_library(pair STATIC a.{extension} b.{extension})
+add_library(other STATIC other.{extension})
+set_property(TARGET pair PROPERTY {language}_COMPILER_LAUNCHER
+    "${{CMAKE_CURRENT_SOURCE_DIR}}/launcher")
 """
             )
             launcher = root / "launcher"
@@ -127,10 +134,10 @@ fi
             header = root / "shared.h"
             header.write_text("#define VALUE 1\n")
             for name in ("a", "b"):
-                (root / f"{name}.cu").write_text(
+                (root / f"{name}.{extension}").write_text(
                     f'#include "shared.h"\nint {name}() {{ return VALUE; }}\n'
                 )
-            (root / "other.cu").write_text("int other() { return 0; }\n")
+            (root / f"other.{extension}").write_text("int other() { return 0; }\n")
             run("cmake", "-G", "Ninja", "-S", ".", "-B", build)
             fd = os.open(build, os.O_RDONLY | os.O_DIRECTORY)
             try:
@@ -144,15 +151,15 @@ fi
             self.assertIn("Build rejected", invoke(success=False))
             drop.unlink()
             self.assertIn("real build first", invoke("--preview", success=False))
-            other = next(build.rglob("other.cu.o"))
+            other = next(build.rglob(f"other.{extension}.o"))
             stamp = other.stat().st_mtime_ns
             self.assertEqual(invoke().count("Invalidating object"), 2)
             self.assertIn("no work", invoke())
-            (root / "a.cu").touch()
-            self.assertEqual(invoke().count("Building CUDA object"), 1)
+            (root / f"a.{extension}").touch()
+            self.assertEqual(invoke().count(f"Building {language} object"), 1)
             header.write_text("#define VALUE 2\n")
             for output in (invoke("--preview"), invoke()):
-                self.assertEqual(output.count("Building CUDA object"), 2, output)
+                self.assertEqual(output.count(f"Building {language} object"), 2, output)
                 self.assertIn("libpair.a", output)
             self.assertEqual(other.stat().st_mtime_ns, stamp)
             self.assertIn("no work", invoke())
