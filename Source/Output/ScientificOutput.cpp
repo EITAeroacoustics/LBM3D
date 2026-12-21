@@ -11,6 +11,7 @@
 #include <AMReX_Print.H>
 #include <AMReX_BLProfiler.H>
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include "MeshFile.H"
 
@@ -30,7 +31,8 @@ using Count = std::int64_t;
 // Points, connectivity and cells have the same numbering collectives.
 void NumberRows(MeshLayout& layout, Count vertices, Count indices,
                 Count cells) {
-  Count local[]{vertices, indices, cells}, offset[3]{}, total[3], maximum[3];
+  static_assert(sizeof(amrex::Long) == sizeof(Count));
+  Count local[]{vertices, indices, cells}, offset[3]{};
   if (mpi::NProcs() == 1) {
     AMREX_ALWAYS_ASSERT(vertices > 0 && indices > 0 && cells > 0);
     layout = {{vertices, 0, vertices, vertices},
@@ -40,10 +42,10 @@ void NumberRows(MeshLayout& layout, Count vertices, Count indices,
   }
   BL_MPI_REQUIRE(
       MPI_Exscan(local, offset, 3, MPI_INT64_T, MPI_SUM, mpi::Communicator()));
-  BL_MPI_REQUIRE(MPI_Allreduce(local, total, 3, MPI_INT64_T, MPI_SUM,
-                               mpi::Communicator()));
-  BL_MPI_REQUIRE(MPI_Allreduce(local, maximum, 3, MPI_INT64_T, MPI_MAX,
-                               mpi::Communicator()));
+  std::array<amrex::Long, 3> total{vertices, indices, cells};
+  auto maximum = total;
+  mpi::ReduceLongSum(total.data(), 3);
+  mpi::ReduceLongMax(maximum.data(), 3);
   MeshRows* rows[]{&layout.points, &layout.connectivity, &layout.faces};
   for (int i = 0; i < 3; ++i) {
     if (mpi::MyProc() == 0)

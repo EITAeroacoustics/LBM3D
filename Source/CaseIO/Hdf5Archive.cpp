@@ -252,7 +252,7 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
   char const* key = state                    ? "AA"
                     : kind == Payload::Field ? "Values"
                                              : "Records";
-  auto const start_time = MPI_Wtime();
+  auto const start_time = mpi::second();
   auto width = H5Tget_size(type);
   Require(width > 0, name);
   Word total = 0;
@@ -575,7 +575,7 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
                  << " max_calls=" << maxima[1]
                  << " max_local_boxes=" << maxima[2]
                  << " max_local_bytes=" << maxima[3] << " bytes=" << total
-                 << " seconds=" << MPI_Wtime() - start_time << '\n';
+                 << " seconds=" << mpi::second() - start_time << '\n';
   return identity;
 }
 
