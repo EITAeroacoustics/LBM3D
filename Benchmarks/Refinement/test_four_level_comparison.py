@@ -7,9 +7,45 @@ from unittest.mock import patch
 
 import T28_four_level as hierarchy
 import T29_four_level_resolution as resolution
+import T30_four_level_physics as physics
 
 
 class FourLevelComparison(unittest.TestCase):
+    def test_refined_production_progress(self):
+        def sample(step):
+            return (
+                f"LBM_COMPOSITE_METRICS step={step} levels=4 mass=262144 "
+                "momentum=0,0,0 kinetic=0.5\n"
+                f"LBM_COMPOSITE_EXTREMA step={step} min_rho=0.99 min_f=2e-2 max_ma=0.04\n"
+            )
+
+        initial = sample(0) + (
+            "CASE PACKAGE completed step=0 time=0 fine_step=0 level_steps=0,0,0,0"
+        )
+        self.assertTrue(physics.refined_progress_matches(initial, 0))
+        self.assertFalse(physics.refined_progress_matches(initial, 1))
+        log = (
+            sample(1)
+            + sample(2)
+            + ("CASE PACKAGE completed step=2 time=2 fine_step=16 level_steps=2,4,8,16")
+        )
+        self.assertTrue(physics.refined_progress_matches(log, 2))
+        for before, after in (
+            ("completed step=2", "completed step=1"),
+            ("time=2", "time=1"),
+            ("fine_step=16", "fine_step=15"),
+            ("2,4,8,16", "2,4,7,16"),
+            ("EXTREMA step=1", "EXTREMA step=2"),
+            ("METRICS step=1", "METRICS step=2"),
+            ("0,0,0", "0,0"),
+            ("2e-2", "-0.1"),
+            ("2e-2", "1e999"),
+        ):
+            with self.subTest(before=before, after=after):
+                self.assertFalse(
+                    physics.refined_progress_matches(log.replace(before, after, 1), 2)
+                )
+
     def test_reference_reuses_hash_only_for_equal_bytes(self):
         digest = hashlib.sha256(b"abc").hexdigest()
         other = hashlib.sha256(b"abd").hexdigest()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import shlex
@@ -53,6 +54,11 @@ HIERARCHY_FIELD = re.compile(
     r"cells=262144,262144,262144,262144 bytes=(\d+)$",
     re.M,
 )
+EXTREMA = re.compile(
+    r"^LBM_COMPOSITE_EXTREMA step=(\d+) min_rho=([\d.eE+-]+) "
+    r"min_f=([\d.eE+-]+) max_ma=([\d.eE+-]+)$",
+    re.M,
+)
 OOM_MARKERS = (
     "out of memory",
     "cudaerrormemoryallocation",
@@ -61,6 +67,43 @@ OOM_MARKERS = (
     "no space left on device",
     "cuda error 2",
 )
+
+
+def refined_progress_matches(log: str, steps: int) -> bool:
+    """Check synchronized clocks and active-cell diagnostics at every sample."""
+    done = DONE.findall(log)
+    metrics = PRODUCTION_METRICS.findall(log)
+    extrema = EXTREMA.findall(log)
+    samples = range(1, steps + 1) if steps else (0,)
+    if len(done) != 1 or len(metrics) != len(samples) or len(extrema) != len(samples):
+        return False
+    coarse, time, finest, clocks = done[0]
+    expected = [steps << level for level in range(4)]
+    try:
+        # Acoustic scaling gives dt0 = dx0 on the fixed [0,64]^3 domain.
+        if (
+            int(coarse) != steps
+            or float(time) != steps * (64 / COARSE_CELLS)
+            or int(finest) != expected[-1]
+            or clocks != ",".join(map(str, expected))
+        ):
+            return False
+        for step, metric, bounds in zip(samples, metrics, extrema):
+            index, mass, momentum, kinetic = metric
+            sample, density, population, mach = bounds
+            components = momentum.split(",")
+            values = (mass, *components, kinetic, density, population, mach)
+            if (
+                int(index) != step
+                or int(sample) != step
+                or len(components) != 3
+                or not all(math.isfinite(float(value)) for value in values)
+                or min(float(mass), float(density), float(population)) <= 0
+            ):
+                return False
+    except ValueError:
+        return False
+    return True
 
 
 class CapacityError(RuntimeError):
@@ -262,6 +305,8 @@ def main() -> None:
         )
         arena = ARENA.search(log)
         passed = code == 0 and arena is not None and "CASE PACKAGE completed" in log
+        if refined:
+            passed = passed and refined_progress_matches(log, steps)
         report["production_state_checks"][label] = {
             "passed": passed,
             "steps": steps,
@@ -401,15 +446,6 @@ def main() -> None:
                 initial_metrics = PRODUCTION_METRICS.findall(initial_log)
                 step_metrics = PRODUCTION_METRICS.findall(long_log)
                 done = DONE.findall(long_log)
-                if (
-                    len(initial_metrics) != 1
-                    or int(initial_metrics[0][0]) != 0
-                    or len(step_metrics) != 100
-                    or [int(item[0]) for item in step_metrics] != list(range(1, 101))
-                    or len(done) != 1
-                    or done[0][3] != "100,200,400,800"
-                ):
-                    raise RuntimeError("100-step production progress is incomplete")
                 initial_mass = float(initial_metrics[0][1])
                 initial_momentum = tuple(
                     float(value) for value in initial_metrics[0][2].split(",")
