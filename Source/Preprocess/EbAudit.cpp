@@ -5,6 +5,7 @@
 
 #include <AMReX_ParallelDescriptor.H>
 
+#include <cstdint>
 #include <map>
 #include <set>
 #include <sstream>
@@ -220,6 +221,15 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
     else
       AppendRecord(requests[peer], key);
   }
+  // Each sent key returns one arrival from the same peer. Save the reverse
+  // sizes before the request exchange consumes the outgoing buffers.
+  amrex::PODVector<std::uint64_t> reply_bytes(ranks);
+  for (int peer = 0; peer < ranks; ++peer) {
+    auto const count = requests[peer].size() / sizeof(Key);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(count <= MaxRecordBytes / sizeof(Arrival),
+                                     "EB2 audit replies exceed host capacity.");
+    reply_bytes[peer] = count * sizeof(Arrival);
+  }
   {
     auto const incoming = ExchangeByteChunks(std::move(requests));
     incoming.ForEach<Key>([&](Key const& key, int peer) {
@@ -233,7 +243,7 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
       AppendRecord(reply, Arrival{key, moment(previous), false});
     });
   }
-  ExchangeByteChunks(std::move(answers))
+  ExchangeByteChunks(std::move(answers), std::move(reply_bytes))
       .ForEach<Arrival>([&](auto const& entry, int) { deliver(entry); });
   for (auto const& [key, row] : rows) {
     try {

@@ -4,6 +4,7 @@
 #include <AMReX_PODVector.H>
 
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <limits>
 #include <stdexcept>
@@ -48,7 +49,11 @@ struct ReceivedByteChunks {
 // caller parses received records. No complete stream is limited by MPI int.
 // Transient records remain local to the same executable; the on-disk case
 // format is independent of the in-memory record layout.
-ReceivedByteChunks ExchangeByteChunks(RecordBuffers&& outgoing);
+// If the protocol fixes incoming sizes, all ranks must supply one byte count
+// per sender (including zeroes). Otherwise all ranks discover them together.
+ReceivedByteChunks
+ExchangeByteChunks(RecordBuffers&& outgoing,
+                   amrex::PODVector<std::uint64_t> receive_counts = {});
 
 template <typename Record>
 void ReserveRecords(RecordBuffer& bytes, std::size_t count) {

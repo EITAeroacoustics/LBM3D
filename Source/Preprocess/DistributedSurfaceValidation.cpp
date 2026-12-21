@@ -300,12 +300,13 @@ std::pair<SurfaceBounds, double> ValidateFacets(StlShard const& shard) {
     throw std::invalid_argument(
         "Distributed STL facet count does not match its binary header.");
   }
-  SurfaceBounds bounds{
-      {amrex::get<0>(result), amrex::get<1>(result), amrex::get<2>(result)},
-      {amrex::get<3>(result), amrex::get<4>(result), amrex::get<5>(result)}};
-  amrex::ParallelDescriptor::ReduceRealMin(bounds.lower.data(), 3);
-  amrex::ParallelDescriptor::ReduceRealMax(bounds.upper.data(), 3);
-  return {bounds, std::max(0., amrex::get<6>(result))};
+  Point3 lower{amrex::get<0>(result), amrex::get<1>(result),
+               amrex::get<2>(result)};
+  double maxima[]{amrex::get<3>(result), amrex::get<4>(result),
+                  amrex::get<5>(result), std::max(0., amrex::get<6>(result))};
+  amrex::ParallelDescriptor::ReduceRealMin(lower.data(), 3);
+  amrex::ParallelDescriptor::ReduceRealMax(maxima, 4);
+  return {SurfaceBounds{lower, {maxima[0], maxima[1], maxima[2]}}, maxima[3]};
 }
 
 } // namespace
@@ -332,7 +333,6 @@ SurfaceBounds ValidateDistributedClosedSurface(StlShard const& shard) {
   if (!(volume > 0.0))
     throw std::invalid_argument("Distributed STL must face outward.");
   CheckConnected(RouteNeighbors(std::move(edges)), shard);
-  amrex::ParallelDescriptor::ReduceRealMax(maximum_span);
   ValidateDistributedSurfaceIntersections(shard, bounds, maximum_span);
   return bounds;
 }
