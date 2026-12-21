@@ -104,7 +104,11 @@ python3 -B Tools/plan_regression.py --paths Source/Output/ProbeSeries.cpp --buil
 python3 -B Tools/plan_regression.py --paths Source/Output/ProbeSeries.cpp --build-for 22 --json
 ```
 
-第一条按 CPU、GPU、TEST 分目录去重。第二条只需要 CPU 的 `lbm3d_preprocess_contract` 和 GPU 的 `lbm3d_solver_contract`。ChannelWMLES 的 preprocess.inputs 或 run.inputs 单独变更时只跑 input 和 restart，后者包含 AA。脚本仍接收第三个路径，只有原生冲量和收支测试需要构建该程序。T82 仅测分段续算时用生产入口，包含断点路径保护时还需传入 `--contract-solver`。T84 的生产程序和带钩子程序位于不同目录。遇到未映射文件、计划外编号、未登记构建入口或定版模式，构建建议返回错误。可去掉选项查看原始计划，另核对专项依赖。
+第一条按 CPU、GPU、TEST 分目录去重。第二条只需要 CPU 的 `lbm3d_preprocess_contract` 和 GPU 的 `lbm3d_solver_contract`。ChannelWMLES 的 preprocess.inputs 或 run.inputs 单独变更时只跑 input 和 restart，后者包含 AA。脚本仍接收第三个路径，只有原生冲量和收支测试需要构建该程序。T82 仅测分段续算时用生产入口，包含断点路径保护时还需传入 `--contract-solver`。T84 的生产程序和带钩子程序位于不同目录。遇到未映射文件、计划外编号、未登记任务、全局 build 审查或定版模式，构建建议返回错误。可去掉选项查看原始计划，另核对专项依赖。
+
+整批建议中，`targets` 给出按配置去重的目标，`external` 列出额外工具，`manual` 和 `remaining` 保留需单独核对的任务。显式指定编号时，未选入本批的项也在 `remaining` 中。显式要求生成未支持的构建入口仍报错。外部工具及人工任务须按原计划完成，不能用自动目标代替。
+
+T34 带入 T33 的输入、包与 STL。T33 同时列出两项可选包契约目标，按[球体说明](../Benchmarks/RefinedSphere3D/README.md)传入。T70 使用 CPU 写入和审计程序。T15、T23 的字段管道使用带钩子入口。T78 和 T80 的 `78write` 共用 T67 夹具，T77 自行以 mpicxx 编译统计库。T79 另用 NumPy、h5py 和 pvpython。故障注入和复合 FW-H 检查仍须单独核对。
 
 只需检查编译时可用 `python3 Tools/incremental_build.py "$GPU" exaflow_diagnostics` 验证采样对象，不链接程序。若已确定要执行多项测试，直接一次构建同目录的全部所需目标，允许独立链接并行。分批仅适用于本次确实只需要部分制品的情况。构建完成不计作测试通过，仍须按原计划核对未验项。
 

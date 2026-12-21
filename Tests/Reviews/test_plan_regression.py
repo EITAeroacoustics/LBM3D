@@ -75,6 +75,67 @@ class SelectionTest(unittest.TestCase):
         )
         self.assertEqual(json.dumps(plan), initial)
 
+    def test_sphere_checkpoint_and_output_batch(self):
+        jobs = "15 17 22 33 34 70 75 78 78write 79 80 82 83 user T77 pv".split()
+        manual = "fault fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4 fwh-p5".split()
+        paths = ["Source/CaseIO/Hdf5Archive.cpp"]
+        plan = regression.plan(paths)
+        plan["jobs"] = {key: paths for key in jobs + manual if key in regression.JOBS}
+        plan["additional"] = {
+            key: paths for key in jobs + manual if key in regression.EXTRA
+        }
+        plan["arguments"] = {
+            "82": ["--only", "paths", "--only", "restart"],
+            "user": ["--only", "fields", "--only", "probes"],
+            "17": ["--only", "probes"],
+        }
+        initial = json.dumps(plan)
+        batch = regression.build_batch(plan, [])
+        self.assertEqual(batch["jobs"], sorted(jobs))
+        self.assertEqual(batch["remaining"], manual)
+        self.assertEqual(batch["manual"], manual)
+        self.assertEqual(
+            batch["external"],
+            {
+                "pv": ["pvpython"],
+                "79": ["numpy", "h5py", "pvpython"],
+                "T77": ["mpicxx"],
+            },
+        )
+        self.assertEqual(
+            batch["targets"],
+            {
+                "CPU": [
+                    "exaflow_preprocess",
+                    "lbm3d_eb_package_contract",
+                    "lbm3d_preprocess_contract",
+                ],
+                "GPU": [
+                    "exaflow",
+                    "lbm3d_final_state_contract",
+                    "lbm3d_refinement_package_contract",
+                    "lbm3d_reflected_transport_distributed_contract",
+                    "lbm3d_solver_contract",
+                ],
+                "TEST": ["lbm3d_refined_surfel_contract", "lbm3d_solver_contract"],
+            },
+        )
+        self.assertIn("--only fields --only probes", batch["fixture_commands"]["user"])
+        self.assertEqual(json.dumps(plan), initial)
+        for item, expected in (
+            ("34", ["33", "34"]),
+            ("T77", ["78write", "T77"]),
+            ("80", ["78write", "80"]),
+        ):
+            self.assertEqual(
+                regression.build_batch(plan, [item, item])["jobs"], expected
+            )
+        with self.assertRaisesRegex(ValueError, "单独核对"):
+            regression.build_batch(plan, ["fault"])
+        plan["jobs"]["unregistered"] = paths
+        with self.assertRaisesRegex(ValueError, "unregistered"):
+            regression.build_batch(plan, [])
+
     def test_checkpoint_build_inputs(self):
         probe = "Source/Output/ProbeSeries.cpp"
         for paths, contract in (

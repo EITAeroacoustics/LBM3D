@@ -1073,6 +1073,10 @@ def manifest_changes(root: Path, manifest: Path) -> list[str]:
 # transitive static libraries, object dependencies and device linking.
 _RUNTIME = {"CPU": "exaflow_preprocess", "GPU": "exaflow"}
 _FIELD_FIFO = {"CPU": "lbm3d_preprocess_contract", "TEST": "lbm3d_solver_contract"}
+_CONTRACT = {"CPU": "lbm3d_preprocess_contract", "GPU": "lbm3d_solver_contract"}
+_EB = {"CPU": "lbm3d_preprocess_contract lbm3d_eb_package_contract"}
+_EB_GPU = {**_EB, "TEST": "lbm3d_refined_surfel_contract lbm3d_solver_contract"}
+_EXTERNAL = {"pv": "pvpython", "79": "numpy h5py pvpython", "T77": "mpicxx"}
 _BUILD_TARGETS = {
     "08": _RUNTIME,
     "aa": {"GPU": "lbm3d_aa_double_buffer_contract"},
@@ -1082,7 +1086,29 @@ _BUILD_TARGETS = {
     "17": {"GPU": "lbm3d_final_state_contract"},
     "18": {"GPU": "lbm3d_halo_exchange_contract"},
     "21": {"GPU": "lbm3d_symmetry_mirror_contract"},
-    "22": {"CPU": "lbm3d_preprocess_contract", "GPU": "lbm3d_solver_contract"},
+    "22": _CONTRACT,
+    "23": _FIELD_FIFO,
+    "33": {
+        **_CONTRACT,
+        "GPU": "lbm3d_solver_contract lbm3d_refinement_package_contract lbm3d_reflected_transport_distributed_contract",
+    },
+    "34": {"TEST": "lbm3d_refined_surfel_contract"},
+    "67": _CONTRACT,
+    "69": {"CPU": "lbm3d_eb_transport_contract"},
+    "70": _EB,
+    "71": _EB_GPU,
+    "T71-les": _EB_GPU,
+    "73": _CONTRACT,
+    **{
+        key: {"GPU": "lbm3d_reflected_target_routes_contract"} for key in ROUTES.split()
+    },
+    "75": _CONTRACT,
+    "T77": {"GPU": "lbm3d_solver_contract"},
+    "78write": _CONTRACT,
+    "78": {"GPU": "exaflow"},
+    "79": {},
+    "80": {"GPU": "exaflow"},
+    "pv": {},
     "62": _FIELD_FIFO,
     "channel": _RUNTIME,
     "82": _RUNTIME,
@@ -1119,13 +1145,17 @@ def build_batch(result: dict, requested: list[str]) -> dict:
             runs[job] = command.replace(
                 "<preprocess>", '"$CPU/exaflow_preprocess"'
             ).replace("<exaflow>", '"$GPU/exaflow"')
-    if missing := batch - _BUILD_TARGETS.keys() - runs.keys():
-        raise ValueError("以下任务须单独核对构建入口 " + " ".join(sorted(missing)))
+    # Preserve strict explicit batches. For the full quick plan, separate
+    # known manual work without treating unknown build entries as covered.
+    manual = batch - _BUILD_TARGETS.keys() - runs.keys()
+    if manual and (requested or "build" in manual or manual - set(JOBS) - EXTRA.keys()):
+        raise ValueError("以下任务须单独核对构建入口 " + " ".join(sorted(manual)))
+    batch -= manual
     targets: dict[str, set[str]] = {}
     for job in batch:
         entries = _RUNTIME if job in runs else _BUILD_TARGETS[job]
         for backend, target in entries.items():
-            targets.setdefault(backend, set()).add(target)
+            targets.setdefault(backend, set()).update(target.split())
     if "aa" in batch:
         target = _BUILD_TARGETS["aa"]["GPU"]
         runs["aa"] = " ".join([f'"$GPU/{target}"', *result["arguments"].get("aa", [])])
@@ -1158,6 +1188,10 @@ def build_batch(result: dict, requested: list[str]) -> dict:
         "jobs": sorted(batch),
         "targets": {k: sorted(v) for k, v in sorted(targets.items())},
         "remaining": sorted(jobs - batch),
+        "manual": sorted(manual),
+        "external": {
+            job: _EXTERNAL[job].split() for job in sorted(batch & _EXTERNAL.keys())
+        },
     }
 
 
@@ -1178,7 +1212,9 @@ def show(result: dict, explain: bool) -> None:
                 f'  python3 Tools/incremental_build.py "${backend}" {" ".join(targets)}'
             )
         if not batch["targets"]:
-            print("  本批无需编译")
+            print("  本批无自动构建目标")
+        for job, tools in batch["external"].items():
+            print(f"  外部工具 {job}  " + " ".join(tools))
         for job, command in batch["fixture_commands"].items():
             print(f"  执行命令 {job}  {command}")
         if batch["remaining"]:
