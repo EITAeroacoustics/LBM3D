@@ -12,6 +12,175 @@ from unittest.mock import patch
 from Tools import plan_regression as regression
 
 
+class ReviewTest(unittest.TestCase):
+    def test_local_checks_and_omissions(self):
+        paths = [
+            "Tools/plan_regression.py",
+            "Tests/Reviews/test_plan_regression.py",
+            ".codex/agents/exaflow-hpc.toml",
+            "Docs/BE-review.md",
+        ]
+        result = regression.plan(paths)
+        decision = result["selection"]
+        self.assertEqual(len(decision["required"]), 3)
+        self.assertCountEqual(sum(decision["required"].values(), []), paths)
+        self.assertIn("T16", decision["omitted"])
+        self.assertFalse(decision["reuse"] or decision["pending"])
+        self.assertFalse(regression.build_batch(result, [])["targets"])
+        for path in ("Docs/FWH-install.md", "Docs/fwh-acceptance.csv"):
+            self.assertTrue(regression.plan([path])["additional"])
+
+    def test_failure_survives_empty_diff_and_quick_windows(self):
+        failed = dict.fromkeys(("long", "08", "24", "T84"), "上轮失败")
+        result = regression.plan(
+            [], review={"failed": failed, "require": {"T16": "热路径"}}
+        )
+        required = result["selection"]["required"]
+        self.assertTrue({"28", "29", "T16", *failed} <= required.keys())
+        self.assertEqual(result["arguments"], {"24": ["--release"]})
+        self.assertFalse(result["deferred"])
+        self.assertIn("未结失败", required["long"][0])
+        self.assertIn("影响补测", required["T16"][0])
+        self.assertNotIn("long", regression.plan([])["jobs"])
+
+    def test_forced_job_replaces_subset_and_preserves_build(self):
+        paths = ["Source/Sampling/PointGather.H", "Source/Sampling/SamplePoints.cpp"]
+        result = regression.plan(paths, review={"failed": {"82": "断点回读异常"}})
+        self.assertNotIn("82", result["arguments"])
+        self.assertIn(
+            "lbm3d_solver_contract",
+            regression.build_batch(result, ["82"])["targets"]["GPU"],
+        )
+        paths = [
+            "Source/Solver/CompositeMetrics.cpp",
+            "Tests/Core/refinement_hierarchy_contract.cpp",
+        ]
+        self.assertIn("structure", regression.plan(paths)["selection"]["omitted"])
+        waiting = regression.plan(paths, review={"pending": {"28": "缺少输入"}})
+        self.assertIn("structure", waiting["selection"]["pending"])
+        self.assertNotIn("structure", waiting["selection"]["omitted"])
+        forced = regression.plan(
+            paths, review={"failed": {"structure": "独立入口失败"}}
+        )
+        self.assertIn("structure", forced["selection"]["required"])
+
+    def test_pending_propagates_without_losing_coverage(self):
+        review = {
+            "require": {"80": "输出变更", "30": "层间传递"},
+            "pending": {"78write": "无卡", "28": "缺少输入"},
+        }
+        result = regression.plan([], review=review)
+        decision = result["selection"]
+        self.assertEqual(
+            set(decision["pending"]), {"28", "29", "30", "78write", "80", "pv"}
+        )
+        self.assertFalse(decision["required"])
+        self.assertIn("80", result["jobs"])
+        self.assertIn("pv", result["additional"])
+        self.assertFalse(decision["pending"].keys() & decision["omitted"].keys())
+
+    def test_review_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "review.json"
+            for text in (
+                '{"failed":{"08":"a","08":"b"}}',
+                '{"failed":{"missing":"x"}}',
+                '{"require":{"82@restart":"x"}}',
+                '{"pending":{"28":" "}}',
+                '{"omit":{"08":"x"}}',
+                '{"failed":[]}',
+                '{"reuse":{"08":"pass"}}',
+            ):
+                source.write_text(text)
+                with self.subTest(text=text), self.assertRaises(ValueError):
+                    regression.read_review(source, None)
+        for scope in ({"core_only": True}, {"full": True}):
+            with self.assertRaises(ValueError):
+                regression.plan([], review={"failed": {"long": "漂移"}}, **scope)
+
+    def test_verified_evidence_and_invalidation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest, log, source = (
+                root / f for f in ("source.sha256", "run.log", "review.json")
+            )
+            manifest.write_text("a" * 64 + "  result.py\n")
+            log.write_text("PASS 30\n")
+            record = {
+                "manifest_sha256": regression.file_digest(manifest),
+                "reuse": {
+                    "30": {
+                        "log": log.name,
+                        "sha256": regression.file_digest(log),
+                        "basis": "同制品、输入和判据",
+                    }
+                },
+            }
+            source.write_text(json.dumps(record))
+            review = regression.read_review(source, manifest)
+            self.assertEqual(
+                regression.plan([], review=review)["selection"]["reuse"],
+                record["reuse"],
+            )
+            for paths, extra in (
+                (["Benchmarks/Refinement/T30_four_level_physics.py"], {}),
+                (["Source/NewModule.cpp"], {}),
+                ([], {"failed": {"30": "失败"}}),
+                ([], {"require": {"28": "前置变化"}}),
+            ):
+                result = regression.plan(paths, review={**review, **extra})
+                self.assertIn("30", result["selection"]["required"])
+                self.assertFalse(result["selection"]["reuse"])
+            for data in (b"modified", b"", None):
+                if data is None:
+                    log.unlink()
+                else:
+                    log.write_bytes(data)
+                result = regression.plan(
+                    [], review=regression.read_review(source, manifest)
+                )
+                self.assertEqual(set(result["jobs"]), {"28", "29", "30"})
+            manifest.write_text("b" * 64 + "  result.py\n")
+            for candidate in (None, manifest):
+                with self.assertRaises(ValueError):
+                    regression.read_review(source, candidate)
+
+    def test_review_cli_preserves_pending_and_unknown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "review.json"
+            source.write_text('{"pending":{"82":"无卡"},"failed":{"fwh-p5":"超时"}}')
+            for paths in (["AGENTS.md"], ["AGENTS.md", "new.cpp"]):
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-B",
+                        str(regression.ROOT / "Tools/plan_regression.py"),
+                        "--paths",
+                        *paths,
+                        "--review",
+                        str(source),
+                        "--json",
+                    ],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                decision = json.loads(result.stdout)["selection"]
+                self.assertIn("fwh-p5", decision["required"])
+                self.assertEqual(decision["pending"]["82"], "无卡")
+                if "new.cpp" in paths:
+                    self.assertIn("path:new.cpp", decision["pending"])
+                    self.assertFalse(decision["omitted"])
+
+    def test_retest_uses_production_pair_once(self):
+        plan = regression.plan([], review={"failed": {"14": "收敛检查未通过"}})
+        self.assertEqual(
+            regression.build_batch(plan, [])["targets"],
+            {"CPU": ["exaflow_preprocess"], "GPU": ["exaflow"]},
+        )
+        self.assertNotIn("14", plan["arguments"])
+
+
 class SelectionTest(unittest.TestCase):
     def test_layout_callback_and_spatial_contracts(self):
         for path, tasks in {

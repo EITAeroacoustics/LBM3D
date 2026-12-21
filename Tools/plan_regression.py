@@ -851,7 +851,123 @@ def affected(path: str) -> str | None:
     return None
 
 
-def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> dict:
+def file_digest(path: Path) -> str:
+    sha = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            sha.update(block)
+    return sha.hexdigest()
+
+
+def read_review(path: Path, manifest: Path | None) -> dict:
+    """Read the architect's decisions. No instruction can subtract a mapped job."""
+
+    def unique(pairs):
+        fields = {}
+        for key, value in pairs:
+            if key in fields:
+                raise ValueError(f"选测记录重复 {key}")
+            fields[key] = value
+        return fields
+
+    review = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+    groups = {"require", "failed", "pending", "reuse"}
+    if not isinstance(review, dict) or review.keys() - groups - {"manifest_sha256"}:
+        raise ValueError(
+            "选测记录只接受 require、failed、pending、reuse 和 manifest_sha256"
+        )
+    for group in groups:
+        entries = review.get(group, {})
+        if not isinstance(entries, dict):
+            raise ValueError(f"{group} 需要测试编号和依据")
+        for job, reason in entries.items():
+            if job not in JOBS and job not in EXTRA:
+                raise ValueError(f"未登记的测试 {job}")
+            if group == "reuse":
+                if not isinstance(reason, dict) or set(reason) != {
+                    "log",
+                    "sha256",
+                    "basis",
+                }:
+                    raise ValueError(f"复用 {job} 须给出 log、sha256、basis")
+                if not all(isinstance(v, str) and v.strip() for v in reason.values()):
+                    raise ValueError(f"复用 {job} 缺少证据或依据")
+            elif not isinstance(reason, str) or not reason.strip():
+                raise ValueError(f"{group} 缺少 {job} 的依据")
+    if review.get("reuse") or "manifest_sha256" in review:
+        if manifest is None or review.get("manifest_sha256") != file_digest(manifest):
+            raise ValueError("复用记录须绑定本次 --manifest 的 SHA-256")
+    for job, proof in list(review.get("reuse", {}).items()):
+        log = path.parent / relative_path(proof["log"])
+        if (
+            not log.is_file()
+            or not log.stat().st_size
+            or file_digest(log) != proof["sha256"]
+        ):
+            del review["reuse"][job]
+            review.setdefault("require", {}).setdefault(job, "复用日志缺失或摘要不符")
+    return review
+
+
+def selection(result: dict, review: dict) -> dict:
+    """Classify obligations, never execution outcomes."""
+    scheduled = result["jobs"] | result["additional"]
+    pending = review.get("pending", {}).copy()
+    for path in result["unmapped"]:
+        pending[f"path:{path}"] = "影响范围未知，补查调用方和依赖"
+    for job in result["excluded"]:
+        pending[job] = "核心专项范围以外，另验"
+    # Prerequisites are inserted before consumers by plan.add.
+    for job in scheduled:
+        blocked = [p for p in NEEDS.get(job, "").split() if p in pending]
+        if job == "pv":
+            blocked.extend(p for p in ("67", "78", "79", "80") if p in pending)
+        if blocked:
+            pending.setdefault(job, "等待前置任务 " + " ".join(blocked))
+    required = {job: why for job, why in scheduled.items() if job not in pending}
+    for path in result["local_only"]:
+        if path in {
+            "Tools/plan_regression.py",
+            "Tests/Reviews/test_plan_regression.py",
+        }:
+            check = "python3 -B -m unittest Tests.Reviews.test_plan_regression"
+        elif path.startswith(".codex/"):
+            check = "核对 TOML、角色授权与交接"
+        elif path.endswith((".md", ".rst")):
+            check = "核对内容、引用及是否改变验收约定"
+        else:
+            check = "本地检查"
+        required.setdefault(f"local:{check}", []).append(path)
+    omitted = {}
+    for job, provider in result["covered"].items():
+        if provider in pending:
+            pending[job] = f"等待覆盖该项的 {provider}"
+        else:
+            omitted[job] = f"由 {provider} 同一矩阵覆盖"
+    for job in result["deferred"]:
+        omitted[job] = "快速模式延后，定版或长程风险时另验"
+    reuse = {
+        job: evidence
+        for job, evidence in review.get("reuse", {}).items()
+        if job not in scheduled and job not in omitted and job not in pending
+    }
+    if result["profile"] == "quick" and not result["unmapped"]:
+        for job in [*JOBS, *EXTRA]:
+            if job not in scheduled and job not in pending and job not in reuse:
+                omitted.setdefault(job, "未命中变更、依赖或补测要求")
+    return dict(required=required, reuse=reuse, omitted=omitted, pending=pending)
+
+
+def plan(
+    paths: list[str],
+    full: bool = False,
+    *,
+    core_only: bool = False,
+    review: dict | None = None,
+) -> dict:
+    if review is not None and (full or core_only):
+        raise ValueError("选测记录仅适用于不限制模块的快速回归")
+    review = review or {}
     reasons: dict[str, list[str]] = {}
     targets: dict[str, set[str]] = {}
     local, unknown = [], []
@@ -920,13 +1036,38 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
         else:
             for job in selected.split():
                 add(job, path)
+    # Force complete jobs even when paths only requested a subset or disappeared.
+    forced = set()
+    for key, label in (
+        ("failed", "未结失败"),
+        ("require", "影响补测"),
+        ("pending", "待验证"),
+    ):
+        for job, reason in review.get(key, {}).items():
+            forced.add(job)
+            add(job, f"{label} · {reason}")
+    if unknown:
+        for job in review.get("reuse", {}):
+            forced.add(job)
+            add(job, "存在未映射变更，不能复用")
+
+    # A changed producer invalidates old evidence for its downstream readers.
+    def affected_input(job):
+        return any(
+            p in reasons or affected_input(p) for p in NEEDS.get(job, "").split()
+        )
+
+    for job in review.get("reuse", {}):
+        if job not in reasons and affected_input(job):
+            forced.add(job)
+            add(job, "前置任务需重验，不能复用")
     # The legacy restart target already covers both halves and their fixture.
     if "restart" in targets.get("82", ()):
         targets["82"].difference_update({"probes", "segments", "restart-paths"})
     elif {"segments", "restart-paths"}.intersection(targets.get("82", ())):
         targets["82"].discard("probes")
     covered = {}
-    if "structure" in reasons and "28" in reasons:
+    if "structure" in reasons and "28" in reasons and "structure" not in forced:
         covered["structure"] = "28"
         for cause in reasons.pop("structure"):
             add("28", f"含结构检查，{cause}")
@@ -1008,15 +1149,15 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
         arguments["install"] = ["--core-only"]
         excluded.append("install@ChannelWMLES")
     deferred = {}
-    if full:
+    if full or "24" in forced:
         arguments["24"] = ["--release"]
-    else:
+    if not full:
         for job in ("08", "T84"):
-            if job in reasons:
+            if job in reasons and job not in forced:
                 arguments[job] = ["--quick"]
-        if "long" in reasons:
+        if "long" in reasons and "long" not in forced:
             deferred["long"] = reasons.pop("long")
-    return {
+    result = {
         "profile": "release" if full else "quick",
         "deferred": deferred,
         "mode": "inventory" if full else "affected",
@@ -1031,6 +1172,8 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
         "jobs": {job: why for job, why in reasons.items() if job in JOBS},
         "additional": {job: why for job, why in reasons.items() if job in EXTRA},
     }
+    result["selection"] = selection(result, review)
+    return result
 
 
 def git(root: Path, *args: str) -> list[str]:
@@ -1081,11 +1224,7 @@ def manifest_changes(root: Path, manifest: Path) -> list[str]:
         if digest is None or file.resolve() != file or not file.is_file():
             changed.append(name)
             continue
-        sha = hashlib.sha256()
-        with file.open("rb") as stream:
-            for block in iter(lambda: stream.read(1024 * 1024), b""):
-                sha.update(block)
-        if sha.hexdigest() != digest:
+        if file_digest(file) != digest:
             changed.append(name)
     return sorted(set(changed).union(previous))
 
@@ -1103,6 +1242,7 @@ _BUILD_TARGETS = {
     "aa": {"GPU": "lbm3d_aa_double_buffer_contract"},
     "10": {"GPU": "lbm3d_lifecycle_contract"},
     "13": {"GPU": "lbm3d_wall_boundary_contract"},
+    "14": _RUNTIME,
     "15": _FIELD_FIFO,
     "17": {"GPU": "lbm3d_final_state_contract"},
     "18": {"GPU": "lbm3d_halo_exchange_contract"},
@@ -1221,10 +1361,24 @@ def show(result: dict, explain: bool) -> None:
     if result["profile"] == "release":
         print("定版审查 · 核对全部适用证据，补验缺口和最终交付链路。")
     else:
-        print("支线快回归 · 仅执行受影响子项，T24 高来流采用 960 步。")
+        print("支线快回归 · 按变更、依赖和风险选测。")
     for job in result["deferred"]:
         print(f"  定版长窗另验  {job}")
     print(f"仅列计划，未执行。球体上限 D96。选中 {len(jobs)}/{len(JOBS)} 个调度任务。")
+    decisions = result["selection"]
+    labels = {
+        "required": "必测",
+        "reuse": "复用",
+        "omitted": "省略",
+        "pending": "待验证",
+    }
+    print(
+        "  " + "  ".join(f"{label} {len(decisions[k])}" for k, label in labels.items())
+    )
+    for name, proof in decisions["reuse"].items():
+        print(f"  复用 {name}  {proof['log']} · {proof['basis']}")
+    for name, reason in decisions["pending"].items():
+        print(f"  待验证 {name}  {reason}")
     if "build_batch" in result:
         batch = result["build_batch"]
         print("  本批构建对应任务  " + (" ".join(batch["jobs"]) or "无"))
@@ -1256,14 +1410,23 @@ def show(result: dict, explain: bool) -> None:
     for name, args in result["arguments"].items():
         print(f"  {name}  {' '.join(args)}")
     for name, provider in result["covered"].items():
-        print(f"  {name}  由 {provider} 同一矩阵覆盖，不重复启动")
+        if name not in decisions["pending"]:
+            print(f"  {name}  由 {provider} 同一矩阵覆盖，不重复启动")
     if explain:
         for name, causes in (jobs | result["additional"]).items():
             print(f"  {name} ← {', '.join(causes)}")
-        for path in result["local_only"]:
-            print(f"  本地检查  {path}")
-    for path in result["unmapped"]:
-        print(f"  需人工核对影响  {path}")
+        for name, paths in decisions["required"].items():
+            if name.startswith("local:"):
+                print(f"  本地检查 {name[6:]} ← {', '.join(paths)}")
+        skipped = (
+            decisions["omitted"].keys()
+            - result["covered"].keys()
+            - result["deferred"].keys()
+        )
+        if skipped:
+            print(
+                f"  未命中变更、依赖或补测要求，省略 {len(skipped)} 项，明细见 --json"
+            )
 
 
 def main() -> int:
@@ -1279,6 +1442,11 @@ def main() -> int:
     )
     parser.add_argument(
         "--core-only", action="store_true", help="静态网格、层流和无壁面函数的核心专项"
+    )
+    parser.add_argument(
+        "--review",
+        type=Path,
+        help="快速回归选测记录 JSON，含补测、未结失败、待验证及复用依据",
     )
     parser.add_argument(
         "--build-for",
@@ -1298,7 +1466,8 @@ def main() -> int:
             paths = []
         else:
             paths = changed_paths(ROOT, args.base)
-        result = plan(paths, args.full, core_only=args.core_only)
+        review = read_review(args.review, args.manifest) if args.review else None
+        result = plan(paths, args.full, core_only=args.core_only, review=review)
         if args.build_for is not None:
             result["build_batch"] = build_batch(result, args.build_for)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
@@ -1307,7 +1476,7 @@ def main() -> int:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
         show(result, args.explain)
-    return 2 if result["unmapped"] else 0
+    return 2 if result["unmapped"] or (review and review.get("pending")) else 0
 
 
 if __name__ == "__main__":
