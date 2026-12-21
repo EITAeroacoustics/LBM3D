@@ -112,7 +112,7 @@ A5 的 `--build-for smaginput` 必须使用 CPU 的 exaflow_preprocess 和 GPU �
 
 ### 按案例合跑
 
-`--build-for` 为 channel、user、82、83、smaginput 各生成一条包含本批全部子项的命令，JSON 对应 `build_batch.fixture_commands`。其余任务仍按计划执行。编号重复或多个文件触发同一脚本时只运行这条合并命令一次。保留独立的预检、实跑、失败注入和跨分区比较。默认只在脚本内共享输入。不同候选、不同批次不复用临时包。
+`--build-for` 为 aa、channel、user、82、83、smaginput 各生成一条包含本批全部子项的命令，JSON 对应 `build_batch.fixture_commands`。其余任务仍按计划执行。编号重复或多个文件触发同一脚本时只运行这条合并命令一次。保留独立的预检、实跑、失败注入和跨分区比较。默认只在脚本内共享输入。不同候选、不同批次不复用临时包。
 
 FW-H P3 快速计划的具体命令见 JSON 的 `additional_commands.fwh-p3`，原因仍在 `additional`。只改 R1 就单跑 R1。修改 R0 同时触发引用其校验函数的 R1 和历史迁移。变更共享入口或生产代码时保留受影响的整组检查。未知变更伴随 P3 或发布盘点时恢复六条独立命令。
 
@@ -205,6 +205,8 @@ python3 Tools/wmles_regression.py --paths "$@" --plan plan.json
 
 安装后的模板和验证程序分开选测。`install` 运行 `Tests/Core/installed_delivery.sh`，检查模板在解包环境中的运行和复用。`verify` 从解包目录执行 `python3 verification/bin/exaflow_verify.py 新目录`，按 `arguments.verify` 追加 `--case tgv`、`--case duct` 或 `--case sphere`。涉及多个验证案例或验证入口自身变化时，缺省 `standard` 同时检查 TGV、方管和小球。小球的六次恢复预检读取元数据，不能取代 T75 和 T82 的实际续算。
 
+完整隔离安装检查包含 ChannelWMLES/W22 三份初态的独立四步回放，以及 H32 扰动初态从第 200 步恢复至第 400 步的统计记录检查。短模式和核心模式跳过上述检查。Re5200 长时统计链按原物理签收范围单列。定版盘点同时列出显式网格独立读回 `mesh-contract`、生产科学场开关对照 `field-replay` 和配对 I/O 诊断 `field-io`。诊断构建的耗时不用于推进效率对照。
+
 断点比较器的故障测试 `verify-state` 由开发环境单独执行 `python3 Tests/Core/verify_state_contract.py 解包目录/verification/bin/lbm3d_compare_state`，需要 h5py，无需 GPU。只改这份测试脚本时无需重跑模板。修改打包入口或安装构建规则时，同时检查模板、随包验证程序和比较器。
 
 T22 在同一次单进程推进中对照逐步与隔步数据，另保留多进程独立历史、仅细层、跨批及失败用例。T82 的 `--only segments` 覆盖切格参考、写入失败后的有效前缀、空组和跨分区续算。`--only restart-paths` 复用同一探针夹具，单独核对已存在断点的保护。原有 `--only restart` 仍覆盖两者。若同时改动探针和断点、路径或暂存文件处理，采用较完整的选择，保留预检和真实运行两类负例。
@@ -227,13 +229,15 @@ LBM_GPU_MAP=0 mpirun --bind-to none -np 1 python3 Benchmarks/TGV3D/rank_gpu.py \
 
 修改前处理注册表后，先运行 `python3 -B -m unittest Tests.Reviews.test_user_input Tests.Reviews.test_plan_regression`，再核对默认和 `LBM_BUILD_BENCHMARK_CASES=OFF` 两种构建。精简版使用均匀流与固定 STL 输入做预检和写包，同时确认未编入的案例在预检时报出构建选项。只改某个案例的输入头文件时，按计划执行该案例涉及的安装模板和关联目标。
 
-运行 T71 需提前构建 CPU 端的 `lbm3d_preprocess_contract`、`lbm3d_eb_package_contract` 和 CUDA 验证端的 `lbm3d_solver_contract`、`lbm3d_refined_surfel_contract`。CPU 检查程序会在 GPU 推进前读取生成的非凸案例包。
+涉及 FW-H 断点修复时，先将同一候选的 `exaflow_fwh_pack` 所在目录置于 PATH 前端，用 `command -v exaflow_fwh_pack` 核对来源。仅指定前处理和求解器路径不会改变修复工具的查找目录。
+
+运行 T71 需提前构建 CPU 端的 `lbm3d_preprocess_contract`、`lbm3d_eb_package_contract` 和 CUDA 验证端的 `lbm3d_solver_contract`、`lbm3d_refined_surfel_contract`。CPU 检查程序会在 GPU 推进前读取生成的非凸案例包。`T71-les` 单列正系数反射测试，使用同一份验证构建，核心专项排除该变体。
 
 T69、T70 的 CPU 验证程序与生产前处理同样在 AMReX 初始化前申请 `MPI_THREAD_FUNNELED`。修改 [EbTestRuntime.H](../Tests/Preprocess/EbTestRuntime.H) 后须重建两个程序。检查启动器返回码、计算结果和退出标记。单个进程的完成标记不能覆盖启动器失败。若只修改审计程序，T72 可在逐项确认输入、写包程序与静态包校验和后，单独复测 1／2／4 进程写包对应的 4／1／2 进程读取，保留新旧两套日志。
 
 任一 CPU 或 CUDA 公开头文件变更会自动选择 `consumer`，同时保留功能回归。安装清单由[模块检查](check_module_boundaries.py)和选测工具共享。新增公开头若没有功能映射，仍会列入 `unmapped`。只改私有实现不因同名头已安装而追加 `consumer`。
 
-核心分支的 `aa` 任务按 `arguments.aa` 执行 `lbm3d_aa_double_buffer_contract test.core_only=1`。单 rank 保留 1,000 步规范双缓冲对照、两类初值的受力动量及有力和无力的奇偶采样。该开关仅供测试程序使用。缺省模式仍包含 Smagorinsky 附加测试。
+用 `--build-for aa` 生成 GPU 构建目标和单进程命令，限定一张已分配的 GPU。核心分支的 `aa` 任务按 `arguments.aa` 执行 `lbm3d_aa_double_buffer_contract test.core_only=1`。单 rank 保留 1,000 步规范双缓冲对照、两类初值的受力动量及有力和无力的奇偶采样。该开关仅供测试程序使用。缺省模式仍包含 Smagorinsky 附加测试。
 
 纯路径冲突等短程负例优先使用用户配置入口。若必须直接传 AMReX 参数，可在命令行指定 `amrex.the_arena_init_size=0`，以免测试仅为检查文件名就预留大量显存。用户配置预检已经按需分配。容量、显存预算和明确验证预留行为的测试沿用各自设置。
 
@@ -279,7 +283,9 @@ python3 Tests/Core/T83_package_contract.py "$PREPROCESS" "$SOLVER" --only input 
 | EB2 反射与反射目标 | T33／T34、T71、T73 和相关小球、路由 | 几何生成与大包回读检查 T72，分区和通信检查 T76 |
 | 断点后端 | T75、T77、T82 和故障传播 | 涉及壁面模型状态时补模型续算，涉及共享 HDF5 路径时补对应读写端 |
 
-**科学场专项。** 前缀或诊断声明调整后，运行 `python3 Tests/Core/installed_fields.py <安装目录>`。使用关闭测试钩子的安装程序，检查四种输出预检、错误输入、开关前后逐块 AA 状态、探针与载荷。截面脚本和独立网格预览需要 NumPy 与 h5py。T78 和 T80 先将已关闭的原生归档按原有子目录结构导出至空目录，再将下述命令的输出目录参数指向导出目录，T67 包仍用原件。T78 在 T67 夹具上用 `pvpython Tests/Core/read_xdmf_paraview.py <输出目录> <T67包> --t67-reference` 核对固定摘要，其他几何省略最后一个参数。T80 用 `pvpython Tests/Core/read_series_paraview.py <输出目录> <T67包>` 核对时间序列和质心。常规回归归档摘要和日志后清理临时场、案例包与重复构建。
+**分块归档。** `BlockArchive`、`Hdf5Archive`、`Subfiles` 和 `Subfiling` 同时影响宏观初态和稀疏强度场，需配对执行 T15 和 T62，并按选测结果检查断点和科学场。用 `--build-for 15 62` 核对构建入口。两项逐位检查需要字段管道，使用 CPU 的 `lbm3d_preprocess_contract` 和开启测试钩子的 TEST 目录下的 `lbm3d_solver_contract`。
+
+**科学场专项。** 前缀或诊断声明调整后，运行 `python3 Tests/Core/installed_fields.py <安装目录>`。使用关闭测试钩子的安装程序，检查四种输出预检、错误输入、开关前后逐块 AA 状态、探针与载荷。截面脚本和独立网格预览需要 NumPy 与 h5py。T78 启动前须提供已分配的 `CUDA_VISIBLE_DEVICES` 或 `LBM_GPU_MAP`，设备数须覆盖最大本地进程数。T78 和 T80 先将已关闭的原生归档按原有子目录结构导出至空目录，再将下述命令的输出目录参数指向导出目录，T67 包仍用原件。T78 在 T67 夹具上用 `pvpython Tests/Core/read_xdmf_paraview.py <输出目录> <T67包> --t67-reference` 核对固定摘要，其他几何省略最后一个参数。T80 用 `pvpython Tests/Core/read_series_paraview.py <输出目录> <T67包>` 核对时间序列和质心。常规回归归档摘要和日志后清理临时场、案例包与重复构建。
 
 在仓库根目录设置 `RESULTS` 和 `VIZ`，分别指向一次测试的原始输出和新的可视化目录。只导出同名 XDMF 引用的科学场。
 
@@ -295,8 +301,8 @@ done
 **显式网格与并行写入。** 修改 `MeshFile`、`MeshLayout` 或共用写入器时，另外执行以下检查。两个专项目标均需显式构建，不安装。
 
 1. CPU 构建 `lbm3d_mesh_field_contract`，空目录中用 `mpirun -np 4` 启动，再用 `python3 Tests/Core/check_mesh_field.py <目录>/trial.xdmf` 验证三进程空选区、静态节点量与逐帧面元量。
-2. 使用同一 FixedSTL 案例包和关闭测试钩子的两个程序，运行 `python3 Tests/Core/field_io_benchmark.py <基线> <候选> <包> <新目录> --ranks 4 --case mesh`。另换新目录测 `--case all`。交错三轮，保留设备与负载记录，逐轮核对数据摘要。
-3. 单独构建 CUDA 目标 `lbm3d_field_io_trace`，在支持 GNU 链接包装的环境以四卡复放双截面、体场、表面，间隔一步、运行三步。逐进程核对 `FIELD_TRACE` 的实际集合次数、空选区、回退原因及首帧后的拓扑通信。跟踪程序不用于计时。
+2. 使用同一 FixedSTL 案例包和关闭测试钩子的两个程序，运行 `python3 Tests/Core/field_io_benchmark.py <基线> <候选> <包> <新目录> --ranks 4 --case mesh`。另换新目录测 `--case all` 和 `--case volume`。按分配限制指定进程数，例如两卡用 `--ranks 2`，保持相同设备映射。交错三轮，保留设备与负载记录，逐轮核对值和结构摘要。追加 `--sync` 时，每轮在求解器退出后、回读前单独计时同步本次输出、分片、配置及目录。分开报告最慢进程帧时间、进程墙钟、剩余同步和含同步总时间。默认 30 步。高频体场长窗可在 TGV 64³ 包上用 `--case volume --steps 512 --sync`。每步取最慢进程，去掉首帧和十步预热后计算均值、P95、P99 和最大值。收尾用最慢进程的 `finalize_outputs`，运行加收尾先按进程求和再取最大。测试目录下的 `launch.json` 记录启动参数、进程绑定与选定的设备映射。`--mpi-options` 覆盖两版共用的 MPI 选项，未提供时沿用工作站配置。切换启动参数后另开结果目录，同参数的两版对照与同程序的参数对照分开统计。
+3. 单独构建 CUDA 目标 `lbm3d_field_io_trace`，在支持 GNU 链接包装的环境以四卡复放双截面、体场、表面，间隔一步、运行三步。逐进程核对 `FIELD_TRACE` 的写入次数、字节、空选区和首帧后的拓扑通信。串行打开每个科学场时，`open_s` 包括创建或重新打开，`write_s`、`flush_s` 和 `close_s` 分别记录 HDF5 调用。仅用于定位，不能替代生产计时或文件同步。
 
 **处理共用输入。** 初次运行按依赖准备输入。T34 使用 T33 的包，T61 各模式自行准备小球。T29 需要 T28 完整结果，T30 各模式需要 T29。同一设置下完整 T28 包含结构检查，按需和定版计划均在 `covered` 中标出由 T28 覆盖的 `structure`。核对结构结果齐全后可省一次启动，独立保留 `thin`。T74 写包、剖析、汇总按顺序进行。T78、T80、T77 和故障注入可共用同一份合格的初态包，各自使用独立输出目录。
 

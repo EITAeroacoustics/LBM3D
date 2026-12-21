@@ -389,7 +389,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
         endforeach()
     endfunction()
     lbm3d_add_io_trace(lbm3d_field_io_trace Tests/Core/field_io_trace.cpp
-        H5Dwrite H5Fclose MPI_Alltoall)
+        H5Fcreate H5Fopen H5Dwrite H5Fflush H5Fclose MPI_Alltoall)
     if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/FWH/P3Fault.cpp")
         lbm3d_add_io_trace(fwh_fault Tests/FWH/P3Fault.cpp
             H5Dcreate2 H5Sselect_hyperslab H5Dwrite H5Fflush H5Fclose)

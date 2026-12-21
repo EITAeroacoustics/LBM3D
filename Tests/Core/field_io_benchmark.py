@@ -12,6 +12,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[2]
 FIELDS = """plane.output = y
@@ -40,7 +41,38 @@ def update_digest(digest, dataset):
         digest.update(dataset[first : first + batch])
 
 
-def measure(binary, package, root, label, ranks, launch, fields):
+def sync_outputs(path):
+    """Measure the post-exit sync tail on this private trial directory only."""
+    start = time.monotonic()
+    allocated = 0
+    for entry in sorted(path.iterdir()):
+        if entry.suffix not in (".h5", ".xdmf") and ".h5.subfile_" not in entry.name:
+            continue
+        with entry.open("r+b") as stream:
+            os.fsync(stream.fileno())
+            allocated += os.fstat(stream.fileno()).st_blocks * 512
+    directory = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+    return time.monotonic() - start, allocated
+
+
+def frame_summary(times):
+    """Use the slowest rank for each step, excluding frame zero and warmup."""
+    samples = sorted(times[11:])
+    if not samples:
+        raise ValueError("at least 11 steps required")
+    return {
+        "mean_ms": statistics.mean(samples) * 1000,
+        "p95_ms": samples[(95 * len(samples) - 1) // 100] * 1000,
+        "p99_ms": samples[(99 * len(samples) - 1) // 100] * 1000,
+        "max_ms": samples[-1] * 1000,
+    }
+
+
+def measure(binary, package, root, label, ranks, launch, fields, sync=False, steps=30):
     import h5py
 
     reader = runpy.run_path(str(ROOT / "Postprocess/FWH/subfiles.py"))["archive"]
@@ -50,7 +82,7 @@ def measure(binary, package, root, label, ranks, launch, fields):
         config = (
             f"""package.directory = {package}
 fluid.kinematic_viscosity = 0.02
-run.max_steps = 30
+run.max_steps = {steps}
 log.resource_usage = 1
 series.interval_steps = 1
 """
@@ -71,6 +103,7 @@ series.interval_steps = 1
         ]
         log = root / (label + ".log")
         with log.open("w") as stream:
+            start = time.monotonic()
             subprocess.run(
                 cmd,
                 cwd=path,
@@ -78,15 +111,28 @@ series.interval_steps = 1
                 stdout=stream,
                 stderr=subprocess.STDOUT,
                 check=True,
-                timeout=300,
+                timeout=max(300, steps),
             )
+        wall = time.monotonic() - start
+        extra = {}
+        if sync:
+            tail, size = sync_outputs(path)
+            extra.update(sync_s=tail, allocated_bytes=size, synced_wall_s=wall + tail)
+        text = log.read_text()
+        phases = {}
+        for phase in ("run", "finalize_outputs"):
+            durations = re.findall(
+                rf"LBM_RESOURCE phase={phase} rank=(\d+) seconds=([\d.e+-]+)", text
+            )
+            assert sorted(int(r) for r, _ in durations) == list(range(ranks)), log
+            phases[phase] = dict((int(r), float(t)) for r, t in durations)
         rows = re.findall(
             r"LBM_RESOURCE phase=frame rank=(\d+) seconds=([\d.e+-]+) step=(\d+) peak_rss_kib=(\d+)",
-            log.read_text(),
+            text,
         )
         elapsed = {(int(step), int(rank)): float(t) for rank, t, step, _ in rows}
-        assert len(elapsed) == len(rows) == 31 * ranks, log
-        times = [max(elapsed[i, r] for r in range(ranks)) for i in range(31)]
+        assert len(elapsed) == len(rows) == (steps + 1) * ranks, log
+        times = [max(elapsed[i, r] for r in range(ranks)) for i in range(steps + 1)]
         digest = hashlib.sha256()
         schema = hashlib.sha256()
         payload = 0
@@ -95,12 +141,12 @@ series.interval_steps = 1
         for file in files:
             assert file.with_suffix(".xdmf").is_file()
             with reader(file) as archive:
-                assert len(archive) == 31
+                assert set(archive) == {f"Step_{i}" for i in range(steps + 1)}
 
                 def collect(name, dataset):
                     nonlocal payload
                     if isinstance(dataset, h5py.Dataset):
-                        if name.startswith("Step_30/"):
+                        if name.startswith(f"Step_{steps}/"):
                             payload += dataset.nbytes
                         entry = file.name, name, dataset.shape, dataset.dtype.str
                         schema.update(json.dumps(entry).encode())
@@ -108,17 +154,44 @@ series.interval_steps = 1
                         update_digest(digest, dataset)
 
                 archive.visititems(collect)
-        mean = statistics.mean(times[11:])
+        summary = frame_summary(times)
         return dict(
+            gpu_map=launch["gpu_maps"][str(ranks)],
+            wall_s=wall,
+            **extra,
             first_ms=times[0] * 1000,
-            mean_ms=mean * 1000,
-            mib_s=payload / 2**20 / mean,
+            **summary,
+            finalize_ms=max(phases["finalize_outputs"].values()) * 1000,
+            run_finalize_s=max(
+                phases["run"][r] + phases["finalize_outputs"][r] for r in range(ranks)
+            ),
+            mib_s=payload / 2**20 * 1000 / summary["mean_ms"],
             bytes_per_frame=payload,
             peak_rss_kib=max(int(r[3]) for r in rows),
             digest=digest.hexdigest(),
             schema=schema.hexdigest(),
             frame_seconds=times,
         )
+
+
+def launch_profile(counts, mpi_options=None):
+    """Select allocated GPUs while preserving the workstation placement."""
+    profile = json.loads(
+        (ROOT / "Benchmarks/SquareDuctScaling/workstation.json").read_text()
+    )
+    if mpi_options is not None:
+        profile["mpi_options"] = mpi_options
+    select = runpy.run_path(str(ROOT / "Benchmarks/TGV3D/rank_gpu.py"))[
+        "selected_devices"
+    ]
+    profile["gpu_maps"] = {
+        str(n): ",".join(select(os.environ, n, profile["gpu_maps"][str(n)]))
+        for n in counts
+    }
+    profile["rank_options"] = {
+        str(n): profile["rank_options"].get(str(n), "--bind-to none") for n in counts
+    }
+    return profile
 
 
 def main():
@@ -128,14 +201,23 @@ def main():
     parser.add_argument(
         "--ranks", type=int, nargs="+", default=[4, 2, 1], choices=[1, 2, 4]
     )
+    parser.add_argument(
+        "--sync", action="store_true", help="Time output fsync after each solver exit"
+    )
+    parser.add_argument(
+        "--mpi-options",
+        help="Override common MPI options for both programs, retaining rank placement",
+    )
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--case", choices=("mesh", "volume", "all"), default="mesh")
+    parser.add_argument("--steps", type=int, default=30)
     args = parser.parse_args()
+    if args.steps < 11:
+        parser.error("--steps must include 10 warmup steps and at least one sample")
     root = args.results.resolve()
     root.mkdir()
-    launch = json.loads(
-        (ROOT / "Benchmarks/SquareDuctScaling/workstation.json").read_text()
-    )
+    launch = launch_profile(args.ranks, args.mpi_options)
+    (root / "launch.json").write_text(json.dumps(launch, indent=2))
     (root / "devices.txt").write_text(
         subprocess.check_output(["nvidia-smi", "-L"], text=True)
     )
@@ -154,6 +236,8 @@ def main():
                     ranks,
                     launch,
                     fields,
+                    args.sync,
+                    args.steps,
                 )
                 records[label] = record
                 print(
@@ -169,7 +253,20 @@ def main():
                     records[f"r{ranks}-{rep}-baseline"][key]
                     == records[f"r{ranks}-{rep}-candidate"][key]
                 ), key
-        for key in ("first_ms", "mean_ms", "mib_s"):
+        keys = [
+            "first_ms",
+            "mean_ms",
+            "p95_ms",
+            "p99_ms",
+            "max_ms",
+            "mib_s",
+            "finalize_ms",
+            "run_finalize_s",
+            "wall_s",
+        ]
+        if args.sync:
+            keys.extend(["sync_s", "synced_wall_s"])
+        for key in keys:
             print(
                 ranks,
                 key,

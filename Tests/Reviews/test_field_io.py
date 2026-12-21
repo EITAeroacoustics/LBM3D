@@ -1,13 +1,28 @@
 """Check paired field replay and C-order hashing without requiring HDF5 or a GPU."""
 
 import hashlib
+import json
+from pathlib import Path
+import tempfile
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
-from Tests.Core.field_io_benchmark import update_digest
+from Tests.Core import field_io_benchmark as bench
+from Tests.Core.field_io_benchmark import frame_summary, sync_outputs, update_digest
 
 
 class FieldDigestTest(unittest.TestCase):
+    def test_frame_summary(self):
+        with self.assertRaises(ValueError):
+            frame_summary([1] * 11)
+        for count, p95, p99 in [(20, 19, 20), (501, 476, 496)]:
+            times = [999] * 11 + list(range(count, 0, -1))
+            stats = frame_summary(times)
+            self.assertEqual(stats["p95_ms"], p95 * 1000)
+            self.assertEqual(stats["p99_ms"], p99 * 1000)
+            self.assertEqual(stats["max_ms"], count * 1000)
+            self.assertEqual(stats["mean_ms"], (count + 1) * 500)
+
     def test_complete_rows_and_short_tail(self):
         for rows, width in ((0, 8), (1, 8), (9, 256 * 1024), (2, (1 << 20) + 1)):
             with self.subTest(rows=rows, width=width):
@@ -27,3 +42,36 @@ class FieldDigestTest(unittest.TestCase):
                 self.assertEqual(actual.digest(), expected.digest())
                 if not rows:
                     field.__getitem__.assert_not_called()
+
+    def test_sync_closed_outputs_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            files = ["y.h5", "y.h5.subfile_2.config", "y.h5.subfile_2_1_of_1", "y.xdmf"]
+            for name in [*files, "run.inputs", "other.log"]:
+                (root / name).write_bytes(b"test")
+            with patch("os.fsync") as sync:
+                duration, size = sync_outputs(root)
+            self.assertEqual(sync.call_count, len(files) + 1)
+            self.assertEqual(
+                size, sum((root / f).stat().st_blocks * 512 for f in files)
+            )
+            self.assertGreaterEqual(duration, 0)
+            with patch("os.fsync", side_effect=OSError):
+                with self.assertRaises(OSError):
+                    sync_outputs(root)
+
+
+class FieldLaunchTest(unittest.TestCase):
+    def test_options_preserve_mapping_and_placement(self):
+        source = bench.ROOT / "Benchmarks/SquareDuctScaling/workstation.json"
+        profile = json.loads(source.read_text())
+        with patch.dict(
+            "os.environ", {"CUDA_VISIBLE_DEVICES": "2,3", "LBM_GPU_MAP": "2,3"}
+        ):
+            default = bench.launch_profile([1, 2])
+            custom = bench.launch_profile([1, 2], "--mca btl ^uct,ofi")
+        self.assertEqual(default["mpi_options"], profile["mpi_options"])
+        self.assertEqual(default["gpu_maps"], {"1": "2", "2": "2,3"})
+        self.assertEqual(default["rank_options"]["1"], "--bind-to none")
+        self.assertEqual(default["rank_options"]["2"], profile["rank_options"]["2"])
+        self.assertEqual(custom, dict(default, mpi_options="--mca btl ^uct,ofi"))
