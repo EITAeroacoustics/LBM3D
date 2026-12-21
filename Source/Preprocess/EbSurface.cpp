@@ -172,8 +172,7 @@ EbSurface PrepareEbSurface(std::string const& path,
     for (auto& point : face.geometry.vertices)
       for (int d = 0; d < 3; ++d)
         point[d] += translation[d];
-  ValidateDistributedClosedSurface(shard);
-  auto const bounds = GlobalSurfaceBounds(shard.triangles);
+  auto const bounds = ValidateDistributedClosedSurface(shard);
   EbSurface result;
   result.subdivisions = subdivisions;
   IntVect lo, hi;

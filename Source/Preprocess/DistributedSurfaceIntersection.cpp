@@ -71,7 +71,8 @@ Candidate MakeCandidate(RoutedFacet const& routed) {
   return result;
 }
 
-SpatialBins MakeBins(StlShard const& shard, SurfaceBounds const& bounds) {
+SpatialBins MakeBins(StlShard const& shard, SurfaceBounds const& bounds,
+                     double maximum_span) {
   double extent[3]{};
   double volume = 1.0;
   for (int axis = 0; axis < 3; ++axis) {
@@ -80,16 +81,6 @@ SpatialBins MakeBins(StlShard const& shard, SurfaceBounds const& bounds) {
   }
   double const desired_bins =
       std::max(1.0, double(shard.triangle_count) / target_facets_per_bin);
-  double local_maximum_span = 0.0;
-  for (SurfaceTriangle const& triangle : shard.triangles) {
-    Candidate const candidate = MakeCandidate({0, triangle});
-    for (int axis = 0; axis < 3; ++axis) {
-      local_maximum_span = std::max(
-          local_maximum_span, candidate.upper[axis] - candidate.lower[axis]);
-    }
-  }
-  double maximum_span = local_maximum_span;
-  amrex::ParallelDescriptor::ReduceRealMax(maximum_span);
   double const nominal_width =
       std::max(std::cbrt(volume / desired_bins),
                maximum_span / maximum_facet_span_in_bins);
@@ -111,43 +102,6 @@ bool Before(Candidate const& a, Candidate const& b) {
   return std::tie(a.bin_id, a.lower[0], a.triangle.id) <
          std::tie(b.bin_id, b.lower[0], b.triangle.id);
 }
-
-#ifdef LBM_STL_DENSE_BINS
-bool GroupLocalBins(std::vector<Candidate>& values, SpatialBins const& bins,
-                    int ranks) {
-  // Routing uses global_bin % ranks. The quotient is a compact local bin.
-  auto const count = bins.Id(0, 0, bins.counts[2]);
-  auto const local = (count + ranks - 1) / ranks;
-  if (values.size() < local ||
-      values.size() > std::size_t(std::numeric_limits<int>::max()))
-    return false;
-  amrex::DenseBins<Candidate> bins_by_rank;
-  bins_by_rank.build(
-      amrex::BinPolicy::Serial, int(values.size()), values.data(), int(local),
-      [ranks](Candidate const& c) { return int(c.bin_id / ranks); });
-  auto* order = bins_by_rank.permutationPtr();
-  auto const* starts = bins_by_rank.offsetsPtr();
-  for (int i = 0; i < int(local); ++i)
-    std::sort(order + starts[i], order + starts[i + 1],
-              [&](int a, int b) { return Before(values[a], values[b]); });
-  // Apply destination -> source cycles without a second triangle array.
-  for (int i = 0; i < int(values.size()); ++i) {
-    if (order[i] == i)
-      continue;
-    auto saved = values[i];
-    int j = i;
-    while (order[j] != i) {
-      int const next = order[j];
-      values[j] = values[next];
-      order[j] = j;
-      j = next;
-    }
-    values[j] = saved;
-    order[j] = j;
-  }
-  return true;
-}
-#endif
 
 std::vector<Candidate> RouteCandidates(StlShard const& shard,
                                        SpatialBins const& bins) {
@@ -181,41 +135,96 @@ std::vector<Candidate> RouteCandidates(StlShard const& shard,
         },
         "Incomplete STL intersection candidate.");
   }
-  BL_PROFILE("LBM.GroupStlCandidates");
-#ifdef LBM_STL_DENSE_BINS
-  bool const active = GroupLocalBins(candidates, bins, ranks);
-  std::fprintf(
-      stderr, "SPATIAL_BINS kind=stl rank=%d candidates=%zu active=%d\n",
-      amrex::ParallelDescriptor::MyProc(), candidates.size(), int(active));
-  if (active)
-    return candidates;
-#endif
-  std::sort(candidates.begin(), candidates.end(), Before);
   return candidates;
+}
+
+template <class Sweep>
+void SweepBins(std::vector<Candidate>& values, SpatialBins const& bins,
+               Sweep const& sweep) {
+#ifdef LBM_STL_DENSE_BINS
+  // Routing uses global_bin % ranks. The quotient is a compact local bin.
+  int const ranks = amrex::ParallelDescriptor::NProcs();
+  auto const count = bins.Id(0, 0, bins.counts[2]);
+  auto const local = (count + ranks - 1) / ranks;
+  bool const active =
+      values.size() >= local &&
+      values.size() <= std::size_t(std::numeric_limits<int>::max());
+  std::fprintf(stderr,
+               "SPATIAL_BINS kind=stl rank=%d candidates=%zu active=%d\n",
+               amrex::ParallelDescriptor::MyProc(), values.size(), int(active));
+  if (active) {
+    amrex::DenseBins<Candidate> grouped;
+    {
+      BL_PROFILE("LBM.GroupStlCandidates");
+      grouped.build(amrex::BinPolicy::Serial, int(values.size()), values.data(),
+                    int(local), [ranks](Candidate const& c) {
+                      return int(c.bin_id / ranks);
+                    });
+      auto* order = grouped.permutationPtr();
+      auto const* starts = grouped.offsetsPtr();
+      for (int i = 0; i < int(local); ++i)
+        std::sort(order + starts[i], order + starts[i + 1],
+                  [&](int a, int b) { return Before(values[a], values[b]); });
+    }
+    // Visit the bin ranges directly. Only indices move, never the facets.
+    auto const* order = grouped.permutationPtr();
+    auto const* starts = grouped.offsetsPtr();
+    for (int i = 0; i < int(local); ++i)
+      sweep(starts[i], starts[i + 1], [&](std::size_t j) -> Candidate const& {
+        return values[order[j]];
+      });
+    return;
+  }
+#else
+  (void)bins;
+#endif
+  {
+    BL_PROFILE("LBM.GroupStlCandidates");
+    std::sort(values.begin(), values.end(), Before);
+  }
+  for (std::size_t first = 0; first < values.size();) {
+    std::size_t last = first + 1;
+    while (last < values.size() && values[last].bin_id == values[first].bin_id)
+      ++last;
+    sweep(first, last,
+          [&](std::size_t j) -> Candidate const& { return values[j]; });
+    first = last;
+  }
 }
 
 } // namespace
 
 void ValidateDistributedSurfaceIntersections(StlShard const& shard,
                                              SurfaceBounds const& bounds) {
+  double maximum_span = 0.0;
+  for (SurfaceTriangle const& triangle : shard.triangles) {
+    Candidate const candidate = MakeCandidate({0, triangle});
+    for (int axis = 0; axis < 3; ++axis) {
+      maximum_span =
+          std::max(maximum_span, candidate.upper[axis] - candidate.lower[axis]);
+    }
+  }
+  amrex::ParallelDescriptor::ReduceRealMax(maximum_span);
+  ValidateDistributedSurfaceIntersections(shard, bounds, maximum_span);
+}
+
+void ValidateDistributedSurfaceIntersections(StlShard const& shard,
+                                             SurfaceBounds const& bounds,
+                                             double maximum_span) {
   BL_PROFILE("LBM.ValidateStlIntersections");
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
-  auto const bins = MakeBins(shard, bounds);
-  auto const candidates = RouteCandidates(shard, bins);
+  auto const bins = MakeBins(shard, bounds, maximum_span);
+  auto candidates = RouteCandidates(shard, bins);
   std::array<std::uint64_t, 2> best{std::numeric_limits<std::uint64_t>::max(),
                                     std::numeric_limits<std::uint64_t>::max()};
   Point3 location{};
-  for (std::size_t first = 0; first < candidates.size();) {
-    std::size_t last = first + 1;
-    while (last < candidates.size() &&
-           candidates[last].bin_id == candidates[first].bin_id) {
-      ++last;
-    }
+  auto sweep = [&](std::size_t first, std::size_t last, auto const& at) {
     for (std::size_t i = first; i < last; ++i) {
-      Candidate const& a = candidates[i];
-      for (std::size_t j = i + 1;
-           j < last && candidates[j].lower[0] <= a.upper[0]; ++j) {
-        Candidate const& b = candidates[j];
+      Candidate const& a = at(i);
+      for (std::size_t j = i + 1; j < last; ++j) {
+        Candidate const& b = at(j);
+        if (b.lower[0] > a.upper[0])
+          break;
         if (a.triangle.id == b.triangle.id || a.upper[1] < b.lower[1] ||
             b.upper[1] < a.lower[1] || a.upper[2] < b.lower[2] ||
             b.upper[2] < a.lower[2]) {
@@ -242,8 +251,8 @@ void ValidateDistributedSurfaceIntersections(StlShard const& shard,
         }
       }
     }
-    first = last;
-  }
+  };
+  SweepBins(candidates, bins, sweep);
   std::uint64_t global_first = 0;
   BL_MPI_REQUIRE(
       MPI_Allreduce(&best[0], &global_first, 1, MPI_UINT64_T, MPI_MIN, comm));

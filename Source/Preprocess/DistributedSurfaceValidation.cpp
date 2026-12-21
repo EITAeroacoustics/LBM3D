@@ -3,6 +3,7 @@
 #include "DistributedSurfaceIntersection.H"
 
 #include <AMReX_ParallelDescriptor.H>
+#include <AMReX_Reduce.H>
 
 #include <algorithm>
 #include <array>
@@ -253,52 +254,42 @@ void CheckConnected(RecordBuffers outgoing, StlShard const& shard) {
   }
 }
 
-} // namespace
-
-SurfaceBounds
-GlobalSurfaceBounds(std::vector<SurfaceTriangle> const& local_shard) {
-  SurfaceBounds bounds{{std::numeric_limits<double>::infinity(),
-                        std::numeric_limits<double>::infinity(),
-                        std::numeric_limits<double>::infinity()},
-                       {-std::numeric_limits<double>::infinity(),
-                        -std::numeric_limits<double>::infinity(),
-                        -std::numeric_limits<double>::infinity()}};
-  for (SurfaceTriangle const& triangle : local_shard) {
-    for (Point3 const& vertex : triangle.geometry.vertices) {
-      for (int axis = 0; axis < 3; ++axis) {
-        bounds.lower[axis] = std::min(bounds.lower[axis], vertex[axis]);
-        bounds.upper[axis] = std::max(bounds.upper[axis], vertex[axis]);
-      }
-    }
-  }
-  amrex::ParallelDescriptor::ReduceRealMin(bounds.lower.data(), 3);
-  amrex::ParallelDescriptor::ReduceRealMax(bounds.upper.data(), 3);
-  if (!std::isfinite(bounds.lower[0]) || !std::isfinite(bounds.upper[0])) {
-    throw std::invalid_argument("STL geometry has no finite triangles.");
-  }
-  return bounds;
-}
-
-void ValidateDistributedClosedSurface(StlShard const& shard) {
-  amrex::Long local_invalid = 0;
-  for (SurfaceTriangle const& triangle : shard.triangles) {
-    auto const& vertices = triangle.geometry.vertices;
-    for (Point3 const& vertex : vertices) {
-      for (double coordinate : vertex) {
-        local_invalid |= !std::isfinite(coordinate);
-      }
-    }
-    if (!local_invalid) {
-      Point3 const normal = Cross(Subtract(vertices[1], vertices[0]),
-                                  Subtract(vertices[2], vertices[0]));
-      local_invalid |= !(Dot(normal, normal) > 0.0);
-    }
-  }
+// Collect bounds, maximum single-facet span and validity in one local pass.
+// Reduce the flag with the count before any rank uses the bounds.
+std::pair<SurfaceBounds, double> ValidateFacets(StlShard const& shard) {
+  using amrex::ReduceOpMax;
+  using amrex::ReduceOpMin;
+  amrex::ReduceOps<ReduceOpMin, ReduceOpMin, ReduceOpMin, ReduceOpMax,
+                   ReduceOpMax, ReduceOpMax, ReduceOpMax, ReduceOpMax>
+      ops;
+  amrex::ReduceData<double, double, double, double, double, double, double, int>
+      data(ops);
+  ops.eval(shard.triangles.size(), data,
+           [&](std::size_t i) noexcept -> decltype(data)::Type {
+             auto const& v = shard.triangles[i].geometry.vertices;
+             Point3 lo = v[0], hi = v[0];
+             for (auto const& vertex : v) {
+               for (int d = 0; d < 3; ++d) {
+                 if (!std::isfinite(vertex[d]))
+                   return {0., 0., 0., 0., 0., 0., 0., 1};
+                 lo[d] = std::min(lo[d], vertex[d]);
+                 hi[d] = std::max(hi[d], vertex[d]);
+               }
+             }
+             auto const normal =
+                 Cross(Subtract(v[1], v[0]), Subtract(v[2], v[0]));
+             int const invalid = !(Dot(normal, normal) > 0.);
+             double const span =
+                 std::max({hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]});
+             return {lo[0], lo[1], lo[2], hi[0], hi[1], hi[2], span, invalid};
+           });
+  auto const result = data.value();
   // Binary STL uses a 32-bit count. Even a malformed shard contributes at
   // most one more, keeping the signed sum representable for INT_MAX ranks.
   constexpr amrex::Long limit = std::numeric_limits<std::uint32_t>::max();
   auto const local = std::min<std::uint64_t>(shard.triangles.size(), limit + 1);
-  amrex::Long summary[]{static_cast<amrex::Long>(local), local_invalid};
+  amrex::Long summary[]{static_cast<amrex::Long>(local),
+                        local ? amrex::get<7>(result) : 0};
   amrex::ParallelDescriptor::ReduceLongSum(summary, 2);
   if (summary[1]) {
     throw std::invalid_argument(
@@ -309,7 +300,18 @@ void ValidateDistributedClosedSurface(StlShard const& shard) {
     throw std::invalid_argument(
         "Distributed STL facet count does not match its binary header.");
   }
-  auto const bounds = GlobalSurfaceBounds(shard.triangles);
+  SurfaceBounds bounds{
+      {amrex::get<0>(result), amrex::get<1>(result), amrex::get<2>(result)},
+      {amrex::get<3>(result), amrex::get<4>(result), amrex::get<5>(result)}};
+  amrex::ParallelDescriptor::ReduceRealMin(bounds.lower.data(), 3);
+  amrex::ParallelDescriptor::ReduceRealMax(bounds.upper.data(), 3);
+  return {bounds, std::max(0., amrex::get<6>(result))};
+}
+
+} // namespace
+
+SurfaceBounds ValidateDistributedClosedSurface(StlShard const& shard) {
+  auto [bounds, maximum_span] = ValidateFacets(shard);
   Point3 origin{};
   for (int axis = 0; axis < 3; ++axis) {
     origin[axis] =
@@ -330,6 +332,8 @@ void ValidateDistributedClosedSurface(StlShard const& shard) {
   if (!(volume > 0.0))
     throw std::invalid_argument("Distributed STL must face outward.");
   CheckConnected(RouteNeighbors(std::move(edges)), shard);
-  ValidateDistributedSurfaceIntersections(shard, bounds);
+  amrex::ParallelDescriptor::ReduceRealMax(maximum_span);
+  ValidateDistributedSurfaceIntersections(shard, bounds, maximum_span);
+  return bounds;
 }
 } // namespace lbm3d::preprocess
