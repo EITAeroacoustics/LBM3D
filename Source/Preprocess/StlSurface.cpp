@@ -3,6 +3,7 @@
 
 #include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>
+#include <AMReX_PODVector.H>
 
 #include <algorithm>
 #include <array>
@@ -11,7 +12,6 @@
 #include <fstream>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 namespace lbm3d::preprocess {
 namespace {
@@ -34,13 +34,22 @@ float ReadF32(char const* bytes) {
 
 StlShard ReadBinaryStlShard(std::string const& path, MPI_Comm comm) {
   BL_PROFILE("LBM.ReadBinaryStlShard");
-  int const rank = amrex::ParallelDescriptor::MyProc(comm);
-  int const ranks = amrex::ParallelDescriptor::NProcs(comm);
+  namespace pd = amrex::ParallelDescriptor;
+  int const rank = pd::MyProc(comm);
+  int const ranks = pd::NProcs(comm);
+  // ParallelDescriptor reductions use the AMReX communicator. Keep a
+  // checked collective for readers explicitly using a different communicator.
+  auto reduce_min = [comm](int* values, int count) {
+    if (comm == pd::Communicator()) {
+      pd::ReduceIntMin(values, count);
+    } else {
+      BL_MPI_REQUIRE(
+          MPI_Allreduce(MPI_IN_PLACE, values, count, MPI_INT, MPI_MIN, comm));
+    }
+  };
   std::ifstream input(path, std::ios::binary);
-  int const local_readable = static_cast<bool>(input);
-  int all_readable = 0;
-  BL_MPI_REQUIRE(
-      MPI_Allreduce(&local_readable, &all_readable, 1, MPI_INT, MPI_MIN, comm));
+  int all_readable = static_cast<bool>(input);
+  reduce_min(&all_readable, 1);
   if (!all_readable) {
     throw std::runtime_error("Binary STL geometry '" + path +
                              "' must be readable on every MPI rank.");
@@ -79,7 +88,7 @@ StlShard ReadBinaryStlShard(std::string const& path, MPI_Comm comm) {
   std::uint64_t const total = complete ? ReadU32(header.data() + 80) : 0;
   int valid[] = {complete,
                  file_size == static_cast<MPI_Offset>(84 + 50 * total)};
-  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, valid, 2, MPI_INT, MPI_MIN, comm));
+  reduce_min(valid, 2);
   if (!valid[0] || !valid[1]) {
     BL_MPI_REQUIRE(MPI_File_close(&file));
     if (!valid[0])
@@ -93,7 +102,11 @@ StlShard ReadBinaryStlShard(std::string const& path, MPI_Comm comm) {
   std::uint64_t const last =
       total * static_cast<std::uint64_t>(rank + 1) / ranks;
   constexpr int records_per_read = 81920;
-  std::vector<char> buffer(50 * records_per_read);
+  // Even an empty shard participates in all collective rounds with count zero.
+  auto const capacity =
+      std::clamp<std::uint64_t>(last - first, 1, records_per_read);
+  amrex::PODVector<char> buffer;
+  buffer.resize(50 * capacity, amrex::GrowthStrategy::Exact);
   StlShard shard;
   shard.triangle_count = total;
   shard.triangles.reserve(static_cast<std::size_t>(last - first));

@@ -1,9 +1,11 @@
 #include "EbAudit.H"
 #include "EbTransport.H"
 #include "DistributedRecords.H"
+#include <GridQuery.H>
 
 #include <AMReX_ParallelDescriptor.H>
 
+#include <cstdint>
 #include <map>
 #include <set>
 #include <sstream>
@@ -55,12 +57,12 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
   Point3 const width{dx, dx, dx};
   TransportMoment const regular{
       volume, {volume * dx / 2, volume * dx / 2, volume * dx / 2}};
+  grid::CellLookup lookup(boxes);
   auto owner = [&](CellIndex const& cell) {
-    IntVect const iv(cell);
-    auto const found = boxes.intersections(Box(iv, iv));
-    if (found.size() != 1)
+    int const peer = lookup.FindOwner(cell, mapping);
+    if (peer < 0)
       throw std::invalid_argument("EB2 route outside finest valid cells.");
-    return mapping[found.front().first];
+    return peer;
   };
   std::map<CellIndex, TransportMoment> moments;
   for (auto const& block : fluid) {
@@ -219,12 +221,29 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
     else
       AppendRecord(requests[peer], key);
   }
-  ExchangeByteChunks(std::move(requests))
-      .ForEach<Key>([&](Key const& key, int peer) {
-        auto const previous = Move(key.cell, d3q19::opposite[key.direction]);
-        AppendRecord(answers[peer], Arrival{key, moment(previous), false});
-      });
-  ExchangeByteChunks(std::move(answers))
+  // Each sent key returns one arrival from the same peer. Save the reverse
+  // sizes before the request exchange consumes the outgoing buffers.
+  amrex::PODVector<std::uint64_t> reply_bytes(ranks);
+  for (int peer = 0; peer < ranks; ++peer) {
+    auto const count = requests[peer].size() / sizeof(Key);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(count <= MaxRecordBytes / sizeof(Arrival),
+                                     "EB2 audit replies exceed host capacity.");
+    reply_bytes[peer] = count * sizeof(Arrival);
+  }
+  {
+    auto const incoming = ExchangeByteChunks(std::move(requests));
+    incoming.ForEach<Key>([&](Key const& key, int peer) {
+      auto& reply = answers[peer];
+      // Each validated sender segment needs exactly one arrival per key.
+      if (reply.empty()) {
+        auto const bytes = incoming.offsets[peer + 1] - incoming.offsets[peer];
+        ReserveRecords<Arrival>(reply, bytes / sizeof(Key));
+      }
+      auto const previous = Move(key.cell, d3q19::opposite[key.direction]);
+      AppendRecord(reply, Arrival{key, moment(previous), false});
+    });
+  }
+  ExchangeByteChunks(std::move(answers), std::move(reply_bytes))
       .ForEach<Arrival>([&](auto const& entry, int) { deliver(entry); });
   for (auto const& [key, row] : rows) {
     try {

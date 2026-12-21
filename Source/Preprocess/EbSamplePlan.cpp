@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <map>
 #include <sstream>
+#include <stdexcept>
 
 namespace lbm3d::preprocess {
 using case_io::CellIndex;
@@ -31,8 +32,7 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
     CellIndex cell;
     if (!ShiftCell(target, q, -1, geometry, cell))
       return;
-    if (receiver >= 0 && !boxes[receiver].contains(amrex::IntVect(cell)) &&
-        lookup.Find(cell) >= 0)
+    if (receiver >= 0 && !boxes[receiver].contains(amrex::IntVect(cell)))
       requests[{cell, receiver}][1] |= 1 << q;
   };
   for (auto const& block : fluid)
@@ -66,11 +66,19 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
     }
   }
   RecordBuffers send(pd::NProcs());
-  for (auto const& [key, m] : requests) {
-    int const donor = lookup.Find(key.first);
-    AMREX_ALWAYS_ASSERT(donor >= 0);
-    AppendRecord(send[mapping[donor]],
-                 Request{key.first, key.second, m[0], m[1]});
+  // The map orders consumers of the same cell together. Only implicit
+  // predecessors can fall in a hole of the sparse layout.
+  for (auto it = requests.begin(); it != requests.end();) {
+    auto const& cell = it->first.first;
+    int const peer = lookup.FindOwner(cell, mapping);
+    do {
+      auto const& [key, m] = *it;
+      if (peer >= 0)
+        AppendRecord(send[peer], Request{cell, key.second, m[0], m[1]});
+      else
+        AMREX_ALWAYS_ASSERT(m[0] == 0);
+      ++it;
+    } while (it != requests.end() && it->first.first == cell);
   }
   requests.clear();
   ExchangeByteChunks(std::move(send))
@@ -84,6 +92,8 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
   // one. Store identical incidence sets once, with separate phase counts.
   using Groups = std::map<std::vector<int>, std::array<amrex::Long, 2>>;
   Groups groups;
+  using PinRecord = std::array<amrex::Long, 3>;
+  std::size_t pin_count = 0;
   std::vector<int> pins;
   for (auto it = requests.begin(); it != requests.end();) {
     auto first = it;
@@ -103,21 +113,27 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
         }
         if (!pins.empty()) {
           pins.insert(std::lower_bound(pins.begin(), pins.end(), donor), donor);
-          ++groups[pins][phase];
+          auto [group, inserted] = groups.try_emplace(pins);
+          if (inserted) {
+            if (pins.size() > MaxRecordBytes / sizeof(PinRecord) - pin_count)
+              throw std::length_error("EB sample plan exceeds host capacity.");
+            pin_count += pins.size();
+          }
+          ++group->second[phase];
         }
       }
   }
   RecordBuffers compact(pd::NProcs());
   auto& payload = compact[pd::IOProcessorNumber()];
+  ReserveRecords<PinRecord>(payload, pin_count);
   for (auto const& [ids, counts] : groups)
     for (int id : ids)
-      AppendRecord(payload, std::array<amrex::Long, 3>{
-                                id, id == ids.back() ? counts[0] : 0,
-                                id == ids.back() ? counts[1] : 0});
+      AppendRecord(payload, PinRecord{id, id == ids.back() ? counts[0] : 0,
+                                      id == ids.back() ? counts[1] : 0});
   groups.clear();
   pins.clear();
   ExchangeByteChunks(std::move(compact))
-      .ForEach<std::array<amrex::Long, 3>>([&](auto const& r, int) {
+      .ForEach<PinRecord>([&](auto const& r, int) {
         pins.push_back(int(r[0]));
         if (r[1] || r[2]) {
           auto& count = groups[pins];

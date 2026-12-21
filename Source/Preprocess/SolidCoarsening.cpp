@@ -13,12 +13,6 @@ namespace lbm3d::preprocess {
 namespace {
 using namespace amrex;
 
-void Protect(BoxArray const& boxes, Box const& support,
-             std::vector<int>& keep) {
-  for (auto const& hit : boxes.intersections(support))
-    keep[hit.first] = 1;
-}
-
 void InspectFinest(EbSurface const& surface, AmrMesh const& mesh,
                    std::vector<int>* keep) {
   int const finest = mesh.finestLevel();
@@ -42,28 +36,42 @@ void InspectFinest(EbSurface const& surface, AmrMesh const& mesh,
                     [](auto const& cell) { return cell.volume != 0.; }))
       (*keep)[block.box_id] = 1;
   }
-  auto protect = [&](auto const& cell, int radius) {
-    IntVect const point(cell);
-    Protect(boxes, grow(Box(point, point), radius), *keep);
-  };
+  grid::Hits hits;
   for (auto const& plan : plans) {
-    for (auto const& boundary : plan.boundaries)
-      protect(boundary.cell, 2);
+    auto const home = boxes[plan.box_id];
+    auto protect = [&](Box const& support) {
+      if (home.contains(support)) {
+        (*keep)[plan.box_id] = 1;
+        return;
+      }
+      hits.clear();
+      boxes.intersections(support, hits);
+      for (auto const& hit : hits)
+        (*keep)[hit.first] = 1;
+    };
+    for (auto const& boundary : plan.boundaries) {
+      IntVect const cell(boundary.cell);
+      protect(grow(Box(cell, cell), 2));
+    }
     for (auto const& source : plan.sources) {
-      protect(source.source, 2);
       IntVect const cell(source.source);
       auto const guard = grow(Box(cell, cell), 2);
+      protect(guard);
       for (auto const& dir : source.directions)
-        for (auto const& route : dir.routes)
-          if (!guard.contains(IntVect(route.target)))
-            protect(route.target, 0);
+        for (auto const& route : dir.routes) {
+          IntVect const target(route.target);
+          if (!guard.contains(target))
+            protect(Box(target, target));
+        }
     }
     for (auto const& gradient : plan.gradients) {
       IntVect const source(gradient.source_cell);
       auto const guard = grow(Box(source, source), 2);
-      for (auto const& neighbor : gradient.neighbors)
-        if (!guard.contains(IntVect(neighbor.cell)))
-          protect(neighbor.cell, 0);
+      for (auto const& neighbor : gradient.neighbors) {
+        IntVect const target(neighbor.cell);
+        if (!guard.contains(target))
+          protect(Box(target, target));
+      }
     }
   }
 }

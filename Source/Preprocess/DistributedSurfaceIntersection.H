@@ -10,6 +10,11 @@ namespace lbm3d::preprocess {
 void ValidateDistributedSurfaceIntersections(StlShard const& shard,
                                              SurfaceBounds const& bounds);
 
+// Reuse the global maximum axis span of any one facet from validation.
+void ValidateDistributedSurfaceIntersections(StlShard const& shard,
+                                             SurfaceBounds const& bounds,
+                                             double maximum_span);
+
 } // namespace lbm3d::preprocess
 
 #endif

@@ -1,7 +1,7 @@
 #ifndef LBM3D_PREPROCESS_PARALLEL_GEOMETRY_H_
 #define LBM3D_PREPROCESS_PARALLEL_GEOMETRY_H_
 
-#include <omp.h>
+#include <AMReX_OpenMP.H>
 
 #include <algorithm>
 #include <atomic>
@@ -12,7 +12,7 @@
 namespace lbm3d::preprocess {
 
 inline unsigned GeometryWorkerCount() {
-  return static_cast<unsigned>(std::max(1, omp_get_max_threads()));
+  return static_cast<unsigned>(amrex::OpenMP::get_max_threads());
 }
 
 template <typename Work>

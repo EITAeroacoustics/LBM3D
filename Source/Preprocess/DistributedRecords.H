@@ -1,18 +1,27 @@
 #ifndef LBM3D_PREPROCESS_DISTRIBUTED_RECORDS_H_
 #define LBM3D_PREPROCESS_DISTRIBUTED_RECORDS_H_
 
+#include <AMReX_PODVector.H>
+
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
+#include <limits>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
 
 namespace lbm3d::preprocess {
 
-using RecordBuffers = std::vector<std::vector<char>>;
+// Transient host bytes. Each byte is written by packing, self-copy or
+// receive before use. Keep a movable buffer for the single-rank path.
+using RecordBuffer = amrex::PODVector<char>;
+using RecordBuffers = std::vector<RecordBuffer>;
+inline constexpr std::size_t MaxRecordBytes =
+    std::numeric_limits<std::ptrdiff_t>::max();
 
 struct ReceivedByteChunks {
-  std::vector<char> bytes;
+  RecordBuffer bytes;
   std::vector<std::size_t> offsets;
 
   // A record may span MPI chunks, never two senders. Copy into a properly
@@ -40,11 +49,25 @@ struct ReceivedByteChunks {
 // caller parses received records. No complete stream is limited by MPI int.
 // Transient records remain local to the same executable; the on-disk case
 // format is independent of the in-memory record layout.
-ReceivedByteChunks ExchangeByteChunks(RecordBuffers&& outgoing);
+// If the protocol fixes incoming sizes, all ranks must supply one byte count
+// per sender (including zeroes). Otherwise all ranks discover them together.
+ReceivedByteChunks
+ExchangeByteChunks(RecordBuffers&& outgoing,
+                   amrex::PODVector<std::uint64_t> receive_counts = {});
 
 template <typename Record>
-void AppendRecord(std::vector<char>& bytes, Record const& record) {
+void ReserveRecords(RecordBuffer& bytes, std::size_t count) {
   static_assert(std::is_trivially_copyable_v<Record>);
+  if (count > MaxRecordBytes / sizeof(Record))
+    throw std::length_error("Distributed record buffer exceeds host capacity.");
+  bytes.reserve(count * sizeof(Record), amrex::GrowthStrategy::Exact);
+}
+
+template <typename Record>
+void AppendRecord(RecordBuffer& bytes, Record const& record) {
+  static_assert(std::is_trivially_copyable_v<Record>);
+  if (bytes.size() > MaxRecordBytes - sizeof(Record))
+    throw std::length_error("Distributed record buffer exceeds host capacity.");
   auto const* data = reinterpret_cast<char const*>(&record);
   bytes.insert(bytes.end(), data, data + sizeof(Record));
 }
