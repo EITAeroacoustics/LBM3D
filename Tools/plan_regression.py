@@ -533,6 +533,7 @@ SCRIPTS = {
     "Tests/Preprocess/stl_shard.cpp": "stl-contract",
     "Tests/Preprocess/surface_intersection.cpp": "stl-contract",
     "Tests/Preprocess/T70_eb_package.py": "70",
+    "Tests/Preprocess/compare_spatial.py": "33 34 67 70 stl-contract",
     "Tests/Preprocess/T71_eb_gpu.py": "71 T71-les",
     "Tests/Preprocess/T73_eb_reversal.py": "73",
     "Tests/Preprocess/named_bodies.py": "bodies",

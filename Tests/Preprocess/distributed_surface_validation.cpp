@@ -1,3 +1,4 @@
+#include <DistributedSurfaceIntersection.H>
 #include <DistributedSurfaceValidation.H>
 #include "TestCheck.H"
 
@@ -78,6 +79,39 @@ std::vector<SurfaceTriangle> FoldedCube() {
           {6, Triangle{{d, h, g}}},  {7, Triangle{{d, g, c}}},
           {8, Triangle{{a, e, h}}},  {9, Triangle{{a, h, d}}},
           {10, Triangle{{b, c, g}}}, {11, Triangle{{b, g, f}}}};
+}
+
+// The two crossing facets both span all eight bins. The other facets
+// increase bin resolution but do not touch either test triangle.
+void CheckSharedBins() {
+  namespace pd = amrex::ParallelDescriptor;
+  StlShard shard;
+  shard.triangle_count = 128;
+  for (std::uint64_t i = pd::MyProc(); i < shard.triangle_count;
+       i += pd::NProcs()) {
+    double const x = i / 1024.;
+    Point3 a{x, .7, .9}, b{x, .71, .9}, c{x, .7, .91};
+    if (i == 0) {
+      a = {0, 0, 0};
+      b = {1, 1, 0};
+      c = {0, 0, 1};
+    } else if (i == 1) {
+      a = {0, 1, 0};
+      b = {1, 0, 0};
+      c = {1, 0, 1};
+    }
+    shard.triangles.push_back({i, Triangle{{a, b, c}}});
+  }
+  bool matched = false;
+  try {
+    lbm3d::preprocess::ValidateDistributedSurfaceIntersections(
+        shard, {{0, 0, 0}, {1, 1, 1}});
+  } catch (std::invalid_argument const& error) {
+    matched = std::string_view(error.what())
+                  .find("STL facets 0 and 1 intersect near") !=
+              std::string_view::npos;
+  }
+  LBM_TEST_CHECK(matched);
 }
 
 void Check(std::vector<SurfaceTriangle> const& all, bool should_pass,
@@ -186,6 +220,7 @@ int main(int argc, char* argv[]) {
 
     // One top corner crosses the bottom face without changing facet topology.
     Check(FoldedCube(), false, "intersect near");
+    CheckSharedBins();
   }
   amrex::Finalize();
 }

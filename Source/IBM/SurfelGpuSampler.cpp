@@ -1,3 +1,4 @@
+#include <GridQuery.H>
 #include "SurfelGpuSampler.H"
 #include <PhysicalPopulations.H>
 
@@ -59,20 +60,19 @@ SurfelGpuSampler::SurfelGpuSampler(DistributionFab const& distribution,
   auto const& mapping = distribution.DistributionMap();
   int const rank = amrex::ParallelDescriptor::MyProc();
   std::map<int, std::vector<int>> by_box;
-  std::vector<std::pair<int, amrex::Box>> intersections;
+  grid::CellLookup lookup(boxes);
   for (int request = 0; request < requests.size(); ++request) {
     auto const& cell = requests[request].source_cell;
     amrex::IntVect const index(AMREX_D_DECL(cell[0], cell[1], cell[2]));
-    boxes.intersections(amrex::Box(index, index), intersections);
+    int const box_id = lookup.Find(index);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        intersections.size() == 1 &&
-            mapping[intersections.front().first] == rank,
+        box_id >= 0 && mapping[box_id] == rank,
         "Surfel sample cell=(" + std::to_string(cell[0]) + "," +
             std::to_string(cell[1]) + "," + std::to_string(cell[2]) +
             ") must belong to one valid box on rank " + std::to_string(rank) +
             "; check the fluid-cell records and "
             "current grid mapping.");
-    by_box[intersections.front().first].push_back(request);
+    by_box[box_id].push_back(request);
   }
   m_batches.resize(distribution.IndexArray().size());
   std::vector<SurfelRequest> ordered;

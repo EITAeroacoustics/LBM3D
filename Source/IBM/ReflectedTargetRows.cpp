@@ -168,6 +168,7 @@ ReflectedTargetRows::ReflectedTargetRows(
   int const my_rank = amrex::ParallelDescriptor::MyProc();
   double const cell_volume =
       geometry.CellSize(0) * geometry.CellSize(1) * geometry.CellSize(2);
+  grid::CellLookup lookup(boxes);
   std::map<CellIndex, double> local_fluid_volumes;
   for (auto const& box : local_surfel_boxes) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -176,7 +177,7 @@ ReflectedTargetRows::ReflectedTargetRows(
         "Reflected row fluid box must belong to this rank.");
     for (auto const& fluid : box.fluid_cells) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          detail::OwnerOfCell(fluid.cell, boxes, mapping) == my_rank &&
+          lookup.Owner(fluid.cell, mapping) == my_rank &&
               local_fluid_volumes.emplace(fluid.cell, fluid.volume).second,
           "Reflected fluid volume must have one valid-cell owner.");
     }
@@ -185,7 +186,7 @@ ReflectedTargetRows::ReflectedTargetRows(
   std::set<RowKey> candidate_rows;
   for (auto const& source : local_sources) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        detail::OwnerOfCell(source.source_cell, boxes, mapping) == my_rank,
+        lookup.Owner(source.source_cell, mapping) == my_rank,
         "Reflected source must belong to this rank.");
     int const q = source.incoming_direction;
     local_source_keys.emplace(source.source_cell, q);
@@ -211,8 +212,7 @@ ReflectedTargetRows::ReflectedTargetRows(
 
   std::vector<std::vector<RowKey>> row_messages(ranks);
   for (RowKey const& key : candidate_rows) {
-    int const target_owner =
-        detail::FindOwnerOfCell(key.target, boxes, mapping);
+    int const target_owner = lookup.FindOwner(key.target, mapping);
     if (target_owner < 0) {
       continue;
     }
@@ -220,9 +220,8 @@ ReflectedTargetRows::ReflectedTargetRows(
     if (!MakeSlot(key, geometry, old_step_even, slot)) {
       continue;
     }
-    int const owner = old_step_even
-                          ? detail::FindOwnerOfCell(slot.first, boxes, mapping)
-                          : target_owner;
+    int const owner =
+        old_step_even ? lookup.FindOwner(slot.first, mapping) : target_owner;
     if (owner < 0) {
       auto const fluid = local_fluid_volumes.find(key.target);
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -238,7 +237,7 @@ ReflectedTargetRows::ReflectedTargetRows(
     SlotKey slot;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         MakeSlot(key, geometry, old_step_even, slot) &&
-            detail::OwnerOfCell(slot.first, boxes, mapping) == my_rank,
+            lookup.Owner(slot.first, mapping) == my_rank,
         "Reflected target row reached the wrong AA slot owner.");
     auto const [entry, inserted] = row_keys.emplace(slot, key);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -330,16 +329,14 @@ ReflectedTargetRows::ReflectedTargetRows(
     // MakeSlot already established local ownership of the successor
     // on odd steps and of its predecessor on even steps.
     int const target_owner =
-        old_step_even ? detail::OwnerOfCell(row.target_cell, boxes, mapping)
-                      : my_rank;
+        old_step_even ? lookup.Owner(row.target_cell, mapping) : my_rank;
     request_volume(target_owner, {static_cast<int>(index), 0, row.target_cell,
                                   row.outgoing_direction});
     CellIndex predecessor{};
     if (detail::ShiftCell(row.target_cell, row.outgoing_direction, -1, geometry,
                           predecessor)) {
       int const source_owner =
-          old_step_even ? my_rank
-                        : detail::FindOwnerOfCell(predecessor, boxes, mapping);
+          old_step_even ? my_rank : lookup.FindOwner(predecessor, mapping);
       if (source_owner >= 0) {
         row.implicit_predecessor_cell = predecessor;
         request_volume(source_owner, {static_cast<int>(index), 1, predecessor,

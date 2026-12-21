@@ -6,6 +6,10 @@ target_include_directories(lbm3d_p3_geometry PRIVATE Source/Sampling)
 target_compile_features(lbm3d_p3_geometry PRIVATE cxx_std_17)
 target_compile_options(lbm3d_p3_geometry PRIVATE -UNDEBUG)
 
+# CPU preprocessing can disable either index independently.
+option(LBM_STL_DENSE_BINS "Group local STL candidates with AMReX DenseBins" ON)
+option(LBM_SUPPORT_DENSE_BINS "Index surface sampling obstacles with AMReX DenseBins" ON)
+
 # Production and contracts share the CPU transport and STL implementations.
 add_library(lbm3d_distributed_records STATIC Source/Preprocess/DistributedRecords.cpp)
 target_include_directories(lbm3d_distributed_records PUBLIC Source/Preprocess)
@@ -16,6 +20,8 @@ add_library(lbm3d_stl STATIC
     Source/Preprocess/DistributedSurfaceValidation.cpp
     Source/Preprocess/DistributedSurfaceIntersection.cpp
     Source/Preprocess/SurfaceIntersection.cpp)
+target_compile_definitions(lbm3d_stl PRIVATE
+    $<$<BOOL:${LBM_STL_DENSE_BINS}>:LBM_STL_DENSE_BINS>)
 target_include_directories(lbm3d_stl PUBLIC Source/Preprocess)
 target_link_libraries(lbm3d_stl PRIVATE lbm3d_distributed_records PUBLIC AMReX::amrex_3d)
 
@@ -51,6 +57,7 @@ target_include_directories(exaflow_preprocess_objects PRIVATE Source/Sampling)
 target_link_libraries(exaflow_preprocess_objects PUBLIC lbm3d_input lbm3d_caseio_writer
     lbm3d_distributed_records lbm3d_stl)
 target_compile_definitions(exaflow_preprocess_objects PRIVATE
+    $<$<BOOL:${LBM_SUPPORT_DENSE_BINS}>:LBM_SUPPORT_DENSE_BINS>
     LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>
     LBM_HAS_BENCHMARK_CASES=$<BOOL:${LBM_BUILD_BENCHMARK_CASES}>)
 if (LBM_BUILD_BENCHMARK_CASES)

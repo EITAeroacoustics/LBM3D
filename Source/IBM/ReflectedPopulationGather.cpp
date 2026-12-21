@@ -82,9 +82,10 @@ ReflectedPopulationGather::ReflectedPopulationGather(
           std::size_t(std::numeric_limits<int>::max() / components),
       "Too many reflected population samples for MPI_Alltoallv.");
 
+  grid::CellLookup lookup(boxes);
   std::vector<std::vector<std::size_t>> by_rank(ranks);
   for (std::size_t index = 0; index < m_cells.size(); ++index) {
-    int const owner = detail::OwnerOfCell(m_cells[index], boxes, mapping);
+    int const owner = lookup.Owner(m_cells[index], mapping);
     if (owner == my_rank) {
       local_positions.push_back(index);
     } else {

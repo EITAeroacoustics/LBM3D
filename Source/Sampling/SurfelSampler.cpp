@@ -316,12 +316,12 @@ SurfaceSamplingPlan MakeSurfaceSamplingPlan(
   SurfaceSamplingPlan plan;
   plan.label = std::move(label) + " level=" + std::to_string(level);
   plan.facets = std::move(facets);
-  auto needed = support::NeededBoxes(boxes, plan.facets);
-  plan.grid = MakeGrid(needed, boxes, mapping);
+  auto layout = support::NeededBoxes(boxes, plan.facets, !prepared);
+  plan.grid = MakeGrid(layout.needed, boxes, mapping);
   if (!prepared) {
     std::string error;
     prepared = support::Build(geom, boxes, mapping, mask, level, plan.facets,
-                              plan.label, all_bodies, search, needed, error);
+                              plan.label, all_bodies, search, layout, error);
     support::CheckRanks(error);
   }
   AMREX_ALWAYS_ASSERT(prepared->size() == plan.facets.size());

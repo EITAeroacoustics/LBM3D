@@ -1,6 +1,7 @@
 #ifndef LBM3D_IBM_SURFEL_GRID_H_
 #define LBM3D_IBM_SURFEL_GRID_H_
 
+#include <GridQuery.H>
 #include <LatticeShift.H>
 
 #include <AMReX.H>
@@ -18,11 +19,7 @@ using lbm3d::ShiftCell;
 inline int FindOwnerOfCell(std::array<int, 3> const& cell,
                            amrex::BoxArray const& boxes,
                            amrex::DistributionMapping const& mapping) {
-  amrex::IntVect const index(AMREX_D_DECL(cell[0], cell[1], cell[2]));
-  auto const intersections = boxes.intersections(amrex::Box(index, index));
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(intersections.size() <= 1,
-                                   "Surfel valid grid boxes must not overlap.");
-  return intersections.empty() ? -1 : mapping[intersections.front().first];
+  return grid::CellLookup(boxes).FindOwner(cell, mapping);
 }
 
 inline int OwnerOfCell(std::array<int, 3> const& cell,

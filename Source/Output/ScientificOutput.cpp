@@ -1,3 +1,4 @@
+#include <GridQuery.H>
 #include "ScientificOutput.H"
 #include <SurfelData.H>
 #include <AMReX_BoxArray.H>
@@ -375,9 +376,10 @@ void WriteSurfaceXdmf(std::string const& path, SurfaceMeshView mesh,
   if (!faces.total) {
     BL_PROFILE("LBM.BuildSurfaceTopology");
     Count length = 0, polygons = 0;
-    std::vector<std::pair<int, amrex::Box>> hits;
+    grid::Hits hits;
     for (std::size_t i = 0; i < boxes.size(); ++i) {
       auto const& box = boxes[i];
+      hits.clear();
       for (auto const& face : box.facets) {
         AMREX_ALWAYS_ASSERT(face.vertices.size() >= 3);
         auto cell = amrex::IntVect(face.surfel_cell);
@@ -387,11 +389,14 @@ void WriteSurfaceXdmf(std::string const& path, SurfaceMeshView mesh,
         for (auto const& key : face.vertices)
           unique.Add(key, box.box_id);
         if (mpi::NProcs() > 1 && !layout[box.box_id].contains(neighbours)) {
-          hits.clear();
-          layout.intersections(neighbours, hits);
+          // A cell halo is a subset of its box halo. Query once per
+          // boundary box, retaining the exact per-facet peer filter.
+          if (hits.empty())
+            grid::Neighbors(layout, box.box_id, 1, hits);
           for (auto const& hit : hits)
-            for (auto const& key : face.vertices)
-              unique.Share(key, mapping[hit.first]);
+            if (hit.second.intersects(neighbours))
+              for (auto const& key : face.vertices)
+                unique.Share(key, mapping[hit.first]);
         }
       }
     }

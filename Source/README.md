@@ -299,6 +299,8 @@ lbm3d.probe.velocity.interval_steps = 1
 
 启动时默认读取案例包初态。指定 `restart.path` 可从[精确断点](#并行读写与续算)恢复。
 
+CPU 前处理默认启用 AMReX DenseBins，用于 STL 候选分组和表面采样障碍格索引。两项可以分别用 `-DLBM_STL_DENSE_BINS=OFF` 和 `-DLBM_SUPPORT_DENSE_BINS=OFF` 关闭。已有构建目录保留 CMake 缓存值。如需将旧目录切换到新默认值，重新配置时加上 `-DLBM_STL_DENSE_BINS=ON -DLBM_SUPPORT_DENSE_BINS=ON`，再增量构建。分箱的适用条件和自动回退见[空间查询审计](../Docs/spatial-query-audit.md)。
+
 `-DLBM_BUILD_BENCHMARK_CASES=OFF` 在 CPU 前处理中保留 `uniform` 与 `fixed_stl` 两种配置入口，省去 TGV、方管和球体开发案例。CPU 安装包导出 `LBM3D::caseio` 和前处理公共头文件；CUDA 安装包导出 `LBM3D::kernel`、`LBM3D::solver`、`LBM3D::hierarchy` 和求解器读取案例包所需的 `LBM3D::caseio`。外部案例须分别使用与其 AMReX 后端相匹配的安装前缀。单层求解器案例的 CMake 配置例如：
 
 ```cmake

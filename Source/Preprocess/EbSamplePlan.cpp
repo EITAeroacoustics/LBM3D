@@ -1,3 +1,4 @@
+#include <GridQuery.H>
 #include "EbSamplePlan.H"
 #include "DistributedRecords.H"
 #include <LatticeShift.H>
@@ -19,24 +20,19 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
     CellIndex cell;
     int box, gradient, implicit;
   };
-  auto locate = [&](CellIndex const& cell) {
-    amrex::IntVect iv(cell);
-    auto hits = boxes.intersections(amrex::Box(iv, iv));
-    return hits.empty() ? -1 : hits.front().first;
-  };
+  grid::CellLookup lookup(boxes);
   // Route only box-boundary requests to the CPU owner of the sampled cell.
   // The owner's explicit-source and solid masks decide implicit eligibility.
   using Masks = std::array<int, 2>;
   using Key = std::pair<CellIndex, int>;
   std::map<Key, Masks> requests;
   std::map<CellIndex, int> excluded;
-  auto predecessor = [&](CellIndex const& target, int q) {
+  auto predecessor = [&](CellIndex const& target, int q, int receiver) {
     CellIndex cell;
     if (!ShiftCell(target, q, -1, geometry, cell))
       return;
-    int const receiver = locate(target);
     if (receiver >= 0 && !boxes[receiver].contains(amrex::IntVect(cell)) &&
-        locate(cell) >= 0)
+        lookup.Find(cell) >= 0)
       requests[{cell, receiver}][1] |= 1 << q;
   };
   for (auto const& block : fluid)
@@ -44,11 +40,11 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
       if (f.volume <= 0.)
         excluded[f.cell] = ~0;
       for (int q = 1; q < d3q19::ndir; ++q) {
-        predecessor(f.cell, q);
+        predecessor(f.cell, q, block.box_id);
         CellIndex target;
         if (f.volume > 0. && ShiftCell(f.cell, q, 1, geometry, target) &&
             !boxes[block.box_id].contains(amrex::IntVect(target)))
-          predecessor(target, q);
+          predecessor(target, q, lookup.Find(target));
       }
     }
   for (auto const& block : plans) {
@@ -59,7 +55,8 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
           continue;
         excluded[source.source] |= 1 << q;
         for (auto const& route : routes)
-          predecessor(route.target, route.outgoing_direction);
+          predecessor(route.target, route.outgoing_direction,
+                      lookup.Find(route.target));
       }
     for (auto const& gradient : block.gradients) {
       int const mask = excluded.at(gradient.source_cell);
@@ -70,7 +67,7 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
   }
   RecordBuffers send(pd::NProcs());
   for (auto const& [key, m] : requests) {
-    int const donor = locate(key.first);
+    int const donor = lookup.Find(key.first);
     AMREX_ALWAYS_ASSERT(donor >= 0);
     AppendRecord(send[mapping[donor]],
                  Request{key.first, key.second, m[0], m[1]});
@@ -95,7 +92,7 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
       ++it;
     auto mask = excluded.find(cell);
     int const available = mask == excluded.end() ? ~0 : ~mask->second;
-    int const donor = locate(cell);
+    int const donor = lookup.Find(cell);
     for (int phase = 0; phase < 2; ++phase)
       for (int q = 1; q < d3q19::ndir; ++q) {
         pins.clear();

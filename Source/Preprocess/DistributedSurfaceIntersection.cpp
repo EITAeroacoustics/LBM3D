@@ -2,7 +2,11 @@
 #include "DistributedRecords.H"
 #include "SurfaceIntersection.H"
 
+#include <AMReX_BLProfiler.H>
 #include <AMReX_ParallelDescriptor.H>
+#ifdef LBM_STL_DENSE_BINS
+#include <AMReX_DenseBins.H>
+#endif
 
 #include <mpi.h>
 
@@ -10,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <iomanip>
 #include <limits>
 #include <sstream>
@@ -101,6 +106,49 @@ SpatialBins MakeBins(StlShard const& shard, SurfaceBounds const& bounds) {
   return bins;
 }
 
+// Keep the x sweep and tie-breaking identical in both implementations.
+bool Before(Candidate const& a, Candidate const& b) {
+  return std::tie(a.bin_id, a.lower[0], a.triangle.id) <
+         std::tie(b.bin_id, b.lower[0], b.triangle.id);
+}
+
+#ifdef LBM_STL_DENSE_BINS
+bool GroupLocalBins(std::vector<Candidate>& values, SpatialBins const& bins,
+                    int ranks) {
+  // Routing uses global_bin % ranks. The quotient is a compact local bin.
+  auto const count = bins.Id(0, 0, bins.counts[2]);
+  auto const local = (count + ranks - 1) / ranks;
+  if (values.size() < local ||
+      values.size() > std::size_t(std::numeric_limits<int>::max()))
+    return false;
+  amrex::DenseBins<Candidate> bins_by_rank;
+  bins_by_rank.build(
+      amrex::BinPolicy::Serial, int(values.size()), values.data(), int(local),
+      [ranks](Candidate const& c) { return int(c.bin_id / ranks); });
+  auto* order = bins_by_rank.permutationPtr();
+  auto const* starts = bins_by_rank.offsetsPtr();
+  for (int i = 0; i < int(local); ++i)
+    std::sort(order + starts[i], order + starts[i + 1],
+              [&](int a, int b) { return Before(values[a], values[b]); });
+  // Apply destination -> source cycles without a second triangle array.
+  for (int i = 0; i < int(values.size()); ++i) {
+    if (order[i] == i)
+      continue;
+    auto saved = values[i];
+    int j = i;
+    while (order[j] != i) {
+      int const next = order[j];
+      values[j] = values[next];
+      order[j] = j;
+      j = next;
+    }
+    values[j] = saved;
+    order[j] = j;
+  }
+  return true;
+}
+#endif
+
 std::vector<Candidate> RouteCandidates(StlShard const& shard,
                                        SpatialBins const& bins) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
@@ -133,11 +181,16 @@ std::vector<Candidate> RouteCandidates(StlShard const& shard,
         },
         "Incomplete STL intersection candidate.");
   }
-  std::sort(candidates.begin(), candidates.end(),
-            [](Candidate const& a, Candidate const& b) {
-              return std::tie(a.bin_id, a.lower[0], a.triangle.id) <
-                     std::tie(b.bin_id, b.lower[0], b.triangle.id);
-            });
+  BL_PROFILE("LBM.GroupStlCandidates");
+#ifdef LBM_STL_DENSE_BINS
+  bool const active = GroupLocalBins(candidates, bins, ranks);
+  std::fprintf(
+      stderr, "SPATIAL_BINS kind=stl rank=%d candidates=%zu active=%d\n",
+      amrex::ParallelDescriptor::MyProc(), candidates.size(), int(active));
+  if (active)
+    return candidates;
+#endif
+  std::sort(candidates.begin(), candidates.end(), Before);
   return candidates;
 }
 
@@ -145,8 +198,10 @@ std::vector<Candidate> RouteCandidates(StlShard const& shard,
 
 void ValidateDistributedSurfaceIntersections(StlShard const& shard,
                                              SurfaceBounds const& bounds) {
+  BL_PROFILE("LBM.ValidateStlIntersections");
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
-  auto const candidates = RouteCandidates(shard, MakeBins(shard, bounds));
+  auto const bins = MakeBins(shard, bounds);
+  auto const candidates = RouteCandidates(shard, bins);
   std::array<std::uint64_t, 2> best{std::numeric_limits<std::uint64_t>::max(),
                                     std::numeric_limits<std::uint64_t>::max()};
   Point3 location{};
@@ -166,6 +221,14 @@ void ValidateDistributedSurfaceIntersections(StlShard const& shard,
             b.upper[2] < a.lower[2]) {
           continue;
         }
+        // Both closed AABBs were routed to every touched bin. Their
+        // intersection's lower corner selects one common bin on one rank.
+        auto first_common = [&](int d) {
+          return bins.Index(std::max(a.lower[d], b.lower[d]), d);
+        };
+        if (bins.Id(first_common(0), first_common(1), first_common(2)) !=
+            a.bin_id)
+          continue;
         std::array<std::uint64_t, 2> const pair{
             std::min(a.triangle.id, b.triangle.id),
             std::max(a.triangle.id, b.triangle.id)};

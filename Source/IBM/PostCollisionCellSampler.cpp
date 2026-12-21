@@ -1,3 +1,4 @@
+#include <GridQuery.H>
 #include "PostCollisionCellSampler.H"
 #include <PhysicalPopulations.H>
 
@@ -70,20 +71,19 @@ void PostCollisionCellSampler::Bind(Slots const* slots, std::size_t stored) {
   auto const& mapping = distribution.DistributionMap();
   int const rank = amrex::ParallelDescriptor::MyProc();
   std::map<int, std::vector<std::size_t>> by_box;
+  grid::CellLookup lookup(boxes);
   for (std::size_t index = 0; index < m_cells.size(); ++index) {
     auto const& cell = m_cells[index];
     amrex::IntVect const coordinate(AMREX_D_DECL(cell[0], cell[1], cell[2]));
-    auto const intersections =
-        boxes.intersections(amrex::Box(coordinate, coordinate));
+    int const box_id = lookup.Find(coordinate);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        intersections.size() == 1 &&
-            mapping[intersections.front().first] == rank,
+        box_id >= 0 && mapping[box_id] == rank,
         "Postcollision sample cell=(" + std::to_string(cell[0]) + "," +
             std::to_string(cell[1]) + "," + std::to_string(cell[2]) +
             ") must belong to one valid box on rank " + std::to_string(rank) +
             "; check the current grid mapping and "
             "transport requests.");
-    by_box[intersections.front().first].push_back(index);
+    by_box[box_id].push_back(index);
   }
 
   std::vector<std::array<int, 3>> ordered;

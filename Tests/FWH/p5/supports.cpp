@@ -6,8 +6,51 @@
 #include <cassert>
 #include <iostream>
 
+// A corner reaches two blocks on the same remote rank. Send each facet
+// only once, include the third layer, and exclude the fourth. The left
+// owner has no geometry to return during the count handshake.
+void CheckGeometryPeers() {
+  using namespace lbm3d;
+  namespace pd = amrex::ParallelDescriptor;
+  amrex::Box domain(amrex::IntVect(0), amrex::IntVect(17, 17, 8));
+  amrex::RealBox physical({0., 0., 0.}, {18., 18., 9.});
+  amrex::Geometry geom(domain, physical, 0, {0, 0, 0});
+  amrex::BoxArray boxes(domain);
+  boxes.maxSize(9);
+  amrex::Vector<int> owners(boxes.size());
+  std::vector<SurfelBoxData> local;
+  for (int i = 0; i < boxes.size(); ++i) {
+    owners[i] = boxes[i].smallEnd(0) == 0 ? 0 : pd::NProcs() - 1;
+    if (owners[i] == pd::MyProc() &&
+        boxes[i].contains(amrex::IntVect(11, 8, 4))) {
+      local.push_back(
+          {i,
+           {{{12, 8, 4}, 0., {}}},
+           {{7,
+             {11, 8, 4},
+             {1, 0, 0},
+             {{11., 8., 4.}, {11., 9., 4.}, {11., 9., 5.}, {11., 8., 5.}}}}});
+    }
+  }
+  amrex::DistributionMapping mapping(owners);
+  OutputMask mask;
+  mask.AddLevel(0, geom, boxes, local);
+  auto layout = support::NeededBoxes(boxes, local, true);
+  std::string error;
+  auto cells = support::GatherObstacles(boxes, mapping, mask, 0, local, geom,
+                                        layout, error);
+  assert(error.empty());
+  if (pd::MyProc() == 0 || pd::MyProc() == pd::NProcs() - 1) {
+    assert(cells.at({11, 8, 4}).triangles.size() == 4);
+    assert(cells.count({12, 8, 4}) == size_t(pd::MyProc() == pd::NProcs() - 1));
+  } else {
+    assert(cells.empty());
+  }
+}
+
 int main(int argc, char** argv) {
   amrex::Initialize(argc, argv);
+  CheckGeometryPeers();
   {
     using namespace lbm3d;
     using namespace lbm3d::support;
@@ -83,18 +126,20 @@ int main(int argc, char** argv) {
       assert(ranks > 1 || transfer.scratch.empty());
       assert(step == 1 || before == transfer.scratch.data());
     }
+    auto layout = NeededBoxes(boxes, {box}, true);
     Obstacles obstacles;
     auto make = [&](int expected) {
       std::string error;
+      ObstacleIndex const index(obstacles, boxes);
       SupportCost cost;
       if (expected == 1) {
-        auto fixed = MakeTable(geom, boxes, box, obstacles, "fixed", error,
+        auto fixed = MakeTable(geom, boxes, box, index, layout, "fixed", error,
                                cost, SupportSearch::Standard);
         assert(!error.empty() && cost.expanded == 0 && fixed.weights.empty());
         error.clear();
       }
-      auto table = MakeTable(geom, boxes, box, obstacles, "blade", error, cost,
-                             SupportSearch::VisibleThreeCellRetry);
+      auto table = MakeTable(geom, boxes, box, index, layout, "blade", error,
+                             cost, SupportSearch::VisibleThreeCellRetry);
       if (expected < 0) {
         assert(error.find("insufficient visible affine support") !=
                std::string::npos);

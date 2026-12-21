@@ -1,3 +1,4 @@
+#include <GridQuery.H>
 #include <AMReX_BLProfiler.H>
 #include "ReflectedTargetWriter.H"
 
@@ -46,19 +47,19 @@ ReflectedTargetWriter::ReflectedTargetWriter(
       "Too many reflected slots for GPU writer indices.");
   std::map<std::pair<int, int>, int> implicit_indices;
   std::map<int, std::vector<SlotJob>> by_box;
+  grid::CellLookup lookup(boxes);
   for (auto const& row : rows.Rows()) {
     amrex::IntVect const slot(
         AMREX_D_DECL(row.slot_cell[0], row.slot_cell[1], row.slot_cell[2]));
-    auto const intersections = boxes.intersections(amrex::Box(slot, slot));
+    int const box_id = lookup.Find(slot);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        intersections.size() == 1 &&
-            mapping[intersections.front().first] == rank &&
-            row.first_route >= 0 && row.end_route >= row.first_route &&
+        box_id >= 0 && mapping[box_id] == rank && row.first_route >= 0 &&
+            row.end_route >= row.first_route &&
             std::size_t(row.end_route) <= route_count,
         "Reflected target row must own one valid AA slot and route range.");
     SlotJob job;
     job.slot_cell = row.slot_cell;
-    job.local_box = distribution.localindex(intersections.front().first);
+    job.local_box = distribution.localindex(box_id);
     job.slot_component = row.slot_component;
     job.first_route = row.first_route;
     job.end_route = row.end_route;
@@ -78,7 +79,7 @@ ReflectedTargetWriter::ReflectedTargetWriter(
       }
       job.implicit_sample_index = entry->second;
     }
-    by_box[intersections.front().first].push_back(job);
+    by_box[box_id].push_back(job);
   }
   std::vector<SlotJob> ordered;
   for (auto const& entry : by_box) {

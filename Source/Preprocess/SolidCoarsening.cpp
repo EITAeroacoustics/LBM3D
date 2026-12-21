@@ -1,3 +1,4 @@
+#include <GridQuery.H>
 #include "SolidCoarsening.H"
 #include "EbAudit.H"
 #include "EbGeometry.H"
@@ -119,13 +120,14 @@ void MarkSolidGuards(EbSurface const& surface, amrex::AmrMesh const& mesh,
   auto const& parent_boxes = mesh.boxArray(level - 1);
   auto const& parent_owners = mesh.DistributionMap(level - 1);
   int const parent_ratio = surface.subdivisions * (1 << (finest - level + 1));
-  auto const projected = coarsen(boxes, 2);
+  grid::Hits parents;
   for (int i = 0; i < boxes.size(); ++i) {
     if (guards[i])
       continue;
     // The parent rank already owns the EB2 lines for these centers.
     // A fluid parent here contradicts the fine classification.
-    for (auto const& hit : parent_boxes.intersections(projected[i])) {
+    grid::ParentOverlaps(parent_boxes, boxes[i], 2, parents);
+    for (auto const& hit : parents) {
       if (parent_owners[hit.first] != ParallelDescriptor::MyProc())
         continue;
       for (BoxIterator it(hit.second); it.ok(); ++it) {

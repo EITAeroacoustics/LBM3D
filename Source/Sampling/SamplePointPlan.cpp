@@ -89,40 +89,51 @@ std::vector<PointLevel> PointLevels(std::vector<LBM3D const*> const& levels) {
   return grid;
 }
 
+PointLookup::PointLookup(std::vector<PointLevel> const& layout)
+    : levels(layout) {
+  cells.reserve(levels.size());
+  for (auto const& level : levels)
+    cells.emplace_back(level.boxes);
+}
+
+PointLocation PointLookup::Locate(std::array<amrex::Real, 3> const& point,
+                                  Bounds bounds) {
+  PointLocation result{point};
+  for (int l = int(levels.size()) - 1; l >= 0; --l) {
+    auto const& g = levels[l].geometry;
+    auto const& domain = g.Domain();
+    bool inside = true;
+    for (int d = 0; d < 3; ++d) {
+      // Keep each reader's endpoint convention under roundoff.
+      if (bounds == Bounds::Surface &&
+          !(point[d] >= g.ProbLo(d) && point[d] < g.ProbHi(d)))
+        return result;
+      auto const offset = (point[d] - g.ProbLo(d)) / g.CellSize(d);
+      if (bounds == Bounds::Probe &&
+          !(offset >= 0 && offset < domain.length(d))) {
+        inside = false;
+        break;
+      }
+      result.cell[d] = domain.smallEnd(d) + int(std::floor(offset));
+    }
+    if (!inside)
+      continue;
+    result.box = cells[l].Find(result.cell);
+    if (result.box >= 0) {
+      result.level = l;
+      break;
+    }
+  }
+  return result;
+}
+
 namespace {
 
 void LocatePoints(std::vector<PointLocation>& points,
                   std::vector<PointLevel> const& levels) {
+  PointLookup lookup(levels);
   for (auto& point : points) {
-    for (int level = static_cast<int>(levels.size()) - 1; level >= 0; --level) {
-      auto const& geometry = levels[level].geometry;
-      auto const& domain = geometry.Domain();
-      std::array<int, 3> cell{};
-      bool inside = true;
-      for (int axis = 0; axis < 3; ++axis) {
-        amrex::Real const offset =
-            (point.requested[axis] - geometry.ProbLo(axis)) /
-            geometry.CellSize(axis);
-        if (!(offset >= 0.0 && offset < domain.length(axis))) {
-          inside = false;
-          break;
-        }
-        cell[axis] = domain.smallEnd(axis) + static_cast<int>(offset);
-      }
-      if (!inside) {
-        continue;
-      }
-      amrex::IntVect const index(AMREX_D_DECL(cell[0], cell[1], cell[2]));
-      auto const intersections =
-          levels[level].boxes.intersections(amrex::Box(index, index));
-      if (!intersections.empty()) {
-        AMREX_ALWAYS_ASSERT(intersections.size() == 1);
-        point.cell = cell;
-        point.level = level;
-        point.box = intersections.front().first;
-        break;
-      }
-    }
+    point = lookup.Locate(point.requested, PointLookup::Bounds::Probe);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         point.level >= 0,
         "Sample point lies outside the case domain or valid level cells.");

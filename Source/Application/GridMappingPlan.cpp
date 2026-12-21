@@ -1,3 +1,4 @@
+#include <GridQuery.H>
 #include "GridMappingPlan.H"
 #include "SurfacePlan.H"
 #include <array>
@@ -140,6 +141,7 @@ amrex::Vector<int> LocalityMapping(std::string const& directory,
   std::vector<Link> links;
   std::vector<std::size_t> begin(boxes.size() + 1);
   auto hints = SurfacePlacement(package, level);
+  grid::Hits hits;
   auto density = [&](int b) {
     return (double(work[b].sources) + work[b].arrivals) / boxes[b].numPts();
   };
@@ -150,16 +152,15 @@ amrex::Vector<int> LocalityMapping(std::string const& directory,
                  double(amrex::grow(boxes[i], LBM3D::nghost).numPts())};
     // One-cell contact area and mean EB work density approximate the cost
     // of separating the two boxes, without gathering individual paths.
-    for (auto const& [j, region] :
-         boxes.intersections(amrex::grow(boxes[i], 1)))
+    grid::Neighbors(boxes, i, 1, hits);
+    for (auto const& [j, region] : hits)
       if (j != i)
         links.push_back(
             {j, region.numPts() * (1. + .5 * (density(i) + density(j)))});
     begin[i + 1] = links.size();
     if (level) {
-      auto coarse = amrex::coarsen(boxes[i], 2);
-      for (auto const& [j, overlap] :
-           LevelBoxes(package, level - 1).intersections(coarse))
+      grid::ParentOverlaps(LevelBoxes(package, level - 1), boxes[i], 2, hits);
+      for (auto const& [j, overlap] : hits)
         hints.push_back({i, parent[j], double(overlap.numPts())});
     }
   }

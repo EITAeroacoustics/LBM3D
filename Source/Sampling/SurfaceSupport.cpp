@@ -1,16 +1,21 @@
 #include "SurfaceSupport.H"
+#include "SurfaceExchange.H"
 #include "CentroidFit.H"
 #include "OutputMask.H"
+#include <AMReX_BLProfiler.H>
 #include <AMReX_BoxIterator.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <algorithm>
 #include <climits>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <limits>
 #include <map>
-#include <numeric>
-#include <set>
+#ifdef LBM_SUPPORT_DENSE_BINS
+#include <AMReX_DenseBins.H>
+#endif
+#include <utility>
 #include <stdexcept>
 
 namespace lbm3d {
@@ -19,27 +24,24 @@ constexpr int stencil_radius_cells = 2;
 constexpr int density_ghost_cells = surface_ghost_cells;
 static_assert(density_ghost_cells == stencil_radius_cells + 1);
 
-std::vector<int> NeededBoxes(amrex::BoxArray const& boxes,
-                             std::vector<SurfelBoxData> const& local_facets) {
-  std::vector<int> active(boxes.size(), 0);
-  for (SurfelBoxData const& box : local_facets) {
-    active[box.box_id] = !box.facets.empty();
-  }
-  amrex::ParallelDescriptor::ReduceIntMax(active.data(), boxes.size());
-  std::vector<int> needed(boxes.size(), 0);
-  for (int box_id = 0; box_id < boxes.size(); ++box_id) {
-    if (!active[box_id]) {
+SupportLayout NeededBoxes(amrex::BoxArray const& boxes,
+                          std::vector<SurfelBoxData> const& local_facets,
+                          bool build_tables) {
+  SupportLayout layout;
+  layout.needed.resize(boxes.size());
+  grid::Hits scratch;
+  for (auto const& box : local_facets) {
+    if (box.facets.empty())
       continue;
-    }
-    amrex::Box search = boxes[box_id];
-    search.grow(density_ghost_cells);
-    std::vector<std::pair<int, amrex::Box>> intersections;
-    boxes.intersections(search, intersections);
-    for (auto const& intersection : intersections) {
-      needed[intersection.first] = 1;
-    }
+    auto& hits = build_tables ? layout.patches[box.box_id] : scratch;
+    if (build_tables && !hits.empty())
+      continue;
+    grid::Neighbors(boxes, box.box_id, density_ghost_cells, hits);
+    for (auto const& hit : hits)
+      layout.needed[hit.first] = 1;
   }
-  return needed;
+  amrex::ParallelDescriptor::ReduceIntMax(layout.needed.data(), boxes.size());
+  return layout;
 }
 
 } // namespace support
@@ -140,6 +142,80 @@ struct Obstacle {
 };
 using Obstacles = std::map<Cell, Obstacle>;
 
+// Both ends use the same needed mask. For equal halo radii, A intersects
+// grow(B) iff B intersects grow(A), even for corners and unequal box sizes.
+// Keep zero-count neighbors for the handshake. Only nonempty ranges send data.
+struct GeometryPeer {
+  std::vector<double> packet;
+  int out = 0, in = 0;
+};
+using GeometryPeers = std::map<int, GeometryPeer>;
+
+std::vector<double> ExchangeGeometry(GeometryPeers& peers) {
+  BL_PROFILE("LBM.ExchangeSurfaceGeometry");
+  auto const comm = pd::Communicator();
+  auto const rank = pd::MyProc();
+  std::size_t total = 0;
+  for (auto const& [dest, peer] : peers)
+    total += peer.packet.size();
+  CheckRanks(total > INT_MAX ? "geometry halo send exceeds MPI count" : "");
+
+  std::vector<pd::Message> counts;
+  counts.reserve(2 * peers.size());
+  int const tag = pd::SeqNum();
+  for (auto& [dest, peer] : peers) {
+    peer.out = int(peer.packet.size());
+    if (dest == rank)
+      peer.in = peer.out;
+    else
+      counts.push_back(pd::Arecv(&peer.in, 1, dest, tag, comm));
+  }
+  for (auto& [dest, peer] : peers)
+    if (dest != rank)
+      counts.push_back(pd::Asend(&peer.out, 1, dest, tag, comm));
+  for (auto& msg : counts)
+    msg.wait();
+
+  std::size_t incoming = 0;
+  for (auto const& [dest, peer] : peers)
+    incoming += peer.in;
+  CheckRanks(incoming > INT_MAX ? "geometry halo receive exceeds MPI count"
+                                : "");
+  std::vector<double> recv(incoming);
+  surface::SurfaceExchange exchange;
+  int offset = 0;
+  // Preserve the original source-rank order, including local records.
+  for (auto& [dest, peer] : peers) {
+    if (dest == rank) {
+      std::copy(peer.packet.begin(), peer.packet.end(), recv.begin() + offset);
+    } else {
+      if (peer.in)
+        exchange.receives.push_back({dest, offset, peer.in});
+      if (peer.out)
+        exchange.sends.push_back({dest, 0, peer.out});
+    }
+    offset += peer.in;
+  }
+  exchange.Reserve();
+  int const payload_tag = exchange.Begin(recv.data());
+  exchange.SendPackets([&](auto p) { return peers.at(p.rank).packet.data(); },
+                       payload_tag);
+  exchange.WaitReceives();
+  exchange.WaitSends();
+#if defined(LBM_ENABLE_TEST_HOOKS) && LBM_ENABLE_TEST_HOOKS
+  auto const self = peers.find(rank);
+  auto const local = self == peers.end() ? 0 : self->second.packet.size();
+  std::fprintf(stderr,
+               "SPATIAL_EXCHANGE rank=%d neighbors=%zu sends=%zu receives=%zu "
+               "sent_bytes=%zu received_bytes=%zu\n",
+               rank, peers.size() - peers.count(rank), exchange.sends.size(),
+               exchange.receives.size(), (total - local) * sizeof(double),
+               (incoming - local) * sizeof(double));
+#endif
+  peers.clear();
+  return recv;
+}
+
 // EB2 fine-grid aperture arrays are transient. Exchange only nonregular
 // cells and the V24 polygon loops needed across this partition boundary.
 // All bodies occlude rays even when only one surface was requested.
@@ -148,23 +224,41 @@ Obstacles GatherObstacles(amrex::BoxArray const& boxes,
                           OutputMask const& mask, int level,
                           std::vector<SurfelBoxData> const& all,
                           amrex::Geometry const& geom,
-                          std::vector<int> const& needed) {
-  int n = pd::NProcs();
-  auto comm = pd::Communicator();
-  std::vector<std::vector<double>> packets(n);
-  std::vector<std::pair<int, amrex::Box>> overlap;
-  auto send = [&](Cell const& cell, int kind, std::vector<Point> const* verts,
-                  std::uint64_t facet = 0) {
-    amrex::IntVect iv(cell);
-    auto region = amrex::grow(amrex::Box(iv, iv), density_ghost_cells);
-    overlap.clear();
-    boxes.intersections(region, overlap);
-    std::set<int> ranks;
-    for (auto const& item : overlap)
-      if (needed[item.first])
-        ranks.insert(mapping[item.first]);
-    for (int dest : ranks) {
-      auto& packet = packets[dest];
+                          SupportLayout const& layout, std::string& error) {
+  BL_PROFILE("LBM.GatherSurfaceObstacles");
+  auto const& needed = layout.needed;
+  // Store source-side strips once per local box. Several strips may have
+  // the same destination, but each cell must reach that rank only once.
+  using Strips = std::map<int, std::vector<amrex::Box>>;
+  std::map<int, Strips> routes;
+  GeometryPeers peers;
+  grid::Hits scratch;
+  for (int i = 0; i < boxes.size(); ++i) {
+    if (!needed[i] || mapping[i] != pd::MyProc())
+      continue;
+    auto& destinations = routes[i];
+    auto cached = layout.patches.find(i);
+    if (cached == layout.patches.end())
+      grid::Neighbors(boxes, i, density_ghost_cells, scratch);
+    auto const& hits =
+        cached == layout.patches.end() ? scratch : cached->second;
+    for (auto const& [j, overlap] : hits) {
+      if (!needed[j])
+        continue;
+      int const dest = mapping[j];
+      peers.try_emplace(dest);
+      destinations[dest].push_back(boxes[i] &
+                                   amrex::grow(boxes[j], density_ghost_cells));
+    }
+  }
+  auto send = [&](Strips const& destinations, Cell const& cell, int kind,
+                  std::vector<Point> const* verts, std::uint64_t facet = 0) {
+    amrex::IntVect const iv(cell);
+    for (auto const& [dest, strips] : destinations) {
+      if (std::none_of(strips.begin(), strips.end(),
+                       [&](auto const& strip) { return strip.contains(iv); }))
+        continue;
+      auto& packet = peers.at(dest).packet;
       for (int i : cell)
         packet.push_back(i);
       packet.push_back(kind);
@@ -178,39 +272,33 @@ Obstacles GatherObstacles(amrex::BoxArray const& boxes,
       }
     }
   };
-  for (int i = 0; i < boxes.size(); ++i)
-    if (needed[i] && mapping[i] == pd::MyProc()) {
-      for (auto const& entry : mask.Entries(level, i)) {
-        auto c = boxes[i].atOffset(entry.offset);
-        send({c[0], c[1], c[2]}, entry.fraction == 0 ? -1 : 0, nullptr);
-      }
+  for (auto const& [i, destinations] : routes) {
+    for (auto const& entry : mask.Entries(level, i)) {
+      auto c = boxes[i].atOffset(entry.offset);
+      send(destinations, {c[0], c[1], c[2]}, entry.fraction == 0 ? -1 : 0,
+           nullptr);
     }
-  for (auto const& box : all)
-    if (needed[box.box_id])
-      for (auto const& f : box.facets)
-        send(f.surfel_cell, int(f.vertices.size()), &f.vertices, f.subcell_id);
-  std::vector<int> in(n), out(n), from(n), to(n);
-  size_t total = 0;
-  for (auto const& p : packets)
-    total += p.size();
-  CheckRanks(total > INT_MAX ? "geometry halo send exceeds MPI count" : "");
-  std::vector<double> data;
-  data.reserve(total);
-  for (int r = 0; r < n; ++r) {
-    out[r] = int(packets[r].size());
-    from[r] = int(data.size());
-    data.insert(data.end(), packets[r].begin(), packets[r].end());
   }
-  packets.clear();
-  BL_MPI_REQUIRE(
-      MPI_Alltoall(out.data(), 1, MPI_INT, in.data(), 1, MPI_INT, comm));
-  total = std::accumulate(in.begin(), in.end(), size_t(0));
-  CheckRanks(total > INT_MAX ? "geometry halo receive exceeds MPI count" : "");
-  std::exclusive_scan(in.begin(), in.end(), to.begin(), 0);
-  std::vector<double> recv(total);
-  BL_MPI_REQUIRE(MPI_Alltoallv(data.data(), out.data(), from.data(), MPI_DOUBLE,
-                               recv.data(), in.data(), to.data(), MPI_DOUBLE,
-                               comm));
+  for (auto const& box : all) {
+    if (!needed[box.box_id] || box.facets.empty())
+      continue;
+    auto const route = routes.find(box.box_id);
+    for (auto const& f : box.facets) {
+      // Finish the exchange on all ranks before reporting a local error.
+      if (route == routes.end() ||
+          !boxes[box.box_id].contains(amrex::IntVect(f.surfel_cell))) {
+        if (error.empty())
+          error =
+              Location("surface obstacle", box, f) + " invalid owner or cell";
+        continue;
+      }
+      send(route->second, f.surfel_cell, int(f.vertices.size()), &f.vertices,
+           f.subcell_id);
+    }
+  }
+  routes.clear();
+  auto const recv = ExchangeGeometry(peers);
+  auto const total = recv.size();
   Obstacles result;
   for (size_t i = 0; i < total;) {
     Cell key{int(recv[i]), int(recv[i + 1]), int(recv[i + 2])};
@@ -239,24 +327,76 @@ Obstacles GatherObstacles(amrex::BoxArray const& boxes,
   return result;
 }
 
+// This index borrows the completed obstacle map for a single Build call.
+// Bin by the owning valid box, never by the centroid of a polygon.
+struct ObstacleIndex {
+  Obstacles const& cells;
+#ifdef LBM_SUPPORT_DENSE_BINS
+  struct Item {
+    int box;
+    Obstacles::value_type const* cell;
+  };
+  std::vector<Item> items;
+  amrex::DenseBins<Item> bins;
+
+  ObstacleIndex(Obstacles const& obstacles, amrex::BoxArray const& boxes)
+      : cells(obstacles) {
+    // Avoid a global-sized offsets table on sparse or empty ranks.
+    if (cells.empty() || cells.size() > INT_MAX || boxes.size() >= INT_MAX ||
+        std::size_t(boxes.size()) > cells.size())
+      return;
+    grid::CellLookup lookup(boxes);
+    items.reserve(cells.size());
+    for (auto const& cell : cells) {
+      int const box = lookup.Find(cell.first);
+      AMREX_ALWAYS_ASSERT(box >= 0);
+      items.push_back({box, &cell});
+    }
+    bins.build(amrex::BinPolicy::Serial, int(items.size()), items.data(),
+               int(boxes.size()), [](Item const& item) { return item.box; });
+  }
+#else
+  ObstacleIndex(Obstacles const& obstacles, amrex::BoxArray const&)
+      : cells(obstacles) {}
+#endif
+
+  void Fill(int id, amrex::Box const& part, amrex::Box const& extent,
+            std::vector<Obstacle const*>& blocks) const {
+#ifdef LBM_SUPPORT_DENSE_BINS
+    if (!items.empty()) {
+      // Valid regular cells are clear. Outside the valid grid stays opaque.
+      for (amrex::BoxIterator it(part); it.ok(); ++it)
+        blocks[extent.index(it())] = nullptr;
+      auto const* offset = bins.offsetsPtr();
+      for (int i = offset[id]; i < offset[id + 1]; ++i) {
+        auto const& entry = *items[bins.permutationPtr()[i]].cell;
+        amrex::IntVect const iv(entry.first);
+        if (part.contains(iv))
+          blocks[extent.index(iv)] = &entry.second;
+      }
+      return;
+    }
+#else
+    (void)id;
+#endif
+    for (amrex::BoxIterator it(part); it.ok(); ++it) {
+      auto const& iv = it();
+      auto pos = cells.find({iv[0], iv[1], iv[2]});
+      blocks[extent.index(iv)] = pos == cells.end() ? nullptr : &pos->second;
+    }
+  }
+};
+
 struct Patch {
   amrex::Box extent;
   std::vector<Obstacle const*> blocks;
   Obstacle missing{true, {}};
-  Patch(amrex::Box const& box, amrex::BoxArray const& boxes,
-        Obstacles const& obstacles)
+  Patch(amrex::Box const& box, grid::Hits const& parts,
+        ObstacleIndex const& obstacles)
       : extent(amrex::grow(box, density_ghost_cells)),
         blocks(extent.numPts(), &missing) {
-    std::vector<std::pair<int, amrex::Box>> valid;
-    boxes.intersections(extent, valid);
-    for (auto const& item : valid) {
-      for (amrex::BoxIterator it(item.second); it.ok(); ++it) {
-        auto iv = it();
-        auto pos = obstacles.find({iv[0], iv[1], iv[2]});
-        blocks[extent.index(iv)] =
-            pos == obstacles.end() ? nullptr : &pos->second;
-      }
-    }
+    for (auto const& [id, part] : parts)
+      obstacles.Fill(id, part, extent, blocks);
   }
   bool Visible(Point const& source, Point const& direction,
                amrex::IntVect const& end, std::uint64_t origin) const {
@@ -310,14 +450,15 @@ struct SupportCost {
 };
 SurfaceStencil MakeTable(amrex::Geometry const& geom,
                          amrex::BoxArray const& boxes, SurfelBoxData const& box,
-                         Obstacles const& geometry, std::string const& name,
+                         ObstacleIndex const& geometry,
+                         SupportLayout const& layout, std::string const& name,
                          std::string& error, SupportCost& cost,
                          SupportSearch search) {
   SurfaceStencil table;
   if (box.facets.empty())
     return table;
   auto const& valid = boxes[box.box_id];
-  Patch patch(valid, boxes, geometry);
+  Patch patch(valid, layout.patches.at(box.box_id), geometry);
   if (patch.extent.numPts() > INT_MAX || box.facets.size() > INT_MAX / 4) {
     error = name + " oversized surface patch";
     return table;
@@ -390,17 +531,25 @@ Build(amrex::Geometry const& geom, amrex::BoxArray const& boxes,
       amrex::DistributionMapping const& mapping, OutputMask const& mask,
       int level, std::vector<SurfelBoxData> const& facets,
       std::string const& label, std::vector<SurfelBoxData> const* all_bodies,
-      SupportSearch search, std::vector<int> const& needed,
-      std::string& error) {
+      SupportSearch search, SupportLayout const& layout, std::string& error) {
+  BL_PROFILE("LBM.BuildSurfaceSupport");
   std::vector<SurfaceStencil> tables;
   auto obstacles =
       GatherObstacles(boxes, mapping, mask, level,
-                      all_bodies ? *all_bodies : facets, geom, needed);
+                      all_bodies ? *all_bodies : facets, geom, layout, error);
+  if (!error.empty())
+    return tables;
+  ObstacleIndex const index(obstacles, boxes);
+#ifdef LBM_SUPPORT_DENSE_BINS
+  std::fprintf(stderr,
+               "SPATIAL_BINS kind=support rank=%d cells=%zu active=%d\n",
+               pd::MyProc(), obstacles.size(), int(!index.items.empty()));
+#endif
   SupportCost cost;
   tables.reserve(facets.size());
   for (auto const& box : facets) {
     tables.push_back(
-        MakeTable(geom, boxes, box, obstacles, label, error, cost, search));
+        MakeTable(geom, boxes, box, index, layout, label, error, cost, search));
     if (!error.empty())
       break;
   }
@@ -414,14 +563,15 @@ bool Precompute(amrex::Geometry const& geom, amrex::BoxArray const& boxes,
                 amrex::DistributionMapping const& mapping, int level,
                 std::vector<SurfelBoxData> const& facets,
                 std::vector<SurfaceStencil>& tables) {
-  auto needed = NeededBoxes(boxes, facets);
+  auto layout = NeededBoxes(boxes, facets, true);
+  auto const& needed = layout.needed;
   if (std::none_of(needed.begin(), needed.end(), [](int n) { return n; }))
     return false;
   OutputMask mask;
   mask.AddLevel(level, geom, boxes, facets);
   std::string error;
   tables = Build(geom, boxes, mapping, mask, level, facets, "native surface",
-                 nullptr, SupportSearch::Standard, needed, error);
+                 nullptr, SupportSearch::Standard, layout, error);
   int failed = !error.empty();
   pd::ReduceIntMax(failed);
   if (failed && !error.empty())

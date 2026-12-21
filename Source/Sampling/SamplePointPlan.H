@@ -2,6 +2,7 @@
 #define LBM3D_SAMPLE_POINT_PLAN_H_
 
 #include "PointLayout.H"
+#include <GridQuery.H>
 
 #include <AMReX_GpuContainers.H>
 
@@ -15,6 +16,20 @@ class LBM3D;
 class OutputMask;
 
 namespace sample_point_detail {
+
+// Borrow a fixed hierarchy for one probe batch or integration surface.
+class PointLookup {
+  std::vector<PointLevel> const& levels;
+  std::vector<grid::CellLookup> cells;
+
+public:
+  explicit PointLookup(std::vector<PointLevel> const& levels);
+  enum class Bounds { Probe, Surface };
+  PointLocation Locate(std::array<amrex::Real, 3> const& point, Bounds bounds);
+  int BoxAt(int level, amrex::IntVect const& cell) {
+    return cells[level].Find(cell);
+  }
+};
 
 struct DeviceCell {
   // Offset in the valid box, independent of ghosts and AA parity.

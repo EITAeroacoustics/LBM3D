@@ -1,3 +1,4 @@
+#include <GridQuery.H>
 #include <AMReX_BLProfiler.H>
 #include "ReflectedTargetRoutes.H"
 #include <MpiProfile.H>
@@ -76,13 +77,14 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const my_rank = amrex::ParallelDescriptor::MyProc();
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
+  grid::CellLookup lookup(boxes);
   std::vector<std::vector<int>> by_rank(ranks);
   std::vector<case_io::TransportSourceData const*> sorted_sources;
   sorted_sources.reserve(local_sources.size());
   std::size_t route_count = 0;
   for (auto const& source : local_sources) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        detail::OwnerOfCell(source.source_cell, boxes, mapping) == my_rank,
+        lookup.Owner(source.source_cell, mapping) == my_rank,
         "Reflected source must belong to its current MPI rank.");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         source.targets.size() <= std::size_t(std::numeric_limits<int>::max() /
@@ -122,7 +124,7 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
       int const index = static_cast<int>(m_source_routes.size());
       auto route = MakeRoute(source->source_cell, source->incoming_direction,
                              *target, index, my_rank, geometry, old_step_even);
-      int const owner = detail::OwnerOfCell(route.slot_cell, boxes, mapping);
+      int const owner = lookup.Owner(route.slot_cell, mapping);
       m_source_routes.push_back(route);
       if (owner == my_rank) {
         m_local_indices.push_back(index);
@@ -177,8 +179,7 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
          ++index) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           receive_routes[index].source_rank == rank &&
-              detail::OwnerOfCell(receive_routes[index].slot_cell, boxes,
-                                  mapping) == my_rank,
+              lookup.Owner(receive_routes[index].slot_cell, mapping) == my_rank,
           "Reflected route reached the wrong AA slot owner.");
       m_target_routes.push_back(receive_routes[index]);
     }

@@ -28,11 +28,16 @@ struct SurfaceExchange {
     return tag;
   }
 
-  void Send(double const* outgoing, int tag) {
+  // Geometry plans already own a separate packet per peer.
+  template <class Buffer> void SendPackets(Buffer buffer, int tag) {
     namespace pd = amrex::ParallelDescriptor;
     for (auto p : sends)
-      messages.push_back(pd::Asend(outgoing + p.offset, p.count, p.rank, tag,
-                                   pd::Communicator()));
+      messages.push_back(
+          pd::Asend(buffer(p), p.count, p.rank, tag, pd::Communicator()));
+  }
+
+  void Send(double const* outgoing, int tag) {
+    SendPackets([outgoing](Peer p) { return outgoing + p.offset; }, tag);
   }
 
   void WaitReceives() {

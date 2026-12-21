@@ -159,22 +159,6 @@ class IntegrationSurfaceSampler {
     throw std::runtime_error(message);
   }
 
-  static int Locate(Grid const& grid, Point const& x) {
-    for (int l = int(grid.size()) - 1; l >= 0; --l) {
-      auto const& g = grid[l].geometry;
-      amrex::IntVect iv;
-      for (int a = 0; a < 3; ++a) {
-        if (!(x[a] >= g.ProbLo(a) && x[a] < g.ProbHi(a)))
-          return -1;
-        iv[a] = g.Domain().smallEnd(a) +
-                int(std::floor((x[a] - g.ProbLo(a)) / g.CellSize(a)));
-      }
-      if (grid[l].boxes.contains(iv))
-        return l;
-    }
-    return -1;
-  }
-
   static int Offsets(std::vector<int>& counts, std::vector<int>& offsets) {
     int n = 0;
     for (int x : counts) {
@@ -188,7 +172,9 @@ class IntegrationSurfaceSampler {
 
 public:
   static int SurfaceLevel(Grid const& grid, Point const& x) {
-    return Locate(grid, x);
+    return points::PointLookup(grid)
+        .Locate(x, points::PointLookup::Bounds::Surface)
+        .level;
   }
 
   // Validate irregular cells on the owning rank only. The callback returns
@@ -307,7 +293,10 @@ private:
     auto const& g = layer.geometry;
     CellIndex unique;
     std::vector<Cell> cells;
-    std::vector<std::pair<int, amrex::Box>> hits;
+    points::PointLookup lookup(grid);
+    auto locate = [&](Point const& p) {
+      return lookup.Locate(p, points::PointLookup::Bounds::Surface);
+    };
     int const base_slot = int(routing.slots.size());
     std::string error;
     for (int row = first; row < end && error.empty(); ++row) {
@@ -317,7 +306,7 @@ private:
         break;
       }
       Point x = panel.center, frac{}, moment{};
-      if (Locate(grid, x) != level) {
+      if (locate(x).level != level) {
         error = describe(row) + "center outside selected level";
         break;
       }
@@ -341,15 +330,18 @@ private:
         }
         auto [it, inserted] = unique.try_emplace(iv, int(cells.size()));
         if (inserted) {
-          hits.clear();
-          layer.boxes.intersections(amrex::Box(iv, iv), hits);
-          if (hits.size() != 1 || Locate(grid, y) != level) {
+          auto const hit = locate(y);
+          // A cell center normally maps back to iv. Still validate the
+          // integer support independently when coordinates round differently.
+          int const id = amrex::IntVect(hit.cell) == iv
+                             ? hit.box
+                             : lookup.BoxAt(level, iv);
+          if (id < 0 || hit.level != level) {
             std::ostringstream s;
             s << describe(row) << "invalid L" << level << " support " << iv;
             error = s.str();
             break;
           }
-          int id = hits.front().first;
           cells.push_back({id, iv[0], iv[1], iv[2]});
           int owner = layer.mapping[id];
           ++requests_per_rank[owner];
