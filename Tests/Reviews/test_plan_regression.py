@@ -106,6 +106,27 @@ class SelectionTest(unittest.TestCase):
         self.assertNotIn("--contract-solver", runs["82"])
         self.assertIn("--only inlet --only input", runs["83"])
 
+    def test_agent_config_only_needs_local_checks(self):
+        configs = [
+            ".codex/agents/exaflow-architect.toml",
+            ".codex/agents/exaflow-engineering.toml",
+            ".codex/agents/exaflow-hpc.toml",
+            ".codex/agents/exaflow-numerics.toml",
+            ".codex/agents/lbm3d-stabilization.toml",
+            ".codex/config.toml",
+        ]
+        plan = regression.plan(configs)
+        self.assertEqual(plan["local_only"], configs)
+        self.assertFalse(plan["jobs"] or plan["additional"] or plan["unmapped"])
+
+        source = "Source/Output/ProbeSeries.cpp"
+        unknown = ".codex/agents/new-role.toml"
+        combined = regression.plan([*configs, source, unknown])
+        self.assertEqual(combined["unmapped"], [unknown])
+        expected = regression.plan([source])
+        for field in ("jobs", "additional", "arguments"):
+            self.assertEqual(combined[field], expected[field])
+
     def test_build_scope(self):
         for path in (
             "Tools/plan_regression.py",
