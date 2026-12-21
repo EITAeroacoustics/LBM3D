@@ -146,6 +146,8 @@ def write_center_plane(output: Path, regions: tuple, base_width: int) -> list[in
 
 
 def main() -> None:
+    if not __debug__:
+        raise RuntimeError("Verification requires enabled Python assertions")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="New grid-design directory")
     parser.add_argument("--outer-level", action="store_true")

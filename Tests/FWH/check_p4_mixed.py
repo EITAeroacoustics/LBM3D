@@ -10,6 +10,8 @@ import numpy as np
 
 
 def main(preprocess, solver):
+    if not __debug__:
+        raise RuntimeError("Verification requires enabled Python assertions")
     with tempfile.TemporaryDirectory() as tmp:
         w = Path(tmp) / "dual"
         shutil.copytree(ROOT / "Examples/Assembly", w)

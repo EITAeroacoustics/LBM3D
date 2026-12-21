@@ -76,6 +76,8 @@ def classify_failure(
 
 
 def main() -> None:
+    if not __debug__:
+        raise RuntimeError("Verification requires enabled Python assertions")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("preprocess", type=Path)
     parser.add_argument("hierarchy_contract", type=Path)

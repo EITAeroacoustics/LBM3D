@@ -4,6 +4,9 @@ from pathlib import Path
 import sys
 import numpy as np
 
+if not __debug__:
+    raise RuntimeError("Verification requires enabled Python assertions")
+
 BLOCKS = [(2, 3, 4), (2, 3, 4), (3, 2, 5)]
 
 

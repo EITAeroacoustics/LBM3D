@@ -14,6 +14,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Benchmarks/TGV3D"))
 from rank_gpu import launch_prefix  # noqa: E402
 
+if not __debug__:
+    raise RuntimeError("Verification requires enabled Python assertions")
+
 TARGETS = ("single", "manifest", "control", "input", "inlet")
 
 

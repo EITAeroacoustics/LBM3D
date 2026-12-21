@@ -10,6 +10,9 @@ from paraview import servermanager
 from paraview.simple import Delete, Xdmf3ReaderT, GetParaViewVersion
 from vtkmodules.util.numpy_support import vtk_to_numpy
 
+if not __debug__:
+    raise RuntimeError("Verification requires enabled Python assertions")
+
 
 def read_volumes(package):
     sys.path.insert(

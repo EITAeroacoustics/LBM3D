@@ -9,6 +9,9 @@ import sys
 
 from check_p4 import ROOT, main
 
+if not __debug__:
+    raise RuntimeError("Verification requires enabled Python assertions")
+
 
 def zero_signal(w):
     (w / "obs.csv").write_text("id,x,y,z\nnear,22,16,16\n")

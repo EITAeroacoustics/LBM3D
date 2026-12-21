@@ -10,6 +10,9 @@ sys.path.insert(0, str(root / "Postprocess/FWH"))
 from replay import read_frames as read_frames  # noqa: E402
 from motion import moving_surfaces as moving_surfaces  # noqa: E402
 
+if not __debug__:
+    raise RuntimeError("Verification requires enabled Python assertions")
+
 
 def close(x, y, tol=2e-12):
     e = np.max(np.abs(x - y))

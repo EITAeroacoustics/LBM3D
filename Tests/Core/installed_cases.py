@@ -19,6 +19,9 @@ from rank_gpu import launch_prefix  # noqa: E402
 sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
 from block_archive import open_archive, checked_records  # noqa: E402
 
+if not __debug__:
+    raise RuntimeError("Verification requires enabled Python assertions")
+
 
 def digest(path):
     result = hashlib.sha256()

@@ -22,6 +22,9 @@ from rank_gpu import selected_devices  # noqa: E402
 from block_archive import checked_records, open_archive  # noqa: E402
 from sphere_test_common import write_sphere_stl  # noqa: E402
 
+if not __debug__:
+    raise RuntimeError("Verification requires enabled Python assertions")
+
 
 def run(command: list[str], log_path: Path, env: dict[str, str]) -> None:
     with log_path.open("w") as log:

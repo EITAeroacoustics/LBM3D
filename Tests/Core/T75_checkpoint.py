@@ -17,6 +17,9 @@ from block_archive import open_archive, archives, checked_records, digest  # noq
 from sphere_test_common import RANK_WRAPPER, write_sphere_stl  # noqa: E402
 from T58_fluid_routing import write_inputs, write_layout  # noqa: E402
 
+if not __debug__:
+    raise RuntimeError("Verification requires enabled Python assertions")
+
 
 def check_plane(native, volume):
     """Intersect the independent block output with the requested z=16 section."""

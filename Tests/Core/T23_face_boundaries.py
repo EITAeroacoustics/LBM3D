@@ -10,6 +10,9 @@ from pathlib import Path
 
 from T19_mixed_boundary_package import BOX, CX, CY, CZ, WEIGHTS, check_uniform, run
 
+if not __debug__:
+    raise RuntimeError("Verification requires enabled Python assertions")
+
 FACES = ("x_min", "x_max", "y_min", "y_max", "z_min", "z_max")
 FAR = "far_field"
 WALL = "no_slip_wall"

@@ -9,6 +9,8 @@ GPU = Path(__file__).resolve().parents[2] / "Benchmarks/TGV3D/rank_gpu.py"
 
 
 def main():
+    if not __debug__:
+        raise RuntimeError("Verification requires enabled Python assertions")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("solver", type=Path)
     parser.add_argument("package", type=Path)

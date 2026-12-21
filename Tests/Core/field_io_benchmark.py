@@ -14,6 +14,9 @@ import sys
 import tempfile
 import time
 
+if not __debug__:
+    raise RuntimeError("Verification requires enabled Python assertions")
+
 ROOT = Path(__file__).resolve().parents[2]
 FIELDS = """plane.output = y
 plane.axis = y

@@ -18,6 +18,9 @@ RANK_WRAPPER = ROOT / "Benchmarks/TGV3D/rank_gpu.py"
 sys.path.insert(0, str(RANK_WRAPPER.parent))
 from rank_gpu import launch_prefix  # noqa: E402
 
+if not __debug__:
+    raise RuntimeError("Verification requires enabled Python assertions")
+
 BASE = """package.directory = package
 fluid.kinematic_viscosity = 0.02
 run.max_steps = 5

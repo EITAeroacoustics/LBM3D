@@ -13,6 +13,9 @@ from vtkmodules.util.numpy_support import vtk_to_numpy
 from T79_volume_layout import leaves
 from read_xdmf_paraview import expected_shells, read_mesh, read_volumes
 
+if not __debug__:
+    raise RuntimeError("Verification requires enabled Python assertions")
+
 
 def volume(mesh):
     digest = hashlib.sha256()

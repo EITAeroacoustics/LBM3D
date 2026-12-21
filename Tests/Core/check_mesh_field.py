@@ -13,23 +13,29 @@ open_archive = runpy.run_path(
 
 def check(path):
     frames = ET.parse(path).findall("Domain/Grid/Grid")
-    assert len(frames) == 2
+    if len(frames) != 2:
+        raise ValueError(f"Expected two mesh frames, got {len(frames)}")
     with open_archive(path.with_suffix(".h5")) as archive:
         for step, frame in enumerate(frames):
-            assert float(frame.find("Time").get("Value")) == step * 0.5
+            if float(frame.find("Time").get("Value")) != step * 0.5:
+                raise ValueError(f"Unexpected mesh time at step {step}")
             for name, center, source, values in [
                 ("label", "Node", 0, [7, 8, 9]),
                 ("pressure_delta", "Cell", step, [step + 0.25]),
             ]:
                 field = frame.find(f"Attribute[@Name='{name}']")
-                assert field.get("Center") == center
+                if field is None or field.get("Center") != center:
+                    raise ValueError(f"Missing or misplaced {name} at step {step}")
                 key = f"/Step_{source}/{name}"
-                assert (
-                    field.find("DataItem").text
-                    == path.with_suffix(".h5").name + ":" + key
-                )
-                assert archive[key][:].tolist() == values
-        assert set(archive["Step_1"]) == {"pressure_delta"}
+                if (
+                    field.findtext("DataItem")
+                    != path.with_suffix(".h5").name + ":" + key
+                ):
+                    raise ValueError(f"Unexpected mesh reference for {key}")
+                if archive[key][:].tolist() != values:
+                    raise ValueError(f"Incorrect mesh values at {key}")
+        if set(archive["Step_1"]) != {"pressure_delta"}:
+            raise ValueError("Unexpected fields in Step_1")
     print("MESH_FIELD_PASS")
 
 
