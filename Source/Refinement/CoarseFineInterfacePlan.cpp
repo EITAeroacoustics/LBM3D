@@ -1,6 +1,7 @@
 #include "CoarseFineInterface.H"
 #include "CoarseFineStateAccess.H"
 
+#include <CheckedRefinement.H>
 #include <Distribution.H>
 #include <LBM3D.H>
 #include <OddBoundaryLinks.H>
@@ -22,6 +23,20 @@ namespace lbm3d {
 using Access = detail::CoarseFineStateAccess;
 
 namespace {
+
+// Check each box before forming its volume, and the sum before adding it.
+Long CoveredCells(BoxArray const& boxes, Box const& bounds) {
+  Long const capacity = bounds.numPts();
+  Long cells = 0;
+  for (int i = 0; i < boxes.size(); ++i) {
+    auto const box = boxes[i];
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        box.ok() && bounds.contains(box) && box.numPts() <= capacity - cells,
+        "Coarse-fine coverage exceeds the checked 2:1 bounds or cell count.");
+    cells += box.numPts();
+  }
+  return cells;
+}
 
 // Build a device mask once from the case's BoxArrays. Each mask FAB is local
 // to an interface segment, so separated refined regions do not allocate a
@@ -81,8 +96,7 @@ void FillGradientMask(iMultiFab& mask, BoxArray const& shell,
 
 void CoarseFineInterface::ValidateGeometry(Geometry const& parent,
                                            Geometry const& fine) {
-  Box expected_fine_domain = parent.Domain();
-  expected_fine_domain.refine(2);
+  auto const expected_fine_domain = detail::CheckedFineDomain(parent.Domain());
   bool same_physical_domain = true;
   for (int axis = 0; axis < 3; ++axis) {
     same_physical_domain = same_physical_domain &&
@@ -100,9 +114,16 @@ void CoarseFineInterface::ValidateGeometry(Geometry const& parent,
 void CoarseFineInterface::ValidateLayout(BoxArray const& parent_boxes,
                                          BoxArray const& fine_boxes,
                                          BoxArray const& coarse_covered) {
-  Long const fine_cells = fine_boxes.numPts();
+  // This entry point also accepts layouts without a Geometry. Bound the
+  // indices before counting cells, refining the coverage or growing its guard.
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!coarse_covered.empty(),
+                                   "Fine coverage must not be empty.");
+  auto const coarse_bounds = coarse_covered.minimalBox();
+  auto const fine_bounds = detail::CheckedFineDomain(coarse_bounds);
+  Long const fine_cells = CoveredCells(fine_boxes, fine_bounds);
+  Long const coarse_cells = CoveredCells(coarse_covered, coarse_bounds);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      fine_cells % 8 == 0 && coarse_covered.numPts() == fine_cells / 8,
+      fine_cells % 8 == 0 && coarse_cells == fine_cells / 8,
       "Fine boxes must contain complete eight-cell children at ratio 2:1.");
   BoxArray expected_fine_coverage = coarse_covered;
   expected_fine_coverage.refine(2);

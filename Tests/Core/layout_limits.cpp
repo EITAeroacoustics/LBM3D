@@ -1,0 +1,209 @@
+// Host AMReX contract for the production initialization and diagnostic paths.
+// Use a huge logical domain but allocate only two small patches.
+#include <CoarseFineInterface.H>
+#include <CoveredCellPlan.H>
+#include <InitialMacroWriter.H>
+#include <InitialStateWriter.H>
+#include <LBM3D.H>
+#include <PhysicalStateDiagnosticsPlan.H>
+#include <RefinementBoxLimits.H>
+#include <SurfaceStencil.H>
+
+#include <AMReX.H>
+#include <AMReX_BoxIterator.H>
+#include <AMReX_Print.H>
+#include <climits>
+#include <limits>
+#include <memory>
+#include <stdexcept>
+#include <string_view>
+
+namespace {
+using namespace amrex;
+using namespace lbm3d;
+
+int failures = 0;
+void Check(bool pass, char const* label) {
+  if (!pass) {
+    ++failures;
+    Print() << "FAIL " << label << '\n';
+  }
+}
+
+template <class Test> bool Rejected(Test test, std::string_view reason) {
+  try {
+    test();
+  } catch (std::runtime_error const& err) {
+    if (std::string_view(err.what()).find(reason) == std::string_view::npos)
+      throw;
+    return true;
+  }
+  return false;
+}
+
+void GhostWidths() {
+  Box domain(IntVect(0), IntVect(7));
+  Geometry geom(domain, RealBox({0., 0., 0.}, {8., 8., 8.}), 0, {1, 1, 1});
+  BoxArray boxes(domain);
+  DistributionMapping owners(boxes);
+  for (int axis = -1; axis < 3; ++axis) {
+    IntVect halo(0);
+    if (axis >= 0)
+      halo[axis] = 1;
+    Print() << "ghost=" << halo << '\n';
+    MultiFab macro(boxes, owners, 4, halo);
+    macro.setVal(0.);
+    macro.setVal(1., 0, 1, 0);
+    InitialMacroWriter pre(macro, geom);
+    Check(Rejected(
+              [&] {
+                pre.Fill([](int, int, int) noexcept {
+                  return MacroscopicState{1., 0., 0., 0.};
+                });
+              },
+              "Initial macro field requires") == (axis >= 0),
+          "preprocess ghost");
+
+    DistributionFab f(boxes, owners, 19, 1);
+    InitialStateWriter writer(f, geom, {}, {});
+    Check(Rejected([&] { writer.FillFromMacroField(macro); },
+                   "Initial macro field layout") == (axis >= 0),
+          "solver ghost");
+    if (axis < 0) {
+      for (MFIter mfi(f); mfi.isValid(); ++mfi)
+        for (BoxIterator it(mfi.validbox()); it.ok(); ++it)
+          for (int q = 0; q < 19; ++q)
+            Check(f[mfi](it(), q) == 0.f, "equilibrium deviation");
+    }
+    CaseDefinition def;
+    def.initial_condition = [](InitialStateWriter&) {};
+    def.sponge_reference = SpongeReferenceState{1., {}};
+    def.sponge_strength = std::make_shared<MultiFab>(boxes, owners, 1, halo);
+    // The CPU Arena cannot satisfy the next (GPU-access) check. Only
+    // malformed shapes may fail the earlier zero-ghost assertion.
+    try {
+      LBM3D solver(.02, {}, def, geom, {boxes, owners});
+      Check(axis < 0, "sponge accepted ghost");
+    } catch (std::runtime_error const& error) {
+      std::string_view message(error.what());
+      auto expected =
+          axis < 0 ? "device-accessible Arena" : "A sponge field needs";
+      Check(message.find(expected) != std::string_view::npos, "sponge ghost");
+    }
+  }
+}
+
+void Scales() {
+  auto cube = [](int n) { return Box(IntVect(0), IntVect(n - 1)); };
+  // 2^21 cubed is exactly one more than the largest signed 64-bit count.
+  for (int ratio : {2, 4, 8, 8 << 16}) {
+    int n = (1 << 21) / ratio;
+    Check(grid::CanRefine(cube(n - 1), ratio), "last safe cube");
+    Check(!grid::CanRefine(cube(n), ratio), "logical volume overflow");
+  }
+  auto slice = [](int x) { return Box(IntVect(x, 0, 0), IntVect(x, 1, 1)); };
+  Check(grid::CanRefineByTwo(slice(INT_MIN / 2)), "negative endpoint");
+  Check(!grid::CanRefineByTwo(slice(INT_MIN / 2 - 1)), "negative overflow");
+  Check(!grid::CanRefineByTwo(slice(INT_MAX / 2)), "exclusive upper overflow");
+  Check(
+      !grid::CanRefineByTwo(Box(IntVect(INT_MIN / 2, 0, 0), IntVect(-1, 1, 1))),
+      "length overflow");
+  Check(SurfacePatchCells(cube(1284)) == 1290 * 1290 * 1290, "shell extent");
+  Check(!SurfacePatchCells(cube(1285)), "shell volume overflow");
+  Check(!SurfacePatchCells(slice(INT_MAX - 3)) &&
+            !SurfacePatchCells(slice(INT_MIN + 2)),
+        "shell coordinate overflow");
+  Box projected(IntVect(-8), IntVect(-3));
+  CoarseFineInterface::ValidateLayout(BoxArray(grow(projected, 2)),
+                                      BoxArray(refine(projected, 2)),
+                                      BoxArray(projected));
+  Check(Rejected(
+            [&] {
+              CoarseFineInterface::ValidateLayout(BoxArray(cube(16)),
+                                                  BoxArray(cube(4)),
+                                                  BoxArray(cube(1 << 20)));
+            },
+            "Fixed 2:1 refinement exceeds"),
+        "coarse volume overflow");
+}
+
+void Diagnose(int step) {
+  constexpr int cells = 1 << 20;
+  IntVect lo(-100, -200, -300);
+  Box domain(lo, lo + IntVect(cells - 1));
+  Geometry geom(domain, RealBox({0., 0., 0.}, {cells, cells, cells}), 0,
+                {1, 1, 1});
+  IntVect first(-20, -7, 800000);
+  BoxArray boxes(Box(first - IntVect(2), first + IntVect(13, 5, 5)));
+  boxes.maxSize(8);
+  DistributionMapping owners(Vector<int>{ParallelDescriptor::NProcs() - 1, 0});
+  CaseDefinition def;
+  DistributionFab* state = nullptr;
+  // Synthetic impulse only for the invalid-moment fixture. No time integration.
+  def.uniform_body_force.x = std::numeric_limits<Real>::max();
+  def.initial_condition = [&](InitialStateWriter& writer) {
+    writer.RestoreRaw(step, [&](DistributionFab& f) {
+      f.setVal(0.f);
+      state = &f;
+      return [] {};
+    });
+  };
+  LBM3D solver(.02, {}, def, geom, {boxes, owners, false});
+  solver.InitData();
+  Check(CheckPhysicalState(solver).Valid(), "valid sparse state");
+  auto put = [&](IntVect cell, int q, float value) {
+    // Interior +x and -x links use the opposite slot at the upstream cell
+    // after an odd number of completed steps.
+    if (step % 2 && q) {
+      cell[0] += q == 1 ? -1 : 1;
+      q = 3 - q;
+    }
+    for (int id : state->IndexArray())
+      if (boxes[id].contains(cell))
+        (*state)[id](cell, q) = value;
+  };
+  auto second = first + IntVect(8, 0, 0);
+  put(second, 1, -1.f);
+  put(first, 2, -1.f);
+  put(first + IntVect(0, 1, 0), 0, -1.f);
+  auto expect = [&](PhysicalStateCheck const& result, Long n, IntVect cell,
+                    int q) {
+    Print() << "step=" << step << " invalid=" << result.invalid_cells
+            << " cell=" << IntVect(result.first_cell)
+            << " q=" << result.first_direction << '\n';
+    Check(result.invalid_cells == n && result.first_located &&
+              result.step == step && IntVect(result.first_cell) == cell &&
+              result.first_direction == q,
+          "physical location");
+  };
+  expect(CheckPhysicalState(solver), 3, first, 2);
+  CoveredCellPlan mask(*state, BoxArray(Box(first, first)));
+  expect(lbm3d::detail::CheckPhysicalStates({&solver}, {&mask}), 2, second, 1);
+  if (step % 2 == 0) {
+    // All populations remain positive, but rho=1/8 makes the corrected
+    // velocity overflow. The direction sentinel must be 19.
+    state->setVal(0.f);
+    for (int id : state->IndexArray())
+      if (boxes[id].contains(first))
+        for (int q = 0; q < 19; ++q)
+          (*state)[id](first, q) =
+              float(-.875 * d3q19::weight_numerators[q] / 36.);
+    expect(CheckPhysicalState(solver), 1, first, 19);
+  }
+}
+} // namespace
+
+int main(int argc, char** argv) {
+  amrex::Initialize(argc, argv);
+  amrex::SetErrorHandler(
+      [](char const* error) { throw std::runtime_error(error); });
+  GhostWidths();
+  Scales();
+  Diagnose(2);
+  Diagnose(3);
+  amrex::ParallelDescriptor::ReduceIntMax(failures);
+  amrex::Print() << "LAYOUT_LIMITS failures=" << failures << '\n';
+  amrex::SetErrorHandler(nullptr);
+  amrex::Finalize();
+  return failures ? 1 : 0;
+}

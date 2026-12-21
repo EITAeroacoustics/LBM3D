@@ -28,6 +28,11 @@ FixedHierarchyDriver::FixedHierarchyDriver(
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !physics.planar_wall,
       "wall.model=spalding requires a single-level planar channel.");
+  // Check the parent ranges before even the level-zero point count.
+  for (std::size_t level = 1; level < geometries.size(); ++level) {
+    CoarseFineInterface::ValidateGeometry(geometries[level - 1],
+                                          geometries[level]);
+  }
   auto const& base_domain = geometries.front().Domain();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !base_boxes.empty() && base_boxes.isDisjoint() &&
@@ -47,8 +52,6 @@ FixedHierarchyDriver::FixedHierarchyDriver(
   }
   m_covered_regions.reserve(layouts.size() - 1);
   for (std::size_t level = 1; level < layouts.size(); ++level) {
-    CoarseFineInterface::ValidateGeometry(geometries[level - 1],
-                                          geometries[level]);
     auto covered = layouts[level].boxes;
     covered.coarsen(2);
     CoarseFineInterface::ValidateLayout(layouts[level - 1].boxes,

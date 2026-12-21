@@ -313,8 +313,12 @@ def geometry(group, ordered=False):
         cells = result["surfel_cell"] = read_array(group, "surfel_cell", (n, 3), "<i8")
         sub = result["subcell_id"] = read_array(group, "subcell_id", (n,), "<u8")
         order = np.lexsort((sub, *cells.T))
+        # P4/P5 store the original signed AMReX indices as I64. The writer
+        # checks domain membership. The archive does not carry grid bounds.
+        index_limits = np.iinfo(np.int32)
         require(
-            (cells >= 0).all()
+            cells.min() >= index_limits.min
+            and cells.max() <= index_limits.max
             and np.array_equal(order, ids)
             and len(np.unique(sub)) == n,
             f"{group.name}: invalid solid identity or order",

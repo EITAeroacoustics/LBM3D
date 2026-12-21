@@ -92,12 +92,13 @@ SupportLayout NeededBoxes(amrex::BoxArray const& boxes,
 
 } // namespace support
 
+namespace {
 // Signed projected triangle areas integrate the exported polygon, including
 // concave facets. Work relative to a local origin to avoid cancellation.
-std::array<double, 3> FacetCentroid(SurfelFacetData const& facet,
-                                    double* area) {
+// Return twice the signed area and, when defined, the centroid.
+double ProjectFacet(SurfelFacetData const& facet,
+                    std::array<double, 3>& moment) noexcept {
   auto const& points = facet.vertices;
-  AMREX_ALWAYS_ASSERT(points.size() >= 3);
   // Non-coplanar polygons need the same fan under cyclic shifts and
   // reflection. The vertex mean is only its anchor, not the sample point.
   std::array<double, 3> origin{};
@@ -106,7 +107,7 @@ std::array<double, 3> FacetCentroid(SurfelFacetData const& facet,
       origin[d] += point[d];
   for (auto& component : origin)
     component /= static_cast<double>(points.size());
-  std::array<double, 3> moment{};
+  moment = {};
   double area_sum = 0.;
   for (std::size_t i = 0; i < points.size(); ++i) {
     std::array<double, 3> a{}, b{};
@@ -124,11 +125,44 @@ std::array<double, 3> FacetCentroid(SurfelFacetData const& facet,
     for (int d = 0; d < 3; ++d)
       moment[d] += area * (a[d] + b[d]);
   }
+  if (!std::isfinite(area_sum) || area_sum == 0.)
+    return area_sum;
+  for (int d = 0; d < 3; ++d)
+    moment[d] = origin[d] + moment[d] / (3. * area_sum);
+  return area_sum;
+}
+} // namespace
+
+char const* FacetGeometryError(SurfelFacetData const& facet) noexcept {
+  if (facet.vertices.size() < 3 || facet.vertices.size() > 12)
+    return "expected 3 to 12 facet vertices";
+  double norm_sq = 0.;
+  for (double x : facet.normal)
+    norm_sq += x * x;
+  if (!(std::abs(norm_sq - 1.) < 2.e-12))
+    return "invalid facet unit normal";
+  for (auto const& vertex : facet.vertices)
+    for (double x : vertex)
+      if (!std::isfinite(x))
+        return "nonfinite facet vertex";
+  std::array<double, 3> center;
+  double const area = 0.5 * ProjectFacet(facet, center);
+  if (!std::isfinite(area) || area <= 0.)
+    return "invalid facet winding or projected area";
+  for (double x : center)
+    if (!std::isfinite(x))
+      return "nonfinite facet centroid";
+  return nullptr;
+}
+
+std::array<double, 3> FacetCentroid(SurfelFacetData const& facet,
+                                    double* area) {
+  AMREX_ALWAYS_ASSERT(facet.vertices.size() >= 3);
+  std::array<double, 3> moment;
+  double const area_sum = ProjectFacet(facet, moment);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       std::isfinite(area_sum) && area_sum != 0.,
       "EB2 facet has zero or invalid projected area.");
-  for (int d = 0; d < 3; ++d)
-    moment[d] = origin[d] + moment[d] / (3. * area_sum);
   if (area)
     *area = 0.5 * area_sum;
   return moment;

@@ -13,6 +13,19 @@ from Tools import plan_regression as regression
 
 
 class SelectionTest(unittest.TestCase):
+    def test_layout_callback_and_spatial_contracts(self):
+        for path, tasks in {
+            "Source/LBM3D/CheckedRefinement.H": {"layout-limits", "T76", "thin"},
+            "Source/LBM3D/CollectiveCallback.H": {"callback-mpi", "T16", "fwh-p5"},
+            "Source/Case/GridQuery.H": {"routes4", "T16", "fwh-p5", "field-io"},
+            "Source/Solver/PhysicalStateDiagnostics.cpp": {"layout-limits", "fwh-p5"},
+            "Source/Input/StagedTextFile.H": {"T77", "75", "probe-fault"},
+            "Tests/Preprocess/compare_spatial.py": {"67", "70", "stl-contract"},
+        }.items():
+            with self.subTest(path=path):
+                plan = regression.plan([path])
+                self.assertLessEqual(tasks, set(plan["jobs"]) | set(plan["additional"]))
+
     def test_reflected_exchange(self):
         shared = regression.plan(["Source/IBM/ReflectedExchange.H"])
         consumers = regression.plan(
@@ -1008,13 +1021,13 @@ class SelectionTest(unittest.TestCase):
         combined = regression.plan([probe, writer, writer])
         self.assertEqual(
             set(combined["jobs"]) - set(narrow["jobs"]),
-            {"14", "78write", "78", "79", "80", "regions"},
+            {"14", "75", "78write", "78", "79", "80", "regions"},
         )
         self.assertEqual(combined["arguments"]["82"], ["--only", "restart"])
         self.assertEqual(combined["jobs"]["22"], sorted([probe, writer]))
-        self.assertEqual(len(combined["jobs"]["78write"]), 2)
+        self.assertEqual(len(combined["jobs"]["78write"]), 3)
         self.assertEqual(
-            set(combined["additional"]), {"probe-fault", "pv", "T84", "fwh-p5"}
+            set(combined["additional"]), {"probe-fault", "pv", "T84", "T77", "fwh-p5"}
         )
         self.assertIn("fields", combined["arguments"]["user"])
         self.assertIn("plane", combined["arguments"]["17"])

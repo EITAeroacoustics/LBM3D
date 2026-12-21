@@ -12,6 +12,9 @@
 namespace lbm3d {
 class OutputMask;
 enum class SupportSearch { Standard, VisibleThreeCellRetry };
+// Local preflight for ordered FW-H geometry. Coordinate failures across
+// ranks before describing the surface. A valid facet returns nullptr.
+char const* FacetGeometryError(SurfelFacetData const&) noexcept;
 std::array<double, 3> FacetCentroid(SurfelFacetData const&,
                                     double* area = nullptr);
 namespace support {

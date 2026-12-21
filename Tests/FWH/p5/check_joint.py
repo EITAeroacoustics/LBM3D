@@ -178,6 +178,7 @@ def check(source, binary, dual, first=1):
             ("stale", "authorization mismatch"),
             ("broken", "authorization mismatch"),
             ("alias", "aliased"),
+            ("overlap", "aliased region fields"),
             ("swap", "layout mismatch"),
             ("wrong", "field identity"),
             ("clock", "inconsistent clock"),

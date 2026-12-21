@@ -61,6 +61,7 @@ P3_COMMANDS = {
     "history": "python3 -B Tests/FWH/check_p3_history.py --preprocess <preprocess> --build <cuda-build> --hdf5 <parallel-hdf5-prefix>",
 }
 EXTRA = {
+    "layout-limits": "CPU_AMREX=<CPU前缀> bash Tests/Core/layout_limits.sh",
     "callback-mpi": "CPU_AMREX=<CPU前缀> bash Tests/Core/collective_callback_contract.sh",
     "tgv-unit": "python3 -B -m unittest discover -s Benchmarks/TGV3D -p T08_gpu_smoke_unit.py",
     "p0-unit": "python3 -B -m unittest discover -s Tools/AcousticTunnel",
@@ -135,7 +136,7 @@ PROBE_RESTART = f"{PROBE} 82@restart"
 PROBE_SERIES = f"{PROBE} 82@segments"
 FIELDS = "78 79 80"
 DIAGNOSTIC_FILES = f"{PROBE_RESTART} 17@plane user@input,fields 82@paths 67 {FIELDS}"
-STAGED_TEXT = f"{PROBE_RESTART} 14 17@plane user@fields {FIELDS} regions"
+STAGED_TEXT = f"{PROBE_RESTART} 14 17@plane user@fields {FIELDS} regions 75 T77"
 RESTART = "75 82@paths,restart fault T77"
 CHECKPOINT_IO = (
     RESTART + " user@restart T84 verify@sphere fwh-p3 fwh-p4 fwh-p5 fwh-planar"
@@ -153,6 +154,7 @@ TEMPLATES = {
     "TGV3D",
 }
 REFINEMENT = "vol 27 thin 28 29 30 bits long 31"
+COARSE_FINE = f"{REFINEMENT} diag shear density 34 74 T76"
 ROUTES = "routes1 routes2 routes3 routes4"
 SPHERE = "61-base 61-side-symmetry 61-sparse-sponge 61-mixed-sponge"
 REFLECTION = f"{ROUTES} 33 34 71 73 61-sparse-sponge"
@@ -218,7 +220,7 @@ SOURCE = {
         "SingleLevelDriver": "08 10 17@state 22 75@single 82@control callback-mpi T16",
         "FixedHierarchyDriver": f"10 17@state 22 {REFINEMENT} 34 75@refined 82@restart T76 callback-mpi T16",
         "CompositeMetrics CompositeMetricsPlan CoveredCellPlan": "17@state 27 structure 31 34 78 82@probes",
-        "PhysicalStateDiagnostics PhysicalStateDiagnosticsPlan": "08 17 27 34",
+        "PhysicalStateDiagnostics PhysicalStateDiagnosticsPlan": "08 17 27 34 layout-limits fwh-p5",
         "SolverParameters": CORE + " 10 smaginput",
     },
     "Input": {
@@ -237,8 +239,9 @@ SOURCE = {
         "AAWorkPlan AdvanceAA Collision Distribution Equilibrium Moments": CORE,
         "RelaxationPolicy": f"{CORE} consumer smagsamples 61-sparse-sponge fwh-p3@les",
         "LBM3D": CORE + " 10",
-        "InitialStateWriter InitializeState CaseDefinition": "08 10 11 15 17 27",
+        "InitialStateWriter InitializeState CaseDefinition": "08 10 11 15 17 27 layout-limits",
         "GridLayout": "15 18 27 33 34 74 T76 81 T16",
+        "CheckedRefinement": f"{COARSE_FINE} layout-limits",
         "PhysicalPopulationValidation": "08 11 14 17 22 27 34 78 82",
         "PhysicalPopulations": "aa 08 11 14 17 22 27 34 78 82",
         "Forcing": "aa 08 14 sponge_force_exclusion-1 24",
@@ -255,7 +258,7 @@ SOURCE = {
         "MpiProfile": "74 T76",
     },
     "Refinement": {
-        "CoarseFineInterface CoarseFineInterfacePlan CoarseFineStateAccess VolumetricTransfer CoarseFineExchange": f"{REFINEMENT} diag shear density 34 74 T76",
+        "CoarseFineInterface CoarseFineInterfacePlan CoarseFineStateAccess VolumetricTransfer CoarseFineExchange": COARSE_FINE,
     },
     "IBM": {
         "ReflectedExchange": f"bodies {REFLECTION} {SPHERE} 74 T76",
@@ -290,7 +293,7 @@ SOURCE = {
         "DistributedRecords": "stl-contract 33 34 58 69 70 71 72",
         "DistributedSurfaceIntersection DistributedSurfaceValidation StlSurface SurfaceIntersection": "stl-contract 33 34 58 70 71 72",
         "ParallelGeometry": "33 34 58 70 71 72",
-        "InitialMacroWriter PreprocessCase UniformCase preprocess": "bodies user regions 08 15 23 27 33 34 83 installed",
+        "InitialMacroWriter PreprocessCase UniformCase preprocess": "bodies user regions 08 15 23 27 33 34 83 installed layout-limits",
         "CaseRegistry PreprocessInput": "bodies build user regions 23 83 installed",
     },
     "Model": {
@@ -299,7 +302,8 @@ SOURCE = {
         "BoundaryConditions BoundaryGridValidation": f"13 19 21 23 24 83@input,inlet user@boundary {SPHERE} {FAR_FIELD}",
         "LatticeShift": f"{REFLECTION} {SPHERE} 83@manifest T76",
         "D3Q19 NumericalModel": f"{CORE} {REFINEMENT} {REFLECTION} 69 70",
-        "FixedLevelGeometry RefinedLevelInput RefinementBoxLimits": f"regions {REFINEMENT} 33 34 83",
+        "FixedLevelGeometry RefinedLevelInput": f"regions {REFINEMENT} 33 34 83",
+        "RefinementBoxLimits": f"regions {COARSE_FINE} 33 83 70 fwh-p4 fwh-p5 layout-limits",
         "SpongeData SpongeLayout": SPONGE,
     },
 }
@@ -503,6 +507,8 @@ SCRIPTS = {
     "Tests/Core/read_volume_paraview.py": "79",
     "Tests/Core/read_series_paraview.py": "80",
     "Tests/Core/halo_exchange_contract.cpp": "18",
+    "Tests/Core/layout_limits.cpp": "layout-limits",
+    "Tests/Core/layout_limits.sh": "layout-limits",
     "Tests/Core/collective_callback_contract.cpp": "callback-mpi",
     "Tests/Core/collective_callback_contract.sh": "callback-mpi",
     "Tests/Core/lifecycle_contract.cpp": "10",
@@ -816,6 +822,7 @@ def affected(path: str) -> str | None:
                     "OutputMask",
                     "SurfelSampler",
                     "SurfaceSupport",
+                    "SurfaceStencil",
                     "CentroidFit",
                     "CentroidBudget",
                     "SolidSurface",

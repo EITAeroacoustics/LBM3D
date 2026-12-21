@@ -1,16 +1,24 @@
 #include "JointSurfacePlan.H"
 #include "CheckpointBlocks.H"
+#include <AMReX_Gpu.H>
 #include <GridQuery.H>
 #include <StagedTextFile.H>
 #include <InitialStateWriter.H>
 #include <filesystem>
 #include <BlockArchive.H>
 #include <OutputMask.H>
+#include <PhysicalStateDiagnostics.H>
 #include <SolidSurface.H>
 #include <SurfaceSeries.H>
+#include <SurfaceSupport.H>
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
 #include <iomanip>
+#include <limits>
 #include <set>
 #include <sstream>
+#include <utility>
 namespace lbm3d::surface {
 namespace {
 namespace pd = amrex::ParallelDescriptor;
@@ -30,12 +38,129 @@ void Agree(std::string const& key, std::string const& error) {
   auto local = case_io::Digest(key.data(), key.size());
   auto root = local;
   pd::Bcast(&root, 1, pd::IOProcessorNumber());
-  int bad = local != root || !error.empty();
-  pd::ReduceIntMax(bad);
-  if (bad)
-    throw std::runtime_error(
-        "surface_sampling joint state: " +
-        (error.empty() ? "rank mismatch or peer rejection" : error));
+  // Prefer the first local diagnostic over a mismatch caused by an
+  // incomplete key. Only a rejected call broadcasts diagnostic text.
+  int status = local == root ? -1 : 0;
+  if (!error.empty())
+    status = pd::NProcs() - pd::MyProc();
+  pd::ReduceIntMax(status);
+  if (status < 0)
+    return;
+  if (status == 0)
+    throw std::runtime_error("surface_sampling joint state: rank mismatch");
+  int const owner = pd::NProcs() - status;
+  char message[1024]{};
+  if (pd::MyProc() == owner)
+    std::snprintf(message, sizeof(message), "%s", error.c_str());
+  pd::Bcast(message, sizeof(message), owner);
+  throw std::runtime_error("surface_sampling joint state: rank=" +
+                           std::to_string(owner) + " " + message);
+}
+// Only ranks building this plan must agree on partitioning. Keep the digest
+// out of the restart key and the persistent surface identity.
+std::uint64_t CheckLayout(RegionGrid const& g, std::set<int> const& fluid) {
+  auto hash = case_io::Digest("", 0);
+  auto add = [&](auto const& value) {
+    hash = case_io::Digest(reinterpret_cast<char const*>(&value), sizeof(value),
+                           hash);
+  };
+  auto const& geom = g.geometry;
+  add(geom.Coord());
+  for (int d = 0; d < 3; ++d) {
+    add(geom.Domain().smallEnd(d));
+    add(geom.Domain().bigEnd(d));
+    add(geom.ProbLo(d));
+    add(geom.ProbHi(d));
+    add(geom.CellSize(d));
+    add(geom.isPeriodic(d));
+  }
+  add(g.boxes.size());
+  for (int id = 0; id < g.boxes.size(); ++id) {
+    int const owner = g.mapping[id];
+    if (owner == pd::MyProc() && !fluid.count(id))
+      throw std::runtime_error(g.region.body + " incomplete region geometry");
+    auto const box = g.boxes[id];
+    int const entry[] = {box.smallEnd(0),
+                         box.smallEnd(1),
+                         box.smallEnd(2),
+                         box.bigEnd(0),
+                         box.bigEnd(1),
+                         box.bigEnd(2),
+                         owner};
+    add(entry);
+  }
+  return hash;
+}
+bool DeviceReadable(amrex::FArrayBox const& fab) {
+  if (!fab.isAllocated() || !fab.arena()->isDeviceAccessible())
+    return false;
+#ifdef AMREX_USE_CUDA
+  // A borrowed pointer may carry the default arena even for external host
+  // storage. The kernel must be able to use this exact address.
+  if (!fab.nBytesOwned()) {
+    cudaPointerAttributes attributes{};
+    return cudaPointerGetAttributes(&attributes, fab.dataPtr()) ==
+               cudaSuccess &&
+           attributes.type != cudaMemoryTypeUnregistered &&
+           attributes.devicePointer == fab.dataPtr();
+  }
+#endif
+  return true;
+}
+// Inspect local descriptors only. FabArray::ok() would enter a collective
+// even when another rank has already rejected an earlier input.
+void CheckMomentStorage(std::vector<RegionMoments> const& views) {
+  struct Range {
+    std::uintptr_t begin, end;
+    int region;
+  };
+  std::vector<Range> ranges;
+  std::size_t count = 0;
+  int local_regions = 0;
+  for (auto const& v : views) {
+    count += v.data->local_size();
+    if (v.data->local_size())
+      ++local_regions;
+  }
+  if (local_regions > 1)
+    ranges.reserve(count);
+  for (auto const& v : views) {
+    auto const& field = *v.data;
+    for (int id : field.IndexArray()) {
+      auto invalid = [&](char const* reason) {
+        return std::runtime_error(std::string(reason) + " in region " +
+                                  std::to_string(v.id) + " box " +
+                                  std::to_string(id));
+      };
+      if (!field.defined(id))
+        throw invalid("missing FAB");
+      auto const& fab = field[id];
+      if (fab.nComp() != field.nComp() || fab.box() != field.fabbox(id) ||
+          !DeviceReadable(fab))
+        throw invalid("invalid or GPU-inaccessible FAB");
+      // make_alias shifts the first component. Use the view's actual extent,
+      // including ghost cells, rather than the allocation's spare capacity.
+      auto const begin = reinterpret_cast<std::uintptr_t>(fab.dataPtr());
+      auto const points = static_cast<std::size_t>(fab.numPts());
+      auto const width = sizeof(amrex::Real) * fab.nComp();
+      auto const space = std::numeric_limits<std::uintptr_t>::max() - begin;
+      if (!points || points > fab.nBytes() / width || points > space / width)
+        throw invalid("invalid FAB extent");
+      if (local_regions > 1)
+        ranges.push_back({begin, begin + points * width, v.id});
+    }
+  }
+  std::sort(ranges.begin(), ranges.end(),
+            [](Range a, Range b) { return a.begin < b.begin; });
+  Range active{};
+  for (auto const& range : ranges) {
+    if (range.begin < active.end && range.region != active.region)
+      throw std::runtime_error("aliased region fields " +
+                               std::to_string(active.region) + " and " +
+                               std::to_string(range.region));
+    if (range.end > active.end)
+      active = range;
+  }
 }
 std::string Unseal(JointState const& state, std::string const& record) {
   if (!state.step && record.empty())
@@ -58,11 +183,15 @@ struct JointSurfacePlan::Wall {
   SolidSurface sampler;
   MomentFrame frame;
   Motion motion;
-  explicit Wall(RegionGrid& g)
+  // Local construction only. Describe and Prepare must wait for Agree.
+  explicit Wall(RegionGrid const& g)
       : region(g.region), boxes(g.boxes), mapping(g.mapping),
         geometry(g.geometry),
         sampler(region.body, region.field_level, g.facets) {
-    mask.AddLevel(region.field_level, g.geometry, boxes, g.fluid);
+    auto const error =
+        mask.TryAddLevel(region.field_level, geometry, boxes, g.fluid);
+    if (!error.empty())
+      throw std::runtime_error(region.body + " " + error);
     auto const& m = region.motion;
     motion = {region.body, m.center, m.axis, m.AngularSpeed(), m.Angle(0.), 0.};
   }
@@ -92,6 +221,7 @@ JointSurfacePlan::JointSurfacePlan(std::string path, SamplingWindow schedule,
     for (auto const& g : grids)
       regions.push_back(g.region);
     ValidateCaseRegions(regions, dt);
+    walls.reserve(grids.size());
     for (auto const& g : grids) {
       auto const& r = g.region;
       if (!initial.domains.count(r.id) ||
@@ -110,7 +240,8 @@ JointSurfacePlan::JointSurfacePlan(std::string path, SamplingWindow schedule,
           << std::quoted(r.support_identity) << " " << g.subdivisions;
       for (auto x : r.motion.center)
         key << " " << x;
-      auto fine = amrex::refine(g.geometry.Domain(), g.subdivisions);
+      auto const fine =
+          CheckedSubcellDomain(g.geometry.Domain(), g.subdivisions);
       auto const layout_error =
           grid::CellLayoutError(g.boxes, g.mapping, &g.geometry.Domain());
       if (!layout_error.empty())
@@ -124,9 +255,7 @@ JointSurfacePlan::JointSurfacePlan(std::string path, SamplingWindow schedule,
             !fluid.insert(id).second)
           throw std::runtime_error(r.body + " invalid fluid owner");
       }
-      for (int id = 0; id < g.boxes.size(); ++id)
-        if (g.mapping[id] == pd::MyProc() && !fluid.count(id))
-          throw std::runtime_error(r.body + " incomplete region geometry");
+      key << " " << CheckLayout(g, fluid);
       std::set<int> seen;
       for (auto const& block : g.facets) {
         int b = block.box_id;
@@ -136,28 +265,33 @@ JointSurfacePlan::JointSurfacePlan(std::string path, SamplingWindow schedule,
         std::set<std::uint64_t> ids;
         for (auto const& f : block.facets) {
           auto cell = amrex::IntVect(f.surfel_cell);
-          double norm = 0;
-          for (auto x : f.normal)
-            norm += x * x;
           if (!g.boxes[b].contains(cell) || !g.valid(cell) ||
               !ids.insert(f.subcell_id).second ||
               f.subcell_id >= std::uint64_t(fine.numPts()) ||
               amrex::coarsen(fine.atOffset(f.subcell_id), g.subdivisions) !=
-                  cell ||
-              !(std::abs(norm - 1) < 2e-12))
-            throw std::runtime_error(r.body +
+                  cell)
+            throw std::runtime_error(support::Location(r.body, block, f) +
                                      " invalid facet identity or support");
+          if (auto const* reason = FacetGeometryError(f))
+            throw std::runtime_error(support::Location(r.body, block, f) + " " +
+                                     reason);
         }
       }
+      walls.push_back(std::make_unique<Wall>(g));
     }
   } catch (std::exception const& e) {
     error = e.what();
+    if (error.empty())
+      error = "region geometry validation failed";
+  } catch (...) {
+    error = "unexpected exception in region geometry validation";
   }
   Agree(key.str(), error);
   std::vector<QuadSurface> geometry;
-  for (auto& g : grids) {
+  for (std::size_t i = 0; i < grids.size(); ++i) {
+    auto const& g = grids[i];
     auto const& r = g.region;
-    auto& w = *walls.emplace_back(std::make_unique<Wall>(g));
+    auto& w = *walls[i];
     auto& out =
         geometry.emplace_back(w.sampler.Describe(r.body, g.geometry.Domain()));
     out.motion = w.motion;
@@ -196,7 +330,7 @@ void JointSurfacePlan::Sample(JointState const& state,
         throw std::runtime_error("missing domain " +
                                  std::to_string(item.first));
     for (auto const& v : views)
-      if (!by_id.emplace(v.id, &v).second || !v.data ||
+      if (!by_id.emplace(v.id, &v).second || !v.data || !v.data->isDefined() ||
           !fields.insert(v.data).second)
         throw std::runtime_error("missing or aliased region field");
     for (auto const& p : walls) {
@@ -213,6 +347,7 @@ void JointSurfacePlan::Sample(JointState const& state,
         throw std::runtime_error(r.body +
                                  " field identity, frame or layout mismatch");
     }
+    CheckMomentStorage(views);
   } catch (std::exception const& e) {
     error = e.what();
   }
@@ -345,6 +480,25 @@ void JointSurfacePlan::Publish(MultiRegionDriver const& driver,
     error = e.what();
   }
   Agree(Key(next) + path, error);
+  if (!path.empty()) {
+    // Check in agreed domain order, including the background, before
+    // recording a frame or reserving a checkpoint for an unusable state.
+    for (auto const& [id, level] : levels) {
+      auto const check = CheckPhysicalState(*level);
+      if (!check.Valid()) {
+        std::ostringstream message;
+        message << "Refusing joint checkpoint " << path
+                << " with invalid physical state in domain=" << id
+                << " step=" << next.step
+                << " invalid_cells=" << check.invalid_cells;
+        if (check.first_located)
+          message << " first_invalid=" << check.first_cell[0] << ','
+                  << check.first_cell[1] << ',' << check.first_cell[2]
+                  << " q=" << check.first_direction;
+        throw std::runtime_error(message.str());
+      }
+    }
+  }
   if (window.Due(next.step)) {
     rows.clear();
     MomentCost cost;

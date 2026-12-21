@@ -1,6 +1,7 @@
 #include "EbSurface.H"
 #include "DistributedRecords.H"
 #include "DistributedSurfaceValidation.H"
+#include <RefinementBoxLimits.H>
 
 #include <AMReX_BoxIterator.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -124,18 +125,29 @@ void Route(Key const& key, EbSpan span, BoxArray const& grids,
 }
 } // namespace
 
+int CheckedEbScale(amrex::Box const& domain, int levels_to_finest,
+                   int subdivisions) {
+  if (levels_to_finest < 0 || levels_to_finest > 16 ||
+      (subdivisions != 2 && subdivisions != 4 && subdivisions != 8))
+    throw std::invalid_argument("EB2 requires at most 16 refinements and "
+                                "surface.eb_subdivisions = 2, 4 or 8.");
+  int const scale = subdivisions * (1 << levels_to_finest);
+  if (!grid::CanRefine(domain, scale))
+    throw std::invalid_argument(
+        "EB2 subcell domain exceeds AMReX index or point-count range.");
+  return scale;
+}
+
 EbSurface PrepareEbSurface(std::string const& path,
                            std::optional<std::uint64_t> expected,
                            AmrMesh const& mesh, int subdivisions,
                            std::vector<int>* guards,
                            std::array<double, 3> translation) {
   int const finest = mesh.finestLevel();
-  if (finest < 1 || finest > 16 ||
-      (subdivisions != 2 && subdivisions != 4 && subdivisions != 8)) {
-    throw std::invalid_argument(
-        "EB2 requires refinement and surface.eb_subdivisions = 2, 4 or 8.");
-  }
+  if (finest < 1)
+    throw std::invalid_argument("EB2 requires refinement.");
   auto const& base = mesh.Geom(0);
+  int const scale = CheckedEbScale(base.Domain(), finest, subdivisions);
   auto const& fine_boxes = mesh.boxArray(finest);
   auto const& fine_mapping = mesh.DistributionMap(finest);
   auto protect = [&](IntVect const& cell) {
@@ -143,7 +155,6 @@ EbSurface PrepareEbSurface(std::string const& path,
       for (auto const& hit : fine_boxes.intersections(grow(Box(cell, cell), 2)))
         (*guards)[hit.first] = 1;
   };
-  int const scale = subdivisions * (1 << finest);
   auto shard = ReadBinaryStlShard(path, ParallelDescriptor::Communicator());
   if (expected && *expected != shard.triangle_count) {
     throw std::invalid_argument("STL triangle count differs from expected " +

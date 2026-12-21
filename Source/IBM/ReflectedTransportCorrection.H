@@ -40,6 +40,8 @@ public:
 
   bool RequiresSpongeFreeLevel() const override { return true; }
   bool AllowsOddCollisionSplit() const override;
+  // Peers may already be waiting for data when Prepare fails. Exceptions
+  // abort the MPI job on multiple ranks and propagate unchanged on one rank.
   void Prepare(DistributionFab const& old_state,
                PhysicalPopulationReader const& physical, amrex::Real tau,
                bool old_step_even) override;

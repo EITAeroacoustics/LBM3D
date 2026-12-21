@@ -216,6 +216,18 @@ void Online(std::string const& label, std::string const& mode) {
         path = "state_" + std::to_string(step);
       if (seed && step % 2 == 0)
         path = "run_" + std::to_string(step);
+      // Damage a completed state on one rank. Reject before writing either
+      // the non-sample background checkpoint or the sample-step rotor frame.
+      if ((mode == "live-bad-base" && step == 1) ||
+          (mode == "live-bad-rotor" && step == 2)) {
+        path = "rejected_" + std::to_string(step);
+        if (pd::MyProc() == 1) {
+          auto& solver = step == 1 ? *levels.front() : *levels.back();
+          auto& field =
+              const_cast<DistributionFab&>(solver.DistributionState());
+          field.setVal(Population(-1), 0, 1);
+        }
+      }
       plan.Publish(driver, path);
       if (mode == "live-stop" && step == 3)
         std::_Exit(47);
@@ -282,6 +294,22 @@ void Run(std::string const& label, std::string const& mode) {
       state.domains.erase(7);
     if (mode == "wrong")
       views[1].state ^= 1;
+    if (mode == "overlap") {
+      // Different MultiFab objects on the correct shifted rotor layouts
+      // share three components of the same allocation, including ghosts.
+      auto const& a = *views[0].data;
+      auto const& b = *views[1].data;
+      amrex::MultiFab shared(a.boxArray(), a.DistributionMap(), 5, 1);
+      amrex::MultiFab left(shared, amrex::make_alias, 0, 4);
+      amrex::MultiFab right(shared, amrex::make_alias, 1, 4);
+      auto const from = a.boxArray()[0];
+      auto const to = b.boxArray()[0];
+      right.shift(to.smallEnd() - from.smallEnd());
+      views[0].data = &left;
+      views[1].data = &right;
+      plan.Sample(state, views);
+      throw std::runtime_error("overlap accepted");
+    }
     plan.Sample(state, views);
     if (step == 2 && mode == "parent") {
       auto auth = plan.Checkpoint();

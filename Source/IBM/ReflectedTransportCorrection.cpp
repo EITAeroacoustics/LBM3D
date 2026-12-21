@@ -21,6 +21,9 @@
 
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <exception>
 #include <limits>
 #include <initializer_list>
 #include <iterator>
@@ -34,6 +37,19 @@ namespace lbm3d::ibm {
 namespace {
 
 using CellIndex = case_io::CellIndex;
+
+// Peers can already be waiting in a sample, mass or halo exchange. A vote
+// here would not reach them. Bypass configurable AMReX error handlers.
+void AbortParallelReflection(bool old_step_even, char const* reason) {
+  namespace pd = amrex::ParallelDescriptor;
+  if (pd::NProcs() == 1)
+    return;
+  std::fprintf(stderr, "Reflected transport rank=%d old_step=%s: %s\n",
+               pd::MyProc(), old_step_even ? "even" : "odd", reason);
+  std::fflush(stderr);
+  pd::Abort(EXIT_FAILURE, false);
+  std::abort();
+}
 
 std::array<double, 3>
 ComputeEbSurfaceCenter(std::vector<case_io::EbBlock> const& local_boxes,
@@ -282,7 +298,7 @@ bool ReflectedTransportCorrection::AllowsOddCollisionSplit() const {
 
 void ReflectedTransportCorrection::Prepare(
     DistributionFab const&, PhysicalPopulationReader const& physical,
-    amrex::Real tau, bool old_step_even) {
+    amrex::Real tau, bool old_step_even) try {
   BL_PROFILE("LBM.ReflectedTransportCorrection::Prepare");
   auto& state = *m_impl;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -325,6 +341,12 @@ void ReflectedTransportCorrection::Prepare(
   }
 
   state.prepared = true;
+} catch (std::exception const& error) {
+  AbortParallelReflection(old_step_even, error.what());
+  throw;
+} catch (...) {
+  AbortParallelReflection(old_step_even, "unknown exception");
+  throw;
 }
 
 void ReflectedTransportCorrection::Apply(DistributionFab& next_state,

@@ -1,6 +1,7 @@
 #ifndef LBM3D_STAGED_TEXT_FILE_H_
 #define LBM3D_STAGED_TEXT_FILE_H_
 
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <fcntl.h>
@@ -72,8 +73,19 @@ public:
     m_file = nullptr;
     if (!ready || status || !MatchesPath(file))
       return false;
-    return target.empty() || (::link(m_path.c_str(), target.c_str()) == 0 &&
-                              ::unlink(m_path.c_str()) == 0);
+    if (target.empty())
+      return true;
+    if (::link(m_path.c_str(), target.c_str()) != 0)
+      return false;
+    // The exclusive link commits the target. Cleanup cannot undo publication.
+    if (::unlink(m_path.c_str()) != 0) {
+      int const error = errno;
+      std::fprintf(stderr,
+                   "Warning: published '%s' but could not remove temporary "
+                   "link '%s' (errno=%d)\n",
+                   target.c_str(), m_path.c_str(), error);
+    }
+    return true;
   }
 
 private:

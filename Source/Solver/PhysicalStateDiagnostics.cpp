@@ -32,55 +32,83 @@ amrex::Long LocalInvalidCells(LBM3D const& solver,
                                            covered->View());
 }
 
-template <typename IsCovered>
-amrex::Long FirstInvalidSlot(LBM3D const& solver, IsCovered is_covered) {
+// Order by (k, j) first and then (i, q). Each key uses at most two int
+// extents, even when the full logical volume of a sparse level exceeds Long.
+void LocateFirstInvalid(LBM3D const& solver, CoveredCellPlan const* plan,
+                        PhysicalStateCheck& result) {
+  using amrex::Long;
+  constexpr Long missing = std::numeric_limits<Long>::max();
+  constexpr Long directions = d3q19::ndir + 1;
   auto const& distribution = solver.DistributionState();
   auto const stored = distribution.const_arrays();
   auto const physical = solver.MakePhysicalPopulationReader();
+  auto const covered = plan ? plan->View() : CoveredCellPlan::DeviceView{};
+  bool const masked = plan != nullptr;
+  auto const invalid_direction = [=] AMREX_GPU_DEVICE(int box, int i, int j,
+                                                      int k) noexcept {
+    if (masked && covered(box, i, j, k))
+      return -1;
+    amrex::Real values[d3q19::ndir];
+    physical.ReadCell(stored[box], i, j, k, values);
+    if (detail::ValidPhysicalCell(values, physical, box, i, j, k))
+      return -1;
+    for (int q = 0; q < d3q19::ndir; ++q)
+      if (!amrex::Math::isfinite(values[q]) || values[q] <= 0.0)
+        return q;
+    return d3q19::ndir; // Positive populations but invalid moments.
+  };
+
   auto const& domain = solver.DomainGeometry().Domain();
   int const lo_x = domain.smallEnd(0);
   int const lo_y = domain.smallEnd(1);
   int const lo_z = domain.smallEnd(2);
-  amrex::Long const nx = domain.length(0);
-  amrex::Long const ny = domain.length(1);
-  amrex::Long const missing = std::numeric_limits<amrex::Long>::max();
-  amrex::Long first = amrex::ParReduce(
-      amrex::TypeList<amrex::ReduceOpMin>{}, amrex::TypeList<amrex::Long>{},
+  Long const ny = domain.length(1);
+  Long const local_row = amrex::ParReduce(
+      amrex::TypeList<amrex::ReduceOpMin>{}, amrex::TypeList<Long>{},
       distribution, amrex::IntVect(0),
       [=] AMREX_GPU_DEVICE(int box, int i, int j,
-                           int k) noexcept -> amrex::GpuTuple<amrex::Long> {
-        if (is_covered(box, i, j, k)) {
-          return {missing};
-        }
-        amrex::Real values[d3q19::ndir];
-        physical.ReadCell(stored[box], i, j, k, values);
-        int bad_q = d3q19::ndir;
-        for (int q = 0; q < d3q19::ndir; ++q) {
-          if (!amrex::Math::isfinite(values[q]) || values[q] <= 0.0) {
-            bad_q = q;
-            break;
-          }
-        }
-        if (bad_q == d3q19::ndir &&
-            detail::ValidPhysicalCell(values, physical, box, i, j, k)) {
-          return {missing};
-        }
-        amrex::Long const cell =
-            (amrex::Long(k - lo_z) * ny + (j - lo_y)) * nx + (i - lo_x);
-        return {cell * (d3q19::ndir + 1) + bad_q};
+                           int k) noexcept -> amrex::GpuTuple<Long> {
+        return {invalid_direction(box, i, j, k) < 0
+                    ? missing
+                    : (Long(k) - lo_z) * ny + (Long(j) - lo_y)};
       });
-  auto const type = amrex::ParallelDescriptor::Mpi_typemap<amrex::Long>::type();
-  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, &first, 1, type, MPI_MIN,
-                               amrex::ParallelContext::CommunicatorSub()));
-  return first;
-}
+  auto const type = amrex::ParallelDescriptor::Mpi_typemap<Long>::type();
+  auto const comm = amrex::ParallelContext::CommunicatorSub();
+  Long row = missing;
+  BL_MPI_REQUIRE(MPI_Allreduce(&local_row, &row, 1, type, MPI_MIN, comm));
+  if (row == missing)
+    return;
 
-amrex::Long FirstInvalidSlot(LBM3D const& solver,
-                             CoveredCellPlan const* covered) {
-  if (covered == nullptr) {
-    return FirstInvalidSlot(solver, detail::NoCoveredCells{});
+  // Revisit only local segments of the selected row on candidate ranks.
+  int const y = lo_y + static_cast<int>(row % ny);
+  int const z = lo_z + static_cast<int>(row / ny);
+  Long slot = missing;
+  if (local_row == row) {
+    auto line = domain;
+    line.setRange(1, y);
+    line.setRange(2, z);
+    amrex::ReduceOps<amrex::ReduceOpMin> op;
+    amrex::ReduceData<Long> data(op);
+    auto const& grids = distribution.IndexArray();
+    for (int box = 0; box < static_cast<int>(grids.size()); ++box) {
+      auto const segment = distribution.boxArray()[grids[box]] & line;
+      if (!segment.ok())
+        continue;
+      op.eval(segment, data,
+              [=] AMREX_GPU_DEVICE(int i, int j,
+                                   int k) noexcept -> amrex::GpuTuple<Long> {
+                int const q = invalid_direction(box, i, j, k);
+                return {q < 0 ? missing : (Long(i) - lo_x) * directions + q};
+              });
+    }
+    slot = amrex::get<0>(data.value());
   }
-  return FirstInvalidSlot(solver, covered->View());
+  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, &slot, 1, type, MPI_MIN, comm));
+  if (slot != missing) {
+    result.first_cell = {lo_x + static_cast<int>(slot / directions), y, z};
+    result.first_direction = static_cast<int>(slot % directions);
+    result.first_located = true;
+  }
 }
 
 } // namespace
@@ -196,19 +224,7 @@ PhysicalStateCheck detail::CheckPhysicalStates(
     result.invalid_cells = invalid_cells[level];
     result.step = solver.Step();
     result.level = static_cast<int>(level);
-    amrex::Long const first = FirstInvalidSlot(solver, covered_plans[level]);
-    if (first != std::numeric_limits<amrex::Long>::max()) {
-      auto const& domain = solver.DomainGeometry().Domain();
-      amrex::Long const nx = domain.length(0);
-      amrex::Long const ny = domain.length(1);
-      amrex::Long const cell = first / (d3q19::ndir + 1);
-      result.first_direction = static_cast<int>(first % (d3q19::ndir + 1));
-      result.first_cell = {
-          domain.smallEnd(0) + static_cast<int>(cell % nx),
-          domain.smallEnd(1) + static_cast<int>((cell / nx) % ny),
-          domain.smallEnd(2) + static_cast<int>(cell / (nx * ny))};
-      result.first_located = true;
-    }
+    LocateFirstInvalid(solver, covered_plans[level], result);
     return result;
   }
   return PhysicalStateCheck{};

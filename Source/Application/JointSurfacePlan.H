@@ -10,7 +10,13 @@
 
 namespace lbm3d::surface {
 // One body and one independently partitioned source grid per region.
-// Valid cells exclude padding outside the region, independently of EB cuts.
+// All ranks must agree on geometry, box order and owners within a plan.
+// Use signed grid indices in the region domain. Supply each fluid cell
+// at most once in its owning box. Each facet has 3 to 12 finite vertices
+// wound to give positive projected area along its outward unit normal.
+// valid excludes padding regardless of EB cuts and must handle support
+// cells owned by other ranks without collective calls. A false result or
+// an exception rejects the plan on all ranks.
 struct RegionGrid {
   CaseRegion region;
   amrex::Geometry geometry;
@@ -22,6 +28,8 @@ struct RegionGrid {
 };
 // Borrowed only for the duration of Sample. The owner has already applied
 // its force correction. No distribution, halo or integration state is shared.
+// Each local FAB must be allocated and GPU-readable. The four components,
+// including ghosts, must not overlap storage borrowed by another region.
 struct RegionMoments {
   int id, level, step;
   double dt, time, angle;
@@ -71,10 +79,12 @@ public:
   ~JointSurfacePlan();
   JointSurfacePlan(JointSurfacePlan const&) = delete;
   JointSurfacePlan& operator=(JointSurfacePlan const&) = delete;
+  // Collective, including ranks with no local boxes.
   void Sample(JointState const&, std::vector<RegionMoments> const&);
   std::string Checkpoint();
   // Call once per completed step inside MultiRegionDriver::Advance publish.
-  // An empty path means no checkpoint. Fields are read only on due steps.
+  // Sample only on due steps. A nonempty path also requests a checkpoint
+  // and a physical state check of every domain before recording the step.
   void Publish(MultiRegionDriver const&, std::string const& path = {});
   void Finish();
 };

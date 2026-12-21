@@ -2,7 +2,9 @@
 #define LBM3D_SOLID_SURFACE_H_
 #include "SurfaceData.H"
 #include "SurfaceExchange.H"
+#include "SurfaceSupport.H"
 #include "SurfelSampler.H"
+#include <RefinementBoxLimits.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Utility.H>
 #include <utility>
@@ -13,6 +15,16 @@
 #include <stdexcept>
 
 namespace lbm3d::surface {
+
+// Facet IDs address the full EB2 lattice, even for sparse patches.
+inline amrex::Box CheckedSubcellDomain(amrex::Box const& domain,
+                                       int subdivisions) {
+  if (!grid::CanRefine(domain, subdivisions))
+    throw std::invalid_argument(
+        "EB2 subcell domain exceeds AMReX index or point-count range.");
+  return amrex::refine(domain, subdivisions);
+}
+
 namespace wall {
 namespace pd = amrex::ParallelDescriptor;
 using I = std::int64_t;
@@ -290,21 +302,32 @@ public:
   void
   CheckRegion(amrex::BoxArray const& boxes,
               std::function<bool(amrex::IntVect const&)> const& valid) const {
-    int bad = 0;
-    for (size_t b = 0; b < plan.facets.size(); ++b) {
-      auto patch =
-          amrex::grow(boxes[plan.facets[b].box_id], surface_ghost_cells);
+    std::string error;
+    for (size_t b = 0; b < plan.facets.size() && error.empty(); ++b) {
+      int const box = plan.facets[b].box_id;
+      auto const patch = amrex::grow(boxes[box], surface_ghost_cells);
       std::visit(
           [&](auto const& offsets) {
-            for (int offset : offsets)
-              if (!valid(patch.atOffset(offset)))
-                bad = 1;
+            for (int offset : offsets) {
+              auto const cell = patch.atOffset(offset);
+              try {
+                if (valid(cell))
+                  continue;
+                error = "support leaves active region";
+              } catch (std::exception const& e) {
+                error = std::string("support validation failed: ") + e.what();
+              } catch (...) {
+                error = "support validation threw an unknown exception";
+              }
+              error = plan.label + " box=" + std::to_string(box) + " cell=(" +
+                      std::to_string(cell[0]) + "," + std::to_string(cell[1]) +
+                      "," + std::to_string(cell[2]) + ") " + error;
+              break;
+            }
           },
           plan.tables[b].offsets);
     }
-    amrex::ParallelDescriptor::ReduceIntMax(bad);
-    if (bad)
-      throw std::runtime_error(name + " support leaves active region");
+    support::CheckRanks(error);
   }
   // Called once before the first wall frame. Bound total device residency
   // on this rank and leave room for the uncached streaming path.

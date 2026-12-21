@@ -28,6 +28,10 @@ struct EbSurface {
   double Intercept(amrex::IntVect const& node, int axis) const;
 };
 
+// Facet IDs address the entire EB2 lattice, including unallocated regions.
+int CheckedEbScale(amrex::Box const& domain, int levels_to_finest,
+                   int subdivisions);
+
 EbSurface PrepareEbSurface(std::string const& path,
                            std::optional<std::uint64_t> expected,
                            amrex::AmrMesh const& mesh, int subdivisions,

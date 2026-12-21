@@ -338,7 +338,8 @@ BuildEbGeometry(EbSurface const& surface, int levels_to_finest,
                 Geometry const& geometry, BoxArray const* covered,
                 std::vector<case_io::EbBlock>& plans) {
   BL_PROFILE("LBM.BuildEbGeometry");
-  int const ratio = surface.subdivisions * (1 << levels_to_finest);
+  int const ratio =
+      CheckedEbScale(geometry.Domain(), levels_to_finest, surface.subdivisions);
   auto const active = grow(amrex::coarsen(surface.bounds, ratio), 1);
   std::vector<SurfelBoxData> output;
   // BuildTile uses its own MFIter inside MPI_COMM_SELF. Obtain the local

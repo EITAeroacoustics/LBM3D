@@ -56,6 +56,10 @@ def test(args, folder):
             close(field["pressure_fluctuation"], (rho - 1) / 3, 0)
     print("PASS single and dual online fields", flush=True)
     same(full, run("parent", "save"))
+    for mode, domain, step in (("bad-base", 0, 1), ("bad-rotor", 7, 2)):
+        run(mode, mode, 2, f"invalid physical state in domain={domain} step={step}")
+        assert not (folder / f"rejected_{step}").exists()
+        assert not list(folder.glob(mode + "*"))
     for mode in ("first", "even", "child"):
         same(full, run(mode, mode, 2))
         print("PASS bitwise", mode, flush=True)

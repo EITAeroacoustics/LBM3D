@@ -5,6 +5,7 @@
 #include <SurfaceSeries.H>
 #include <SurfelPackage.H>
 #include <SolidSurface.H>
+#include <SurfaceSupport.H>
 #include <algorithm>
 #include <set>
 #include <map>
@@ -537,22 +538,17 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
                                  " surfaces " + selected.at(body) + " and " +
                                  id);
       if (selected.size() == 1) {
+        auto const& domain = grid.back().geometry.Domain();
+        int const n = package.eb_subdivisions;
+        auto const fine = surface::CheckedSubcellDomain(domain, n);
         source = ReadRefinedSurfelFacetBoxes(directory, package,
                                              grid.back().mapping);
-        auto const& domain = grid.back().geometry.Domain();
-        int n = package.eb_subdivisions;
-        if (n <= 0)
-          throw std::runtime_error("invalid solid subdivision");
-        auto fine = amrex::refine(domain, n);
         int invalid = 0;
         for (auto const& block : source) {
           std::set<std::uint64_t> seen;
           for (auto const& facet : block.facets) {
             auto cell = amrex::IntVect(facet.surfel_cell);
             auto sub = facet.subcell_id;
-            double norm = 0;
-            for (auto d : facet.normal)
-              norm += d * d;
             int owners = package.bodies.empty() ? 1 : 0;
             for (auto const& b : package.bodies)
               owners += b.support.contains(cell);
@@ -560,14 +556,15 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
                 !grid.back().boxes[block.box_id].contains(cell) ||
                 sub >= std::uint64_t(fine.numPts()) ||
                 amrex::coarsen(fine.atOffset(sub), n) != cell ||
-                !seen.insert(sub).second || !(std::abs(norm - 1) < 2.e-12))
+                !seen.insert(sub).second || FacetGeometryError(facet))
               invalid = 1;
           }
         }
         amrex::ParallelDescriptor::ReduceIntMax(invalid);
         if (invalid)
           throw std::runtime_error(
-              "invalid solid facet identity, ownership or normal: " + id);
+              "invalid solid facet identity, ownership, normal or geometry: " +
+              id);
       }
       std::vector<SurfelBoxData> local;
       for (auto const& box : source) {
