@@ -616,6 +616,77 @@ class SelectionTest(unittest.TestCase):
                     },
                 )
 
+    def test_archive_consumer_closure(self):
+        plane = "Benchmarks/TGV3D/plane_hdf5.py"
+        reader = "Postprocess/FWH/subfiles.py"
+        header = "Source/CaseIO/Subfiling.H"
+        selected = regression.plan([plane])
+        self.assertEqual(set(selected["jobs"]), {"14", "17", "24"})
+        self.assertEqual(set(selected["additional"]), {"verify"})
+        self.assertEqual(
+            selected["arguments"],
+            {"17": ["--only", "plane"], "verify": ["--case", "duct"]},
+        )
+        selected = regression.plan([reader])
+        self.assertEqual(selected["arguments"]["verify"], ["--case", "duct"])
+        self.assertTrue(
+            {"fwh-p4-r3", "fwh-p5", "fwh-p6-delivery"} <= selected["additional"].keys()
+        )
+        selected = regression.plan([header])
+        self.assertEqual(selected["arguments"]["verify"], ["--case", "sphere"])
+        self.assertEqual(selected["arguments"]["user"], ["--only", "fields"])
+        self.assertTrue(
+            {
+                "build",
+                "verify-state",
+                "fwh-p3",
+                "fwh-p4",
+                "fwh-p4-r3",
+                "fwh-p4-r4",
+                "fwh-p5",
+                "fwh-p6-delivery",
+            }
+            <= selected["additional"].keys()
+        )
+        self.assertLess(
+            list(selected["jobs"]).index("78write"), list(selected["jobs"]).index("78")
+        )
+        mixed = regression.plan([reader, plane, header, header])
+        self.assertNotIn("verify", mixed["arguments"])
+        self.assertNotIn("82", mixed["arguments"])
+        self.assertEqual(mixed["additional"]["verify"], sorted([reader, plane, header]))
+        for key in ("jobs", "additional"):
+            self.assertEqual(
+                set(mixed[key]),
+                set(selected[key]) | set(regression.plan([reader])[key]),
+            )
+        core = regression.plan([header], core_only=True)
+        self.assertIn("fwh-p5", core["excluded"])
+        self.assertIn("verify-state", core["additional"])
+
+    def test_shared_fixture_consumers(self):
+        for header, count in (("Core/TestMesh.H", 11), ("Preprocess/TestCheck.H", 3)):
+            includes = [
+                path.relative_to(regression.ROOT).as_posix()
+                for path in (regression.ROOT / "Tests").rglob("*.cpp")
+                if f'#include "{Path(header).name}"' in path.read_text()
+            ]
+            self.assertEqual(len(includes), count)
+            expected = regression.plan(includes)
+            actual = regression.plan(["Tests/" + header])
+            self.assertFalse(actual["unmapped"] or expected["unmapped"])
+            for key in ("jobs", "additional"):
+                self.assertEqual(set(actual[key]), set(expected[key]))
+        for suffix in ("H", "cpp"):
+            selected = regression.plan(["Tests/Core/StateStream." + suffix])
+            self.assertEqual(
+                set(selected["jobs"]), set("11 13 15 19 23 24 27 31 33 34 62".split())
+            )
+        grid = regression.plan(
+            ["Benchmarks/RefinedSphere3D/T56_rectangular_sphere_grid.py"]
+        )
+        self.assertEqual(set(grid["additional"]), {"sphere-layout-unit"})
+
     def test_archive_change_selects_checkpoint_and_field_checks(self):
         for unit in ("BlockArchive", "Hdf5Archive", "Subfiles", "Subfiling"):
             with self.subTest(unit=unit):

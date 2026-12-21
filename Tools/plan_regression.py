@@ -95,7 +95,7 @@ EXTRA = {
     "correction": "运行 lbm3d_step_correction_contract Tests/Core/inputs_contract_16，核对单步修正和 AA 奇偶步",
     "wmles": "用 Tools/wmles_regression.py 展开本次变更涉及的模型专项",
     "T16": "方管强弱扩展，本机四卡选 workstation.json（UCX），128 效率仅参考，256 和 512 用于验收",
-    "sphere-layout-unit": "在仓库根目录设置 LBM3D_LAYOUT 后执行 PYTHONPATH=.:Benchmarks/RefinedSphere3D python3 -B -m unittest test_l5_package_support test_l5_sensitivity_cases test_compact_support_shell test_t45_three_grid_static test_t52_layout_field_compare test_t36_near_wall test_t47_re100_regime test_t49_re250_cross_case test_t51_reynolds_case test_t54_re100_re300_grid",
+    "sphere-layout-unit": "在仓库根目录设置 LBM3D_LAYOUT 后执行 PYTHONPATH=.:Benchmarks/RefinedSphere3D python3 -B -m unittest test_l5_package_support test_l5_sensitivity_cases test_compact_support_shell test_t45_three_grid_static test_t52_layout_field_compare test_t36_near_wall test_t47_re100_regime test_t49_re250_cross_case test_t51_reynolds_case test_t54_re100_re300_grid test_l4_frozen_layout.FrozenL4LayoutTest.test_d96_rectangular_layout_replay",
     "T59": "python3 -B Benchmarks/RefinedSphere3D/T59_batched_transport.py <CPU>/lbm3d_preprocess_contract",
     "T76": "D96 实际分区、负载和通信",
     "T71-les": 'python3 -B Tests/Preprocess/T71_eb_gpu.py "$CPU" "$TEST" --smagorinsky-cs 0.1',
@@ -156,6 +156,7 @@ ROUTES = "routes1 routes2 routes3 routes4"
 SPHERE = "61-base 61-side-symmetry 61-sparse-sponge 61-mixed-sponge"
 REFLECTION = f"{ROUTES} 33 34 71 73 61-sparse-sponge"
 FAR_FIELD = "far_field_response-1 far_field_response-2 far_field_response-4"
+EQUILIBRIUM = "equilibrium_sponge_response-1 equilibrium_sponge_response-2 equilibrium_sponge_response-4"
 SPONGE = f"24 61-sparse-sponge 61-mixed-sponge {FAMILIES['缓冲与远场响应']}"
 CORE = "08 aa 11 13 14 17 18 21 24 27 31 34 74 81 T16"
 
@@ -398,6 +399,7 @@ SCRIPTS = {
     "Benchmarks/RefinedSphere3D/l0_probe_headers/D96.Header": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/l0_probe_headers/D144.Header": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/l0_probe_headers/D192.Header": "sphere-layout-unit",
+    "Benchmarks/RefinedSphere3D/T56_rectangular_sphere_grid.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/T52_layout_field_compare.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/test_t52_layout_field_compare.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/T41_l5_package_support.py": "sphere-layout-unit",
@@ -457,11 +459,14 @@ SCRIPTS = {
     "Benchmarks/Sphere3D/SphereCase.H": "33 34 83 installed@RefinedSphere3D",
     "Benchmarks/Sphere3D/SphereInput.H": "83@inlet installed@RefinedSphere3D",
     "Tests/Core/aa_double_buffer_contract.cpp": "aa",
-    "Tests/Core/StateStream.cpp": "11 27 31 34",
+    "Tests/Core/TestMesh.H": f"10 13 17 correction build 65 33 73 {ROUTES} {FAR_FIELD} {EQUILIBRIUM}",
+    "Tests/Preprocess/TestCheck.H": "stl-contract 69",
+    # Both RunDiagnostics (FIFO) and the wall contract use this fixture.
+    "Tests/Core/StateStream.cpp": "11 13 15 19 23 24 27 31 34 62",
     "Tests/Core/ArchiveDigest.H": "72 verify@sphere verify-state",
     "Tests/Core/checkpoint_rss.cpp": "T77",
     "Tests/Core/ContractInput.cpp": "build installed install 08 15 70 75",
-    "Benchmarks/TGV3D/plane_hdf5.py": "14 17@plane 24",
+    "Benchmarks/TGV3D/plane_hdf5.py": "14 17@plane 24 verify@duct",
     "Tests/Core/field_io_trace.cpp": "field-io",
     "Tests/Core/field_io_benchmark.py": "field-io",
     "Tests/Core/mesh_field_contract.cpp": "mesh-contract",
@@ -502,7 +507,7 @@ SCRIPTS = {
     "Tests/Core/far_field_response.cpp": FAR_FIELD,
     "Tests/Core/sponge_force_exclusion.cpp": "sponge_force_exclusion-1",
     "Tests/Core/sparse_sponge_contract.cpp": "sparse_sponge_contract-1 sparse_sponge_contract-2 sparse_sponge_contract-4",
-    "Tests/Core/equilibrium_sponge_response.cpp": "equilibrium_sponge_response-1 equilibrium_sponge_response-2 equilibrium_sponge_response-4",
+    "Tests/Core/equilibrium_sponge_response.cpp": EQUILIBRIUM,
     "Tests/Core/T84_step_observer.py": "T84 fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4 fwh-planar",
     "Tests/Core/smagorinsky_inputs.py": "smaginput",
     "Tests/Core/smagorinsky_contract.cpp": "smagsamples",
@@ -533,6 +538,8 @@ SCRIPTS = {
     "Tools/amrex_layout.cpp": "regions",
     "CMakeLists.txt": "build consumer checkdeps installed install verify verify-state 08",
 }
+SCRIPTS["Tests/Core/StateStream.H"] = SCRIPTS["Tests/Core/StateStream.cpp"]
+
 LOCAL = {
     "Tests/Core/resource_summary.py",
     "Docs/fwh-handoff.csv",
@@ -608,12 +615,13 @@ if any((ROOT / path).exists() for path in ACOUSTIC_RULES):
             SCRIPTS[path]
             for path in (
                 "Postprocess/FWH/replay.py",
+                "Tests/FWH/check_p3.py",
                 "Benchmarks/RefinedSphere3D/block_archive.py",
                 "Benchmarks/TGV3D/plane_hdf5.py",
                 "Tests/Preprocess/refinement_regions.py",
             )
         )
-        + " 15 82 p0-unit p0-report field-io mesh-contract"
+        + " 15 82 fwh-p5 p0-unit p0-report field-io mesh-contract"
     )
     SCRIPTS["Postprocess/FWH/Pack.cpp"] = SCRIPTS["Postprocess/FWH/repair.py"]
     for path in (
@@ -770,6 +778,16 @@ def affected(path: str) -> str | None:
     ):
         for names, jobs in SOURCE.get(file.parts[1], {}).items():
             if file.stem in names.split():
+                if path == "Source/CaseIO/Subfiling.H":
+                    for consumer in (
+                        "Tools/verification/compare_state.cpp",
+                        "Postprocess/FWH/Pack.cpp",
+                        "Source/Output/ParallelSeries.H",
+                    ):
+                        selected = affected(consumer)
+                        if selected is None:
+                            return None
+                        jobs += " " + selected
                 if file.stem in {
                     "SurfaceData",
                     "SurfacePlan",
