@@ -4,7 +4,9 @@
 #include "PopulationGradientPlan.H"
 #include "ParallelGeometry.H"
 
+#include <AMReX_BaseFab.H>
 #include <AMReX_BoxIterator.H>
+#include <AMReX_Loop.H>
 #include <AMReX_LUSolver.H>
 #include <AMReX_FabArrayBase.H>
 #include <AMReX_MultiCutFab.H>
@@ -230,17 +232,17 @@ void BuildTile(Box const& tile, EbSurface const& surface,
     double const h = dx / n;
     EbTransportView view(*fine_data, it, n, h);
     Box const region = grow(tile, 1);
-    std::vector<CellMeasure> measures(region.numPts());
-    for (BoxIterator cell_it(region); cell_it.ok(); ++cell_it) {
-      auto const& cell = cell_it();
-      auto& data = measures[region.index(cell)];
+    BaseFab<CellMeasure> measures(region, 1);
+    auto const cells = measures.array();
+    LoopOnCpu(region, [&](IntVect const& cell) noexcept {
+      auto& data = cells(cell);
       Box const children = refine(Box(cell, cell), n);
-      for (BoxIterator sub(children); sub.ok(); ++sub) {
-        auto const& node = sub();
+      // Preserve the x-fastest order of the volume and moment sums.
+      LoopOnCpu(children, [&](IntVect const& node) noexcept {
         auto const flag = flags(node);
         data.regular &= flag.isRegular();
         if (flag.isCovered())
-          continue;
+          return;
         double const fraction = alpha(node);
         data.fluid.volume += fraction;
         for (int d = 0; d < 3; ++d) {
@@ -249,14 +251,12 @@ void BuildTile(Box const& tile, EbSurface const& surface,
           data.fluid.first_moment[d] +=
               fraction * (node[d] - children.smallEnd(d) + 0.5 + shift);
         }
-      }
+      });
       data.fluid.volume *= volume / (n * n * n);
       for (double& m : data.fluid.first_moment)
         m *= volume / (n * n * n) * h;
-    }
-    auto measure = [&](IntVect const& cell) -> CellMeasure const& {
-      return measures[region.index(cell)];
-    };
+    });
+    auto const measure = measures.const_array();
     auto moment = [&](CellIndex const& key) {
       IntVect const cell(key);
       auto const& data = measure(cell).fluid;

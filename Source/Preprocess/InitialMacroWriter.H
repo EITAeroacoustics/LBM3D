@@ -4,6 +4,7 @@
 #include <CaseData.H>
 
 #include <AMReX_Geometry.H>
+#include <AMReX_Loop.H>
 #include <AMReX_MFIter.H>
 #include <AMReX_MultiFab.H>
 
@@ -39,19 +40,15 @@ public:
     // separate parallel region for each box.
 #pragma omp parallel
     for (amrex::MFIter mfi(m_macro_field, true); mfi.isValid(); ++mfi) {
-      auto const field = m_macro_field[mfi].array();
-      auto const box = mfi.tilebox();
-      for (int k = box.smallEnd(2); k <= box.bigEnd(2); ++k) {
-        for (int j = box.smallEnd(1); j <= box.bigEnd(1); ++j) {
-          for (int i = box.smallEnd(0); i <= box.bigEnd(0); ++i) {
-            auto const macro = callback(i, j, k);
-            field(i, j, k, 0) = macro.rho;
-            field(i, j, k, 1) = macro.ux;
-            field(i, j, k, 2) = macro.uy;
-            field(i, j, k, 3) = macro.uz;
-          }
-        }
-      }
+      auto const field = m_macro_field.array(mfi);
+      amrex::LoopConcurrentOnCpu(mfi.tilebox(),
+                                 [&](int i, int j, int k) noexcept {
+                                   auto const macro = callback(i, j, k);
+                                   field(i, j, k, 0) = macro.rho;
+                                   field(i, j, k, 1) = macro.ux;
+                                   field(i, j, k, 2) = macro.uy;
+                                   field(i, j, k, 3) = macro.uz;
+                                 });
     }
   }
 

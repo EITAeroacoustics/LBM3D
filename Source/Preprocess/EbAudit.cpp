@@ -219,11 +219,19 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
     else
       AppendRecord(requests[peer], key);
   }
-  ExchangeByteChunks(std::move(requests))
-      .ForEach<Key>([&](Key const& key, int peer) {
-        auto const previous = Move(key.cell, d3q19::opposite[key.direction]);
-        AppendRecord(answers[peer], Arrival{key, moment(previous), false});
-      });
+  {
+    auto const incoming = ExchangeByteChunks(std::move(requests));
+    incoming.ForEach<Key>([&](Key const& key, int peer) {
+      auto& reply = answers[peer];
+      // Each validated sender segment needs exactly one arrival per key.
+      if (reply.empty()) {
+        auto const bytes = incoming.offsets[peer + 1] - incoming.offsets[peer];
+        ReserveRecords<Arrival>(reply, bytes / sizeof(Key));
+      }
+      auto const previous = Move(key.cell, d3q19::opposite[key.direction]);
+      AppendRecord(reply, Arrival{key, moment(previous), false});
+    });
+  }
   ExchangeByteChunks(std::move(answers))
       .ForEach<Arrival>([&](auto const& entry, int) { deliver(entry); });
   for (auto const& [key, row] : rows) {

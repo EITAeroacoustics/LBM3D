@@ -4,8 +4,6 @@
 
 #include <AMReX_ParallelDescriptor.H>
 
-#include <mpi.h>
-
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -113,10 +111,9 @@ ExchangeEdges(std::vector<SurfaceTriangle> const& local_triangles) {
   return edges;
 }
 
-void CheckTopology(std::vector<EdgeRecord> const& edges, std::uint64_t facets,
-                   MPI_Comm comm) {
-  std::uint64_t local_edges = 0;
-  std::uint64_t invalid_edge = 0;
+void CheckTopology(std::vector<EdgeRecord> const& edges, amrex::Long facets) {
+  amrex::Long local_edges = 0;
+  amrex::Long invalid_edge = 0;
   int const ranks = amrex::ParallelDescriptor::NProcs();
   RecordBuffers outgoing(ranks);
   {
@@ -152,17 +149,14 @@ void CheckTopology(std::vector<EdgeRecord> const& edges, std::uint64_t facets,
       std::unique(points.begin(), points.end()) - points.begin();
   // Reduce the failure flag with the Euler counts so every rank rejects
   // malformed pairs before routing any neighbors.
-  std::uint64_t counts[]{static_cast<std::uint64_t>(vertices), local_edges,
-                         invalid_edge};
-  BL_MPI_REQUIRE(
-      MPI_Allreduce(MPI_IN_PLACE, counts, 3, MPI_UINT64_T, MPI_SUM, comm));
+  amrex::Long counts[]{static_cast<amrex::Long>(vertices), local_edges,
+                       invalid_edge};
+  amrex::ParallelDescriptor::ReduceLongSum(counts, 3);
   if (counts[2]) {
     throw std::invalid_argument(
         "Distributed STL must be closed with consistent face orientation.");
   }
-  std::int64_t const euler_characteristic =
-      static_cast<std::int64_t>(counts[0]) -
-      static_cast<std::int64_t>(counts[1]) + static_cast<std::int64_t>(facets);
+  auto const euler_characteristic = counts[0] - counts[1] + facets;
   if (euler_characteristic != 2)
     throw std::invalid_argument(
         "STL topology requires Euler characteristic 2.");
@@ -183,7 +177,6 @@ RecordBuffers RouteNeighbors(std::vector<EdgeRecord> edges) {
 }
 
 void CheckConnected(RecordBuffers outgoing, StlShard const& shard) {
-  MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const rank = amrex::ParallelDescriptor::MyProc();
   std::unordered_map<std::uint64_t, std::size_t> local_index;
@@ -249,10 +242,10 @@ void CheckConnected(RecordBuffers outgoing, StlShard const& shard) {
         .ForEach<std::uint64_t>([&](std::uint64_t id, int) { enqueue(id); });
     // Each local facet is queued at most once. Once all facets are known,
     // expanding the last remote arrivals could only send duplicates.
-    std::uint64_t progress[]{queue.size(), queue.size() - next};
-    BL_MPI_REQUIRE(
-        MPI_Allreduce(MPI_IN_PLACE, progress, 2, MPI_UINT64_T, MPI_SUM, comm));
-    if (progress[0] == shard.triangle_count)
+    amrex::Long progress[]{static_cast<amrex::Long>(queue.size()),
+                           static_cast<amrex::Long>(queue.size() - next)};
+    amrex::ParallelDescriptor::ReduceLongSum(progress, 2);
+    if (static_cast<std::uint64_t>(progress[0]) == shard.triangle_count)
       return;
     if (progress[1] == 0)
       throw std::invalid_argument(
@@ -287,8 +280,7 @@ GlobalSurfaceBounds(std::vector<SurfaceTriangle> const& local_shard) {
 }
 
 void ValidateDistributedClosedSurface(StlShard const& shard) {
-  MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
-  std::uint64_t local_invalid = 0;
+  amrex::Long local_invalid = 0;
   for (SurfaceTriangle const& triangle : shard.triangles) {
     auto const& vertices = triangle.geometry.vertices;
     for (Point3 const& vertex : vertices) {
@@ -302,19 +294,22 @@ void ValidateDistributedClosedSurface(StlShard const& shard) {
       local_invalid |= !(Dot(normal, normal) > 0.0);
     }
   }
-  std::uint64_t summary[]{shard.triangles.size(), local_invalid};
-  BL_MPI_REQUIRE(
-      MPI_Allreduce(MPI_IN_PLACE, summary, 2, MPI_UINT64_T, MPI_SUM, comm));
+  // Binary STL uses a 32-bit count. Even a malformed shard contributes at
+  // most one more, keeping the signed sum representable for INT_MAX ranks.
+  constexpr amrex::Long limit = std::numeric_limits<std::uint32_t>::max();
+  auto const local = std::min<std::uint64_t>(shard.triangles.size(), limit + 1);
+  amrex::Long summary[]{static_cast<amrex::Long>(local), local_invalid};
+  amrex::ParallelDescriptor::ReduceLongSum(summary, 2);
   if (summary[1]) {
     throw std::invalid_argument(
         "Distributed STL has nonfinite vertices or degenerate triangles.");
   }
-  auto const count = summary[0];
-  if (count == 0 || count != shard.triangle_count) {
+  if (summary[0] == 0 || summary[0] > limit ||
+      static_cast<std::uint64_t>(summary[0]) != shard.triangle_count) {
     throw std::invalid_argument(
         "Distributed STL facet count does not match its binary header.");
   }
-  SurfaceBounds const bounds = GlobalSurfaceBounds(shard.triangles);
+  auto const bounds = GlobalSurfaceBounds(shard.triangles);
   Point3 origin{};
   for (int axis = 0; axis < 3; ++axis) {
     origin[axis] =
@@ -331,7 +326,7 @@ void ValidateDistributedClosedSurface(StlShard const& shard) {
   double volume = local_volume;
   amrex::ParallelDescriptor::ReduceRealSum(volume);
   auto edges = ExchangeEdges(shard.triangles);
-  CheckTopology(edges, count, comm);
+  CheckTopology(edges, static_cast<amrex::Long>(shard.triangle_count));
   if (!(volume > 0.0))
     throw std::invalid_argument("Distributed STL must face outward.");
   CheckConnected(RouteNeighbors(std::move(edges)), shard);

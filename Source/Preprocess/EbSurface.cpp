@@ -3,6 +3,7 @@
 #include "DistributedSurfaceValidation.H"
 
 #include <AMReX_BoxIterator.H>
+#include <AMReX_Loop.H>
 #include <AMReX_ParallelDescriptor.H>
 
 #include <algorithm>
@@ -358,8 +359,10 @@ int EbShop::getBoxType(Box const& box, Geometry const&, RunOn,
 
 void EbShop::fillFab(BaseFab<double>& phi, Geometry const&, RunOn,
                      Box const&) const {
-  for (BoxIterator it(phi.box()); it.ok(); ++it)
-    phi(it(), 0) = surface->Sign(it());
+  auto const values = phi.array();
+  LoopConcurrentOnCpu(phi.box(), [&](IntVect const& node) noexcept {
+    values(node) = surface->Sign(node);
+  });
 }
 
 void EbShop::getIntercept(Array<Array4<double>, 3> const& intercept,

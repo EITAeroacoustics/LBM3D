@@ -24,12 +24,13 @@ ReceivedByteChunks ExchangeByteChunks(RecordBuffers&& outgoing) try {
     outgoing.clear();
     return {std::move(bytes), {0, size}};
   }
-  std::vector<std::uint64_t> send_counts(ranks);
-  std::vector<std::uint64_t> receive_counts(ranks);
+  amrex::PODVector<std::uint64_t> send_counts(ranks), receive_counts(ranks);
   for (int peer = 0; peer < ranks; ++peer) {
     send_counts[peer] = outgoing[peer].size();
   }
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
+  // Facet hashes may target any rank. Exchange full 64-bit stream sizes
+  // before posting the bounded AMReX messages, including on empty ranks.
   BL_MPI_REQUIRE(MPI_Alltoall(send_counts.data(), 1, MPI_UINT64_T,
                               receive_counts.data(), 1, MPI_UINT64_T, comm));
   ReceivedByteChunks received;
@@ -43,8 +44,7 @@ ReceivedByteChunks ExchangeByteChunks(RecordBuffers&& outgoing) try {
   std::size_t request_count = 0;
   for (int peer = 0; peer < ranks; ++peer) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        receive_counts[peer] <=
-            received.bytes.max_size() - received.offsets[peer],
+        receive_counts[peer] <= MaxRecordBytes - received.offsets[peer],
         "Distributed transport receive exceeds host vector capacity.");
     if (peer != rank) {
       for (auto bytes : {send_counts[peer], receive_counts[peer]}) {
@@ -59,7 +59,7 @@ ReceivedByteChunks ExchangeByteChunks(RecordBuffers&& outgoing) try {
         received.offsets[peer] + static_cast<std::size_t>(receive_counts[peer]);
   }
   requests.reserve(request_count);
-  received.bytes.resize(received.offsets.back());
+  received.bytes.resize(received.offsets.back(), amrex::GrowthStrategy::Exact);
   for (int sender = 0; sender < ranks; ++sender) {
     if (sender == rank) {
       continue;
@@ -86,8 +86,9 @@ ReceivedByteChunks ExchangeByteChunks(RecordBuffers&& outgoing) try {
     }
   }
   // The self interval is disjoint from every posted receive.
-  std::copy(outgoing[rank].begin(), outgoing[rank].end(),
-            received.bytes.begin() + received.offsets[rank]);
+  if (!outgoing[rank].empty())
+    std::copy(outgoing[rank].begin(), outgoing[rank].end(),
+              received.bytes.begin() + received.offsets[rank]);
 
   for (auto& request : requests)
     request.wait();

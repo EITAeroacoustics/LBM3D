@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <map>
 #include <sstream>
+#include <stdexcept>
 
 namespace lbm3d::preprocess {
 using case_io::CellIndex;
@@ -84,6 +85,8 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
   // one. Store identical incidence sets once, with separate phase counts.
   using Groups = std::map<std::vector<int>, std::array<amrex::Long, 2>>;
   Groups groups;
+  using PinRecord = std::array<amrex::Long, 3>;
+  std::size_t pin_count = 0;
   std::vector<int> pins;
   for (auto it = requests.begin(); it != requests.end();) {
     auto first = it;
@@ -103,21 +106,27 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
         }
         if (!pins.empty()) {
           pins.insert(std::lower_bound(pins.begin(), pins.end(), donor), donor);
-          ++groups[pins][phase];
+          auto [group, inserted] = groups.try_emplace(pins);
+          if (inserted) {
+            if (pins.size() > MaxRecordBytes / sizeof(PinRecord) - pin_count)
+              throw std::length_error("EB sample plan exceeds host capacity.");
+            pin_count += pins.size();
+          }
+          ++group->second[phase];
         }
       }
   }
   RecordBuffers compact(pd::NProcs());
   auto& payload = compact[pd::IOProcessorNumber()];
+  ReserveRecords<PinRecord>(payload, pin_count);
   for (auto const& [ids, counts] : groups)
     for (int id : ids)
-      AppendRecord(payload, std::array<amrex::Long, 3>{
-                                id, id == ids.back() ? counts[0] : 0,
-                                id == ids.back() ? counts[1] : 0});
+      AppendRecord(payload, PinRecord{id, id == ids.back() ? counts[0] : 0,
+                                      id == ids.back() ? counts[1] : 0});
   groups.clear();
   pins.clear();
   ExchangeByteChunks(std::move(compact))
-      .ForEach<std::array<amrex::Long, 3>>([&](auto const& r, int) {
+      .ForEach<PinRecord>([&](auto const& r, int) {
         pins.push_back(int(r[0]));
         if (r[1] || r[2]) {
           auto& count = groups[pins];
