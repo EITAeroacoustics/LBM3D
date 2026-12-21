@@ -91,6 +91,17 @@ for binary in exaflow_preprocess exaflow /opt/exaflow/verification/bin/exaflow; 
     done
     echo "$binary config-only PASS"
 done
+write_package() {
+    local name=$1 preprocess=$2 ranks=$3 before package
+    before=$(ls -A "$path")
+    launch "$ranks" exaflow_preprocess --check-config "$preprocess" >"$name-precheck.log" 2>&1
+    grep -q 'CONFIG_OK preprocess' "$name-precheck.log"
+    test "$before" = "$(ls -A "$path")"
+    launch "$ranks" exaflow_preprocess --config "$preprocess" >"$name-pre.log" 2>&1
+    grep -q 'CASE PACKAGE written=' "$name-pre.log"
+    package=$(awk '$1=="package.directory"{print $3}' "$path/$preprocess")
+    test -s "$path/$package/Complete"
+}
 solve_inputs() {
     local label=$1 input=$2 expected_step=$3 before
     before=$(ls -A "$path")
@@ -164,14 +175,7 @@ for name in "${cases[@]}"; do
         grep -qx 'run\.max_steps = 2' "$path/run.inputs"
     fi
     isolated sh -ec 'for p in python3 cmake c++ nvcc; do if command -v "$p"; then exit 1; fi; done; test ! -e /home/hanbo'
-    before=$(ls -A "$path")
-    launch 2 exaflow_preprocess --check-config "$preprocess" >"$name-precheck.log" 2>&1
-    grep -q 'CONFIG_OK preprocess' "$name-precheck.log"
-    test "$before" = "$(ls -A "$path")"
-    launch 2 exaflow_preprocess --config "$preprocess" >"$name-pre.log" 2>&1
-    grep -q 'CASE PACKAGE written=' "$name-pre.log"
-    package=$(awk '$1=="package.directory"{print $3}' "$path/$preprocess")
-    test -s "$path/$package/Complete"
+    write_package "$name" "$preprocess" 2
     if [[ $name == SquareDuctScaling ]]; then
         if launch 1 exaflow --check-config run.inputs >production-timing.log 2>&1; then exit 1; fi
         grep -q 'LBM_ENABLE_TEST_HOOKS' production-timing.log
@@ -229,6 +233,66 @@ for name in "${cases[@]}"; do
     fi
     echo "$name PASS step=$step"
 done
+
+# Check absolute steps so a resumed series must begin at the checkpoint.
+check_channel_windows() {
+    local name=$1
+    awk -v planes="$2" -v start="$3" -v interval="$4" -v count="$5" '
+        /^PLANAR_PROFILE / {
+            step = start + int(rows / planes) * interval
+            if ($2 != "step=" step || $3 != "j=" (rows % planes)) exit 1
+            ++rows
+        }
+        /^PLANAR_WALL_(TARGET|ACTUAL|UNITS) / {
+            first = start + windows[$1] * interval
+            if ($2 != "begin=" first || $3 != "end=" (first + interval)) exit 1
+            ++windows[$1]
+        }
+        END {
+            if (rows != (count + 1) * planes || windows["PLANAR_WALL_TARGET"] != count ||
+                windows["PLANAR_WALL_ACTUAL"] != count || windows["PLANAR_WALL_UNITS"] != count) exit 1
+        }
+    ' "$name-run.log"
+}
+
+# Replay the installed W2.2 inputs unchanged. The two H35 initial states
+# share the solver input but must not share a generated case package.
+if [[ $# == 1 ]]; then
+    solver=exaflow
+    for initial in h48 h35 reverse; do
+        name="W22-$initial"
+        path="$PWD/work/$name"
+        cp -R "$bundle/share/exaflow/ChannelWMLES/W22" "$path"
+        run=h35-run.inputs
+        layer=4
+        planes=70
+        if [[ $initial == h48 ]]; then
+            run=h48-run.inputs
+            layer=7
+            planes=96
+        fi
+        write_package "$name" "$initial.inputs" 1
+        streak=0.009
+        if [[ $initial == reverse ]]; then streak=-0.009; fi
+        grep -Fxq "initial.streak_amplitude = $streak" "$name-pre.log"
+        solve_inputs "$name" "$run" 4
+        grep -q "^SPALDING .* sample_layer=$layer reflection=shifted_centered$" "$name-run.log"
+        check_channel_windows "$name" "$planes" 0 1 4
+        echo "$name PASS step=4 sample_layer=$layer"
+    done
+
+    path="$PWD/work/ChannelStatistics"
+    cp -R "$bundle/share/exaflow/ChannelWMLES" "$path"
+    write_package ChannelStatistics perturbed.inputs 1
+    solve_inputs ChannelStatistics statistics.inputs 200
+    test -s "$path/state_200/Complete"
+    check_channel_windows ChannelStatistics 64 0 20 10
+    solve_inputs ChannelRestart restart.inputs 400
+    grep -q '^LBM_RESTART path=state_200 step=200 ' ChannelRestart-run.log
+    test -s "$path/continuation_400/Complete"
+    check_channel_windows ChannelRestart 64 200 20 10
+    echo 'ChannelWMLES statistics and restart PASS 200 -> 400'
+fi
 
 # Change grid in a new package, then change viscosity and stop without rebuilding it.
 path="$PWD/work/RefinedTGV"

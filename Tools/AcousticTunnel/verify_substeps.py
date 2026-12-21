@@ -63,15 +63,26 @@ static void ObserveCompletedLevel(int level, LBM3D const& solver) {
         archive = Path(name) / lib
         shutil.copyfile(folder / lib, archive)
         subprocess.run(["ar", "rs", archive, obj], check=True)
-        device = shlex.split(commands[-2])
-        require(
-            "-dlink" in device and lib in device and lib in link, "CUDA link required"
-        )
+        # The CUDA device link belongs to the runtime thin archive. Other
+        # Ninja targets can appear between it and the final executable link.
+        runtime = "libexaflow_runtime.a"
+        members = subprocess.check_output(
+            ["ar", "t", runtime], cwd=folder, text=True
+        ).splitlines()
+        links = [shlex.split(line) for line in commands if " -dlink " in line]
+        (device,) = [
+            cmd for cmd in links if lib in cmd and cmd[cmd.index("-o") + 1] in members
+        ]
         old = device[device.index("-o") + 1]
-        for command in (device, link):
-            command[command.index(lib)] = str(archive)
-            command[command.index(old)] = str(Path(name) / "device.o")
+        private = Path(name) / runtime
+        replacement = str(Path(name) / "device.o")
+        device[device.index(lib)] = str(archive)
+        device[device.index(old)] = replacement
+        members[members.index(old)] = replacement
+        link[link.index(lib)] = str(archive)
+        link[link.index(runtime)] = str(private)
         subprocess.run(device, cwd=folder, check=True)
+        subprocess.run(["ar", "rcs", private, *members], cwd=folder, check=True)
         subprocess.run(link, cwd=folder, check=True)
 
 
