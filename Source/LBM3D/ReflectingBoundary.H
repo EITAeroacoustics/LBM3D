@@ -1,7 +1,7 @@
 #ifndef LBM3D_REFLECTING_BOUNDARY_H_
 #define LBM3D_REFLECTING_BOUNDARY_H_
 
-#include <AMReX_Box.H>
+#include "BoundaryPlan.H"
 #include <AMReX_GpuContainers.H>
 #include <AMReX_Periodicity.H>
 
@@ -11,19 +11,15 @@
 
 #include <array>
 #include <memory>
-#include <vector>
 
 namespace lbm3d {
 
 namespace detail {
-// One group covers consecutive cells of a disjoint boundary patch.
-struct ReflectingGroup {
-  amrex::BoxIndexer cells;
-  amrex::Long first;
-  int local_box;
-  amrex::GpuArray<int, 6> specular_boxes;
+struct SurfacePatch {
+  int face, local;
 };
-
+using ReflectingGroup = BoundaryGroup<amrex::GpuArray<int, 6>>;
+using SurfaceGroup = BoundaryGroup<SurfacePatch>;
 } // namespace detail
 
 // Stationary bounce-back and specular symmetry own reflecting-face links.
@@ -44,13 +40,11 @@ private:
 
   struct SpecularFace {
     DistributionFab outgoing;
-    std::vector<int> parent_boxes;
   };
 
-  static constexpr int group_size = 128;
-
   DistributionFab& m_distribution;
-  amrex::Gpu::DeviceVector<detail::ReflectingGroup> m_groups;
+  detail::BoundaryPlan<detail::ReflectingGroup> m_groups;
+  detail::BoundaryPlan<detail::SurfaceGroup> m_pack;
   std::array<std::unique_ptr<SpecularFace>, 6> m_specular_faces;
   amrex::Periodicity m_periodicity;
   amrex::GpuArray<int, 3> m_domain_lo{};

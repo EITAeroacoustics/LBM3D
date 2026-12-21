@@ -70,7 +70,9 @@ public:
   // route keys nor offsets are needed by the per-step GPU calculation.
   void ReleaseRouteMetadata();
   std::size_t SourceStorageBytes() const noexcept {
-    return m_source_masses.size() * sizeof(ReflectedSourceMass);
+    return m_load_geometry.size() * sizeof(LoadGeometry) +
+           m_load_moments.size() * sizeof(LoadMoments) +
+           m_source_masses.size() * sizeof(ReflectedSourceMass);
   }
 
   // Reserve once during setup if any step can consume loads. RoutesOnly
@@ -105,17 +107,28 @@ public:
                                    std::span<double> loads = {});
 
   // CUDA extended lambdas require their device record types to be accessible.
+  // Static load geometry and this step's moments are indexed by source.
+  // D3Q19 velocities fit signed bytes. Keep the cell indices full width.
+  struct alignas(16) LoadGeometry {
+    int source_cell[3];
+    signed char velocity[3];
+  };
+  struct alignas(16) LoadMoments {
+    double reflected_mass;
+    std::array<double, 3> reflected_first_mass_moment;
+  };
+
   struct SourceJob {
     int cell_index;
-    int source_cell[3];
     int incoming_direction;
-    int velocity[3];
     int first_neighbor;
     int neighbor_count;
     int first_route;
     int route_count;
+    int route_stride;
+    int first_output;
     double fluid_volume;
-    double fluid_first_moment[3];
+    double fluid_centroid[3];
     double hit_first_moment[3];
     double hit_second_moment[6];
     double source_coefficient[3];
@@ -126,11 +139,9 @@ public:
     double coefficient[3];
   };
 
-  struct RouteJob {
-    double volume;
-    double first_moment[3];
-    int reflected;
-    int output_index;
+  struct RouteFlags {
+    unsigned char reflected;
+    unsigned char last_for_target;
   };
 
   struct BodyLoadPartial {
@@ -151,8 +162,13 @@ private:
   bool m_loads_valid = false;
   amrex::Gpu::DeviceVector<SourceJob> m_jobs;
   amrex::Gpu::DeviceVector<NeighborJob> m_neighbors;
-  amrex::Gpu::DeviceVector<RouteJob> m_routes;
+  amrex::Gpu::DeviceVector<double> m_route_volumes;
+  std::array<amrex::Gpu::DeviceVector<double>, 3> m_route_moments;
+  amrex::Gpu::DeviceVector<RouteFlags> m_route_flags;
   amrex::Gpu::DeviceVector<double> m_route_masses;
+  amrex::Gpu::DeviceVector<LoadGeometry> m_load_geometry;
+  amrex::Gpu::DeviceVector<LoadMoments> m_load_moments;
+  // Full per-source records are requested only by the host reference.
   amrex::Gpu::DeviceVector<ReflectedSourceMass> m_source_masses;
   // Lowest source index first, then its diagnostic code in the low byte.
   using Failure = unsigned long long;

@@ -2,6 +2,7 @@
 #define LBM3D_IBM_REFLECTED_POPULATION_GATHER_H_
 
 #include "ReflectedExchange.H"
+#include <BoundaryPlan.H>
 #include <PopulationMessages.H>
 #include "PostCollisionCellSampler.H"
 
@@ -47,7 +48,7 @@ private:
   std::vector<CellIndex> m_cells;
   std::unique_ptr<PostCollisionCellSampler> m_sampler;
   struct Plan {
-    amrex::Gpu::DeviceVector<DirectionSlot> pack, unpack;
+    lbm3d::detail::BoundaryPlan<DirectionSlot> pack, unpack;
     detail::ReflectedExchange exchange;
   };
   Plan m_odd, m_even;

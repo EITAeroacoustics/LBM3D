@@ -157,6 +157,7 @@ ROUTES = "routes1 routes2 routes3 routes4"
 SPHERE = "61-base 61-side-symmetry 61-sparse-sponge 61-mixed-sponge"
 REFLECTION = f"{ROUTES} 33 34 71 73 61-sparse-sponge"
 FAR_FIELD = "far_field_response-1 far_field_response-2 far_field_response-4"
+OPEN_FACES = f"19@inlet,far-field 21 23@inlet,far-field 24 83@inlet user@boundary {SPHERE} {FAR_FIELD}"
 EQUILIBRIUM = "equilibrium_sponge_response-1 equilibrium_sponge_response-2 equilibrium_sponge_response-4"
 SPONGE = f"24 61-sparse-sponge 61-mixed-sponge {FAMILIES['缓冲与远场响应']}"
 CORE = "08 aa 11 13 14 17 18 21 24 27 31 34 74 81 T16"
@@ -241,9 +242,10 @@ SOURCE = {
         "PhysicalPopulationValidation": "08 11 14 17 22 27 34 78 82",
         "PhysicalPopulations": "aa 08 11 14 17 22 27 34 78 82",
         "Forcing": "aa 08 14 sponge_force_exclusion-1 24",
+        "BoundaryPlan": f"{REFLECTING_FACES} {OPEN_FACES} {REFLECTION} bodies 74 T76",
         "ReflectingBoundary SpecularSource": REFLECTING_FACES,
         "OddBoundaryLinks": f"{REFLECTING_FACES} {CHECKPOINT_IO}",
-        "OpenBoundary": f"19@inlet,far-field 21 23@inlet,far-field 24 83@inlet user@boundary {SPHERE} {FAR_FIELD}",
+        "OpenBoundary": OPEN_FACES,
         "EquilibriumSponge SpongeForceMask": SPONGE,
         "PhysicsParameters": "08 14 spalding smaginput smagsamples channel installed fwh-planar fwh-p3@les",
         "Smagorinsky": "aa T71-les 08 14 smaginput smagsamples channel fwh-p3@les",

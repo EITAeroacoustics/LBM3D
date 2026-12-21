@@ -1074,6 +1074,19 @@ class SelectionTest(unittest.TestCase):
         )
         self.assertEqual(installed["arguments"]["installed"], ["--only", "FixedSTL"])
 
+    def test_boundary_plan_covers_domain_and_ibm_consumers(self):
+        shared = regression.plan(["Source/LBM3D/BoundaryPlan.H"])
+        consumers = regression.plan(
+            [
+                "Source/LBM3D/ReflectingBoundary.cpp",
+                "Source/LBM3D/OpenBoundary.cpp",
+                "Source/IBM/ReflectedPopulationGather.cpp",
+                "Source/IBM/ReflectedTargetWriter.cpp",
+            ]
+        )
+        self.assertEqual(shared["jobs"].keys(), consumers["jobs"].keys())
+        self.assertEqual(shared["arguments"], consumers["arguments"])
+
     def test_face_input_contract_runs_both_readers(self):
         for path in (
             "LBM3D/OpenBoundary.cpp",

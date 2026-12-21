@@ -32,15 +32,6 @@ void AppendDirections(std::vector<DirectionSlot>& slots, int cell, int mask) {
       slots.push_back({cell, q});
 }
 
-template <class T>
-void UploadPlan(std::vector<T> const& plan,
-                amrex::Gpu::DeviceVector<T>& device) {
-  device.resize(plan.size());
-  if (!plan.empty())
-    amrex::Gpu::copy(amrex::Gpu::hostToDevice, plan.begin(), plan.end(),
-                     device.begin());
-}
-
 } // namespace
 
 using detail::MpiCounts;
@@ -169,8 +160,8 @@ ReflectedPopulationGather::ReflectedPopulationGather(
       receive_offsets[rank + 1] = static_cast<int>(unpack.size());
     }
     plan.exchange.Define(send_offsets, receive_offsets);
-    UploadPlan(pack, plan.pack);
-    UploadPlan(unpack, plan.unpack);
+    plan.pack.Upload(pack);
+    plan.unpack.Upload(unpack);
   };
   build(m_odd, 0);
   build(m_even, 1);
@@ -190,15 +181,13 @@ ReflectedPopulationGather::Gather(PhysicalPopulationReader const& physical,
   auto const& exports = m_sampler->Sample(physical, tau, &m_values);
   if (!plan.pack.empty()) {
     auto const* source = exports.data();
-    auto const* slots = plan.pack.data();
     auto* packed = m_staging.device.data();
-    amrex::ParallelFor(static_cast<int>(plan.pack.size()),
-                       [=] AMREX_GPU_DEVICE(int i) noexcept {
-                         int const slot = slots[i].cell;
-                         auto const& row =
-                             slot < 0 ? values[-1 - slot] : source[slot];
-                         packed[i] = row.populations[slots[i].direction];
-                       });
+    plan.pack.Submit(
+        [=] AMREX_GPU_DEVICE(DirectionSlot const& job, int i) noexcept {
+          int const slot = job.cell;
+          auto const& row = slot < 0 ? values[-1 - slot] : source[slot];
+          packed[i] = row.populations[job.direction];
+        });
     amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, m_staging.device.begin(),
                           m_staging.device.begin() + plan.pack.size(),
                           m_staging.send.begin());
@@ -229,13 +218,11 @@ ReflectedPopulationGather::Gather(PhysicalPopulationReader const& physical,
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, m_staging.receive.begin(),
                      m_staging.receive.begin() + plan.unpack.size(),
                      m_staging.device.begin());
-    auto const* slots = plan.unpack.data();
     auto const* received = m_staging.device.data();
-    amrex::ParallelFor(static_cast<int>(plan.unpack.size()),
-                       [=] AMREX_GPU_DEVICE(int i) noexcept {
-                         values[slots[i].cell].populations[slots[i].direction] =
-                             received[i];
-                       });
+    plan.unpack.Submit(
+        [=] AMREX_GPU_DEVICE(DirectionSlot const& job, int i) noexcept {
+          values[job.cell].populations[job.direction] = received[i];
+        });
   }
   return m_values;
 }

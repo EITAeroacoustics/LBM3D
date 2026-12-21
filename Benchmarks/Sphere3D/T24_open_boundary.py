@@ -414,19 +414,20 @@ def main() -> None:
             baseline = captured
         log = Path(result["log"]).read_text()
         final_metrics = re.search(
-            rf"^LBM_METRICS step={high_speed_steps} .*?mean_rho=([^ ]+) "
-            r"mean_kinetic=([^ ]+) nonfinite=(\d+) min_rho=([^ ]+) "
-            r"min_f=([^ ]+)$",
+            rf"^LBM_METRICS step={high_speed_steps} .*?mean_rho=(\S+) "
+            r"mean_kinetic=(\S+) nonfinite=(\d+) min_rho=(\S+) "
+            r"min_f=(\S+) max_ma=(\S+)$",
             log,
             re.M,
         )
         if final_metrics is None:
             raise ValueError("Missing final high-speed mixed-boundary metrics")
-        mean_rho, kinetic, nonfinite, min_rho, min_f = (
-            float(value) for value in final_metrics.groups()
-        )
+        values = tuple(map(float, final_metrics.groups()))
+        mean_rho, kinetic, nonfinite, min_rho, min_f, max_ma = values
         if (
-            nonfinite != 0
+            not all(map(math.isfinite, values))
+            or max_ma < 0
+            or nonfinite != 0
             or abs(mean_rho - 1.0) > 1e-5
             or abs(kinetic - 0.005) > 1e-6
             or abs(min_rho - 1.0) > 1e-4

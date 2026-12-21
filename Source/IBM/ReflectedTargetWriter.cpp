@@ -87,21 +87,15 @@ ReflectedTargetWriter::ReflectedTargetWriter(
     ordered.insert(ordered.end(), jobs.begin(), jobs.end());
   }
   m_target_boxes = by_box.size();
-  m_jobs.resize(ordered.size());
+  m_jobs.Upload(ordered);
+  m_device_requests.Upload(m_implicit_requests);
   m_route_count = route_count;
   m_sample_count = sample_cells.size();
   if (!m_implicit_requests.empty()) {
-    m_device_requests.resize(m_implicit_requests.size());
-    amrex::Gpu::copy(amrex::Gpu::hostToDevice, m_implicit_requests.begin(),
-                     m_implicit_requests.end(), m_device_requests.begin());
     m_first_failure.resize(1);
     m_host_failure.resize(1);
   }
   m_implicit_values.resize(m_implicit_requests.size());
-  if (!ordered.empty()) {
-    amrex::Gpu::copy(amrex::Gpu::hostToDevice, ordered.begin(), ordered.end(),
-                     m_jobs.begin());
-  }
 }
 
 void ReflectedTargetWriter::PrepareImplicit(
@@ -111,22 +105,21 @@ void ReflectedTargetWriter::PrepareImplicit(
       "Reflected target input must match its static row plan.");
   int const count = static_cast<int>(m_device_requests.size());
   if (count) {
-    auto const* requests = m_device_requests.data();
     auto const* samples = cell_values.data();
     auto* implicit = m_implicit_values.data();
     auto* first_failure = m_first_failure.data();
     m_host_failure[0] = count;
     amrex::Gpu::copyAsync(amrex::Gpu::hostToDevice, m_host_failure.begin(),
                           m_host_failure.end(), m_first_failure.begin());
-    amrex::ParallelFor(count, [=] AMREX_GPU_DEVICE(int i) noexcept {
-      auto const& request = requests[i];
-      double const population =
-          samples[request.sample_index].populations[request.direction];
-      if (!amrex::Math::isfinite(population) || population < 0.0) {
-        amrex::Gpu::Atomic::Min(first_failure, i);
-      }
-      implicit[i] = population;
-    });
+    m_device_requests.Submit(
+        [=] AMREX_GPU_DEVICE(ImplicitRequest const& request, int i) noexcept {
+          double const population =
+              samples[request.sample_index].populations[request.direction];
+          if (!amrex::Math::isfinite(population) || population < 0.0) {
+            amrex::Gpu::Atomic::Min(first_failure, i);
+          }
+          implicit[i] = population;
+        });
     amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, m_first_failure.begin(),
                           m_first_failure.end(), m_host_failure.begin());
   }
@@ -163,14 +156,11 @@ RowMass(ReflectedTargetWriter::SlotJob const& job,
 void ReflectedTargetWriter::Apply(DistributionFab& state,
                                   RoutedMassView route_masses) {
   BL_PROFILE("LBM.ReflectedTargetWriter::Apply");
-  auto const* jobs = m_jobs.data();
   AMREX_ALWAYS_ASSERT(route_masses.size == m_route_count);
   auto const* implicit_values = m_implicit_values.data();
-  int const count = static_cast<int>(m_jobs.size());
-  if (count != 0) {
+  if (!m_jobs.empty()) {
     auto const fields = state.arrays();
-    amrex::ParallelFor(count, [=] AMREX_GPU_DEVICE(int index) noexcept {
-      SlotJob const& job = jobs[index];
+    m_jobs.Submit([=] AMREX_GPU_DEVICE(SlotJob const& job, int) noexcept {
       double const mass = RowMass(job, implicit_values, route_masses);
       auto const stored =
           EncodePopulation(mass / job.target_volume, job.rest_weight);

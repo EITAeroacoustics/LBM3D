@@ -383,6 +383,64 @@ void CheckMergedPaths() {
   }
 }
 
+// The fluid occupies 0 <= x <= 1/2. Its centroid differs from both the
+// cell center and the raw first moment. Reuse the plan with two gradients.
+void CheckOffCenterRoutes() {
+  CellIndex const cell{};
+  TransportSource source{};
+  source.source_cell = cell;
+  source.incoming_direction = incoming_direction;
+  source.fluid = {0.5, {0.125, 0.25, 0.25}};
+  source.hit = {0.25, {3. / 32., 0.125, 0.125}};
+  source.hit_second_moment = {7. / 192., 3. / 64., 3. / 64.,
+                              1. / 12.,  1. / 16., 1. / 12.};
+  source.targets = {
+      {cell, incoming_direction, {0.25, {1. / 32., 0.125, 0.125}}},
+      {cell, lbm3d::d3q19::opposite[incoming_direction], source.hit}};
+  auto const cells = SampleCells({source});
+  lbm3d::ibm::ReflectedPopulationGpu gpu({source}, {TetrahedronGradient(cell)},
+                                         cells);
+  for (int step : {1, 2}) {
+    auto const& result = gpu.Compute(StepValues(cells, step));
+    auto const& mass = result.source_masses.at(0);
+    double const mean = step == 1 ? 0.01 : 1.2;
+    double const limited_slope = step == 1 ? 0.08 : -0.2;
+    CheckNear(mass.limiter, step == 1 ? 0.08 : 1., 1.);
+    CheckNear(mass.reflected_mass, mean / 4. + limited_slope / 32., 1.);
+    CheckNear(mass.reflected_first_mass_moment[0],
+              3. * mean / 32. + limited_slope * 5. / 384., 1.);
+  }
+}
+
+// Unequal rows, repeated target slots and a partial second warp. Splitting
+// a path into identical halves preserves both its integral and its bound.
+void CheckInterleavedPaths() {
+  std::vector<TransportSource> sources, unsplit;
+  std::vector<Gradient> gradients;
+  for (int i = 0; i < 37; ++i) {
+    CellIndex const cell{3 * i, 0, 0};
+    auto source = TetrahedronSource(cell, 1.0 / (i + 1));
+    unsplit.push_back(source);
+    for (int j = 0; j < i % 4; ++j) {
+      auto& moment = source.targets[j].moment;
+      moment.volume *= 0.5;
+      for (auto& x : moment.first_moment)
+        x *= 0.5;
+      source.targets.push_back(source.targets[j]);
+    }
+    sources.push_back(std::move(source));
+    gradients.push_back(TetrahedronGradient(cell));
+  }
+  auto const cells = SampleCells(sources);
+  lbm3d::ibm::ReflectedPopulationGpu gpu(sources, gradients, cells);
+  auto values = StepValues(cells, 0);
+  for (std::size_t i = 0; i < cells.size(); ++i) {
+    values[i].populations[incoming_direction] =
+        1.0 + 0.01 * cells[i][0] + 0.1 * cells[i][1] + 0.2 * cells[i][2];
+  }
+  CheckValues(gpu, cells, unsplit, gradients, values, false);
+}
+
 void CheckBodyLoad() {
   amrex::Box const domain(amrex::IntVect(10, 20, 30),
                           amrex::IntVect(137, 35, 45));
@@ -422,14 +480,35 @@ void CheckBodyLoad() {
     AMREX_ALWAYS_ASSERT(std::equal(routes.begin(), routes.end(),
                                    transport.route_masses.begin(),
                                    transport.route_masses.end()));
-    AMREX_ALWAYS_ASSERT(gpu.SourceStorageBytes() ==
-                        sources.size() *
-                            sizeof(lbm3d::ibm::ReflectedSourceMass));
+    using Plan = lbm3d::ibm::ReflectedPopulationGpu;
+    static_assert(sizeof(Plan::LoadGeometry) == 16);
+    static_assert(sizeof(Plan::LoadMoments) == 32);
+    auto const load_bytes = sources.size() * (sizeof(Plan::LoadGeometry) +
+                                              sizeof(Plan::LoadMoments));
+    AMREX_ALWAYS_ASSERT(gpu.SourceStorageBytes() == load_bytes);
     if (transport.route_masses.size() != gpu.Routes().size() ||
         !transport.source_masses.empty()) {
       throw std::runtime_error("Compact reflected GPU output mismatch.");
     }
     auto const load = gpu.ReduceBodyLoad(geometry, center);
+    // Exercise all three modes on the same plan, including reuse after
+    // diagnostics. The compact records must be refreshed on every load step.
+    auto scaled = values;
+    for (auto& row : scaled)
+      row.populations[incoming_direction] *= 0.5;
+    auto const& reference = gpu.Compute(scaled);
+    AMREX_ALWAYS_ASSERT(reference.source_masses.size() == sources.size());
+    AMREX_ALWAYS_ASSERT(
+        gpu.SourceStorageBytes() ==
+        load_bytes + sources.size() * sizeof(lbm3d::ibm::ReflectedSourceMass));
+    auto const half = gpu.ReduceBodyLoad(geometry, center);
+    for (int d = 0; d < 3; ++d) {
+      CheckNear(half.impulse[d], 0.5 * load.impulse[d], count);
+      CheckNear(half.torque_impulse[d], 0.5 * load.torque_impulse[d],
+                count * count);
+    }
+    gpu.ComputeDevice(input, Output::RoutesOnly);
+    gpu.ComputeDevice(input, Output::Loads);
     // A single support must retain the exact global source order, including
     // the partial chunk after source 32. Reject an incomplete support first.
     auto outside = domain;
@@ -509,6 +588,8 @@ int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   CheckOrderAndBadInputs();
   CheckMergedPaths();
+  CheckOffCenterRoutes();
+  CheckInterleavedPaths();
   CheckBodyLoad();
   CheckSolverSteps();
   amrex::Finalize();

@@ -1,6 +1,7 @@
 #ifndef LBM3D_IBM_REFLECTED_TARGET_WRITER_H_
 #define LBM3D_IBM_REFLECTED_TARGET_WRITER_H_
 
+#include <BoundaryPlan.H>
 #include <Distribution.H>
 #include <ReflectedTransportData.H>
 
@@ -54,11 +55,11 @@ public:
 private:
   std::size_t m_target_boxes = 0;
   std::vector<ImplicitRequest> m_implicit_requests;
-  amrex::Gpu::DeviceVector<ImplicitRequest> m_device_requests;
+  lbm3d::detail::BoundaryPlan<ImplicitRequest> m_device_requests;
   amrex::Gpu::DeviceVector<int> m_first_failure;
   std::size_t m_sample_count = 0;
   amrex::Gpu::PinnedVector<int> m_host_failure;
-  amrex::Gpu::DeviceVector<SlotJob> m_jobs;
+  lbm3d::detail::BoundaryPlan<SlotJob> m_jobs;
   std::size_t m_route_count = 0;
   amrex::Gpu::DeviceVector<double> m_implicit_values;
 };

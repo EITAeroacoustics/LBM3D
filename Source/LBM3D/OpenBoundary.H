@@ -1,16 +1,14 @@
 #ifndef LBM3D_OPEN_BOUNDARY_H_
 #define LBM3D_OPEN_BOUNDARY_H_
 
-#include <AMReX_Box.H>
+#include "BoundaryPlan.H"
 #include <AMReX_GpuContainers.H>
 
 #include <D3Q19.H>
 #include <Distribution.H>
 #include <BoundaryConditions.H>
 
-#include <array>
 #include <memory>
-#include <vector>
 
 namespace lbm3d {
 
@@ -50,15 +48,10 @@ public:
   void Apply(bool old_step_even, PhysicalPopulationReader post_step_reader);
 
 private:
-  struct LocalPlan {
-    int local_box;
-    std::array<amrex::Box, 6> face_interiors;
-    std::vector<amrex::Box> intersections;
-  };
-
   std::unique_ptr<MassWindow> m_mass;
   DistributionFab& m_distribution;
-  std::vector<LocalPlan> m_local_plans;
+  // A negative face denotes a disjoint edge or corner.
+  detail::BoundaryPlan<detail::BoundaryGroup<int>> m_faces;
   amrex::GpuArray<int, 3> m_domain_lo{};
   amrex::GpuArray<int, 3> m_domain_hi{};
   amrex::GpuArray<BoundaryCondition, 6> m_face_conditions{};
