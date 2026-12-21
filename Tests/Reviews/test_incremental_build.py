@@ -1,15 +1,77 @@
 """Exercise dependency loss and recovery on the CUDA build host."""
 
 import fcntl
+from importlib.util import find_spec
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 TOOL = Path(__file__).resolve().parents[2] / "Tools" / "incremental_build.py"
+
+
+class BuildLockTest(unittest.TestCase):
+    def test_released_on_failure(self):
+        from Tools.incremental_build import BuildBusyError, locked_build
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with self.assertRaises(FileNotFoundError):
+                with locked_build(root) as build:
+                    with self.assertRaises(BuildBusyError), locked_build(root):
+                        self.fail("nested lock was granted")
+                    build(["missing"])
+            with locked_build(root):
+                self.assertFalse(list(root.iterdir()))
+
+    @unittest.skipUnless(find_spec("h5py") and find_spec("numpy"), "FW-H readers")
+    def test_fwh_busy_directories(self):
+        with patch.object(sys, "path", [str(TOOL.parents[1] / "Tests/FWH"), *sys.path]):
+            import check_p3
+            import check_p3_history
+            import check_p3_r2
+            import check_p3_r3
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            cache = root / "CMakeCache.txt"
+            cache.write_text(f"CMAKE_HOME_DIRECTORY:INTERNAL={check_p3.ROOT}\n")
+            args = SimpleNamespace(build=root, hdf5=root, cpu_amrex=root)
+            child = root / "fwh-cpu"
+
+            def snapshot():
+                return {
+                    p: (p.stat().st_mtime_ns, p.read_bytes() if p.is_file() else None)
+                    for p in [root, *root.rglob("*")]
+                }
+
+            def busy(directory, call, *params):
+                before = snapshot()
+                fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    with patch("subprocess.run") as run:
+                        with self.assertRaisesRegex(
+                            RuntimeError, "Build directory busy"
+                        ):
+                            call(*params)
+                        run.assert_not_called()
+                    self.assertEqual(snapshot(), before)
+                finally:
+                    os.close(fd)
+
+            busy(root, check_p3.geometry_contract, root, root)
+            busy(root, check_p3_r2.build_trace, args, "fwh_fault")
+            busy(root, check_p3_r3.build_trace, args, "fwh_traffic")
+            busy(root, check_p3_history.build_trace, args, "fwh_traffic")
+            busy(root, check_p3_r2.cpu, args, root)
+            child.mkdir()
+            busy(child, check_p3_r2.cpu, args, root)
 
 
 @unittest.skipUnless(shutil.which("nvcc") and shutil.which("ninja"), "CUDA and Ninja")

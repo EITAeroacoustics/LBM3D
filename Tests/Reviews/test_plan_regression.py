@@ -435,6 +435,11 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(commands("check_p3_r1.py"), [p3["r1"]])
         self.assertEqual(commands("check_p3_r3.py"), [p3["r2"], p3["history"]])
         geometry = commands("P3Geometry.cpp")
+        tool = regression.plan(["Tools/incremental_build.py"])
+        self.assertEqual(
+            tool["additional_commands"]["fwh-p3"].split(" && "),
+            geometry + [p3["r2"], p3["history"]],
+        )
         self.assertEqual(len(geometry), 2)
         self.assertTrue(all("lbm3d_p3_geometry" in step for step in geometry))
         self.assertEqual(

@@ -19,6 +19,9 @@ import h5py
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from Tools.incremental_build import locked_build  # noqa: E402
+
 CORE = runpy.run_path(str(ROOT / "Tests/Core/T84_step_observer.py"))
 SPEC = "6.25 6.5 6.75 9.75 9.5 9.25 1"
 
@@ -341,15 +344,15 @@ def restrictions(args, root):
 
 
 def geometry_contract(folder, build=None):
-    cache = build / "CMakeCache.txt" if build else None
-    if (
-        cache
-        and cache.is_file()
-        and (f"CMAKE_HOME_DIRECTORY:INTERNAL={ROOT}" in cache.read_text().splitlines())
-    ):
-        binary = build / "lbm3d_p3_geometry"
-        subprocess.run(["cmake", "--build", build, "--target", binary.name], check=True)
-    else:
+    binary = None
+    if build and build.is_dir():
+        with locked_build(build) as compile_targets:
+            cache = build / "CMakeCache.txt"
+            source = f"CMAKE_HOME_DIRECTORY:INTERNAL={ROOT}"
+            if cache.is_file() and source in cache.read_text().splitlines():
+                binary = build / "lbm3d_p3_geometry"
+                compile_targets([binary.name])
+    if binary is None:
         # Installed or external executables do not own a local CMake tree.
         binary = folder / "geometry"
         subprocess.run(

@@ -5,14 +5,13 @@ import csv
 import hashlib
 from pathlib import Path
 import re
-import subprocess
 import sys
 import tempfile
 
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from check_p3 import archive_fixture, CORE, options, run, read_frames  # noqa: E402
+from check_p3 import archive_fixture, CORE, locked_build, options, run, read_frames  # noqa: E402
 
 
 def check_hdf5(args, build):
@@ -31,22 +30,10 @@ def check_hdf5(args, build):
 
 def build_trace(args, target):
     # Let CMake track host objects, wrappers and the solver device archive.
-    subprocess.run(
-        [
-            "cmake",
-            "--build",
-            args.build,
-            "--target",
-            "exaflow",
-            target,
-            "--parallel",
-            "2",
-        ],
-        check=True,
-        timeout=300,
-    )
-    check_hdf5(args, args.build)
-    return (args.build / target).resolve(strict=True)
+    with locked_build(args.build) as compile_targets:
+        compile_targets(["exaflow", target], jobs=2, timeout=300)
+        check_hdf5(args, args.build)
+        return (args.build / target).resolve(strict=True)
 
 
 def control(n, prefix):

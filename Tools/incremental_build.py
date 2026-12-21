@@ -1,7 +1,9 @@
 """Serialize project builds and detect lost Ninja compiler dependencies."""
 
 import argparse
+from contextlib import contextmanager
 import fcntl
+from functools import partial
 import os
 from pathlib import Path
 import re
@@ -42,7 +44,26 @@ def empty_objects(root, ninja):
     return objects
 
 
-def build(root, targets, jobs, preview):
+class BuildBusyError(RuntimeError):
+    pass
+
+
+@contextmanager
+def locked_build(root):
+    """Hold the directory lock across configuration, audit and build."""
+    root = root.resolve(strict=True)
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise BuildBusyError(f"Build directory busy: {root}") from exc
+        yield partial(_build, root)
+    finally:
+        os.close(fd)
+
+
+def _build(root, targets, jobs=None, preview=False, *, timeout=None):
     ninja = ninja_program(root)
     command = ["cmake", "--build", str(root)]
     if jobs:
@@ -64,7 +85,7 @@ def build(root, targets, jobs, preview):
             # invalidate generated objects. Ninja rebuilds requested consumers.
             print(f"Invalidating object without dependencies: {path}", file=sys.stderr)
             path.unlink()
-    subprocess.run(command, check=True)
+    subprocess.run(command, check=True, timeout=timeout)
     if ninja and not preview:
         missing = empty_objects(root, ninja)
         if missing:
@@ -82,16 +103,11 @@ def main():
         parser.error("jobs must be positive")
     if any(target.startswith("-") for target in args.targets):
         parser.error("expected target names")
-    root = args.directory.resolve(strict=True)
-    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            parser.error(f"Build directory busy: {root}")
-        build(root, args.targets, args.jobs, args.preview)
-    finally:
-        os.close(fd)
+        with locked_build(args.directory) as build:
+            build(args.targets, args.jobs, args.preview)
+    except BuildBusyError as exc:
+        parser.error(str(exc))
 
 
 if __name__ == "__main__":

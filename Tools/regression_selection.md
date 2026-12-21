@@ -75,6 +75,8 @@ python3 Tests/Core/installed_cases.py "$EXAFLOW_ROOT/bin/exaflow_preprocess" \
 
 同一构建目录串行执行配置、构建和预演。已配置的 Linux 单配置 Ninja 目录统一走 `python3 Tools/incremental_build.py "$GPU" exaflow`，可加 `-j 4` 或 `--preview`。按需替换目录及目标名。入口使用目录互斥锁，冲突时退出。裸 Ninja、CMake 和 IDE 不遵守此锁，首次配置、手动重配和外部构建也须错开。不要在构建期间执行裸 `ninja -n`，它可能删除编译器刚生成的依赖文件。
 
+FW-H 的 P3 几何检查、R2 故障夹具及 R3 与历史回放共用同一目录锁。R2 先锁父目录，再创建并锁定 `fwh-cpu`，直至配置、HDF5 路径检查与编译结束。锁冲突时等现有构建结束后重试。安装程序没有匹配的 CMake 缓存时仍在临时目录独立编译几何检查。
+
 入口在预演时保留依赖文件。若现存 CMake 对象的 Ninja 记录为有效但零依赖，预演会拒绝，实际构建会删除这些可再生对象，由原构建图按需重编。构建后再发现零依赖则返回失败，禁止使用本次产物。排除并发或编译器依赖输出异常后重新构建。该检查无法识别非空但不完整的记录。其他生成器仅转交实际构建，不提供 Ninja 审计。专项复测用 `python3 -B -m unittest Tests.Reviews.test_incremental_build`。
 
 配置或工具链未变时由生成器判断是否需重配。切换编译器、MPI、AMReX、HDF5 或 CUDA 架构时单独核对配置。仅有静态目标的 HDF5 安装可通过 `HDF5_DIR` 指定上游包目录，保留用户指定的库类型。遇到配置警告须验证实际并行库和读写结果，不能省去依赖探测。

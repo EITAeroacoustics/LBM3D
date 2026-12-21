@@ -79,10 +79,14 @@ def exercise(args, root):
         if check or error or stop == 257:
             assert not list(work.glob("out.*")), log
         if not error:
-            assert (
-                len(re.findall(r"P3_PARENT rank=\d reads=783 fields=771 axes=6 ", log))
-                == 2
-            ), log
+            # Each rank scans the parent exactly once. A metadata-only
+            # open on rank zero must not appear as another transfer.
+            scans = re.findall(
+                r"P3_PARENT rank=(\d+) reads=(\d+) fields=(\d+) axes=(\d+) ", log
+            )
+            assert sorted(scans) == [
+                (rank, "783", "771", "6") for rank in ("0", "1")
+            ], log
             assert (
                 "FWH_VALIDATE frames=257"
                 if check or stop == 257

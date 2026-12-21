@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 from check_p3 import (  # noqa: E402
+    locked_build,
     fixture_payload,
     archive_fixture,
     CORE,
@@ -46,36 +47,29 @@ def mpi(cwd, command, env, reason=None):
 
 def cpu(args, work):
     build = args.build / "fwh-cpu"
-    subprocess.run(
-        [
-            "cmake",
-            "-S",
-            ROOT,
-            "-B",
-            build,
-            "-DLBM_PREPROCESS_ONLY=ON",
-            "-UAMReX_DIR",
-            "-UHDF5_DIR",
-            f"-DCMAKE_PREFIX_PATH={args.cpu_amrex.resolve(strict=True)};{args.hdf5.resolve(strict=True)}",
-            f"-DHDF5_ROOT={args.hdf5}",
-        ],
-        check=True,
-        timeout=90,
-    )
-    check_hdf5(args, build)
-    subprocess.run(
-        [
-            "cmake",
-            "--build",
-            build,
-            "--target",
-            "fwh_archive_contract",
-            "--parallel",
-            "2",
-        ],
-        check=True,
-        timeout=300,
-    )
+    # Lock the parent before creating the child. Direct builds of the
+    # child use its own lock, so hold both through the configuration.
+    with locked_build(args.build):
+        build.mkdir(exist_ok=True)
+        with locked_build(build) as compile_targets:
+            subprocess.run(
+                [
+                    "cmake",
+                    "-S",
+                    ROOT,
+                    "-B",
+                    build,
+                    "-DLBM_PREPROCESS_ONLY=ON",
+                    "-UAMReX_DIR",
+                    "-UHDF5_DIR",
+                    f"-DCMAKE_PREFIX_PATH={args.cpu_amrex.resolve(strict=True)};{args.hdf5.resolve(strict=True)}",
+                    f"-DHDF5_ROOT={args.hdf5}",
+                ],
+                check=True,
+                timeout=90,
+            )
+            check_hdf5(args, build)
+            compile_targets(["fwh_archive_contract"], jobs=2, timeout=300)
     exe = build / "fwh_archive_contract"
     env = dict(os.environ, CUDA_VISIBLE_DEVICES="", OMP_NUM_THREADS="1")
     mpi(work, [exe], env)

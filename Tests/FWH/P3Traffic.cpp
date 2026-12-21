@@ -14,16 +14,32 @@ hid_t parent = -1;
 int reads, fields, axes;
 enum class Kind { Other, Field, Axis };
 Kind kind;
+
+// Subfiling uses a non-default access list even for the rank-zero schema
+// check. Only time the multi-rank transfer phase, including empty selections.
+bool ParallelAccess(hid_t access) {
+  MPI_Comm comm = MPI_COMM_NULL;
+  MPI_Info info = MPI_INFO_NULL;
+  int size = 0;
+  if (H5Pget_mpi_params(access, &comm, &info) < 0 || comm == MPI_COMM_NULL ||
+      MPI_Comm_size(comm, &size) != MPI_SUCCESS)
+    std::abort();
+  if (info != MPI_INFO_NULL)
+    MPI_Info_free(&info);
+  MPI_Comm_free(&comm);
+  return size > 1;
+}
 } // namespace
 extern "C" {
 hid_t __real_H5Fopen(char const*, unsigned, hid_t);
 hid_t __wrap_H5Fopen(char const* path, unsigned flags, hid_t access) {
+  auto base = std::strrchr(path, '/');
+  bool trace = access != H5P_DEFAULT && flags == H5F_ACC_RDONLY &&
+               !std::strcmp(base ? base + 1 : path, "history.h5") &&
+               ParallelAccess(access);
   auto now = Clock::now();
   auto f = __real_H5Fopen(path, flags, access);
-  auto base = std::strrchr(path, '/');
-  if (f >= 0 && access != H5P_DEFAULT &&
-      !std::strcmp(base ? base + 1 : path, "history.h5") &&
-      flags == H5F_ACC_RDONLY) {
+  if (f >= 0 && trace) {
     started = now;
     parent = f;
     reads = fields = axes = 0;
