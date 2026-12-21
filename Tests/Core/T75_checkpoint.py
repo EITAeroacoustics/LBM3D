@@ -14,7 +14,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
 from block_archive import open_archive, archives, checked_records, digest  # noqa: E402
-from sphere_test_common import RANK_WRAPPER, write_sphere_stl  # noqa: E402
+from sphere_test_common import IBM_LOAD, RANK_WRAPPER, parse_vector, write_sphere_stl  # noqa: E402
 from T58_fluid_routing import write_inputs, write_layout  # noqa: E402
 
 if not __debug__:
@@ -99,6 +99,18 @@ def compare_checkpoints(left: Path, right: Path):
             count += 1
         if not count or next(b, None) is not None:
             raise AssertionError(f"AA block count mismatch {left} {right}")
+
+
+def loads(log):
+    result = {}
+    for line in log.splitlines():
+        if not line.startswith("LBM_IBM_LOAD "):
+            continue
+        match = IBM_LOAD.fullmatch(line)
+        if not match or int(match[1]) in result:
+            raise ValueError(f"Invalid or duplicate IBM load: {line}")
+        result[int(match[1])] = parse_vector(match[2]) + parse_vector(match[3])
+    return result
 
 
 def check(root, writer, solver, refined, subfiling, core_only=False, two_gpu=False):
@@ -199,17 +211,6 @@ def check(root, writer, solver, refined, subfiling, core_only=False, two_gpu=Fal
             "lbm3d.sample_plane_axis=2",
             "lbm3d.volume_path=volume",
         ]
-
-    def loads(log):
-        result = {}
-        for line in log.splitlines():
-            if line.startswith("LBM_IBM_LOAD "):
-                _, step, force, torque = line.split()
-                values = force.split("=")[1] + "," + torque.split("=")[1]
-                key = int(step.split("=")[1])
-                assert key not in result
-                result[key] = list(map(float, values.split(",")))
-        return result
 
     reference = loads(solve(2, "base", 4, "checkpoint.interval=1", *extra))
     if not refined:

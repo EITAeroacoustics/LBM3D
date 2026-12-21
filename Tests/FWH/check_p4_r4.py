@@ -5,12 +5,17 @@ import hashlib
 from itertools import product
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 import json
 import re
 import numpy as np
 from check_p3 import archive_fixture, ROOT, run, read_frames
 from check_p4 import volume, native
+
+sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
+from sphere_test_common import parse_vector  # noqa: E402
+
 
 FLOW = ((2, 8), (3, 4), (4, 2))
 CUT = ((3, 2), (3, 4), (3, 8))
@@ -226,7 +231,7 @@ def loads(folder, frames):
         traction = -g["normal"] * (p * g["area"])[:, None]
         f = traction.sum(axis=0)
         t = np.cross(g["centroid"] - center, traction).sum(axis=0)
-        other = np.asarray((force + "," + torque).split(","), float)
+        other = np.asarray(parse_vector(force) + parse_vector(torque))
         assert (
             other.shape == (6,)
             and np.isfinite(other).all()

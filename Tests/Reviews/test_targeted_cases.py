@@ -25,6 +25,20 @@ import installed_cases  # noqa: E402
 import smagorinsky_inputs as smag  # noqa: E402
 
 
+class RestartLoads(unittest.TestCase):
+    def test_vectors_and_sample_identity(self):
+        line = "LBM_IBM_LOAD step=2 force=1,2,3 torque=4,5,6"
+        self.assertEqual(checkpoint.loads(line), {2: (1, 2, 3, 4, 5, 6)})
+        for bad in (
+            line.replace(",3 torque=", " torque=3,"),
+            line.replace("4,5,6", "4,inf,6"),
+            line.replace("force=", "torque="),
+            line + "\n" + line,
+        ):
+            with self.assertRaises(ValueError):
+                checkpoint.loads(bad)
+
+
 class TargetedCases(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()

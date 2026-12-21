@@ -1397,6 +1397,15 @@ class SelectionTest(unittest.TestCase):
                 self.assertLessEqual({"14", "74"}, duct["jobs"].keys())
                 self.assertIn("T16", duct["additional"])
 
+    def test_load_parser_consumers(self):
+        for path in (
+            "Benchmarks/RefinedSphere3D/sphere_test_common.py",
+            "Benchmarks/Refinement/T27_fixed_refinement.py",
+        ):
+            plan = regression.plan([path])
+            self.assertIn("75", plan["jobs"])
+            self.assertLessEqual({"bodies", "fwh-p4-r4"}, plan["additional"].keys())
+
     def test_shared_sphere_and_field_helpers(self):
         for path in (
             "Benchmarks/TGV3D/rank_gpu.py",

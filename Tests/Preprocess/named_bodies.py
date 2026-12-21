@@ -9,6 +9,8 @@ import sys
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
+from sphere_test_common import parse_vector  # noqa: E402
 
 
 def run(directory, ranks, binary, config, *, gpu=False, reject=None):
@@ -45,7 +47,7 @@ def loads(log, steps):
         key = int(step), body
         if key in values:
             raise AssertionError(key)
-        values[key] = tuple(map(float, (force + "," + torque).split(",")))
+        values[key] = parse_vector(force) + parse_vector(torque)
     if set(values) != {(s, b) for s in steps for b in ("", "lower", "upper")}:
         raise AssertionError(log)
     for step in steps:
