@@ -576,11 +576,30 @@ class SelectionTest(unittest.TestCase):
                 self.assertFalse(plan["unmapped"])
                 self.assertLessEqual(jobs, plan["jobs"].keys())
 
+    def test_volume_and_series_select_field_io(self):
+        for source in ("VolumeOutput.cpp", "ScientificOutput.H"):
+            with self.subTest(source=source):
+                result = regression.plan([f"Source/Output/{source}"])
+                self.assertIn("field-io", result["additional"])
+                self.assertLessEqual({"78", "79", "80"}, result["jobs"].keys())
+
+    def test_field_fifo_requires_hooks(self):
+        plan = regression.plan(["Source/CaseIO/Hdf5Archive.cpp"])
+        for jobs in (["15"], ["62"], ["15", "62"]):
+            with self.subTest(jobs=jobs):
+                self.assertEqual(
+                    regression.build_batch(plan, jobs)["targets"],
+                    {
+                        "CPU": ["lbm3d_preprocess_contract"],
+                        "TEST": ["lbm3d_solver_contract"],
+                    },
+                )
+
     def test_archive_change_selects_checkpoint_and_field_checks(self):
         for unit in ("BlockArchive", "Hdf5Archive", "Subfiles", "Subfiling"):
             with self.subTest(unit=unit):
                 plan = regression.plan([f"Source/CaseIO/{unit}.cpp"])
-                checks = {"75", "fault", "78write", "78", "79", "80", "82"}
+                checks = {"15", "62", "75", "fault", "78write", "78", "79", "80", "82"}
                 self.assertLessEqual(checks, plan["jobs"].keys())
                 self.assertLessEqual({"T77", "pv"}, plan["additional"].keys())
 
@@ -666,6 +685,12 @@ class SelectionTest(unittest.TestCase):
         for core in (False, True):
             inventory = regression.plan([], full=True, core_only=core)
             self.assertIn("bodies", inventory["additional"])
+            self.assertIn("71", inventory["jobs"])
+            self.assertIn("T71-les", inventory["excluded" if core else "additional"])
+            self.assertLessEqual(
+                {"mesh-contract", "field-io", "field-replay"},
+                inventory["additional"].keys(),
+            )
             sample = regression.plan(
                 ["Tests/Core/smagorinsky_contract.cpp"], core_only=core
             )
@@ -1142,10 +1167,78 @@ class SelectionTest(unittest.TestCase):
         self.assertNotIn("aa", halo["jobs"])
         self.assertIn("aa", regression.plan(["Source/LBM3D/Collision.H"])["jobs"])
 
-    def test_scaling_profiles_select_only_t16(self):
-        for profile in ("workstation.json", "grids.json"):
+    def test_aa_input_dependencies_and_build(self):
+        for name in ("PhysicalPopulations", "Forcing", "Smagorinsky"):
+            for core in (False, True):
+                with self.subTest(name=name, core=core):
+                    result = regression.plan([f"Source/LBM3D/{name}.H"], core_only=core)
+                    self.assertIn("aa", result["jobs"])
+                    batch = regression.build_batch(result, ["aa"])
+                    target = "lbm3d_aa_double_buffer_contract"
+                    self.assertEqual(batch["targets"], {"GPU": [target]})
+                    command = f'"$GPU/{target}"'
+                    if core:
+                        command += " test.core_only=1"
+                    self.assertEqual(batch["fixture_commands"], {"aa": command})
+
+    def test_launcher_and_duct_consumers(self):
+        for core in (False, True):
+            launch = regression.plan(["Benchmarks/TGV3D/rank_gpu.py"], core_only=core)
+            self.assertLessEqual(
+                {
+                    "14",
+                    "27",
+                    "thin",
+                    "28",
+                    "29",
+                    "30",
+                    "bits",
+                    "31",
+                    "33",
+                    "34",
+                    "78",
+                    "density",
+                },
+                launch["jobs"].keys(),
+            )
+            self.assertIn("long", launch["deferred"])
+            self.assertLessEqual(
+                {"T16", "T77", "field-io", "bodies", "verify"},
+                launch["additional"].keys(),
+            )
+            self.assertEqual("T71-les" in launch["additional"], not core)
+            self.assertNotIn("verify", launch["arguments"])
+            for name in ("SquareDuctInput", "SquareDuctCase"):
+                duct = regression.plan(
+                    [f"Benchmarks/SquareDuct/{name}.H"], core_only=core
+                )
+                self.assertLessEqual({"14", "74"}, duct["jobs"].keys())
+                self.assertIn("T16", duct["additional"])
+
+    def test_shared_sphere_and_field_helpers(self):
+        for path in (
+            "Benchmarks/TGV3D/rank_gpu.py",
+            "Benchmarks/RefinedSphere3D/T34_sparse_sphere_bits.py",
+        ):
+            self.assertLessEqual(
+                set(regression.SPHERE.split()), regression.plan([path])["jobs"].keys()
+            )
+        archive = regression.plan(["Postprocess/FWH/subfiles.py"])
+        self.assertLessEqual(
+            {"field-io", "mesh-contract"}, archive["additional"].keys()
+        )
+        self.assertLessEqual(
+            {"14", "15", "17", "24", "78", "80", "82", "regions"},
+            archive["jobs"].keys(),
+        )
+
+    def test_scaling_profile_consumers(self):
+        for profile, expected in (
+            ("workstation.json", {"T16", "field-io"}),
+            ("grids.json", {"T16"}),
+        ):
             plan = regression.plan([f"Benchmarks/SquareDuctScaling/{profile}"])
-            self.assertEqual(set(plan["additional"]), {"T16"})
+            self.assertEqual(set(plan["additional"]), expected)
             self.assertFalse(plan["jobs"])
 
     def test_initial_and_restored_clocks_select_lifecycle(self):

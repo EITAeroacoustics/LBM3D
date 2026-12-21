@@ -1,0 +1,82 @@
+2026-12-21T01:25:36+08:00 automated
+2026-12-21T01:25:43+08:00 start B
+2026-12-21T01:25:56+08:00 end B
+2026-12-21T01:25:56+08:00 start C
+2026-12-21T01:26:12+08:00 end C
+2026-12-21T01:26:12+08:00 start D
+2026-12-21T01:26:26+08:00 end D
+2026-12-21T01:26:27+08:00 exit=0
+Production commands, ExaFlow FW-H media, installed files and modules OK
+Historical only b [64, 128, 256] L3 max Ma 0.05947408837186288 min f 0.02352926812859045
+Historical only d [64, 128, 256] L3 max Ma 0.0505102123870036 min f 0.02415581329518722
+Only the current command checks are new. Independent acceptance pending.
+units 1
+spacing 1
+receiver 1
+../phase2-p0/p07-automated.hnyT0iVp/units.log:ValueError: STL units, location or box clearance
+../phase2-p0/p07-automated.hnyT0iVp/spacing.log:ValueError: insufficient frequency resolution
+../phase2-p0/p07-automated.hnyT0iVp/receiver.log:ValueError: observer inside enclosure bound
+P0.7 automatic audit — 4329fc5f9ac6f0870c404d0fa48460dfa01cc437
+B Re/Ma 785.196366097891 0.034641016151377546 T/P 1.6980890270283112e-06 416160.0 bins Hz [18403.03983041932, 36806.07966083864]
+Max scaled force/moment error 4.556242279860807e-16 Cx and CMz at step 32 1.9977741875268529 -0.18599036884473194
+Wall sample m [0.015527500152587892, 0.015578125, 0.015796875000000002] wake x m 0.0175625 moment origin m [0.015952870273159718, 0.01596422240576701, 0.016010950187227563]
+listen rows 162 max scaled SI error 0.0
+compare rows 162 max scaled SI error 0.0
+move rows 162 max scaled SI error 0.0
+Reference pressure match True windows {'solid': {'first': 21.857574696789378, 'last': 46.85757469678938, 'samples': 26}, 'box': {'first': 22.648795410126016, 'last': 45.64879541012601, 'samples': 24}}
+Composite {'samples': 32, 'peak_step': 2, 'max_ma': 0.04997379760130726, 'min_f': 0.024819420443640813, 'min_rho': 0.980397709159661} fine steps from previous evidence only {'samples': 256, 'peak_step': 4, 'max_ma': 0.05947408837186288, 'min_f': 0.02352926812859045, 'min_rho': 0.9679942984130323}
+Source sets {'matched_datasets': 208, 'segments': [0, 29, 30], 'box': {'rows': 1664, 'frames': 32, 'pressure_residual': 0.0}, 'surface_area_center_m': [0.01595287029281584, 0.01596422241699893, 0.016010950185814835], 'wall_sample_m': [0.015527500152587892, 0.015578125, 0.015796875000000002], 'solid': {'rows': 3586, 'frames': 32, 'pressure_residual': 0.0}}
+Cost {'device_max_logged': 441974784, 'rss_peak': 805105664, 'run_s': 0.528795, 'sampling': {'frames': '32', 'shell_max': '0.003091358', 'shell_mean': '0.003091358', 'halo_max': '0.000599475', 'halo_mean': '0.000599475', 'reconstruct_max': '0.023820029', 'reconstruct_mean': '0.023820029', 'pack_max': '0.000652284', 'pack_mean': '0.000652284', 'exchange_max': '0', 'exchange_mean': '0', 'box_max': '0.006376261', 'box_mean': '0.006376261', 'sample_max': '0.035455041', 'sample_mean': '0.035455041', 'submit_max': '0.136353209', 'submit_mean': '0.136353209', 'finish_max': '0.00564824', 'finish_mean': '0.00564824', 'checkpoint_max': '0.078398127', 'checkpoint_mean': '0.078398127', 'total_max': '0.255854617', 'total_mean': '0.255854617', 'upload_max': '0.00089385', 'upload_mean': '0.00089385', 'cache_bytes_max': '2277156', 'cache_bytes_mean': '2277156'}}
+D Re/Ma 666.6666666666665 0.02941176470588235 T/P 1.6980890270283112e-06 416160.0 bins Hz [18403.03983041932, 36806.07966083864]
+Max scaled force/moment error 2.5795928616749007e-16 Cx and CMz at step 32 2.020132690753686 -0.19018908488898614
+Wall sample m [0.015527500152587892, 0.015578125, 0.015796875000000002] wake x m 0.0175625 moment origin m [0.015952870273159718, 0.01596422240576701, 0.016010950187227563]
+listen rows 165 max scaled SI error 0.0
+Reference pressure match True windows {'solid': {'first': 20.938128479841442, 'last': 46.93812847984144, 'samples': 27}, 'box': {'first': 22.723205081595758, 'last': 45.72320508159576, 'samples': 24}}
+Composite {'samples': 32, 'peak_step': 2, 'max_ma': 0.04247103442428144, 'min_f': 0.025272282797636256, 'min_rho': 0.9833037929001878} fine steps from previous evidence only {'samples': 256, 'peak_step': 4, 'max_ma': 0.0505102123870036, 'min_f': 0.02415581329518722, 'min_rho': 0.9727589342592184}
+Source sets {'box': {'rows': 1664, 'frames': 32, 'pressure_residual': 0.0}, 'surface_area_center_m': [0.01595287029281584, 0.01596422241699893, 0.016010950185814835], 'wall_sample_m': [0.015527500152587892, 0.015578125, 0.015796875000000002], 'solid': {'rows': 3586, 'frames': 32, 'pressure_residual': 0.0}}
+Cost {'device_max_logged': 441974784, 'rss_peak': 804331520, 'run_s': 0.521313, 'sampling': {'frames': '32', 'shell_max': '0.00310883', 'shell_mean': '0.00310883', 'halo_max': '0.000597544', 'halo_mean': '0.000597544', 'reconstruct_max': '0.022284672', 'reconstruct_mean': '0.022284672', 'pack_max': '0.000688692', 'pack_mean': '0.000688692', 'exchange_max': '0', 'exchange_mean': '0', 'box_max': '0.006090711', 'box_mean': '0.006090711', 'sample_max': '0.033746334', 'sample_mean': '0.033746334', 'submit_max': '0.132261686', 'submit_mean': '0.132261686', 'finish_max': '0.006139033', 'finish_mean': '0.006139033', 'checkpoint_max': '0.087620847', 'checkpoint_mean': '0.087620847', 'total_max': '0.2597679', 'total_mean': '0.2597679', 'upload_max': '0.000949349', 'upload_mean': '0.000949349', 'cache_bytes_max': '2277156', 'cache_bytes_mean': '2277156'}}
+PASS automated workflow checks only. No independent operator claim. P1 paused.
+B {"diagnostic_aa_bytes": 9961472, "composite": {"samples": 32, "peak_step": 2, "max_ma": 0.04997379760130726, "min_f": 0.024819420443640813, "min_rho": 0.980397709159661}, "L1": {"samples": 64, "peak_step": 17, "max_ma": 0.03540845650907405, "min_f": 0.02601489089688079, "min_rho": 0.9985804284501685}, "L2": {"samples": 128, "peak_step": 23, "max_ma": 0.03667189269294497, "min_f": 0.025833565534816846, "min_rho": 0.9954714633022379}, "L3": {"samples": 256, "peak_step": 4, "max_ma": 0.05947408837186288, "min_f": 0.02352926812859045, "min_rho": 0.9679942984130323}, "fine_coverage": true, "max_abs_relative_residual": 3.415714487877729e-10}
+B state_29 10094528 AA bytes and Index identical
+B state_32 9961472 AA bytes and Index identical
+B observed/state_32 9961472 AA bytes and Index identical
+B 9 identical CSV files
+D {"diagnostic_aa_bytes": 9961472, "composite": {"samples": 32, "peak_step": 2, "max_ma": 0.04247103442428144, "min_f": 0.025272282797636256, "min_rho": 0.9833037929001878}, "L1": {"samples": 64, "peak_step": 17, "max_ma": 0.03004876518557866, "min_f": 0.026276070883290634, "min_rho": 0.9987683991198539}, "L2": {"samples": 128, "peak_step": 23, "max_ma": 0.03115611768597134, "min_f": 0.026121319297494158, "min_rho": 0.9961362105477749}, "L3": {"samples": 256, "peak_step": 4, "max_ma": 0.0505102123870036, "min_f": 0.02415581329518722, "min_rho": 0.9727589342592184}, "fine_coverage": true, "max_abs_relative_residual": 1.6735637282683457e-10}
+D state_29 10094528 AA bytes and Index identical
+D state_32 9961472 AA bytes and Index identical
+D observed/state_32 9961472 AA bytes and Index identical
+D 5 identical CSV files
+0 6 64 2 0.00659631 0.00904529 0.00632027 0.349304 0.00514865
+0 6 64 4 0.00659631 0.00330979 0.00632027 0.365611 0.00568073
+0 12 32 2 0.00163881 0.0368266 0.0359376 0.079092 0.0174296
+0 12 32 4 0.00163881 0.0145244 0.0136368 0.101675 0.00632081
+0 12 64 2 0.00163881 0.0088353 0.00795156 0.079092 0.00365257
+0 12 64 4 0.00163881 0.00303336 0.00214859 0.0860984 0.00138302
+0.2 6 64 2 0.00735995 0.00912718 0.00655202 0.366299 0.00516012
+0.2 6 64 4 0.00735995 0.00323703 0.0062997 0.375157 0.00579782
+0.2 12 32 2 0.00182384 0.0365198 0.0355558 0.240394 0.0173023
+0.2 12 32 4 0.00182384 0.0145075 0.013454 0.311538 0.00636989
+0.2 12 64 2 0.00182384 0.00908664 0.00838961 0.0898956 0.00383447
+0.2 12 64 4 0.00182384 0.0032664 0.00240835 0.0940288 0.00141057
+PASS P6 fixed box
+samples, first, last, max_gap_s 7191 2026-12-21T01:28:28.906+08:00 2026-12-21T02:04:38.884+08:00 3.85
+build 128 strong 2.6279 [2.4690,2.7499] 1.3840 [1.3492,1.3879] 0.7181 [0.7172,0.7214] 94.94% 91.49%
+build 128 weak 0.6480 [0.6457,1.0254] 0.6781 [0.6682,0.7238] 0.7251 [0.7241,0.7277] 95.56% 89.37%
+validated build 128 42 processes [18, 6, 12, 6] peak_MiB 1086
+pkg 128 strong 2.4651 [2.4626,2.7182] 1.3259 [1.2993,1.3960] 0.7237 [0.7218,0.7245] 92.96% 85.16%
+pkg 128 weak 0.7005 [0.6353,0.7030] 0.7190 [0.6636,0.7287] 0.7244 [0.7228,0.7248] 97.43% 96.70%
+validated pkg 128 42 processes [18, 6, 12, 6] peak_MiB 1096
+build 256 strong 19.6490 [19.5728,19.6646] 9.9985 [9.9944,10.0008] 5.2879 [5.0457,5.5608] 98.26% 92.90%
+build 256 weak 4.9282 [4.9084,5.4278] 5.2978 [5.0555,5.5224] 5.2832 [5.0406,5.5420] 93.02% 93.28%
+validated build 256 42 processes [18, 6, 12, 6] peak_MiB 6024
+pkg 256 strong 19.6472 [19.6294,19.6697] 10.0447 [10.0388,10.0887] 5.2150 [5.0371,5.2440] 97.80% 94.19%
+pkg 256 weak 4.9253 [4.9195,4.9286] 5.0506 [5.0447,5.3788] 5.2060 [5.0487,5.2211] 97.52% 94.61%
+validated pkg 256 42 processes [18, 6, 12, 6] peak_MiB 6024
+build 512 strong 65.3451 [65.3418,65.3533] 32.8203 [32.8105,32.8322] 16.5071 [16.5055,16.5107] 99.55% 98.97%
+build 512 weak 39.1776 [39.1727,39.2192] 40.0572 [39.9828,40.0997] 40.0893 [40.0822,40.1032] 97.80% 97.73%
+validated build 512 42 processes [18, 6, 12, 6] peak_MiB 21120
+pkg 512 strong 65.3450 [65.3414,65.3487] 32.8049 [32.8009,32.8247] 16.5091 [16.5052,16.6289] 99.60% 98.95%
+pkg 512 weak 39.2142 [39.2131,39.3363] 40.0593 [39.9936,40.1112] 40.0489 [40.0278,40.1164] 97.89% 97.92%
+validated pkg 512 42 processes [18, 6, 12, 6] peak_MiB 21120
+PASS all observed GPU processes accounted for
+2026-12-21 01:56:15.237508176 +0800 2026-12-21 02:01:14.818156894 +0800 ref/pkg-512/scaling/weak/preprocess-4ranks.log

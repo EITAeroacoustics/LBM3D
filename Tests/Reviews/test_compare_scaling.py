@@ -170,7 +170,20 @@ class ScalingSetupTest(unittest.TestCase):
             self.assertNotIn("CUDA_VISIBLE_DEVICES", env)
 
     def test_workstation_baseline(self):
-        directory = Path(__file__).parent / "exaflow_core_20261215"
+        self.check_baseline("exaflow_core_20261215")
+
+    def test_v24_workstation_baseline(self):
+        self.check_baseline("v24_4329fc5f")
+        root = Path(__file__).parent
+        before, after = (
+            json.loads((root / folder / "256.json").read_text())
+            for folder in ("exaflow_core_20261215", "v24_4329fc5f")
+        )
+        with self.assertRaisesRegex(ValueError, "different preprocess_sha256"):
+            compare(before, after)
+
+    def check_baseline(self, folder):
+        directory = Path(__file__).parent / folder
         identities = set()
         for grid in (128, 256, 512):
             with self.subTest(grid=grid):

@@ -69,7 +69,7 @@ EXTRA = {
     "p0-evidence": "核对 P0 归档的输入、程序、结果摘要及可追溯性，不覆盖原始证据",
     "stl-contract": "CPU 运行 lbm3d_surface_intersection_contract，1／2／4 进程运行 lbm3d_{distributed_records,distributed_surface_validation,stl_shard}_contract，分片测试传入临时 STL 路径",
     "mesh-contract": "运行四进程 lbm3d_mesh_field_contract 及 Tests/Core/check_mesh_field.py，覆盖空进程与新增字段",
-    "field-io": "运行 Tests/Core/field_io_benchmark.py，在独立诊断中用 lbm3d_field_io_trace 核实分片写入字节、空选择和关闭耗时",
+    "field-io": "运行 Tests/Core/field_io_benchmark.py，在独立诊断中用 lbm3d_field_io_trace 核实分片写入字节、空选择、打开、写入、刷新和关闭耗时",
     "field-replay": "python3 Tests/Core/installed_fields.py <install-prefix>",
     "fwh-p5": "CPU_AMREX=<CPU前缀> bash Tests/FWH/p5/supports.sh，python3 -B Tests/FWH/p5/check_delivery.py --preprocess <preprocess> --solver <installed-exaflow> --owner <build>/fwh_region_case。多域执行 python3 -B Tests/FWH/p5/check_online.py --preprocess <preprocess> --owner <build>/fwh_joint_case --with-joint，复用两份 V24 包，最多四卡。历史 P5 清单只核对原封存版本",
     "fwh-p4-r4": "按 Tests/FWH/P4_R4.md 构建隔离程序，再执行 OPENBLAS_NUM_THREADS=1 python3 -B Tests/FWH/check_p4_r4.py --preprocess <preprocess> --solver <exaflow> --fixture <exaflow_p4_r4_test>",
@@ -98,6 +98,7 @@ EXTRA = {
     "sphere-layout-unit": "在仓库根目录设置 LBM3D_LAYOUT 后执行 PYTHONPATH=.:Benchmarks/RefinedSphere3D python3 -B -m unittest test_l5_package_support test_l5_sensitivity_cases test_compact_support_shell test_t45_three_grid_static test_t52_layout_field_compare test_t36_near_wall test_t47_re100_regime test_t49_re250_cross_case test_t51_reynolds_case test_t54_re100_re300_grid",
     "T59": "python3 -B Benchmarks/RefinedSphere3D/T59_batched_transport.py <CPU>/lbm3d_preprocess_contract",
     "T76": "D96 实际分区、负载和通信",
+    "T71-les": 'python3 -B Tests/Preprocess/T71_eb_gpu.py "$CPU" "$TEST" --smagorinsky-cs 0.1',
     "T77": "跨分区断点 I/O、驱动与故障传播",
     "T84": "只读观察者的独立采样、预检、关闭与跨分区恢复",
     "pv": "用 ParaView 实读本次所选的科学场或表面输出",
@@ -204,9 +205,8 @@ SOURCE = {
         "SurfaceSeries": "82@probes fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4 fwh-p5",
         "ProbeSeries": PROBE_SERIES,
         "SamplePlane": "14 17@plane 24 75@refined user@fields 78 80 82@probes",
-        "ScientificOutput": f"{FIELDS} 82@probes user@fields",
+        "ScientificOutput VolumeOutput": f"{FIELDS} 82@probes user@fields field-io",
         "ScientificFile MeshFile MeshLayout": f"{FIELDS} 82@probes user@fields mesh-contract field-io",
-        "VolumeOutput": f"{FIELDS} 82@probes user@fields",
         "SurfelSurfaceDensity": "67 78 80 fwh-p4-r4 fwh-p4@native",
     },
     "Solver": {
@@ -232,14 +232,15 @@ SOURCE = {
         "LBM3D": CORE + " 10",
         "InitialStateWriter InitializeState CaseDefinition": "08 10 11 15 17 27",
         "GridLayout": "15 18 27 33 34 74 T76 81 T16",
-        "PhysicalPopulationValidation PhysicalPopulations": "08 11 14 17 22 27 34 78 82",
-        "Forcing": "08 14 sponge_force_exclusion-1 24",
+        "PhysicalPopulationValidation": "08 11 14 17 22 27 34 78 82",
+        "PhysicalPopulations": "aa 08 11 14 17 22 27 34 78 82",
+        "Forcing": "aa 08 14 sponge_force_exclusion-1 24",
         "ReflectingBoundary SpecularSource": REFLECTING_FACES,
         "OddBoundaryLinks": f"{REFLECTING_FACES} {CHECKPOINT_IO}",
         "OpenBoundary": f"19@inlet,far-field 21 23@inlet,far-field 24 83@inlet user@boundary {SPHERE} {FAR_FIELD}",
         "EquilibriumSponge SpongeForceMask": SPONGE,
         "PhysicsParameters": "08 14 spalding smaginput smagsamples channel installed fwh-planar fwh-p3@les",
-        "Smagorinsky": "08 14 smaginput smagsamples channel fwh-p3@les",
+        "Smagorinsky": "aa T71-les 08 14 smaginput smagsamples channel fwh-p3@les",
         "ChannelWall Spalding WallLaw WallEdge": "13 14 spalding channel fwh-planar",
         "PopulationStepCorrection": f"08 10 31 correction {REFLECTION}",
         "PopulationReserve": "08 81",
@@ -262,7 +263,7 @@ SOURCE = {
         "EbPackage EbPackageWriter": "33 34 58 70 71 83@manifest T76",
         "EbBlockCodec SurfelBoxWriter SurfelPackage SurfelPackagePrivate": "33 34 58 70 71 83@manifest",
         "MemoryInputBuffer": "15 33 34 70 83",
-        "BlockArchive Hdf5Archive Subfiles Subfiling": f"15 33 34 70 83 {RESTART} {FIELDS}",
+        "BlockArchive Hdf5Archive Subfiles Subfiling": f"15 33 34 62 70 83 {RESTART} {FIELDS}",
     },
     "Case": {
         "SurfaceStencil": "67 70 73 78 80 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
@@ -311,6 +312,7 @@ SCRIPTS = {
                 "analytic.log b.json binaries.sha256 cpu.log d.json",
             ),
             ("tunnel_p07_20261219", "b.json checks.txt d.json"),
+            ("v24_4329fc5f", "b.json d.json checks.txt check_p07.py"),
         )
         for name in files.split()
     },
@@ -382,7 +384,7 @@ SCRIPTS = {
     "Benchmarks/Refinement/chen_density.py": "density",
     "Benchmarks/Refinement/chen_stress.py": "shear",
     "Benchmarks/Refinement/CF01_05_interface.py": "diag shear",
-    "Benchmarks/RefinedSphere3D/T34_sparse_sphere_bits.py": "34 61-sparse-sponge",
+    "Benchmarks/RefinedSphere3D/T34_sparse_sphere_bits.py": f"34 {SPHERE}",
     "Benchmarks/RefinedSphere3D/T35_re250_sparse.py": "33 34 61-base 61-side-symmetry",
     "Benchmarks/RefinedSphere3D/T36_near_wall.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/T38_l4_surface_shell.py": "sphere-layout-unit",
@@ -410,7 +412,7 @@ SCRIPTS = {
     "Benchmarks/RefinedSphere3D/sphere_test_common.py": "33 34 58 61-base 71 sphere-layout-unit fwh-p3@les fwh-planar",
     "Benchmarks/SquareDuctScaling/compare_scaling.py": "",
     "Benchmarks/SquareDuctScaling/grids.json": "T16",
-    "Benchmarks/SquareDuctScaling/workstation.json": "T16",
+    "Benchmarks/SquareDuctScaling/workstation.json": "T16 field-io",
     "Benchmarks/ChannelWMLES/A5_20261218.sha256": "smagsamples channel",
     "Benchmarks/ChannelWMLES/ChannelCase.H": "channel installed@ChannelWMLES fwh-planar",
     "Benchmarks/ChannelWMLES/ChannelInput.H": "channel installed@ChannelWMLES fwh-planar",
@@ -425,7 +427,13 @@ SCRIPTS = {
     "Tests/IBM/reflected_population_gpu.cpp": "build 33 73",
     "Tests/Core/full_fine_reference_contract.cpp": "density",
     "Benchmarks/ChannelWMLES/PreprocessCase.cpp": "channel installed@ChannelWMLES",
-    "Benchmarks/TGV3D/rank_gpu.py": "fwh-p5 diag shear 13 21 trace 71 72 73 regions installed field-replay T76 81 channel tgv-unit 08 10 11 15 17 18 19 22 23 24 62 67 75 80 82 83 T84 smaginput user install verify@tgv fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4 fwh-planar",
+    "Benchmarks/TGV3D/rank_gpu.py": (
+        "08 10 11 13 14 15 17 18 19 21 22 23 24 T16 tgv-unit trace "
+        "diag shear density 27 thin 28 29 30 bits long 31 33 34 "
+        f"{SPHERE} 62 67 71 T71-les 72 73 75 T76 T77 78 80 81 82 83 T84 "
+        "regions installed install verify field-replay field-io bodies channel smaginput user "
+        "fwh-p3 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4 fwh-p5 fwh-planar"
+    ),
     "Benchmarks/TGV3D/T07_dns_re1600.py": "wmles tgv-unit",
     "Benchmarks/TGV3D/T08_gpu_smoke_unit.py": "tgv-unit",
     "Benchmarks/TGV3D/PreprocessCase.cpp": "08 15 27",
@@ -442,8 +450,8 @@ SCRIPTS = {
     "Benchmarks/SquareDuct/T14_square_duct.py": "14 verify@duct",
     "Benchmarks/TGV3D/T11_mpi_bitwise.py": "tgv-unit 11 15 19 23 24 62",
     "Benchmarks/SquareDuct/PreprocessCase.cpp": "14 74 T16",
-    "Benchmarks/SquareDuct/SquareDuctCase.H": "14 74 installed@SquareDuct",
-    "Benchmarks/SquareDuct/SquareDuctInput.H": "74 installed@SquareDuct",
+    "Benchmarks/SquareDuct/SquareDuctCase.H": "14 74 T16 installed@SquareDuct",
+    "Benchmarks/SquareDuct/SquareDuctInput.H": "14 74 T16 installed@SquareDuct",
     "Benchmarks/Sphere3D/T62_sparse_sponge.py": "62",
     "Benchmarks/Sphere3D/PreprocessCase.cpp": "24 33 34 70 83",
     "Benchmarks/Sphere3D/SphereCase.H": "33 34 83 installed@RefinedSphere3D",
@@ -508,7 +516,7 @@ SCRIPTS = {
     "Tests/Preprocess/stl_shard.cpp": "stl-contract",
     "Tests/Preprocess/surface_intersection.cpp": "stl-contract",
     "Tests/Preprocess/T70_eb_package.py": "70",
-    "Tests/Preprocess/T71_eb_gpu.py": "71",
+    "Tests/Preprocess/T71_eb_gpu.py": "71 T71-les",
     "Tests/Preprocess/T73_eb_reversal.py": "73",
     "Tests/Preprocess/named_bodies.py": "bodies",
     "Tests/Preprocess/refinement_regions.py": "regions",
@@ -549,6 +557,7 @@ LOCAL = {
     "Tools/style-requirements.txt",
     *(f"Tests/Reviews/t16_ucx_20261215/{grid}.json" for grid in (128, 256, 512)),
     *(f"Tests/Reviews/exaflow_core_20261215/{grid}.json" for grid in (128, 256, 512)),
+    *(f"Tests/Reviews/v24_4329fc5f/{grid}.json" for grid in (128, 256, 512)),
 }
 
 
@@ -589,7 +598,16 @@ if any((ROOT / path).exists() for path in ACOUSTIC_RULES):
     SCRIPTS["Postprocess/FWH/replay.py"] += " " + " ".join(ACOUSTIC_JOBS)
     SCRIPTS["Postprocess/FWH/repair.py"] += " fwh-p6-delivery"
     SCRIPTS["Postprocess/FWH/subfiles.py"] = (
-        SCRIPTS["Postprocess/FWH/replay.py"] + " p0-unit p0-report"
+        " ".join(
+            SCRIPTS[path]
+            for path in (
+                "Postprocess/FWH/replay.py",
+                "Benchmarks/RefinedSphere3D/block_archive.py",
+                "Benchmarks/TGV3D/plane_hdf5.py",
+                "Tests/Preprocess/refinement_regions.py",
+            )
+        )
+        + " 15 82 p0-unit p0-report field-io mesh-contract"
     )
     SCRIPTS["Postprocess/FWH/Pack.cpp"] = SCRIPTS["Postprocess/FWH/repair.py"]
     for path in (
@@ -609,6 +627,7 @@ if any((ROOT / path).exists() for path in ACOUSTIC_RULES):
 
 # The full inventory and the core-only exclusions must stay in lockstep.
 MODULE_JOBS = (
+    "T71-les",
     "fwh-p2a",
     "fwh-p2b",
     "fwh-p2c",
@@ -820,6 +839,9 @@ def plan(paths: list[str], full: bool = False, *, core_only: bool = False) -> di
             "build",
             "probe-fault",
             "stl-contract",
+            "mesh-contract",
+            "field-io",
+            "field-replay",
             "sphere-layout-unit",
             "tgv-unit",
             "bodies",
@@ -1025,14 +1047,18 @@ def manifest_changes(root: Path, manifest: Path) -> list[str]:
 # Build only the entry points for the requested quick-test batch. CMake owns
 # transitive static libraries, object dependencies and device linking.
 _RUNTIME = {"CPU": "exaflow_preprocess", "GPU": "exaflow"}
+_FIELD_FIFO = {"CPU": "lbm3d_preprocess_contract", "TEST": "lbm3d_solver_contract"}
 _BUILD_TARGETS = {
     "08": _RUNTIME,
+    "aa": {"GPU": "lbm3d_aa_double_buffer_contract"},
     "10": {"GPU": "lbm3d_lifecycle_contract"},
     "13": {"GPU": "lbm3d_wall_boundary_contract"},
+    "15": _FIELD_FIFO,
     "17": {"GPU": "lbm3d_final_state_contract"},
     "18": {"GPU": "lbm3d_halo_exchange_contract"},
     "21": {"GPU": "lbm3d_symmetry_mirror_contract"},
     "22": {"CPU": "lbm3d_preprocess_contract", "GPU": "lbm3d_solver_contract"},
+    "62": _FIELD_FIFO,
     "channel": _RUNTIME,
     "82": _RUNTIME,
     "83": _RUNTIME,
@@ -1075,6 +1101,9 @@ def build_batch(result: dict, requested: list[str]) -> dict:
         entries = _RUNTIME if job in runs else _BUILD_TARGETS[job]
         for backend, target in entries.items():
             targets.setdefault(backend, set()).add(target)
+    if "aa" in batch:
+        target = _BUILD_TARGETS["aa"]["GPU"]
+        runs["aa"] = " ".join([f'"$GPU/{target}"', *result["arguments"].get("aa", [])])
     # Each driver owns its temporary directory. Keep all of its selected
     # checks in a single invocation, even when several changes requested them.
     for job, script in (
@@ -1126,7 +1155,7 @@ def show(result: dict, explain: bool) -> None:
         if not batch["targets"]:
             print("  本批无需编译")
         for job, command in batch["fixture_commands"].items():
-            print(f"  共用案例包 {job}  {command}")
+            print(f"  执行命令 {job}  {command}")
         if batch["remaining"]:
             print("  其余待核对任务  " + " ".join(batch["remaining"]))
     if result["core_only"]:
