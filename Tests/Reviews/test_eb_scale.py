@@ -169,6 +169,25 @@ class D96Scale(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "partitioning"):
                 scale.rank_work(self.root, mapping)
 
+    def test_subfiling_mixed_transfers(self):
+        log = self.root / "solve.log"
+        lines = [
+            "EB_PROFILE rank=0 rss_kib=42 isend=100 irecv=4 rchar=1 wchar=1 send=0 recv=0",
+            "EB_PROFILE rank=1 rss_kib=44 isend=0 irecv=0 rchar=1 wchar=1 send=4 recv=100",
+            "wall=1.0",
+        ]
+        log.write_text("\n".join(lines))
+        scale.profile(log, 2, solver=True)
+        log.write_text("\n".join(lines).replace("recv=100", "recv=100 mpi_invalid=1"))
+        with self.assertRaisesRegex(ValueError, "Invalid MPI"):
+            scale.profile(log, 2, solver=True)
+        log.write_text("\n".join(lines).replace("recv=100", "recv=99"))
+        with self.assertRaisesRegex(ValueError, "Unbalanced"):
+            scale.profile(log, 2, solver=True)
+        log.write_text("\n".join(lines).replace(" send=0 recv=0", ""))
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            scale.profile(log, 2, solver=True)
+
     def test_two_step_report(self):
         lines = [
             "LBM_RUN_REFINED package=np4/package version=LBM3D_CASE_V24 "

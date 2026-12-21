@@ -213,8 +213,18 @@ def profile(log: Path, count: int, *, solver: bool = False) -> dict:
             for pair in tokens.split():
                 name, value = pair.split("=")
                 rows[int(i)][name] = float(value) if name.endswith("_s") else int(value)
-    if sum(row["isend"] - row["irecv"] for row in rows) != 0:
-        raise ValueError("Unbalanced nonblocking MPI byte counts")
+    if any(row.get("mpi_invalid", 0) for row in rows):
+        raise ValueError("Invalid MPI transfer or byte count")
+    # T72 posts exact-size Irecv buffers. IOC blocking receives may have
+    # spare capacity, so recv counts actual bytes from their MPI status.
+    # Archived runs before Subfiling recorded only nonblocking calls.
+    balance = sum(row["isend"] - row["irecv"] for row in rows)
+    if any("send" in row or "recv" in row for row in rows):
+        if not all("send" in row and "recv" in row for row in rows):
+            raise ValueError("Incomplete blocking MPI byte counts")
+        balance += sum(row["send"] - row["recv"] for row in rows)
+    if balance:
+        raise ValueError("Unbalanced MPI point-to-point byte counts")
     if any(row["rss_kib"] <= 0 or row["rchar"] < 0 or row["wchar"] < 0 for row in rows):
         raise ValueError("Missing Linux process counters")
     (wall,) = re.findall(r"^wall=([\d.]+)$", text, re.M)
