@@ -147,7 +147,7 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
         "strengths, and open or compatible mirror faces.");
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      macro_field.nComp() == 4 && macro_field.nGrow() == 0,
+      macro_field.nComp() == 4 && macro_field.nGrowVect() == IntVect(0),
       "Case package requires four valid-only macro fields.");
   auto const& base_boxes = macro_field.boxArray();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(

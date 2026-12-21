@@ -1,5 +1,6 @@
 #include "LBM3D.H"
 #include "AAWorkPlan.H"
+#include "CollectiveCallback.H"
 #include "HaloExchange.H"
 #include "InitialStateWriter.H"
 #include "OpenBoundary.H"
@@ -49,10 +50,12 @@ Long CountInvalidSpongeStrength(MultiFab const& strength) {
 void InitialStateWriter::FillFromMacroField(
     amrex::MultiFab const& macro_field) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !m_filled && macro_field.nComp() == 4 && macro_field.nGrow() == 0 &&
+      !m_filled && macro_field.nComp() == 4 &&
+          macro_field.nGrowVect() == amrex::IntVect(0) &&
           macro_field.boxArray() == m_distribution.boxArray() &&
           macro_field.DistributionMap() == m_distribution.DistributionMap(),
-      "Initial macro field layout must match the distribution layout.");
+      "Initial macro field layout must match the distribution layout. "
+      "Use zero ghost cells in every direction.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       macro_field.arena()->isHostAccessible(),
       "Initial macro field must use a host-accessible Arena; allocate it "
@@ -145,30 +148,37 @@ void LBM3D::InitData() {
           });
   InitialStateWriter writer(m_distribution, m_geometry, m_force_impulse,
                             CurrentSpongeForceMask());
-  m_initial_condition(writer);
+  auto const comm = ParallelDescriptor::Communicator();
+  detail::CallbackFailure failure;
+  int const code =
+      failure.Capture(comm, "LBM3D initial_condition", m_step, [&] {
+        m_initial_condition(writer);
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            writer.IsFilled(),
+            "CaseDefinition initial_condition must fill the initial state with "
+            "InitialStateWriter::Fill or FillFromMacroField.");
+      });
   m_initial_condition = {};
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(writer.IsFilled(),
-                                   "CaseDefinition initial_condition must "
-                                   "fill the initial state with "
-                                   "InitialStateWriter::Fill or "
-                                   "FillFromMacroField.");
-  m_step = writer.CompletedSteps();
+  int const step = writer.CompletedSteps();
   if (ParallelDescriptor::NProcs() > 1) {
-    // RestoreRaw supplies a nonnegative clock per rank. Agree on it before
-    // odd steps post halo messages, including on ranks with no local boxes.
-    int extrema[2] = {m_step, -m_step};
-    ParallelDescriptor::ReduceIntMax(extrema, 2);
+    // Agree on callback success and the restored clock in the same reduction
+    // before any rank reads the field or starts an odd-step halo exchange.
+    int extrema[3] = {step, -step, code};
+    ParallelDescriptor::ReduceIntMax(extrema, 3);
+    failure.Rethrow(comm, extrema[2]);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         extrema[0] == -extrema[1],
         "Initial AA step must match on every MPI rank.");
   }
+  m_step = step;
   if (m_step % 2) {
     // A completed even-indexed step leaves reversed slots. Fill the
     // inter-box links first, then reconstruct missing exterior links.
     m_initialized = true;
     FillHaloAfterEvenStep();
     m_initialized = false;
-    writer.m_after_halo();
+    detail::CollectiveCallback(comm, "LBM3D after_halo", m_step,
+                               writer.m_after_halo);
   }
   ValidateInitialFields();
   m_initialized = true;

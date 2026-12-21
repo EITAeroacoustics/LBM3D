@@ -1,4 +1,6 @@
 #include "MultiRegionDriver.H"
+#include <CollectiveCallback.H>
+#include <AMReX_ParallelContext.H>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -139,7 +141,9 @@ void MultiRegionDriver::Advance(Observer const& read_old,
   m_ready = false;
   // The old-state phase completes for ALL interfaces before the first AA write.
   if (read_old)
-    read_old(m_states);
+    detail::CollectiveCallback(amrex::ParallelContext::CommunicatorSub(),
+                               "MultiRegionDriver read_old", m_step,
+                               [&] { read_old(m_states); });
   for (auto const& region : m_regions)
     region.level->AdvanceOneStep(region.correction);
   ++m_step;
@@ -148,7 +152,9 @@ void MultiRegionDriver::Advance(Observer const& read_old,
   if (publish) {
     m_publishing = true;
     try {
-      publish(m_states);
+      detail::CollectiveCallback(amrex::ParallelContext::CommunicatorSub(),
+                                 "MultiRegionDriver publish", m_step,
+                                 [&] { publish(m_states); });
     } catch (...) {
       m_publishing = false;
       throw;

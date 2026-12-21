@@ -104,9 +104,14 @@ bool RunControl::FinishStep(LBM3D const& solver) const {
   bool const check_wall_time =
       SolverParameters::WallTimeCheckDue(m_initial_step, step);
   if (!reached_end && m_wall_time_limit_s > 0.0 && check_wall_time) {
-    elapsed = amrex::second() - m_wall_start;
-    ParallelDescriptor::ReduceRealMax(elapsed);
+    // FP64 holds every MPI rank code exactly. Share the existing wall poll.
+    Real values[] = {amrex::second() - m_wall_start, Real(m_observer_code)};
+    ParallelDescriptor::ReduceRealMax(values, m_observer.Distributed() ? 2 : 1);
+    m_observer.Rethrow(ParallelDescriptor::Communicator(), int(values[1]));
+    elapsed = values[0];
     reached_wall_limit = elapsed >= m_wall_time_limit_s;
+  } else if (m_observer.Distributed()) {
+    m_observer.Resolve(ParallelDescriptor::Communicator(), m_observer_code);
   }
   bool const report_progress = step - m_initial_step == 1 ||
                                step % m_progress_interval == 0 || reached_end ||

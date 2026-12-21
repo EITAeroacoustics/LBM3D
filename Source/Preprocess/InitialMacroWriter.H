@@ -31,7 +31,8 @@ public:
         !m_filled, "InitialMacroWriter::Fill must be called exactly once.");
     m_filled = true;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        m_macro_field.nComp() == 4 && m_macro_field.nGrow() == 0,
+        m_macro_field.nComp() == 4 &&
+            m_macro_field.nGrowVect() == amrex::IntVect(0),
         "Initial macro field requires four components and no ghost cells.");
     MacroAtCell const& callback = macro_at_cell;
     // One OpenMP team traverses all tiles, so small grid boxes do not create a

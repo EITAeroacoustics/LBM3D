@@ -41,14 +41,15 @@ SingleLevelDriver::Run(std::function<void(LBM3D const&)> const& after_step,
                        std::function<void(LBM3D const&)> const& after_init) {
   m_solver.InitData();
   if (after_init) {
-    after_init(m_solver);
+    detail::CollectiveCallback(ParallelDescriptor::Communicator(), "after_init",
+                               m_solver.Step(), [&] { after_init(m_solver); });
   }
   m_control->Start(m_solver.Step(), 1, m_solver.TimeStep());
 
   while (m_control->ShouldAdvance(m_solver)) {
     m_solver.AdvanceOneStep(correction);
     if (after_step) {
-      after_step(m_solver);
+      m_control->ObserveStep(m_solver.Step(), [&] { after_step(m_solver); });
     }
 
     if (m_control->FinishStep(m_solver)) {

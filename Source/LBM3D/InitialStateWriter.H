@@ -82,8 +82,8 @@ public:
     amrex::Gpu::streamSynchronize();
   }
 
-  // Convert a four-component macro field one box at a time. Its Arena must
-  // be host-accessible (for example, amrex::The_Cpu_Arena()).
+  // Supply four host-accessible components on the distribution layout with
+  // zero ghost cells in every direction. Each FAB is copied contiguously.
   void FillFromMacroField(amrex::MultiFab const& macro_field);
 
 private:

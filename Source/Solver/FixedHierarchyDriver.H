@@ -36,9 +36,10 @@ public:
 
   // Run collectively once. after_init runs after every level and interface
   // is initialized, before the first coarse step. after_step runs after both
-  // child steps and restriction. Both callbacks run on every rank and must
-  // enter MPI collectives in the same order. The optional finest_correction
-  // must remain alive until Run returns.
+  // child steps and restriction. Enable each callback on all ranks or none.
+  // Complete matching MPI operations before returning or throwing. A callback
+  // exception ends Run on every rank. The optional finest_correction must
+  // remain alive until Run returns.
   char const*
   Run(std::function<void(FixedHierarchyDriver const&)> const& after_step = {},
       PopulationStepCorrection* finest_correction = nullptr,

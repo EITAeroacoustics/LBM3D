@@ -136,7 +136,8 @@ LBM3D::LBM3D(Real nu, PhysicsParameters physics, CaseDefinition case_definition,
         m_sponge_strength->boxArray().ixType().cellCentered(),
         "CaseDefinition.sponge_strength must use cell-centered boxes.");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        m_sponge_strength->nComp() == 1 && m_sponge_strength->nGrow() == 0 &&
+        m_sponge_strength->nComp() == 1 &&
+            m_sponge_strength->nGrowVect() == IntVect(0) &&
             !m_sponge_strength->boxArray().empty() &&
             m_sponge_strength->boxArray().isDisjoint(),
         "A sponge field needs nonempty disjoint boxes, one valid-cell "

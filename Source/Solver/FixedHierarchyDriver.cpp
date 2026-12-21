@@ -110,7 +110,9 @@ char const* FixedHierarchyDriver::Run(
         *m_levels[level], *m_levels[level + 1], m_covered_regions[level]));
   }
   if (after_init) {
-    after_init(*this);
+    detail::CollectiveCallback(ParallelDescriptor::Communicator(), "after_init",
+                               m_levels.front()->Step(),
+                               [&] { after_init(*this); });
   }
   m_control->Start(m_levels.front()->Step(), LevelCount(),
                    m_levels.front()->TimeStep());
@@ -118,7 +120,8 @@ char const* FixedHierarchyDriver::Run(
   while (m_control->ShouldAdvance(*m_levels.front())) {
     AdvanceLevel(0, finest_correction);
     if (after_step) {
-      after_step(*this);
+      m_control->ObserveStep(m_levels.front()->Step(),
+                             [&] { after_step(*this); });
     }
     if (m_control->FinishStep(*m_levels.front())) {
       return "wall_time";

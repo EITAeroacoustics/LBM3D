@@ -24,8 +24,9 @@ public:
   ~SingleLevelDriver();
 
   // Run collectively once on all MPI ranks. after_init runs after InitData;
-  // after_step runs after each completed step. Callbacks run on every rank
-  // and must enter MPI collectives in the same order.
+  // after_step runs after each completed step. Enable each callback on all
+  // ranks or none. Complete matching MPI operations before returning or
+  // throwing. A callback exception ends Run on every rank.
   // The optional correction must remain alive until Run returns.
   char const* Run(std::function<void(LBM3D const&)> const& after_step = {},
                   PopulationStepCorrection* correction = nullptr,

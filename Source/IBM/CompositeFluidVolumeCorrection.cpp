@@ -1,6 +1,7 @@
 #include "CompositeFluidVolumeCorrection.H"
 
 #include "SurfelGpuSampler.H"
+#include <GridQuery.H>
 #include <PhysicalPopulations.H>
 
 #include <AMReX.H>
@@ -31,6 +32,12 @@ CompositeFluidVolumeCorrection::CompositeFluidVolumeCorrection(
         distributions[level] != nullptr && std::isfinite(cell_volumes[level]) &&
             cell_volumes[level] > 0.0,
         "Composite fluid-volume correction has invalid level geometry.");
+    auto const& field = *distributions[level];
+    auto const layout_error =
+        grid::CellLayoutError(field.boxArray(), field.DistributionMap());
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        layout_error.empty(), "Composite fluid-volume correction level " +
+                                  std::to_string(level) + ": " + layout_error);
     std::vector<SurfelRequest> requests;
     Level data;
     for (auto const& box : local_boxes_by_level[level]) {
@@ -47,8 +54,7 @@ CompositeFluidVolumeCorrection::CompositeFluidVolumeCorrection(
         m_missing_volume += missing;
       }
     }
-    data.sampler =
-        std::make_unique<SurfelGpuSampler>(*distributions[level], requests);
+    data.sampler = std::make_unique<SurfelGpuSampler>(field, requests);
     data.densities.resize(data.missing_volumes.size());
     m_levels.push_back(std::move(data));
   }

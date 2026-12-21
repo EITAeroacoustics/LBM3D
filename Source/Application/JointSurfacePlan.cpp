@@ -1,5 +1,6 @@
 #include "JointSurfacePlan.H"
 #include "CheckpointBlocks.H"
+#include <GridQuery.H>
 #include <StagedTextFile.H>
 #include <InitialStateWriter.H>
 #include <filesystem>
@@ -101,8 +102,7 @@ JointSurfacePlan::JointSurfacePlan(std::string path, SamplingWindow schedule,
            r.velocity != VelocityFrame::InertialAbsolute) ||
           r.facet_identity.empty() || r.support_identity.empty() ||
           g.subdivisions <= 0 || !g.valid ||
-          g.geometry.CellSize(0) != std::ldexp(dt, -r.field_level) ||
-          g.mapping.size() != g.boxes.size())
+          g.geometry.CellSize(0) != std::ldexp(dt, -r.field_level))
         throw std::runtime_error("invalid region metadata " + r.body);
       key << " " << r.id << " " << r.field_level << " " << r.motion_level << " "
           << int(r.velocity) << " " << r.motion.AngularSpeed() << " "
@@ -111,6 +111,10 @@ JointSurfacePlan::JointSurfacePlan(std::string path, SamplingWindow schedule,
       for (auto x : r.motion.center)
         key << " " << x;
       auto fine = amrex::refine(g.geometry.Domain(), g.subdivisions);
+      auto const layout_error =
+          grid::CellLayoutError(g.boxes, g.mapping, &g.geometry.Domain());
+      if (!layout_error.empty())
+        throw std::runtime_error(r.body + " " + layout_error);
       if (g.facets.size() != g.fluid.size())
         throw std::runtime_error(r.body + " missing geometry blocks");
       std::set<int> fluid;

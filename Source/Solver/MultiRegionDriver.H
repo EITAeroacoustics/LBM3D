@@ -37,6 +37,9 @@ public:
   explicit MultiRegionDriver(std::vector<RegionStep> regions);
   MultiRegionDriver(MultiRegionDriver const&) = delete;
   MultiRegionDriver& operator=(MultiRegionDriver const&) = delete;
+  // Enable each observer on all ranks in the active communicator or none.
+  // Complete all communication inside an observer before returning or
+  // throwing. Either observer failing leaves the driver unusable on all ranks.
   void Advance(Observer const& read_old = {}, Observer const& publish = {});
   // Borrow only while synchronized. Reject an incomplete advance or stale
   // field rather than returning a previous sample.

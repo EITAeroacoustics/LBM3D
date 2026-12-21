@@ -1,3 +1,4 @@
+#include <GridQuery.H>
 #include <AMReX_BLProfiler.H>
 #include "EbPackageWriter.H"
 #include "EbBlockCodec.H"
@@ -154,6 +155,10 @@ void WriteEbBlocksWithSamples(std::string const& directory, int level,
                               amrex::DistributionMapping const& mapping,
                               std::vector<case_io::EbBlock> const& plans,
                               std::string const& samples) {
+  auto const layout_error =
+      grid::CellLayoutError(boxes, mapping, &geometry.Domain());
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(layout_error.empty(),
+                                   "EB2 package: " + layout_error);
   WriteEbBlocks(directory, level, subdivisions, geometry, boxes, mapping,
                 plans);
   namespace mpi = amrex::ParallelDescriptor;

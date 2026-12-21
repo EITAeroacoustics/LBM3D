@@ -226,6 +226,10 @@ SOURCE = {
         "ResourceLog": "81 74 T76",
     },
     "LBM3D": {
+        "CollectiveCallback": (
+            f"08 10 11 15 17 22 {REFINEMENT} 34 T76 {RESTART} "
+            "82@control 83@control user@control consumer fwh-p5"
+        ),
         "PopulationMessages": f"08 11 18 21 74 81 T76 T16 {REFINEMENT} diag shear density 34",
         "HaloExchange HaloExchangePlan": "08 11 18 21 31 74 81 T76 T16",
         "AAWorkPlan AdvanceAA Collision Distribution Equilibrium Moments": CORE,
@@ -267,6 +271,10 @@ SOURCE = {
         "BlockArchive Hdf5Archive Subfiles Subfiling": f"15 33 34 62 70 83 {RESTART} {FIELDS}",
     },
     "Case": {
+        "GridQuery": (
+            "regions 15 17@probes 22 27 31 58 67 70 72 73 74 78 80 81 82@probes,segments "
+            f"83 user@probes {REFLECTION} {SPHERE} {FIELDS} field-io T76 T16 fwh-p5 fwh-p3 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4"
+        ),
         "SurfaceStencil": "67 70 73 78 80 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
         "BodyRegion": "bodies 70 71",
         "CaseData": "15 19 23 24 27 33 34 83 user@boundary",

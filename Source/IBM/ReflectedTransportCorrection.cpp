@@ -9,6 +9,7 @@
 #include "ReflectedTargetWriter.H"
 
 #include <D3Q19.H>
+#include <GridQuery.H>
 #include <PhysicalPopulations.H>
 #include <SurfelData.H>
 
@@ -136,8 +137,13 @@ struct ReflectedTransportCorrection::Impl {
        std::vector<SurfelBoxData> const& surfel_boxes,
        amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
        amrex::Geometry const& geometry, bool record_loads)
-      : geometry(geometry), collect_loads(record_loads),
-        moment_center(ComputeEbSurfaceCenter(transport_boxes, geometry)) {
+      : geometry(geometry), route_boxes(boxes), route_mapping(mapping),
+        collect_loads(record_loads) {
+    auto const layout_error =
+        grid::CellLayoutError(boxes, mapping, &geometry.Domain());
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(layout_error.empty(),
+                                     "Reflected transport: " + layout_error);
+    moment_center = ComputeEbSurfaceCenter(transport_boxes, geometry);
     std::size_t directions = 0, stencils = 0;
     for (auto const& box : transport_boxes) {
       stencils += box.gradients.size();
@@ -191,6 +197,11 @@ struct ReflectedTransportCorrection::Impl {
   }
 
   void Initialize(DistributionFab const& distribution) {
+    // Both AA phases were routed for these owners before the field existed.
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        distribution.boxArray() == route_boxes &&
+            distribution.DistributionMap() == route_mapping,
+        "Reflected transport field layout must match the planned routes.");
     gather = std::make_unique<ReflectedPopulationGather>(
         distribution, std::move(needed_values));
     gpu = std::make_unique<ReflectedPopulationGpu>(
@@ -223,6 +234,8 @@ struct ReflectedTransportCorrection::Impl {
   }
 
   amrex::Geometry geometry;
+  amrex::BoxArray route_boxes;
+  amrex::DistributionMapping route_mapping;
   bool collect_loads;
   std::array<double, 3> moment_center{};
   std::vector<case_io::TransportSourceData> sources;
