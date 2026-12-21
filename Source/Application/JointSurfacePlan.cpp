@@ -171,6 +171,9 @@ JointSurfacePlan::JointSurfacePlan(std::string path, SamplingWindow schedule,
                     initial.step != 0, history,
                     [this](std::string value) { saved = std::move(value); });
   sink->Prepare(false);
+  // Reuse the verified authorization only at the restored step. Flushing
+  // before advancing would close the private history needed by the next frame.
+  saved = std::move(history);
 }
 void JointSurfacePlan::Sample(JointState const& state,
                               std::vector<RegionMoments> const& views) {
@@ -221,11 +224,13 @@ void JointSurfacePlan::Sample(JointState const& state,
   }
   sink->Frame(state.step, state.step * dt, rows);
   current = state;
+  saved.clear();
 }
 std::string JointSurfacePlan::Checkpoint() {
   if (!current.manifest || current.step == 0)
     throw std::runtime_error("joint checkpoint requires committed metadata");
-  sink->Flush(current.step, false);
+  if (saved.empty())
+    sink->Flush(current.step, false);
   if (saved.empty())
     throw std::runtime_error("missing surface prefix");
   return Seal(Key(current) + saved);
@@ -350,6 +355,7 @@ void JointSurfacePlan::Publish(MultiRegionDriver const& driver,
     sink->Frame(next.step, next.step * dt, rows);
   }
   current = next;
+  saved.clear();
   if (path.empty())
     return;
   int failed = 0;

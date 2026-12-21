@@ -40,7 +40,7 @@ struct Phase {
   std::fflush(stderr);
   if (Phase::active)
     Phase::active->cleanup();
-  MPI_Abort(mpi::Communicator(), 1);
+  mpi::Abort(1, false);
   std::abort();
 }
 inline void Check(bool ok, std::string const& context) {
@@ -53,10 +53,10 @@ inline void Agree(bool ok, std::string const& context) {
   constexpr int none = std::numeric_limits<int>::max();
   int rank = ok ? none : mpi::MyProc();
   auto phase = Phase::active;
-  double begin = phase ? MPI_Wtime() : 0;
+  double begin = phase ? mpi::second() : 0;
   mpi::ReduceIntMin(rank);
   if (phase)
-    phase->agreements += MPI_Wtime() - begin;
+    phase->agreements += mpi::second() - begin;
   if (rank == none)
     return;
   int size = static_cast<int>(context.size());
@@ -184,8 +184,8 @@ public:
           key);
     TransferRows(key, i + n, i, mpi::IOProcessor() ? n : 0, 1, data,
                  Operation::ReadAxis);
-    BL_MPI_REQUIRE(MPI_Bcast(data, int(n * sizeof(T)), MPI_BYTE,
-                             mpi::IOProcessorNumber(), mpi::Communicator()));
+    mpi::Bcast(data, int(n * sizeof(T)), MPI_BYTE, mpi::IOProcessorNumber(),
+               mpi::Communicator());
   }
   template <class T>
   void WriteAxisBlock(std::string const& key, hsize_t i, hsize_t n,

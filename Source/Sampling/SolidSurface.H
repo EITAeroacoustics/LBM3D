@@ -135,9 +135,9 @@ public:
       for (auto const& facet : box.facets)
         refs.push_back({domain.index(amrex::IntVect(facet.surfel_cell)),
                         refs.size(), &facet});
-    I total = refs.size();
-    BL_MPI_REQUIRE(
-        MPI_Allreduce(MPI_IN_PLACE, &total, 1, MPI_INT64_T, MPI_SUM, comm));
+    static_assert(sizeof(amrex::Long) == sizeof(I));
+    amrex::Long total = refs.size();
+    pd::ReduceLongSum(total);
     if (!total || total > INT_MAX / 50)
       throw std::runtime_error(name + " empty solid or MPI count limit");
     std::sort(refs.begin(), refs.end(), [&](Ref a, Ref b) {
@@ -228,16 +228,17 @@ public:
       k += 14 + 3 * size_t(input[k + 1]);
     }
     AMREX_ALWAYS_ASSERT(receive_order.size() == rows.size());
-    I nodes = 0;
+    I local_nodes = 0;
     for (auto k : location)
-      nodes += I(input[k + 1]);
+      local_nodes += I(input[k + 1]);
     I begin = 0;
-    BL_MPI_REQUIRE(MPI_Exscan(&nodes, &begin, 1, MPI_INT64_T, MPI_SUM, comm));
+    BL_MPI_REQUIRE(
+        MPI_Exscan(&local_nodes, &begin, 1, MPI_INT64_T, MPI_SUM, comm));
     if (!pd::MyProc())
       begin = 0;
     poly->first_node = begin;
-    BL_MPI_REQUIRE(
-        MPI_Allreduce(MPI_IN_PLACE, &nodes, 1, MPI_INT64_T, MPI_SUM, comm));
+    amrex::Long nodes = local_nodes;
+    pd::ReduceLongSum(nodes);
     for (size_t i = 0; i < location.size(); ++i) {
       auto k = location[i];
       auto& p = (*panels)[i];

@@ -260,6 +260,9 @@ void Run(std::string const& label, std::string const& mode) {
   }
   JointSurfacePlan plan(label, {2, 1, 4}, 1., std::move(owner.grids), initial,
                         record);
+  // Reauthorize the restored step before sampling into the new archive.
+  if (mode == "resume")
+    Check(plan.Checkpoint() == record, "changed joint restart authorization");
   for (int step = initial.step + 2; step <= 4; step += 2) {
     auto state = owner.Load(step);
     auto views = owner.Views(state);

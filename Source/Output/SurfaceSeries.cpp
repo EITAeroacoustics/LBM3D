@@ -478,8 +478,8 @@ public:
       Check(::lstat(file.c_str(), &identity) == 0 &&
                 S_ISREG(identity.st_mode) && identity.st_nlink == 1,
             file);
-    BL_MPI_REQUIRE(MPI_Bcast(&identity, sizeof(identity), MPI_BYTE,
-                             pd::IOProcessorNumber(), pd::Communicator()));
+    pd::Bcast(&identity, sizeof(identity), MPI_BYTE, pd::IOProcessorNumber(),
+              pd::Communicator());
   }
   void Commit(std::string const& target) {
     bool ok = true;
@@ -620,11 +620,11 @@ U Fields(File const& f, QuadSurface const& b, I row, Columns values, bool read,
   transfer("/density", 1, values.density);
   transfer("/velocity", 3, values.velocity);
   transfer("/pressure_fluctuation", 1, values.pressure);
-  double begin = history ? MPI_Wtime() : 0;
+  double begin = history ? pd::second() : 0;
   if (history && !read) {
     // The same host values and global row identities were just verified.
     Seal(f, key, history->content, false);
-    history->seconds += MPI_Wtime() - begin;
+    history->seconds += pd::second() - begin;
     return 0;
   }
   U sum = 0, seed = Digest(key);
@@ -638,7 +638,7 @@ U Fields(File const& f, QuadSurface const& b, I row, Columns values, bool read,
     mixed ^= Mix(hash);
   }
   if (history)
-    history->seconds += MPI_Wtime() - begin;
+    history->seconds += pd::second() - begin;
   return sum;
 }
 
@@ -657,9 +657,9 @@ class DataFlush {
       ready.acquire();
       if (file < 0)
         return;
-      auto start = MPI_Wtime();
+      auto start = pd::second();
       status = H5Fflush(file, H5F_SCOPE_GLOBAL);
-      elapsed = MPI_Wtime() - start;
+      elapsed = pd::second() - start;
       done.release();
     }
   }
@@ -771,33 +771,33 @@ class Series final : public Receiver {
     out.WriteAxisBlock("/Time/time", first, n, times.data());
   }
   void CommitCount(I frames) {
-    double started = MPI_Wtime();
+    double started = pd::second();
     if (flush.Busy()) {
       double duration = flush.Wait();
       data_flush += duration;
-      wait_seconds += MPI_Wtime() - started;
+      wait_seconds += pd::second() - started;
       flush_seconds += duration;
     } else {
       out.Flush();
-      double duration = MPI_Wtime() - started;
+      double duration = pd::second() - started;
       data_flush += duration;
       flush_seconds += duration;
     }
-    double split = MPI_Wtime();
+    double split = pd::second();
     auto m = OpenGroup(out.Id(), "/Metadata");
     Attribute(m, "end_step", window.Step(frames - 1), true);
     Attribute(m, "committed_count", frames, true);
     EndGroup(m);
     out.Flush();
-    double end = MPI_Wtime();
+    double end = pd::second();
     marker_flush += end - split;
     flush_seconds += end - split;
   }
   void CloseCommitted() {
-    double started = MPI_Wtime();
+    double started = pd::second();
     // CommitCount already flushed data and the committed prefix.
     out.CloseFlushed();
-    auto elapsed = MPI_Wtime() - started;
+    auto elapsed = pd::second() - started;
     close_time += elapsed;
     flush_seconds += elapsed;
   }
@@ -813,21 +813,21 @@ class Series final : public Receiver {
     return solid && pd::IOProcessor() ? seed : 0;
   }
   void Restore(bool copy) {
-    double begin = MPI_Wtime(), write = 0;
+    double begin = pd::second(), write = 0;
     Phase phase([this] { stage.Discard(); });
     Schema(parent, boxes, window, prefix, true, signature, dt);
     File src;
     src.Read(parent);
     U hash = Geometry(src, true);
     if (copy) {
-      auto start = MPI_Wtime();
+      auto start = pd::second();
       auto const& temp = stage.Begin(path);
       Schema(temp, boxes, window, 0, false, signature, dt);
       stage.Claim();
       out.Append(temp);
       for (auto const& b : boxes)
         GeometryRows(out, b, false, Context());
-      write += MPI_Wtime() - start;
+      write += pd::second() - start;
     }
     std::array<I, block> boundaries, steps;
     std::array<double, block> times;
@@ -844,10 +844,10 @@ class Series final : public Receiver {
               "invalid surface_sampling clock row " +
                   std::to_string(first + i));
       if (copy) {
-        auto start = MPI_Wtime();
+        auto start = pd::second();
         out.WriteAxisBlock("/Time/step", first, n, steps.data());
         out.WriteAxisBlock("/Time/time", first, n, times.data());
-        write += MPI_Wtime() - start;
+        write += pd::second() - start;
       }
       for (I r = first; r < first + n; ++r) {
         if (k == loaded && k < segments) {
@@ -863,10 +863,10 @@ class Series final : public Receiver {
             previous = row;
           }
           if (copy) {
-            auto start = MPI_Wtime();
+            auto start = pd::second();
             out.WriteAxisBlock("/Time/segment_start", k, size,
                                boundaries.data());
-            write += MPI_Wtime() - start;
+            write += pd::second() - start;
           }
           loaded += size;
         }
@@ -879,7 +879,7 @@ class Series final : public Receiver {
               std::span<double>(data).first(Values{}.size() * Count(b.panels)));
           U mixed;
           hash ^= Fields(src, b, r, columns, true, mixed, &digest);
-          double const verify = MPI_Wtime();
+          double const verify = pd::second();
           auto const key = Base(b) + FrameKey(r);
           digest.content = Global(mixed) ^ stamp;
           Seal(src, key, digest.content, true);
@@ -887,11 +887,11 @@ class Series final : public Receiver {
           for (std::size_t i = 0; i < columns.density.size() && valid; ++i)
             valid = Physical(columns.Panel(i));
           Agree(valid, key + " invalid density, velocity or pressure relation");
-          digest.seconds += MPI_Wtime() - verify;
+          digest.seconds += pd::second() - verify;
           if (copy) {
-            auto now = MPI_Wtime();
+            auto now = pd::second();
             Fields(out, b, r, columns, false, mixed, &digest);
-            write += MPI_Wtime() - now;
+            write += pd::second() - now;
           }
           bytes += panel_bytes * b.panels;
         }
@@ -909,7 +909,7 @@ class Series final : public Receiver {
       local = hash;
     // Keep the verified file private and open. The first new batch (or a
     // history-only flush) commits and closes it before linking the target.
-    double elapsed = MPI_Wtime() - begin;
+    double elapsed = pd::second() - begin;
     double values[] = {elapsed, elapsed - write, write, phase.agreements,
                        digest.seconds};
     pd::ReduceRealMax(values, 5);
@@ -973,7 +973,7 @@ class Series final : public Receiver {
   // workspace. Empty ranks participate in both paths in the same order.
   template <typename Source> void StageFrame(Source source) {
     Phase phase([this] { stage.Discard(); });
-    double started = MPI_Wtime();
+    double started = pd::second();
     if (!pending)
       BeginBatch();
     for (std::size_t i = 0; i < boxes.size(); ++i) {
@@ -985,7 +985,7 @@ class Series final : public Receiver {
         SealRows();
     }
     ++pending;
-    auto elapsed = MPI_Wtime() - started;
+    auto elapsed = pd::second() - started;
     payload_seconds += elapsed;
     write_seconds += elapsed;
   }
@@ -994,31 +994,31 @@ class Series final : public Receiver {
     if (!pending && !transfer_only)
       return;
     Phase phase([this] { stage.Discard(); });
-    double started = MPI_Wtime();
+    double started = pd::second();
     if (!Staged())
       VerifyName();
     if (pending) {
       WriteClock(count, pending);
       SealRows();
     }
-    payload_seconds += MPI_Wtime() - started;
+    payload_seconds += pd::second() - started;
     if (overlap) {
       flush.Submit(out.Id());
       ++submitted;
-      write_seconds += MPI_Wtime() - started;
+      write_seconds += pd::second() - started;
       return;
     }
     PublishBatch();
-    write_seconds += MPI_Wtime() - started;
+    write_seconds += pd::second() - started;
   }
 
   void Drain() {
     if (!flush.Busy())
       return;
     Phase phase([this] { stage.Discard(); });
-    double started = MPI_Wtime();
+    double started = pd::second();
     PublishBatch();
-    write_seconds += MPI_Wtime() - started;
+    write_seconds += pd::second() - started;
     if (queue.Ready()) {
       auto remaining = queue.Take();
       StageFrame([&](std::size_t, std::size_t n) {
@@ -1190,9 +1190,9 @@ public:
       auto m = OpenGroup(out.Id(), "/Metadata");
       Attribute(m, "complete", I(1), true);
       EndGroup(m);
-      double close = MPI_Wtime();
+      double close = pd::second();
       out.End();
-      auto elapsed = MPI_Wtime() - close;
+      auto elapsed = pd::second() - close;
       close_time += elapsed;
       flush_seconds += elapsed;
     }
@@ -1209,10 +1209,10 @@ public:
                           << " bytes=" << queue.Bytes() << "\n";
       queue = {};
       std::vector<double>().swap(data);
-      auto start = MPI_Wtime();
+      auto start = pd::second();
       if (created)
         Publish(path, boxes, count, window, dt, signature);
-      double xml = MPI_Wtime() - start;
+      double xml = pd::second() - start;
       // Reduce diagnostics together after publication. Never combine the
       // flushes for payload, committed prefix and final seal.
       double timings[] = {data_flush,    marker_flush,  close_time,     xml,
