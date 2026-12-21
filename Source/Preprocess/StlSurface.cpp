@@ -64,18 +64,26 @@ StlShard ReadBinaryStlShard(std::string const& path, MPI_Comm comm) {
                              "geometry at '" +
                              path + "'.");
   }
+  // MPI-IO can return success at EOF even for an incomplete record.
+  auto read_exact = [&](MPI_Offset offset, char* data, int bytes) {
+    MPI_Status status{};
+    if (MPI_File_read_at_all(file, offset, data, bytes, MPI_BYTE, &status) !=
+        MPI_SUCCESS)
+      return false;
+    int received = 0;
+    return MPI_Get_count(&status, MPI_BYTE, &received) == MPI_SUCCESS &&
+           received == bytes;
+  };
   std::array<char, 84> header{};
-  BL_MPI_REQUIRE(MPI_File_read_at_all(file, 0, header.data(),
-                                      static_cast<int>(header.size()), MPI_BYTE,
-                                      MPI_STATUS_IGNORE));
-  std::uint64_t const total = ReadU32(header.data() + 80);
-  int const valid_binary =
-      file_size == static_cast<MPI_Offset>(84 + 50 * total);
-  int all_valid_binary = 0;
-  BL_MPI_REQUIRE(MPI_Allreduce(&valid_binary, &all_valid_binary, 1, MPI_INT,
-                               MPI_MIN, comm));
-  if (!all_valid_binary) {
+  bool const complete = read_exact(0, header.data(), int(header.size()));
+  std::uint64_t const total = complete ? ReadU32(header.data() + 80) : 0;
+  int valid[] = {complete,
+                 file_size == static_cast<MPI_Offset>(84 + 50 * total)};
+  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, valid, 2, MPI_INT, MPI_MIN, comm));
+  if (!valid[0] || !valid[1]) {
     BL_MPI_REQUIRE(MPI_File_close(&file));
+    if (!valid[0])
+      throw std::runtime_error("Incomplete binary STL header read: " + path);
     throw std::runtime_error("Distributed STL input '" + path +
                              "' must be binary STL with 50-byte facet "
                              "records; convert ASCII STL to binary.");
@@ -91,17 +99,21 @@ StlShard ReadBinaryStlShard(std::string const& path, MPI_Comm comm) {
   shard.triangles.reserve(static_cast<std::size_t>(last - first));
   std::uint64_t const max_local =
       (total + static_cast<std::uint64_t>(ranks) - 1) / ranks;
+  MPI_Offset failed_at = file_size;
   for (std::uint64_t position = 0; position < max_local;
        position += records_per_read) {
     int const records = static_cast<int>(
-        position < last - first
+        failed_at == file_size && position < last - first
             ? std::min<std::uint64_t>(records_per_read, last - first - position)
             : 0);
     MPI_Offset const offset =
         records > 0 ? static_cast<MPI_Offset>(84 + 50 * (first + position)) : 0;
-    BL_MPI_REQUIRE(MPI_File_read_at_all(file, offset, buffer.data(),
-                                        50 * records, MPI_BYTE,
-                                        MPI_STATUS_IGNORE));
+    // Keep joining collective rounds with zero bytes after a short read.
+    if (!read_exact(offset, buffer.data(), 50 * records)) {
+      if (failed_at == file_size)
+        failed_at = offset;
+      continue;
+    }
     for (int record = 0; record < records; ++record) {
       char const* bytes = buffer.data() + 50 * record;
       Triangle triangle{};
@@ -115,7 +127,17 @@ StlShard ReadBinaryStlShard(std::string const& path, MPI_Comm comm) {
           {first + position + static_cast<std::uint64_t>(record), triangle});
     }
   }
-  BL_MPI_REQUIRE(MPI_File_close(&file));
+  // All batches start before EOF. Report the earliest failed batch and
+  // close status together, without synchronizing after every read.
+  bool const closed = MPI_File_close(&file) == MPI_SUCCESS;
+  MPI_Offset status[] = {failed_at, closed};
+  BL_MPI_REQUIRE(
+      MPI_Allreduce(MPI_IN_PLACE, status, 2, MPI_OFFSET, MPI_MIN, comm));
+  if (status[0] != file_size)
+    throw std::runtime_error("Incomplete binary STL batch starting at byte " +
+                             std::to_string(status[0]) + " in " + path);
+  if (!status[1])
+    throw std::runtime_error("Failed to close binary STL: " + path);
   return shard;
 }
 

@@ -13,6 +13,9 @@
 
 namespace {
 
+enum class Failure { None, Header, Batch, Close };
+Failure inject = Failure::None;
+
 void WriteU32(std::ofstream& output, std::uint32_t value) {
   std::array<char, 4> bytes{};
   for (int index = 0; index < 4; ++index) {
@@ -62,6 +65,23 @@ void WriteAscii(std::string const& path) {
 
 } // namespace
 
+// The failed rank still participates. A shorter PMPI read returns success
+// with the actual byte count in status, as at EOF after the size check.
+extern "C" int MPI_File_read_at_all(MPI_File file, MPI_Offset offset,
+                                    void* data, int count, MPI_Datatype type,
+                                    MPI_Status* status) {
+  if (count && ((offset == 0 && inject == Failure::Header) ||
+                (offset > 0 && inject == Failure::Batch)))
+    --count;
+  return PMPI_File_read_at_all(file, offset, data, count, type, status);
+}
+
+extern "C" int MPI_File_close(MPI_File* file) {
+  int const status = PMPI_File_close(file);
+  return inject == Failure::Close && status == MPI_SUCCESS ? MPI_ERR_IO
+                                                           : status;
+}
+
 int main(int argc, char** argv) {
   MPI_Init(&argc, &argv);
   LBM_TEST_CHECK(argc == 2);
@@ -91,6 +111,23 @@ int main(int argc, char** argv) {
       LBM_TEST_CHECK(triangle.geometry.vertices[vertex][2] == 0.0);
     }
   }
+  auto check_failure = [&](Failure failure, std::string const& diagnostic) {
+    inject = rank == ranks - 1 ? failure : Failure::None;
+    std::string message;
+    try {
+      lbm3d::preprocess::ReadBinaryStlShard(path, MPI_COMM_WORLD);
+    } catch (std::runtime_error const& e) {
+      message = e.what();
+    }
+    inject = Failure::None;
+    LBM_TEST_CHECK(message.find(diagnostic) != std::string::npos);
+  };
+  check_failure(Failure::Header, "Incomplete binary STL header");
+  check_failure(Failure::Batch,
+                "Incomplete binary STL batch starting at byte " +
+                    std::to_string(84 + 50 * (11ULL * (ranks - 1) / ranks)));
+  check_failure(Failure::Close, "Failed to close binary STL");
+
   int rejected_ascii = 0;
   try {
     static_cast<void>(
