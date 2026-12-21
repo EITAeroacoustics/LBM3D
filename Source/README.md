@@ -39,8 +39,10 @@
 | `Preprocess/EbGeometry.*`、`EbTransport.*`、`EbAudit.*` | 从 EB2 生成流体格记录和反射输运计划并审计 |
 | `Model/BoundaryConditions.H`、`BodyForce.H`、`RefinedLevelInput.H` | 边界条件和均匀体积力是前处理、案例包与求解器的共享值类型；细层临时块布局只由前处理网格构造与写包接口共用，其 rank 映射不写入案例包 |
 | `Model/FixedLevelGeometry.H` | 前处理路由与案例包读写共用固定 2:1 层级的几何生成规则 |
-| `Case/CaseData.H`、`SurfelData.H`、`ReflectedTransportData.H` | 案例初始宏观状态及 Surfel 静态几何值类型，供前处理、案例包和 IBM 使用 |
-| `CaseIO/CasePackage.H`、`CasePackageWriter.H`、`SurfelPackage.*`、`SurfelBoxWriter.*`、`ReflectedTransportPackage.*`、`ReflectedTransportMerge.*`、`ReflectedTransportBoxWriter.*` | 案例包格式与分布式 I/O；读取头文件提供包内几何与网格块，写入头文件提供前处理所需的四分量初态与静态记录接口 |
+| `Case/CaseData.H`、`SurfelData.H`、`ReflectedTransportData.H`、`EbTransportData.H` | 案例初始宏观状态、Surfel 静态几何、反射与 EB2 输运值类型，供前处理、案例包和 IBM 使用 |
+| `CaseIO/CasePackage.H`、`CasePackageWriter.H`、`SurfelPackage.*`、`SurfelBoxWriter.*` | 读写 V24 案例头、网格、初态、逐层流体记录和静态面元记录 |
+| `CaseIO/EbPackage.*`、`EbPackageWriter.*`、`EbBlockCodec.H` | 按块编解码和分发最细层 EB2 输运数据 |
+| `CaseIO/BlockArchive.H`、`Hdf5Archive.cpp` | 管理 Subfiling 分布式块归档、校验与传输批次。宏观场、强度场、AA 断点和变长记录保留各自的数据类型与提交条件 |
 | `LBM3D/LBM3D.*`、`LBM3D/InitializeState.cpp` | 物理参数、网格和状态分配、案例初始化调用与宏观初态转换 |
 | `Model/SpongeData.H`、`CaseIO/SpongePackage.*` | 定义贴边缓冲区、重叠强度与稀疏块布局；案例包按本次 rank 映射读取预计算强度场 |
 | `Model/D3Q19.H`、`LBM3D/Equilibrium.H`、`LBM3D/Moments.H` | Surfel 静态输运计划与求解器共用的固定速度集、求解器内的平衡态和格点宏观量 |
@@ -543,7 +545,7 @@ python3 Tests/Core/T76_d96_mapping.py /path/to/test/lbm3d_solver_contract /path/
 
 在终态文件名之外设置 `lbm3d.series_interval_steps=N`，或在普通输入中写 `series.interval_steps = N`。N 为正整数。单层按完整步，多层在各层同步后按绝对粗步取样，包含起始状态、每个 N 的倍数和实际终态。恢复时保持物理时钟，为新段选择新文件名。该选项与纯推进计时互斥。
 
-每项使用一对文件。HDF5 根属性 `layout_version=3`，每帧分组 `/Step_<绝对粗步>` 保存 `coarse_step`、`time`，体场再分区域。首帧保存几何、连通表、层级、格宽及遮罩，后续 XDMF 直接引用首帧静态数据。每帧按当前物理方向重新采样 `rho`、`velocity`，表面只重构面元质心密度。同一段使用固定网格和分区。单帧数据落盘后集体关闭 HDF5，I/O rank 顺序追加临时 XML，运行结束后发布 Temporal 集合。文件数量不随帧数或 rank 数增长，元数据与帧数和每帧区域数成正比。每个采样时刻仍需重新遍历几何并建立采样和所有权关系。
+每项使用一对文件。HDF5 根属性 `layout_version=3`，每帧分组 `/Step_<绝对粗步>` 保存 `coarse_step`、`time`，体场再分区域。首帧保存几何、连通表、层级、格宽及遮罩，后续 XDMF 直接引用首帧静态数据。每帧按当前物理方向重新采样 `rho`、`velocity`，表面只重构面元质心密度。同一段使用固定网格和分区。每帧刷新并集体关闭 HDF5，I/O rank 顺序追加临时 XML，运行结束后发布 Temporal 集合。文件数量不随帧数或 rank 数增长，元数据与帧数和每帧区域数成正比。每个采样时刻仍需重新遍历几何并建立采样和所有权关系。
 
 [输入示例](../Examples/InputNames.md)与[单机验收记录](../Tests/Reviews/hf14_20261213.md)。
 

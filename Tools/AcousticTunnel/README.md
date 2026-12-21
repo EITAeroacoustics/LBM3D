@@ -70,7 +70,7 @@ python3 plan.py "$case_root/D.json" "$EXAFLOW_RUNTIME/share/exaflow" "$case_dir"
 
 ## 开发验证专用
 
-仓库中可运行 `python3 test_plan.py -v`。可选的 `verify_substeps.py` 只适配受信任、与主线同源的 Ninja CUDA 构建。它在临时目录单独编译层级驱动的诊断副本，重复设备链接，不写入已有构建。调用两种细层填充完成点的只读物理分布统计，包括各细层有效格，可能包含下层覆盖区。该额外工作不得用于性能计时。使用同一包从初态推进，并和生产 AA 末态逐位对照。
+仓库中可运行 `python3 test_plan.py -v`。可选的 `verify_substeps.py` 只适配受信任、与主线同源的 Ninja CUDA 构建。它在临时目录单独编译层级驱动的诊断副本，重复设备链接，不写入已有构建。调用两种细层填充完成点的只读物理分布统计，包括各细层有效格，可能包含下层覆盖区。该额外工作不得用于性能计时。使用同一包从初态推进，并和生产 AA 末态逐位对照。当前构建把设备链接对象保存在运行库薄归档内。诊断脚本读取成员表，在临时目录生成包含替换对象的普通归档，避免临时目录改变相对路径。B、D 共用一次编译的诊断程序，分别运行下面的 observed 段。封存后的[只读复核](../../Docs/P0.7-independent-replay.md)同时检查两例，D 不需要 C 对照。
 
 ```bash
 python3 verify_substeps.py "$gpu_build" "$case_root/observe"
@@ -81,6 +81,11 @@ mkdir "$case_dir/observed"
   sed '/^surface_sampling/d;/^plane\./d;/^surface.output/d;/^checkpoint.interval/d' ../run.inputs >run.inputs
   CUDA_VISIBLE_DEVICES=0 "$case_root/observe" --config run.inputs >solve.log 2>&1
 )
+```
+
+P0.7 封存后的 B、D 在此停止，按复跑说明运行只读核验。下列命令仅用于尚未封存、已完成 C 对照的独立 B 工作副本。
+
+```bash
 python3 report.py "$case_dir" --full
 python3 view.py "$case_dir"
 ```

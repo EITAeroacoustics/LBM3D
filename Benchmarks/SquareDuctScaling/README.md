@@ -20,11 +20,11 @@
 
 ## 工作站正式计时
 
-[本机性能基线](../../Tests/Reviews/exaflow_core_20261215/README.md)包含 128、256、512 三档。以下命令从源码仓库根目录执行，使用已安装的验证程序。先确认四卡独占并启动全程监测，设置 `T16_EVIDENCE` 指向本轮监测记录。没有独占证据时省略两项独占声明，仅做诊断。
+[V24 工作站基线](../../Tests/Reviews/v24_4329fc5f/README.md)包含 128、256、512 三档。对照使用同一安装版前处理器。若程序摘要变化，先用同一新前处理器重建两端输入并重测，不能与[原核心基线](../../Tests/Reviews/exaflow_core_20261215/README.md)直接混比。以下命令从源码仓库根目录执行，使用已安装的验证程序。先确认四卡独占，使用没有预设 CUDA_VISIBLE_DEVICES 的工作站环境并启动全程监测，设置 `T16_EVIDENCE` 指向本轮监测记录。没有独占证据时省略两项独占声明，仅做诊断。
 
 ```bash
 bench=Benchmarks/SquareDuctScaling
-baseline=Tests/Reviews/exaflow_core_20261215
+baseline=Tests/Reviews/v24_4329fc5f
 tool="$EXAFLOW_ROOT/verification/bin/exaflow_verify.py"
 for n in 128 256 512; do
     out="t16-ucx-$n"
