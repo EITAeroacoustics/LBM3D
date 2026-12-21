@@ -2,6 +2,7 @@
 // also be compiled separately with just the public C++ data contract.
 #include <SurfaceSeries.H>
 #include <cassert>
+#include <string_view>
 
 using namespace lbm3d::surface;
 
@@ -19,11 +20,12 @@ QuadSurface Tile(std::string name) {
             return Panel{i, {.5, .5, 0}, {0, 0, 1}, 1, {}, {0, 1, 2, 3}};
           }};
 }
-void Produce(bool owner, bool missing) {
+void Produce(bool owner, std::string_view mode) {
   std::string record;
-  auto receiver =
-      MakeSeries("pair", {}, .25, {Tile("a"), Tile("b")}, 0, false, "",
-                 [&](std::string text) { record = std::move(text); });
+  SamplingWindow window{1, 1, mode == "late" ? 1 : 2};
+  auto save = [&](std::string text) { record = std::move(text); };
+  auto receiver = MakeSeries("pair", window, .25, {Tile("a"), Tile("b")}, 0,
+                             false, "", save);
   receiver->Prepare(false);
   Values value{1, 2, 3, 4, 0};
   std::vector<RowView> views;
@@ -33,7 +35,12 @@ void Produce(bool owner, bool missing) {
   value[1] = 7;
   receiver->Flush(1, false);
   assert(!record.empty());
-  if (owner && missing)
+  if (mode == "restart-missing" || mode == "late") {
+    receiver = MakeSeries("child", window, .25, {Tile("a"), Tile("b")}, 1, true,
+                          record, save);
+    receiver->Prepare(false);
+  }
+  if (owner && (mode == "missing" || mode == "restart-missing"))
     views.pop_back();
   receiver->Frame(2, .5, views);
   receiver->Flush(2, true);
@@ -69,7 +76,7 @@ int main(int argc, char** argv) {
   auto step = f.ReadAxis("/step", 1, std::int64_t(0));
   assert(step == 8);
   f.End();
-  Produce(mpi::MyProc() == 1, argc > 1);
+  Produce(mpi::MyProc() == 1, argc > 1 ? argv[1] : "");
   amrex::Finalize();
   return MPI_Finalize() == MPI_SUCCESS ? 0 : 1;
 }

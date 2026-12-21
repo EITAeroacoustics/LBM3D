@@ -972,7 +972,6 @@ class Series final : public Receiver {
   // A queued frame owns its columns. Direct submissions use the one-surface
   // workspace. Empty ranks participate in both paths in the same order.
   template <typename Source> void StageFrame(Source source) {
-    Phase phase([this] { stage.Discard(); });
     double started = pd::second();
     if (!pending)
       BeginBatch();
@@ -993,7 +992,6 @@ class Series final : public Receiver {
   void CommitBatch(bool transfer_only = false, bool overlap = false) {
     if (!pending && !transfer_only)
       return;
-    Phase phase([this] { stage.Discard(); });
     double started = pd::second();
     if (!Staged())
       VerifyName();
@@ -1015,7 +1013,6 @@ class Series final : public Receiver {
   void Drain() {
     if (!flush.Busy())
       return;
-    Phase phase([this] { stage.Discard(); });
     double started = pd::second();
     PublishBatch();
     write_seconds += pd::second() - started;
@@ -1135,7 +1132,10 @@ public:
   }
   void Frame(int step, double time,
              std::vector<RowView> const& views) override {
-    bool valid = prepared && !published && views.size() == boxes.size() &&
+    // A restored prefix is private even before the first new row is valid.
+    Phase phase([this] { stage.Discard(); });
+    bool valid = prepared && !published && window.Due(step) &&
+                 views.size() == boxes.size() &&
                  step == window.Step(count + pending + I(queue.Ready())) &&
                  time == step * dt;
     for (std::size_t i = 0; valid && i < boxes.size(); ++i) {
@@ -1160,6 +1160,7 @@ public:
       CommitBatch(false, step < overlap_until);
   }
   void Flush(int step, bool final) override {
+    Phase phase([this] { stage.Discard(); });
     Drain();
     Check(prepared, "unprepared surface_sampling history");
     if (published || (!final && step == last_flush))

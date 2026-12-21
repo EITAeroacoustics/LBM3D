@@ -96,17 +96,20 @@ def cpu(args, work):
     assert [f.step for f in frames] == [1, 2]
     for name in ("a", "b"):
         assert [f.fields[name]["velocity"][0, 0] for f in frames] == [2, 7]
-    bad = work / "missing"
-    bad.mkdir()
-    mpi(bad, [exe, "missing"], env, "rank=1: surface_sampling incomplete")
-    assert not (bad / "pair.xdmf").exists()
-    with archive_fixture(bad / "pair.h5") as f:
-        assert (
-            f["Metadata"].attrs["complete"] == 0
-            and f["Metadata"].attrs["committed_count"] == 1
-        )
+    for mode, rank in (("missing", 1), ("restart-missing", 1), ("late", 0)):
+        bad = work / mode
+        bad.mkdir()
+        mpi(bad, [exe, mode], env, f"rank={rank}: surface_sampling incomplete")
+        assert not (bad / "pair.xdmf").exists()
+        assert not list(bad.glob("child.*")) and not list(bad.glob(".fwh-history-*"))
+        with archive_fixture(bad / "pair.h5") as f:
+            assert (
+                f["Metadata"].attrs["complete"] == 0
+                and f["Metadata"].attrs["committed_count"] == 1
+            )
     print(
-        "PASS CPU writer, empty owner, borrowed views, repeated close, missing surface",
+        "PASS CPU writer, empty owner, borrowed views, repeated close, missing surface, "
+        "restart cleanup and sampling window",
         flush=True,
     )
 
