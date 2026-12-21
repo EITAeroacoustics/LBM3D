@@ -25,6 +25,21 @@ surface.output = surface
 VOLUME = "volume.output = volume\n"
 
 
+def update_digest(digest, dataset):
+    """Hash numeric fields in C order, independent of HDF5 chunk layout."""
+    if not dataset.size:
+        return
+    # Slice complete leading-axis rows to keep the same byte order as
+    # dataset[...].tobytes(). A single row may exceed the 1 MiB target.
+    if dataset.nbytes <= 1 << 20:
+        digest.update(dataset[...])
+        return
+    rows = len(dataset)
+    batch = max(1, (1 << 20) // (dataset.nbytes // rows))
+    for first in range(0, rows, batch):
+        digest.update(dataset[first : first + batch])
+
+
 def measure(binary, package, root, label, ranks, launch, fields):
     import h5py
 
@@ -73,6 +88,7 @@ series.interval_steps = 1
         assert len(elapsed) == len(rows) == 31 * ranks, log
         times = [max(elapsed[i, r] for r in range(ranks)) for i in range(31)]
         digest = hashlib.sha256()
+        schema = hashlib.sha256()
         payload = 0
         files = sorted(path.glob("*.h5"))
         assert len(files) == fields.count(".output = ")
@@ -86,8 +102,10 @@ series.interval_steps = 1
                     if isinstance(dataset, h5py.Dataset):
                         if name.startswith("Step_30/"):
                             payload += dataset.nbytes
+                        entry = file.name, name, dataset.shape, dataset.dtype.str
+                        schema.update(json.dumps(entry).encode())
                         digest.update(name.encode())
-                        digest.update(dataset[...].tobytes())
+                        update_digest(digest, dataset)
 
                 archive.visititems(collect)
         mean = statistics.mean(times[11:])
@@ -98,6 +116,7 @@ series.interval_steps = 1
             bytes_per_frame=payload,
             peak_rss_kib=max(int(r[3]) for r in rows),
             digest=digest.hexdigest(),
+            schema=schema.hexdigest(),
             frame_seconds=times,
         )
 
@@ -145,10 +164,11 @@ def main():
                     flush=True,
                 )
                 (root / "results.json").write_text(json.dumps(records, indent=2))
-            assert (
-                records[f"r{ranks}-{rep}-baseline"]["digest"]
-                == records[f"r{ranks}-{rep}-candidate"]["digest"]
-            )
+            for key in ("digest", "schema"):
+                assert (
+                    records[f"r{ranks}-{rep}-baseline"][key]
+                    == records[f"r{ranks}-{rep}-candidate"][key]
+                ), key
         for key in ("first_ms", "mean_ms", "mib_s"):
             print(
                 ranks,
