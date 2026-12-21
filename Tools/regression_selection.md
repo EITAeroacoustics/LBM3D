@@ -135,6 +135,22 @@ python3 -B Tools/plan_regression.py --paths Source/Solver/SingleLevelDriver.cpp 
 
 该组合同时选中 control 和 segments，使用一份固定 STL 案例包。命令默认保留各脚本的原始进程数。仅分配两卡时，user 与 T82 可显式追加 `--two-gpu`，分别记录受限覆盖。T83 的入口流与清单专项保留四进程检查。单进程不经 mpirun，GPU 子进程仅见分配列表的首卡，多进程仍由 rank_gpu.py 按本地进程号绑定。
 
+### 运行包候选
+
+仅在跨机复用交付制品或打包时使用以下入口。先按项目约束校验同步清单，保持依赖安装只读，三个新目录和输出目录均放在源码树外。下例沿用工作站的 AMReX 与 HDF5 配置目录，按实际资源给定并发数和架构。
+
+```bash
+common=(-DCMAKE_BUILD_TYPE=Release -DHDF5_DIR="$HDF5_DIR" -DLBM_DISTRIBUTION_FP32=ON)
+cuda=(-DAMReX_DIR="$GPU_AMREX" -DCMAKE_CUDA_ARCHITECTURES=70 -DLBM_PREPROCESS_ONLY=OFF)
+python3 -B Tools/runtime_candidate.py build -j 8 "$CPU" "${common[@]}" -DAMReX_DIR="$CPU_AMREX" -DLBM_PREPROCESS_ONLY=ON -DLBM_BUILD_BENCHMARK_CASES=ON
+python3 -B Tools/runtime_candidate.py build -j 8 "$GPU" "${common[@]}" "${cuda[@]}" -DLBM_ENABLE_TEST_HOOKS=OFF
+python3 -B Tools/runtime_candidate.py build -j 8 "$TEST" "${common[@]}" "${cuda[@]}" -DLBM_ENABLE_TEST_HOOKS=ON
+python3 -B Tools/runtime_candidate.py check "$CPU" "$GPU" "$TEST"
+bash Tools/package_runtime.sh "$CPU" "$GPU" "$TEST" "$OUTPUT"
+```
+
+每个 Ninja 目录保存 `runtime-candidate.json`，按相对路径和内容比对源码，按各自的真实路径复核配置、工具、编译器报告的依赖、绝对路径链接输入与安装目标。原源码目录须可读。源码树仅排除 Git、Python 和格式工具缓存，额外文件也会影响身份。打包会再次持锁核对三份记录，安装包内的 `candidate.txt` 留存摘要，原记录随构建证据保存。缺少记录或核对失败时重建受影响的候选，禁止给既有二进制补录。普通开发、SDK 和手工 CMake 操作仍按原流程验证。
+
 ## 生成测试计划
 
 在仓库根目录使用 Python 3.10 及以上版本。以下命令只读文件和 Git 状态，不编译、不连接工作站、不启动算例。

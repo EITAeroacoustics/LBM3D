@@ -8,27 +8,9 @@ fi
 cpu=$(realpath "$1")
 gpu=$(realpath "$2")
 hooks=$(realpath "$3")
-mkdir "$4"
+python3 -B "$(dirname "$0")/runtime_candidate.py" install "$cpu" "$gpu" "$hooks" "$4"
 output=$(realpath "$4")
 root=$output/exaflow
-require_flag() {
-    if ! grep -qx "$2:BOOL=$3" "$1/CMakeCache.txt"; then
-        echo "Expected $2=$3 in $1" >&2
-        exit 1
-    fi
-}
-require_flag "$cpu" LBM_PREPROCESS_ONLY ON
-require_flag "$cpu" LBM_BUILD_BENCHMARK_CASES ON
-require_flag "$gpu" LBM_ENABLE_TEST_HOOKS OFF
-require_flag "$hooks" LBM_ENABLE_TEST_HOOKS ON
-for build in "$gpu" "$hooks"; do
-    require_flag "$build" LBM_PREPROCESS_ONLY OFF
-    require_flag "$build" LBM_DISTRIBUTION_FP32 ON
-done
-for build in "$cpu" "$gpu"; do
-    cmake --install "$build" --component Runtime --prefix "$root"
-done
-cmake --install "$hooks" --component Verification --prefix "$root"
 for name in Assembly UniformFlow WallComparison ChannelWMLES TGV3D SquareDuct FixedSTL NonconvexSTL RefinedSphere3D RefinedTGV; do
     for file in preprocess.inputs run.inputs; do
         test -s "$root/share/exaflow/$name/$file"
