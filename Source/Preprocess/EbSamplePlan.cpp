@@ -32,8 +32,7 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
     CellIndex cell;
     if (!ShiftCell(target, q, -1, geometry, cell))
       return;
-    if (receiver >= 0 && !boxes[receiver].contains(amrex::IntVect(cell)) &&
-        lookup.Find(cell) >= 0)
+    if (receiver >= 0 && !boxes[receiver].contains(amrex::IntVect(cell)))
       requests[{cell, receiver}][1] |= 1 << q;
   };
   for (auto const& block : fluid)
@@ -67,11 +66,19 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
     }
   }
   RecordBuffers send(pd::NProcs());
-  for (auto const& [key, m] : requests) {
-    int const donor = lookup.Find(key.first);
-    AMREX_ALWAYS_ASSERT(donor >= 0);
-    AppendRecord(send[mapping[donor]],
-                 Request{key.first, key.second, m[0], m[1]});
+  // The map orders consumers of the same cell together. Only implicit
+  // predecessors can fall in a hole of the sparse layout.
+  for (auto it = requests.begin(); it != requests.end();) {
+    auto const& cell = it->first.first;
+    int const peer = lookup.FindOwner(cell, mapping);
+    do {
+      auto const& [key, m] = *it;
+      if (peer >= 0)
+        AppendRecord(send[peer], Request{cell, key.second, m[0], m[1]});
+      else
+        AMREX_ALWAYS_ASSERT(m[0] == 0);
+      ++it;
+    } while (it != requests.end() && it->first.first == cell);
   }
   requests.clear();
   ExchangeByteChunks(std::move(send))

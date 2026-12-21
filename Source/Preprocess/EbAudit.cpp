@@ -1,6 +1,7 @@
 #include "EbAudit.H"
 #include "EbTransport.H"
 #include "DistributedRecords.H"
+#include <GridQuery.H>
 
 #include <AMReX_ParallelDescriptor.H>
 
@@ -55,12 +56,12 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
   Point3 const width{dx, dx, dx};
   TransportMoment const regular{
       volume, {volume * dx / 2, volume * dx / 2, volume * dx / 2}};
+  grid::CellLookup lookup(boxes);
   auto owner = [&](CellIndex const& cell) {
-    IntVect const iv(cell);
-    auto const found = boxes.intersections(Box(iv, iv));
-    if (found.size() != 1)
+    int const peer = lookup.FindOwner(cell, mapping);
+    if (peer < 0)
       throw std::invalid_argument("EB2 route outside finest valid cells.");
-    return mapping[found.front().first];
+    return peer;
   };
   std::map<CellIndex, TransportMoment> moments;
   for (auto const& block : fluid) {

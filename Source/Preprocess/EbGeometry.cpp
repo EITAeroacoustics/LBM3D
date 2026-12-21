@@ -268,6 +268,19 @@ void BuildTile(Box const& tile, EbSurface const& surface,
                           data.first_moment[d] / data.volume;
       return m;
     };
+    // Every guard queried below is a subset of this expanded tile. Only a
+    // mixed tile near a block edge needs a search across the finest layout.
+    auto const support = grow(tile, 2);
+    BoxList gaps;
+    if (!boxes[fluid.box_id].contains(support))
+      boxes.complementIn(gaps, support);
+    // A radius-two guard touches a gap iff its center is in the grown gap.
+    for (auto& gap : gaps.data())
+      gap.grow(2);
+    auto supported = [&](IntVect const& cell) {
+      return std::none_of(gaps.data().begin(), gaps.data().end(),
+                          [&](Box const& gap) { return gap.contains(cell); });
+    };
     std::vector<IntVect> candidates;
     for (BoxIterator cell_it(tile); cell_it.ok(); ++cell_it) {
       auto const cell = cell_it();
@@ -276,7 +289,7 @@ void BuildTile(Box const& tile, EbSurface const& surface,
         fluid.fluid_cells.push_back({Index(cell), m.volume, m.centroid});
         if (m.volume == 0.)
           continue;
-        if (!boxes.contains(grow(Box(cell, cell), 2), true))
+        if (!supported(cell))
           Reject(cell, "boundary outside finest support");
         CheckConnectivity(refine(Box(cell, cell), n), flags);
         plan.boundaries.push_back(
@@ -312,14 +325,17 @@ void BuildTile(Box const& tile, EbSurface const& surface,
       if (source.fluid.volume == 0.)
         continue;
       IntVect const cell(source.source);
-      if (!boxes.contains(grow(Box(cell, cell), 2), true))
+      // Nonregular candidates with fluid passed the boundary check above.
+      if (measure(cell).regular && !supported(cell))
         Reject(cell, "source outside finest support");
       sources.push_back(source.source);
       plan.sources.push_back(std::move(source));
     }
+    // Each accepted source has complete two-cell support. Its one-cell
+    // gradient stencil only needs to stay inside the local measure array.
     auto gradients = BuildPopulationGradientPlan(
         std::move(sources), moment,
-        [&](CellIndex const& cell) { return boxes.contains(IntVect(cell)); });
+        [&](CellIndex const& cell) { return region.contains(IntVect(cell)); });
     for (auto const& gradient : gradients) {
       case_io::GradientStencilData entry{
           gradient.source_cell, gradient.source_coefficient, {}};
@@ -351,13 +367,23 @@ BuildEbGeometry(EbSurface const& surface, int levels_to_finest,
     if (covered) {
       // All boundary cells must be on the finest level. Uncovered parent
       // cells can only be fully solid or fully fluid.
-      for (BoxIterator it(region); it.ok(); ++it) {
-        if (covered->contains(it()))
-          continue;
-        auto const node = it() * ratio + IntVect(ratio / 2);
-        if (surface.Sign(node) > 0)
-          block.fluid_cells.push_back({Index(it()), 0., {}});
+      if (!region.ok())
+        continue;
+      auto const visible = covered->complementIn(region);
+      for (auto const& part : visible.data()) {
+        for (BoxIterator it(part); it.ok(); ++it) {
+          auto const node = it() * ratio + IntVect(ratio / 2);
+          if (surface.Sign(node) > 0)
+            block.fluid_cells.push_back({Index(it()), 0., {}});
+        }
       }
+      // A fragmented complement need not follow the original x-fastest order.
+      if (visible.size() > 1)
+        std::sort(block.fluid_cells.begin(), block.fluid_cells.end(),
+                  [&](auto const& a, auto const& b) {
+                    return region.index(IntVect(a.cell)) <
+                           region.index(IntVect(b.cell));
+                  });
     } else {
       auto& plan = plans.emplace_back();
       plan.box_id = id;
