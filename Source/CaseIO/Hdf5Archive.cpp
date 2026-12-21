@@ -216,15 +216,37 @@ using Encode = std::function<std::string(int)>;
 using Decode = std::function<void(int, std::string const&)>;
 enum class Payload { State, Field, Records };
 
+// The field owns immutable host storage throughout this blocking transfer.
+// Cache only the preceding local FAB, even across batch boundaries.
+struct FieldBatch {
+  std::span<char const> previous;
+  Word digest = 0;
+
+  void Copy(amrex::MultiFab const& field, int id, Entry& row, Word skip,
+            Word count, char* target) {
+    auto const* src = reinterpret_cast<char const*>(field[id].dataPtr());
+    if (!skip) {
+      if (previous.size() != row[3] ||
+          std::memcmp(previous.data(), src, row[3]) != 0)
+        digest = Digest(src, row[3]);
+      previous = {src, row[3]};
+      row[4] = digest;
+      row[5] = Checksum(row);
+    }
+    std::memcpy(target, src + skip, count);
+  }
+};
+
 Word TransferArchive(std::string const& path, Payload kind, hid_t type,
                      amrex::DistributionMapping const& mapping,
                      amrex::Vector<int> const& ids, BlockBytes const& bytes,
                      Encode const& encode, Decode const& decode, Word identity,
-                     amrex::BoxArray const* boxes = nullptr,
+                     amrex::MultiFab const* field = nullptr,
                      StatePacking const* packing = nullptr,
                      RecordView const& view = {}) {
   BL_PROFILE("LBM.Hdf5Archive");
-  bool write = packing || static_cast<bool>(encode);
+  bool const write_field = field && !decode;
+  bool write = write_field || packing || static_cast<bool>(encode);
   bool state = kind == Payload::State;
   auto name = path + (state ? "/State.h5" : "/Blocks.h5");
   char const* key = state                    ? "AA"
@@ -278,10 +300,10 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
   auto dxpl = H5Pcreate(H5P_DATASET_XFER);
   Require(dxpl >= 0, name);
   Transfers io{dxpl, 0, 0, 0, name};
-  if (boxes) {
+  if (field) {
     auto bounds = Dataset(file, "Boxes", H5T_NATIVE_INT64,
                           Word(mapping.size()) * 6, write, name);
-    io.Index(bounds, rows, write, boxes);
+    io.Index(bounds, rows, write, &field->boxArray());
     io.failed |= H5Dclose(bounds) < 0;
   }
   if (!write) {
@@ -328,12 +350,14 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
            rows[i][3] <= group_limit - length)
       length += rows[i++][3];
     if (i == first) {
+      if (write_field)
+        staging_bytes = batch_bytes;
       for (Word begin = 0; begin < rows[i][3]; begin += batch_bytes)
         batches.emplace_back(i, begin);
       ++i;
     } else {
       batches.emplace_back(first, 0);
-      if (i - first > 1)
+      if (write_field || i - first > 1)
         staging_bytes = std::max(staging_bytes, length);
     }
   }
@@ -379,6 +403,7 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
   if (packing && packing->writeback && !packing->persistence)
     writeback.Start(name);
   std::string block;
+  FieldBatch field_batch;
   for (int round = 0; round < rounds; ++round) {
     Require(H5Sselect_none(space) >= 0, name);
     auto [first, skip] = batches[round];
@@ -406,8 +431,8 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
             name);
     // Legacy callbacks and oversized AA blocks own contiguous block storage.
     // Other packed blocks go directly into the writer's reusable batch.
-    bool const direct =
-        end == first + 1 && (!packing || rows[first][3] > batch_bytes);
+    bool const direct = !write_field && end == first + 1 &&
+                        (!packing || rows[first][3] > batch_bytes);
     if (!direct) {
       if (packing)
         Require(length <= buffer.size(), name);
@@ -423,7 +448,10 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
         auto& row = rows[i];
         int id = static_cast<int>(row[0] - 1);
         auto count = std::min(batch_bytes, row[3] - skip);
-        if (packing && !direct) {
+        if (write_field) {
+          field_batch.Copy(*field, id, row, skip, count,
+                           buffer.data() + cursor);
+        } else if (packing && !direct) {
           auto target = std::span(buffer).subspan(cursor, count);
           packing->fill(id, target);
           row[4] = Digest(target.data(), target.size());
@@ -650,16 +678,10 @@ Word WritePackedState(StateStorage storage, std::string const& path,
 
 void WriteField(std::string const& path, amrex::MultiFab const& field) {
   CreateDirectory(path);
-  auto bytes = FieldBytes(field);
-  TransferArchive(
-      path, Payload::Field, H5T_NATIVE_DOUBLE, field.DistributionMap(),
-      field.IndexArray(), bytes,
-      [&](int id) {
-        AMREX_ALWAYS_ASSERT(field.arena()->isHostAccessible());
-        auto data = field[id].dataPtr();
-        return std::string(reinterpret_cast<char const*>(data), bytes(id));
-      },
-      {}, 0, &field.boxArray());
+  AMREX_ALWAYS_ASSERT(field.arena()->isHostAccessible());
+  TransferArchive(path, Payload::Field, H5T_NATIVE_DOUBLE,
+                  field.DistributionMap(), field.IndexArray(),
+                  FieldBytes(field), {}, {}, 0, &field);
 }
 
 void ReadField(std::string const& path, amrex::MultiFab& field) {
@@ -673,7 +695,7 @@ void ReadField(std::string const& path, amrex::MultiFab& field) {
           amrex::Gpu::htod_memcpy(field[id].dataPtr(), data.data(),
                                   data.size());
       },
-      0, &field.boxArray());
+      0, &field);
 }
 
 void WriteArchive(std::string const& path,

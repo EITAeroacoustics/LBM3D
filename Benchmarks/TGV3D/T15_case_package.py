@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import runpy
+import struct
 import subprocess
 import tempfile
 from pathlib import Path
@@ -21,6 +22,55 @@ else:
 HERE = Path(__file__).resolve().parent
 
 
+def check_uniform_blocks(writer, root, logs, env, archive):
+    # Eight equal blocks span two batches. One large block spans both batches.
+    for side in (64, 128):
+        folder = root / f"uniform-{side}"
+        with (logs / f"uniform-{side}.log").open("w") as log:
+            subprocess.run(
+                [
+                    str(writer),
+                    str(HERE / "inputs_dns_re1600_128"),
+                    "case.kind=uniform",
+                    "case.ux=-0.0",
+                    "case.uy=0.01",
+                    "case.uz=-0.01",
+                    f"amr.max_grid_size={side}",
+                    f"package.path={folder}",
+                ],
+                env=env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=True,
+            )
+        with archive(folder / "InitialMacros/Blocks.h5") as data:
+            index = data["Index"][:].reshape(-1, 6)
+            values = data["Values"]
+            cells = side**3
+            if len(index) != (128 // side) ** 3 or values.size != 4 * 128**3:
+                raise ValueError("unexpected uniform archive size")
+            for i, row in enumerate(index):
+                if (
+                    tuple(row[:4]) != (i + 1, 0, i * cells * 32, cells * 32)
+                    or row[4] != index[0, 4]
+                ):
+                    raise ValueError("unexpected uniform block index or digest")
+                checksum = 14695981039346656037
+                for byte in struct.pack("=5Q", *row[:5]):
+                    checksum = ((checksum ^ byte) * 1099511628211) & ((1 << 64) - 1)
+                if checksum != int(row[5]):
+                    raise ValueError("uniform index checksum differs")
+                for component, value in enumerate((1.0, -0.0, 0.01, -0.01)):
+                    start = (4 * i + component) * cells
+                    # Include the sign bit of zero, including at batch boundaries.
+                    for offset in range(start, start + cells, 64**3):
+                        if (
+                            values[offset : offset + 64**3].tobytes()
+                            != struct.pack("=d", value) * 64**3
+                        ):
+                            raise ValueError("uniform field component differs")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("preprocess", type=Path)
@@ -30,6 +80,7 @@ def main() -> None:
         "--two-gpu", action="store_true", help="Use at most two allocated GPUs"
     )
     args = parser.parse_args()
+    args.preprocess = args.preprocess.resolve(strict=True)
     ranks_to_test = (1, 2) if args.two_gpu else (1, 2, 3, 4)
     args.run_root.mkdir(parents=True, exist_ok=False)
     direct_logs = args.run_root / "direct"
@@ -74,7 +125,7 @@ def main() -> None:
         with (args.run_root / "preprocess-reference.log").open("w") as log:
             subprocess.run(
                 [
-                    str(args.preprocess.resolve(strict=True)),
+                    str(args.preprocess),
                     str(HERE / "inputs_dns_re1600_128"),
                     "case.kind=tgv",
                     f"package.path={baseline_package}",
@@ -114,7 +165,7 @@ def main() -> None:
             "numa",
             "-np",
             "2",
-            str(args.preprocess.resolve(strict=True)),
+            str(args.preprocess),
             str(HERE / "inputs_dns_re1600_128"),
             "case.kind=tgv",
             f"package.path={package}",
@@ -175,6 +226,13 @@ def main() -> None:
         # Corrupt a single bound, index word or FP64 value independently.
         files = runpy.run_path(str(HERE.parents[1] / "Postprocess/FWH/subfiles.py"))
 
+        check_uniform_blocks(
+            args.preprocess,
+            Path(temporary),
+            args.run_root,
+            preprocess_env,
+            files["archive"],
+        )
         field = package / "InitialMacros" / "Blocks.h5"
         assert not (package / "InitialMacros_H").exists()
         for key in ("Boxes", "Index", "Values"):

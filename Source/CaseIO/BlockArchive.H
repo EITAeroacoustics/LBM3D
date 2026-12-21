@@ -44,6 +44,8 @@ void ReadStateArchive(
     StateStorage storage, std::uint64_t identity, std::string const& path,
     amrex::FabArrayBase const& layout, BlockBytes const& bytes,
     std::function<void(int, std::string const&)> const& decode);
+// Borrow a host-accessible field with no ghost cells. Keep every FAB alive
+// and immutable until this blocking call returns.
 void WriteField(std::string const& path, amrex::MultiFab const& field);
 void ReadField(std::string const& path, amrex::MultiFab& field);
 void ReadArchive(std::string const& path,
