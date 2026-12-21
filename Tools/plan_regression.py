@@ -533,7 +533,7 @@ SCRIPTS = {
     "Tests/IBM/reflected_target_routes.cpp": ROUTES,
     "Tests/IBM/refined_surfel_contract.cpp": "34 61-sparse-sponge",
     "Tests/IBM/reflected_transport_distributed.cpp": "33",
-    "Tools/runtime_candidate.py": "consumer installed install verify verify-state",
+    "Tools/runtime_candidate.py": "consumer installed install verify verify-state fwh-p3@r2",
     "Tools/package_runtime.sh": "installed install verify verify-state",
     "Tools/verification/CMakeLists.txt": "build installed install verify verify-state",
     "Tools/verification/compare_state.cpp": "build verify@sphere verify-state",

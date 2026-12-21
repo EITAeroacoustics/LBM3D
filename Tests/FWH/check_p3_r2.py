@@ -45,7 +45,7 @@ def mpi(cwd, command, env, reason=None):
     return result.stdout, elapsed
 
 
-def cpu(args, work):
+def isolated_cpu(args):
     build = args.build / "fwh-cpu"
     # Lock the parent before creating the child. Direct builds of the
     # child use its own lock, so hold both through the configuration.
@@ -70,7 +70,26 @@ def cpu(args, work):
             )
             check_hdf5(args, build)
             compile_targets(["fwh_archive_contract"], jobs=2, timeout=300)
-    exe = build / "fwh_archive_contract"
+    return build / "fwh_archive_contract"
+
+
+def candidate_cpu(args):
+    from Tools.runtime_candidate import R2_TARGET, source_id, verify
+
+    root = args.preprocess.parent
+    if args.preprocess.name != "exaflow_preprocess":
+        raise ValueError("Expected the candidate exaflow_preprocess")
+    with locked_build(root):
+        cache = verify(root, "cpu", source_id(ROOT), require_r2=True)
+        for key, prefix in (("AMReX_DIR", args.cpu_amrex), ("HDF5_DIR", args.hdf5)):
+            location = Path(cache[key]).resolve(strict=True)
+            if not location.is_relative_to(prefix.resolve(strict=True)):
+                raise ValueError(f"Candidate {key}={location} outside {prefix}")
+        return root / R2_TARGET
+
+
+def cpu(args, work):
+    exe = candidate_cpu(args) if args.reuse_cpu else isolated_cpu(args)
     env = dict(os.environ, CUDA_VISIBLE_DEVICES="", OMP_NUM_THREADS="1")
     mpi(work, [exe], env)
     frames = list(read_frames(work / "pair.xdmf"))
@@ -206,6 +225,11 @@ if __name__ == "__main__":
         parser.add_argument(
             "--" + name, type=lambda p: Path(p).resolve(), required=True
         )
+    parser.add_argument(
+        "--reuse-cpu",
+        action="store_true",
+        help="use the verified --with-r2 CPU candidate beside --preprocess",
+    )
     if not __debug__:
         parser.error("enable assertions")
     args = parser.parse_args()

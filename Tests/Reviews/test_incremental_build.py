@@ -41,7 +41,13 @@ class BuildLockTest(unittest.TestCase):
             root = Path(tmp).resolve()
             cache = root / "CMakeCache.txt"
             cache.write_text(f"CMAKE_HOME_DIRECTORY:INTERNAL={check_p3.ROOT}\n")
-            args = SimpleNamespace(build=root, hdf5=root, cpu_amrex=root)
+            args = SimpleNamespace(
+                build=root,
+                hdf5=root,
+                cpu_amrex=root,
+                reuse_cpu=False,
+                preprocess=root / "exaflow_preprocess",
+            )
             child = root / "fwh-cpu"
 
             def snapshot():
@@ -70,6 +76,7 @@ class BuildLockTest(unittest.TestCase):
             busy(root, check_p3_r3.build_trace, args, "fwh_traffic")
             busy(root, check_p3_history.build_trace, args, "fwh_traffic")
             busy(root, check_p3_r2.cpu, args, root)
+            busy(root, check_p3_r2.candidate_cpu, args)
             child.mkdir()
             busy(child, check_p3_r2.cpu, args, root)
 

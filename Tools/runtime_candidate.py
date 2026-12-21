@@ -16,6 +16,7 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 RECORD = "runtime-candidate.json"
+R2_TARGET = "fwh_archive_contract"
 PROGRAMS = {
     "cpu": ("exaflow_preprocess", "exaflow_fwh_pack", "lbm3d_layout"),
     "gpu": ("exaflow",),
@@ -117,7 +118,7 @@ def dependencies(root, cache, targets):
     return {str(p): digest(p) for p in sorted(paths) if not p.is_relative_to(source)}
 
 
-def create(root, jobs, options):
+def create(root, jobs, options, with_r2):
     if root.is_relative_to(ROOT):
         raise ValueError("Use a new build directory outside the source tree")
     if jobs < 1 or any(not option.startswith("-D") for option in options):
@@ -132,6 +133,10 @@ def create(root, jobs, options):
         role = role_for(cache)
         config = configuration(root, cache)
         targets = PROGRAMS[role]
+        if with_r2:
+            if role != "cpu":
+                raise ValueError("--with-r2 requires a CPU build")
+            targets += (R2_TARGET,)
         build(targets, jobs)
         if config != configuration(root, cache) or source != source_id(ROOT):
             raise ValueError("Inputs changed during build")
@@ -145,7 +150,7 @@ def create(root, jobs, options):
         (root / RECORD).write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
 
 
-def verify(root, role, source):
+def verify(root, role, source, *, require_r2=False):
     record = json.loads((root / RECORD).read_text())
     cache = cache_values(root)
     if role_for(cache) != role or record["role"] != role or record["source"] != source:
@@ -158,9 +163,15 @@ def verify(root, role, source):
     for path, expected in record["dependencies"].items():
         if digest(Path(path)) != expected:
             raise ValueError(f"Dependency changed: {path}")
-    for name in PROGRAMS[role]:
+    required = PROGRAMS[role]
+    if require_r2:
+        if R2_TARGET not in record["programs"]:
+            raise ValueError("CPU candidate was not built with --with-r2")
+        required += (R2_TARGET,)
+    for name in required:
         if digest(root / name) != record["programs"][name]:
             raise ValueError(f"Program changed: {root / name}")
+    return cache
 
 
 def check(builds, output=None):
@@ -199,6 +210,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     build = commands.add_parser("build")
+    build.add_argument(
+        "--with-r2", action="store_true", help="also build the CPU FW-H archive fixture"
+    )
     build.add_argument("directory", type=Path)
     build.add_argument("-j", type=int, required=True)
     build.add_argument("options", nargs=argparse.REMAINDER)
@@ -209,7 +223,7 @@ def main():
             command.add_argument("output", type=Path)
     args = parser.parse_args()
     if args.command == "build":
-        create(args.directory.resolve(), args.j, args.options)
+        create(args.directory.resolve(), args.j, args.options, args.with_r2)
     else:
         check(
             [path.resolve(strict=True) for path in args.builds],

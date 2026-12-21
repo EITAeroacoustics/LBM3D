@@ -153,7 +153,7 @@ python3 -B Tools/runtime_candidate.py check "$CPU" "$GPU" "$TEST"
 bash Tools/package_runtime.sh "$CPU" "$GPU" "$TEST" "$OUTPUT"
 ```
 
-每个 Ninja 目录保存 `runtime-candidate.json`，按相对路径和内容比对源码，按各自的真实路径复核配置、工具、编译器报告的依赖、绝对路径链接输入与安装目标。原源码目录须可读。源码树仅排除 Git、Python 和格式工具缓存，额外文件也会影响身份。打包会再次持锁核对三份记录，安装包内的 `candidate.txt` 留存摘要，原记录随构建证据保存。缺少记录或核对失败时重建受影响的候选，禁止给既有二进制补录。普通开发、SDK 和手工 CMake 操作仍按原流程验证。
+每个 Ninja 目录保存 `runtime-candidate.json`，按相对路径和内容比对源码，按各自的真实路径复核配置、工具、编译器报告的依赖、绝对路径链接输入与安装目标。原源码目录须可读。源码树仅排除 Git、Python 和格式工具缓存，额外文件也会影响身份。打包会再次持锁核对三份记录，安装包内的 `candidate.txt` 留存摘要，原记录随构建证据保存。缺少记录或核对失败时重建受影响的候选，禁止给既有二进制补录。普通开发、SDK 和手工 CMake 操作仍按原流程验证。相同编译配置下可用 `build --with-r2` 合并[FW-H R2 夹具](../Tests/FWH/README.md#p3-固定盒真实流场接入)，复用时显式传入 `--reuse-cpu`。
 
 ## 生成测试计划
 

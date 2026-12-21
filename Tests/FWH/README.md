@@ -148,7 +148,9 @@ python3 -B Tests/FWH/check_p3_history.py --preprocess "$PREPROCESS" --build "$BU
 
 第四条可追加 `--conflict` 验证真实发布冲突。
 
-第五条使用已构建 `exaflow` 的 CMake Unix Makefiles 目录 `BUILD`，CPU 版 AMReX 安装前缀 `CPU_AMREX` 及并行 HDF5 安装前缀 `HDF5_ROOT`。测试需要 C++20、Open MPI 和 GNU ld。它在临时目录链接故障副本，不修改生产程序。见[归档与异常退出验收](P3_R2.md)。
+第五条使用已构建 `exaflow` 的 CUDA 目录 `BUILD`、CPU 版 AMReX 安装前缀 `CPU_AMREX` 及并行 HDF5 安装前缀 `HDF5_ROOT`。测试需要 C++20、Open MPI 和 GNU ld。默认在 `BUILD/fwh-cpu` 独立配置 CPU 夹具，故障副本在 CUDA 构建目录单独链接，生产程序保持不变。见[归档与异常退出验收](P3_R2.md)。
+
+仅当 R2 与主 CPU 构建要求相同，才在[运行包候选](../../Tools/regression_selection.md#运行包候选)的 CPU 命令中使用 `build --with-r2 -j 8`。将 `PREPROCESS` 指向该构建目录中的 `exaflow_preprocess`，第五条命令追加 `--reuse-cpu`。复用前核对候选身份、两个依赖前缀及夹具摘要，不匹配即退出。夹具不安装进运行包。需要默认隔离配置时省略这两个选项。
 
 第六条复用第五条的 CUDA 构建与并行 HDF5，检查 257 个段首、时钟跨块、单次读取和失败回收。历史读写、分块或校验策略变更另跑 [R3 性能矩阵](P3_R3.md)。
 

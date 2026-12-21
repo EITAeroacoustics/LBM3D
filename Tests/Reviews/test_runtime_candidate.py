@@ -32,6 +32,7 @@ class RuntimeCandidateTest(unittest.TestCase):
 cmake_minimum_required(VERSION 3.20)
 project(Identity LANGUAGES CXX)
 if(LBM_PREPROCESS_ONLY)
+  add_executable(fwh_archive_contract main.cpp)
   foreach(target exaflow_preprocess exaflow_fwh_pack lbm3d_layout)
     add_executable(${target} main.cpp)
   endforeach()
@@ -73,6 +74,7 @@ endif()
                     "build",
                     "-j",
                     "2",
+                    *(["--with-r2"] if i == 0 else []),
                     path,
                     "-DLBM_PREPROCESS_ONLY=" + ("ON" if i == 0 else "OFF"),
                     "-DLBM_BUILD_BENCHMARK_CASES=ON",
@@ -83,6 +85,16 @@ endif()
                     folder=copy if i == 1 else source,
                 )
             run("check", *builds)
+            from Tools.runtime_candidate import source_id, verify
+
+            identity = source_id(source)
+            verify(builds[0], "cpu", identity, require_r2=True)
+            fixture = builds[0] / "fwh_archive_contract"
+            original = fixture.read_bytes()
+            fixture.write_bytes(original + b"x")
+            with self.assertRaisesRegex(ValueError, "Program changed"):
+                verify(builds[0], "cpu", identity, require_r2=True)
+            fixture.write_bytes(original)
             nested = builds[1] / "fwh-cpu"
             nested.mkdir()
             (nested / "CMakeCache.txt").touch()
