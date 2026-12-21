@@ -164,6 +164,14 @@ class MpiProfileTest(unittest.TestCase):
         for key in ("route_send_peers", "route_odd_calls", "route_odd_max_bytes"):
             with self.assertRaisesRegex(ValueError, "AA route"):
                 check_route_phases([{**rows[0], key: 0}, rows[1]], 2)
+        # One peer sends 16 bytes per odd call. A nonzero peak of 8
+        # cannot carry this traffic, even though the totals balance.
+        sender = dict(rows[0], route_send_bytes=160, route_odd_send_bytes=160)
+        receiver = dict(rows[1], route_recv_bytes=160, route_odd_recv_bytes=160)
+        with self.assertRaisesRegex(ValueError, "AA route maximum"):
+            check_route_phases([sender, receiver], 2)
+        sender["route_odd_max_bytes"] = 16
+        check_route_phases([sender, receiver], 2)
         rows[1].pop("route_even_recv_peers")
         with self.assertRaisesRegex(ValueError, "partial AA"):
             check_route_phases(rows, 2)

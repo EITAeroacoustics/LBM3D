@@ -37,7 +37,13 @@ def check_route_phases(group, ranks):
                     raise ValueError("invalid AA route peer count")
             peak = r[p + "max_bytes"]
             size = r[p + "send_bytes"]
-            if bool(peak) != bool(size) or peak * calls > size:
+            # Each parity reuses a fixed plan. Its largest message is
+            # sent once per call, and bounds every other peer's message.
+            if (
+                bool(peak) != bool(size)
+                or peak * calls > size
+                or peak * calls * r[p + "send_peers"] < size
+            ):
                 raise ValueError("invalid AA route maximum")
         if max(r[p + "send_peers"] for p in phases) != r["route_send_peers"]:
             raise ValueError("invalid AA route fan-out")

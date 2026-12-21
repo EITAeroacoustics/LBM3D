@@ -241,13 +241,8 @@ amrex.the_arena_init_size = 0
                 check_mapping_report(log, 2)
                 if log.count(f"mapping={mode}") != 4:
                     raise AssertionError(f"Mapping not applied: {mode}")
-                selected = [
-                    (int(k), tuple(float(x) for x in (f + "," + t).split(",")))
-                    for k, f, t in IBM_LOAD.findall(log)
-                ]
-                if [k for k, _ in selected] != [2, 4, 6, 8, 10] or not same_loads(
-                    [values for _, values in selected], reference[1][1::2]
-                ):
+                selected = parse_loads(log, IBM_LOAD, steps, interval=2)
+                if not same_loads(selected, reference[1][1::2]):
                     raise AssertionError(
                         f"{mode}: sampled loads differ from full coarse-step impulses"
                     )

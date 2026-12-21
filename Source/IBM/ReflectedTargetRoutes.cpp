@@ -131,10 +131,10 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
       }
     }
   }
-  m_send_offsets.resize(ranks + 1);
+  std::vector<int> send_offsets(ranks + 1);
   for (int rank = 0; rank < ranks; ++rank) {
-    m_send_offsets[rank + 1] =
-        m_send_offsets[rank] + static_cast<int>(by_rank[rank].size());
+    send_offsets[rank + 1] =
+        send_offsets[rank] + static_cast<int>(by_rank[rank].size());
     m_send_indices.insert(m_send_indices.end(), by_rank[rank].begin(),
                           by_rank[rank].end());
   }
@@ -143,28 +143,27 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
   for (int index : m_send_indices) {
     send_routes.push_back(m_source_routes[index]);
   }
-  auto const outgoing_counts = MpiCounts(m_send_offsets, 1);
+  auto const outgoing_counts = MpiCounts(send_offsets, 1);
   std::vector<int> incoming_counts(ranks);
   BL_MPI_REQUIRE(MPI_Alltoall(outgoing_counts.data(), 1, MPI_INT,
                               incoming_counts.data(), 1, MPI_INT, comm));
-  m_receive_offsets.resize(ranks + 1);
+  std::vector<int> receive_offsets(ranks + 1);
   for (int rank = 0; rank < ranks; ++rank) {
     std::size_t const next =
-        std::size_t(m_receive_offsets[rank]) + incoming_counts[rank];
+        std::size_t(receive_offsets[rank]) + incoming_counts[rank];
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         next <= std::size_t(std::numeric_limits<int>::max() /
                             sizeof(ReflectedTargetRoute)),
         "Too many received reflected routes for MPI_Alltoallv.");
-    m_receive_offsets[rank + 1] = static_cast<int>(next);
+    receive_offsets[rank + 1] = static_cast<int>(next);
   }
-  std::vector<ReflectedTargetRoute> receive_routes(m_receive_offsets.back());
+  std::vector<ReflectedTargetRoute> receive_routes(receive_offsets.back());
   int const record_bytes = sizeof(ReflectedTargetRoute);
-  auto const send_counts = MpiCounts(m_send_offsets, record_bytes);
-  auto const send_displacements =
-      MpiDisplacements(m_send_offsets, record_bytes);
-  auto const receive_counts = MpiCounts(m_receive_offsets, record_bytes);
+  auto const send_counts = MpiCounts(send_offsets, record_bytes);
+  auto const send_displacements = MpiDisplacements(send_offsets, record_bytes);
+  auto const receive_counts = MpiCounts(receive_offsets, record_bytes);
   auto const receive_displacements =
-      MpiDisplacements(m_receive_offsets, record_bytes);
+      MpiDisplacements(receive_offsets, record_bytes);
   BL_MPI_REQUIRE(MPI_Alltoallv(send_routes.data(), send_counts.data(),
                                send_displacements.data(), MPI_BYTE,
                                receive_routes.data(), receive_counts.data(),
@@ -174,8 +173,8 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
     m_target_routes.push_back(m_source_routes[index]);
   }
   for (int rank = 0; rank < ranks; ++rank) {
-    for (int index = m_receive_offsets[rank];
-         index < m_receive_offsets[rank + 1]; ++index) {
+    for (int index = receive_offsets[rank]; index < receive_offsets[rank + 1];
+         ++index) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           receive_routes[index].source_rank == rank &&
               detail::OwnerOfCell(receive_routes[index].slot_cell, boxes,
@@ -200,7 +199,7 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
     sorted.push_back(m_target_routes[index]);
   }
   m_target_routes = std::move(sorted);
-  m_staging.Define(m_send_indices.size(), m_receive_offsets.back());
+  m_staging.Define(m_send_indices.size(), receive_offsets.back());
   // Invert the host scatter once. Nonnegative entries address local GPU
   // output, negative entries encode -(received index + 1). No reordering
   // of the FP64 sum within a target slot is permitted.
@@ -219,9 +218,7 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
   if (!m_send_indices.empty())
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, m_send_indices.begin(),
                      m_send_indices.end(), m_device_send_indices.begin());
-  m_exchange.Define(m_send_offsets, m_receive_offsets);
-  m_send_counts = MpiCounts(m_send_offsets, 1);
-  m_receive_counts = MpiCounts(m_receive_offsets, 1);
+  m_exchange.Define(send_offsets, receive_offsets);
 }
 
 void ReflectedTargetRoutes::ReleaseRouteRecords() {
@@ -253,11 +250,10 @@ ReflectedTargetRoutes::Route(double const* source_masses,
 
 void ReflectedTargetRoutes::ExchangeMasses() {
   BL_PROFILE("LBM.ReflectedTargetRoutes::ExchangeMasses");
-  BL_MPI_REQUIRE(
-      MPI_Alltoallv(m_staging.send.data(), m_send_counts.data(),
-                    m_send_offsets.data(), MPI_DOUBLE, m_staging.receive.data(),
-                    m_receive_counts.data(), m_receive_offsets.data(),
-                    MPI_DOUBLE, amrex::ParallelDescriptor::Communicator()));
+  // Reuse the device route's peer ranges, including tag advancement on empty
+  // ranks.
+  m_exchange.Begin(m_staging.receive.data());
+  m_exchange.Finish(m_staging.send.data());
 }
 
 RoutedMassView ReflectedTargetRoutes::RouteDevice(
@@ -278,12 +274,9 @@ RoutedMassView ReflectedTargetRoutes::RouteDevice(
           m_even ? stats->route_even_recv_peers : stats->route_odd_recv_peers;
       auto& peak =
           m_even ? stats->route_even_max_bytes : stats->route_odd_max_bytes;
-      for (int count : m_send_counts) {
-        send += count > 0;
-        peak = std::max(peak, double(count) * sizeof(double));
-      }
-      for (int count : m_receive_counts)
-        recv += count > 0;
+      send += m_exchange.SendPeers();
+      recv += m_exchange.ReceivePeers();
+      peak = std::max(peak, double(m_exchange.MaxSendCount()) * sizeof(double));
       stats->route_send_peers = std::max(stats->route_send_peers, send);
     }
     (m_even ? stats->route_even_send_bytes : stats->route_odd_send_bytes) +=

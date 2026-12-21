@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Preprocess"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Core"))
 import T72_eb_scale as scale  # noqa: E402
 import T76_d96_mapping as mapping_test  # noqa: E402
+from sphere_test_common import IBM_LOAD, parse_loads, same_loads  # noqa: E402
 from sphere_layout_reference import read_layout  # noqa: E402
 
 
@@ -168,6 +169,19 @@ class D96Scale(unittest.TestCase):
             mapping[4]["1"]["boxes"].pop()
             with self.assertRaisesRegex(ValueError, "partitioning"):
                 scale.rank_work(self.root, mapping)
+
+    def test_force_and_torque_are_separate_vectors(self):
+        line = "LBM_IBM_LOAD step=1 force=1,2,3 torque=4,5,6"
+        loads = parse_loads(line, IBM_LOAD, 1)
+        sampled = line.replace("step=1", "step=2")
+        self.assertTrue(
+            same_loads(parse_loads(sampled, IBM_LOAD, 2, interval=2), loads)
+        )
+        with self.assertRaises(ValueError):
+            parse_loads(sampled[:-2], IBM_LOAD, 2, interval=2)
+        self.assertFalse(same_loads([loads[0][:-1]], loads))
+        with self.assertRaises(ValueError):
+            parse_loads("LBM_IBM_LOAD step=1 force=1,2 torque=3,4,5,6", IBM_LOAD, 1)
 
     def test_subfiling_mixed_transfers(self):
         log = self.root / "solve.log"

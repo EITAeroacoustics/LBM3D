@@ -196,29 +196,27 @@ def parse_vector(text: str) -> tuple[float, float, float]:
 
 
 def parse_loads(
-    log: str, pattern: re.Pattern[str], steps: int
+    log: str, pattern: re.Pattern[str], steps: int, *, interval: int = 1
 ) -> list[tuple[float, ...]]:
     matches = pattern.findall(log)
-    if [int(step) for step, _, _ in matches] != list(range(1, steps + 1)):
-        raise ValueError(f"Expected one load for each coarse step 1..{steps}")
-    loads = []
-    for _, force_text, torque_text in matches:
-        values = tuple(
-            float(value) for value in (*force_text.split(","), *torque_text.split(","))
+    if [int(step) for step, _, _ in matches] != list(
+        range(interval, steps + 1, interval)
+    ):
+        raise ValueError(
+            f"Expected loads every {interval} coarse steps through {steps}"
         )
-        if len(values) != 6 or not all(math.isfinite(value) for value in values):
-            raise ValueError("Surfel load has a non-finite or missing component")
-        loads.append(values)
-    return loads
+    return [parse_vector(force) + parse_vector(torque) for _, force, torque in matches]
 
 
 def same_loads(
     actual: list[tuple[float, ...]], reference: list[tuple[float, ...]]
 ) -> bool:
     return len(actual) == len(reference) and all(
-        abs(value - expected) <= 1.0e-10
+        len(row) == len(baseline) == 6
+        and all(
+            abs(value - expected) <= 1.0e-10 for value, expected in zip(row, baseline)
+        )
         for row, baseline in zip(actual, reference)
-        for value, expected in zip(row, baseline)
     )
 
 

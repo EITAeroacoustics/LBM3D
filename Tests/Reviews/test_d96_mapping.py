@@ -36,6 +36,23 @@ def level_row(rank, steps, cells):
 
 
 class RankTotalsTest(unittest.TestCase):
+    def test_generic_layout_without_eb(self):
+        row = level_row(0, 20, 8)
+        row.update(route_recv_bytes=0, sample_recv_bytes=0)
+        levels = [dict(level=0, rows=[row])]
+        with TemporaryDirectory() as folder:
+            package = Path(folder)
+            manifest = package / "Manifest"
+            manifest.write_text("LBM3D_CASE_V24 levels=1 eb2=0 sponge=0\n")
+            check_route_cut(package, "", levels, profile_only=True)
+            row["route_send_bytes"] = 8
+            with self.assertRaisesRegex(ValueError, "non-EB"):
+                check_route_cut(package, "", levels, profile_only=True)
+            row["route_send_bytes"] = 0
+            manifest.write_text("LBM3D_CASE_V24 levels=1 eb2=1 sponge=0\n")
+            with self.assertRaises(FileNotFoundError):
+                check_route_cut(package, "", levels, profile_only=True)
+
     def test_aa_cut_counts_only_cross_rank_pairs(self):
         text = (
             "CASE_MAPPING level=1 rank=0 boxes=2 cells=16 box_ids=0,2\n"

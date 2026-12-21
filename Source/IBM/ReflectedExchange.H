@@ -4,6 +4,7 @@
 #include "MpiOffsets.H"
 #include <MpiProfile.H>
 #include <AMReX_ParallelDescriptor.H>
+#include <algorithm>
 
 namespace lbm3d::ibm::detail {
 
@@ -35,6 +36,13 @@ public:
   }
 
   std::size_t SendPeers() const { return send.size(); }
+  std::size_t ReceivePeers() const { return receive.size(); }
+  int MaxSendCount() const {
+    int peak = 0;
+    for (auto const& peer : send)
+      peak = std::max(peak, peer.count);
+    return peak;
+  }
 
   void Begin(double* incoming) {
     namespace pd = amrex::ParallelDescriptor;

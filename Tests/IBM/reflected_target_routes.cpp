@@ -152,6 +152,29 @@ void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
     amrex::Gpu::copy(amrex::Gpu::deviceToHost, target_values.begin(),
                      target_values.end(), actual.begin());
   AMREX_ALWAYS_ASSERT(actual == expected);
+
+  // Rank 0 sends to rank 1 only. Idle ranks must consume the same tag
+  // before the next exchange involving every rank.
+  if (ranks > 1) {
+    std::vector<lbm3d::case_io::TransportSourceData> senders;
+    if (rank == 0) {
+      auto interior = target;
+      ++interior[0];
+      source_a.targets = {{interior, 1, {1., {0., 0., 0.}}}};
+      senders.push_back(source_a);
+    }
+    lbm3d::ibm::ReflectedTargetRoutes one_way(senders, state.boxArray(),
+                                              state.DistributionMap(),
+                                              mesh.geometry, old_step_even);
+    one_way.ReleaseRouteRecords();
+    for (double mass : {0.25, 0.75}) {
+      auto const& result = one_way.Route(&mass, senders.size());
+      AMREX_ALWAYS_ASSERT(result.size() == (rank == 1 ? 1u : 0u));
+      if (rank == 1)
+        AMREX_ALWAYS_ASSERT(result.front() == mass);
+    }
+    AMREX_ALWAYS_ASSERT(routes.Route(masses.data(), masses.size()) == expected);
+  }
 }
 
 void CheckRowFailureIsCollective(TestMesh const& mesh, bool old_step_even) {

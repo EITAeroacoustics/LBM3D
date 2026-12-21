@@ -73,8 +73,21 @@ def calibrate(levels, work):
     return weights
 
 
-def check_route_cut(package, text, levels):
+def check_route_cut(package, text, levels, *, profile_only=False):
     """Reconcile preprocessed AA edges against the measured FP64 sends."""
+    if profile_only:
+        with (package / "Manifest").open() as manifest:
+            header = manifest.readline().split()
+        if header[:1] == ["LBM3D_CASE_V24"] and "eb2=0" in header:
+            if any(
+                row[kind + "_" + side + "_bytes"]
+                for level in levels
+                for row in level["rows"]
+                for kind in ("route", "sample")
+                for side in ("send", "recv")
+            ):
+                raise ValueError("Unexpected IBM traffic in non-EB package")
+            return
     path = package / "EbRoutes"
     level = levels[-1]["level"]
     owners = {}
@@ -297,7 +310,7 @@ def main():
             raise ValueError(path)
         if profile:
             levels = summarize(text, 4, args.profile_only or 5)
-            check_route_cut(package, text, levels)
+            check_route_cut(package, text, levels, profile_only=bool(args.profile_only))
             if args.profile_only:
                 report["weights"] = [1.0] * 4
             elif mode == modes[0]:

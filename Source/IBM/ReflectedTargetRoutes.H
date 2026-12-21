@@ -84,10 +84,6 @@ private:
   std::vector<ReflectedTargetRoute> m_target_routes;
   std::vector<int> m_local_indices;
   std::vector<int> m_send_indices;
-  std::vector<int> m_send_offsets;
-  std::vector<int> m_receive_offsets;
-  std::vector<int> m_send_counts;
-  std::vector<int> m_receive_counts;
   std::vector<int> m_unsorted_to_sorted;
   std::vector<double> m_target_masses;
 };
