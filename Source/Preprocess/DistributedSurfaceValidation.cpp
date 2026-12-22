@@ -3,6 +3,7 @@
 #include "DistributedSurfaceIntersection.H"
 #include "SurfaceIntersection.H"
 
+#include <AMReX_PODVector.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Reduce.H>
 
@@ -15,28 +16,31 @@
 #include <set>
 #include <stdexcept>
 #include <tuple>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
 namespace lbm3d::preprocess {
 namespace {
 
+// ValidateFacets limits the entire binary STL to UINT32_MAX faces. The
+// shard stays in place throughout the exchange, even for sparse 64-bit IDs.
+using FacetSlot = std::uint32_t;
+
 struct EdgeRecord {
   Point3 lower;
   Point3 upper;
-  std::uint64_t facet_id;
+  FacetSlot slot;
   int facet_rank;
   bool forward;
 };
 
 struct Neighbor {
-  std::uint64_t id;
+  FacetSlot slot;
   int rank;
 };
 
 struct NeighborRecord {
-  std::uint64_t facet_id;
+  FacetSlot slot;
   Neighbor neighbor;
 };
 
@@ -93,8 +97,8 @@ ExchangeEdges(std::vector<SurfaceTriangle> const& local_triangles,
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const rank = amrex::ParallelDescriptor::MyProc();
   RecordBuffers outgoing(ranks);
-  for (SurfaceTriangle const& triangle : local_triangles) {
-    auto const& vertices = triangle.geometry.vertices;
+  for (FacetSlot slot = 0; slot < local_triangles.size(); ++slot) {
+    auto const& vertices = local_triangles[slot].geometry.vertices;
     for (int edge = 0; edge < 3; ++edge) {
       Point3 const& from = vertices[edge];
       Point3 const& to = vertices[(edge + 1) % 3];
@@ -102,7 +106,7 @@ ExchangeEdges(std::vector<SurfaceTriangle> const& local_triangles,
       record.forward = from < to;
       record.lower = record.forward ? from : to;
       record.upper = record.forward ? to : from;
-      record.facet_id = triangle.id;
+      record.slot = slot;
       record.facet_rank = rank;
       int const owner =
           static_cast<int>(HashEdge(record.lower, record.upper) % ranks);
@@ -180,21 +184,31 @@ RecordBuffers RouteNeighbors(std::vector<EdgeRecord> edges) {
     EdgeRecord const& a = edges[first];
     EdgeRecord const& b = edges[first + 1];
     AppendRecord(outgoing[a.facet_rank],
-                 NeighborRecord{a.facet_id, {b.facet_id, b.facet_rank}});
+                 NeighborRecord{a.slot, {b.slot, b.facet_rank}});
     AppendRecord(outgoing[b.facet_rank],
-                 NeighborRecord{b.facet_id, {a.facet_id, a.facet_rank}});
+                 NeighborRecord{b.slot, {a.slot, a.facet_rank}});
   }
   return outgoing;
+}
+
+bool UniqueFacetIds(std::vector<SurfaceTriangle> const& faces) {
+  // File shards arrive in increasing order. Only reordered input needs
+  // scratch to check the same local uniqueness invariant.
+  auto const unordered = std::adjacent_find(
+      faces.begin(), faces.end(),
+      [](auto const& a, auto const& b) { return a.id >= b.id; });
+  if (unordered == faces.end())
+    return true;
+  amrex::PODVector<std::uint64_t> ids(faces.size());
+  std::transform(faces.begin(), faces.end(), ids.begin(),
+                 [](auto const& face) { return face.id; });
+  std::sort(ids.begin(), ids.end());
+  return std::adjacent_find(ids.begin(), ids.end()) == ids.end();
 }
 
 void CheckConnected(RecordBuffers outgoing, RecordCounts reply_bytes,
                     StlShard const& shard, RecordExchangeWorkspace& all_ranks) {
   int const rank = amrex::ParallelDescriptor::MyProc();
-  std::unordered_map<std::uint64_t, std::size_t> local_index;
-  local_index.reserve(shard.triangles.size());
-  for (std::size_t index = 0; index < shard.triangles.size(); ++index) {
-    local_index.emplace(shard.triangles[index].id, index);
-  }
   std::vector<std::array<Neighbor, 3>> neighbors(shard.triangles.size());
   std::vector<int> peers;
   {
@@ -203,18 +217,16 @@ void CheckConnected(RecordBuffers outgoing, RecordCounts reply_bytes,
     // Keep self on empty ranks so all ranks advance the same exchange tags.
     std::set<int> owners{rank};
     std::vector<unsigned char> degree(shard.triangles.size(), 0);
-    int local_error = local_index.size() != shard.triangles.size();
+    int local_error = !UniqueFacetIds(shard.triangles);
     try {
       all_ranks.ExchangeAndVisit<NeighborRecord>(
           std::move(outgoing),
           [&](NeighborRecord const& record, int) {
-            auto const position = local_index.find(record.facet_id);
-            if (position == local_index.end() ||
-                degree[position->second] == 3) {
+            auto const slot = record.slot;
+            if (slot >= degree.size() || degree[slot] == 3) {
               local_error = 1;
             } else {
-              neighbors[position->second][degree[position->second]++] =
-                  record.neighbor;
+              neighbors[slot][degree[slot]++] = record.neighbor;
               if (record.neighbor.rank != rank)
                 owners.insert(record.neighbor.rank);
             }
@@ -238,18 +250,20 @@ void CheckConnected(RecordBuffers outgoing, RecordCounts reply_bytes,
   reply_bytes = RecordCounts{};
   RecordBuffers{}.swap(outgoing);
   std::vector<unsigned char> reached(shard.triangles.size(), 0);
-  std::vector<std::size_t> queue;
-  if (auto const seed = local_index.find(0); seed != local_index.end()) {
-    reached[seed->second] = 1;
-    queue.push_back(seed->second);
-  }
-  auto enqueue = [&](std::uint64_t id) {
-    std::size_t const index = local_index.at(id);
-    if (!reached[index]) {
-      reached[index] = 1;
-      queue.push_back(index);
+  std::vector<FacetSlot> queue;
+  auto enqueue = [&](FacetSlot slot) {
+    AMREX_ALWAYS_ASSERT(slot < reached.size());
+    if (!reached[slot]) {
+      reached[slot] = 1;
+      queue.push_back(slot);
     }
   };
+  for (FacetSlot slot = 0; slot < shard.triangles.size(); ++slot) {
+    if (shard.triangles[slot].id == 0) {
+      enqueue(slot);
+      break;
+    }
+  }
   std::size_t next = 0;
   RecordExchangeWorkspace exchange(std::move(peers));
   RecordBuffers frontier;
@@ -259,14 +273,14 @@ void CheckConnected(RecordBuffers outgoing, RecordCounts reply_bytes,
     while (next < queue.size()) {
       for (Neighbor const& neighbor : neighbors[queue[next++]]) {
         if (neighbor.rank == rank) {
-          enqueue(neighbor.id);
+          enqueue(neighbor.slot);
         } else {
-          AppendRecord(frontier[exchange.Slot(neighbor.rank)], neighbor.id);
+          AppendRecord(frontier[exchange.Slot(neighbor.rank)], neighbor.slot);
         }
       }
     }
-    exchange.ExchangeAndVisit<std::uint64_t>(
-        std::move(frontier), [&](std::uint64_t id, int) { enqueue(id); });
+    exchange.ExchangeAndVisit<FacetSlot>(
+        std::move(frontier), [&](FacetSlot slot, int) { enqueue(slot); });
     // Each local facet is queued at most once. Once all facets are known,
     // expanding the last remote arrivals could only send duplicates.
     amrex::Long progress[]{static_cast<amrex::Long>(queue.size()),

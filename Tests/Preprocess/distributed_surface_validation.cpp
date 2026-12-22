@@ -156,6 +156,18 @@ int main(int argc, char* argv[]) {
     auto tetrahedron = Tetrahedron();
     Check(tetrahedron, true);
 
+    // Local slots need not match the original IDs or start at the seed.
+    auto sparse = tetrahedron;
+    std::swap(sparse.front(), sparse.back());
+    for (auto& face : sparse)
+      if (face.id != 0)
+        face.id = std::numeric_limits<std::uint64_t>::max() - (face.id - 1);
+    Check(sparse, true);
+    sparse.back().id = 1;
+    Check(sparse, false, "one connected surface shell");
+    sparse.back().id = sparse.front().id;
+    Check(sparse, false, "adjacency is incomplete or duplicated");
+
     auto open = tetrahedron;
     open.pop_back();
     Check(open, false);
