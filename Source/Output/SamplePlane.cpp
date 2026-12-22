@@ -43,12 +43,12 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
         for (auto const& box : visible) {
           auto& tile = plan.tiles.emplace_back(
               PlanePlan::Tile{level, mfi.index(), box, {}, {}});
-          auto masks = mask.Slice(level, mfi.index(), mfi.validbox(), box);
-          tile.kinds.reserve(masks.size());
-          tile.fractions.reserve(masks.size());
-          for (auto const& cell : masks) {
-            tile.kinds.push_back(cell.kind);
-            tile.fractions.push_back(cell.fraction);
+          auto const& entries = mask.Entries(level, mfi.index());
+          if (!entries.empty()) {
+            tile.kinds.resize(box.numPts());
+            tile.fractions.resize(box.numPts());
+            OutputMask::FillSlice(entries, mfi.validbox(), box, tile.kinds,
+                                  tile.fractions);
           }
         }
       }

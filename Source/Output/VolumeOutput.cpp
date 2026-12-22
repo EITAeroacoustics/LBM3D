@@ -71,7 +71,8 @@ struct VolumeRegion {
 };
 struct Sample {
   Moments const& value;
-  CellMask const& mask;
+  double const& fraction;
+  std::uint8_t const& kind;
 };
 
 std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
@@ -106,7 +107,7 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
 
 struct Workspace {
   amrex::Gpu::PinnedVector<std::uint8_t> flags;
-  std::vector<CellMask> masks;
+  std::vector<double> fractions;
   std::tuple<std::vector<double>, std::vector<std::uint8_t>,
              std::vector<std::int32_t>>
       buffers;
@@ -127,29 +128,29 @@ struct Workspace {
         }
       }
     readback.Prepare(tile_size, cells, cells);
-    masks.resize(cells);
+    fractions.resize(cells);
     flags.resize(cells);
   }
 
   bool PrepareMask(amrex::BoxArray const& boxes, int level, Batch const& batch,
                    OutputMask const& mask) {
-    std::fill_n(masks.begin(), batch.count, CellMask{});
+    bool masked = false;
     int base = 0;
     for (auto const& tile : batch.tiles) {
       auto const& box = tile.box;
-      auto part = std::span(masks).subspan(base, box.numPts());
-      OutputMask::FillSlice(mask.Entries(level, tile.block), boxes[tile.block],
-                            box, part);
-      for (auto const& hit : tile.covered)
-        for (amrex::Long q = 0; q < hit.numPts(); ++q)
-          part[box.index(hit.atOffset(q))] = {
-              std::numeric_limits<double>::quiet_NaN(), 0};
+      auto kinds = std::span(flags.data() + base, std::size_t(box.numPts()));
+      auto fluid = std::span(fractions).subspan(base, box.numPts());
+      masked |= OutputMask::FillSlice(mask.Entries(level, tile.block),
+                                      boxes[tile.block], box, kinds, fluid);
+      for (auto const& hit : tile.covered) {
+        masked = true;
+        for (amrex::Long q = 0; q < hit.numPts(); ++q) {
+          auto const slot = box.index(hit.atOffset(q));
+          kinds[slot] = 0;
+          fluid[slot] = std::numeric_limits<double>::quiet_NaN();
+        }
+      }
       base += box.numPts();
-    }
-    bool masked = false;
-    for (int i = 0; i < batch.count; ++i) {
-      flags[i] = masks[i].kind;
-      masked |= flags[i] < 2;
     }
     return masked;
   }
@@ -219,7 +220,8 @@ class VolumeFile : public ScientificFile {
     auto* dest = buffer.data();
     for (auto const& run : batch.runs)
       for (int i = run.offset; i < run.offset + run.length; ++i) {
-        generate(Sample{m_readback.host[i], work.masks[i]}, dest);
+        generate(Sample{m_readback.host[i], work.fractions[i], work.flags[i]},
+                 dest);
         dest += field.components;
       }
     Check(dest == buffer.data() + size);
@@ -314,13 +316,13 @@ public:
                       v[2] = s.value.uz;
                     });
       Write<double>(fields[2], region, batch, work,
-                    [](Sample const& s, double* v) { *v = s.mask.fraction; });
+                    [](Sample const& s, double* v) { *v = s.fraction; });
       Write<std::uint8_t>(
           fields[3], region, batch, work,
-          [](Sample const& s, std::uint8_t* v) { *v = s.mask.kind; });
+          [](Sample const& s, std::uint8_t* v) { *v = s.kind; });
       Write<std::uint8_t>(
           fields[4], region, batch, work,
-          [](Sample const& s, std::uint8_t* v) { *v = s.mask.kind >= 2; });
+          [](Sample const& s, std::uint8_t* v) { *v = s.kind >= 2; });
       Write<std::int32_t>(
           fields[5], region, batch, work,
           [level](Sample const&, std::int32_t* v) { *v = level; });
