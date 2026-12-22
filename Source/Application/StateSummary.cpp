@@ -10,9 +10,9 @@
 
 #include <mpi.h>
 
+#include <bit>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <iomanip>
 
 namespace lbm3d {
@@ -36,20 +36,8 @@ MomentComponent(lbm3d::Moments const& moments, int component) noexcept {
 }
 
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE std::uint64_t
-ValueBits(amrex::Real value) noexcept {
-  const double number = static_cast<double>(value);
-#if defined(__CUDA_ARCH__)
-  return static_cast<std::uint64_t>(__double_as_longlong(number));
-#else
-  std::uint64_t bits;
-  std::memcpy(&bits, &number, sizeof(bits));
-  return bits;
-#endif
-}
-
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE std::uint64_t
 FieldHash(amrex::Real value, int i, int j, int k, int comp) noexcept {
-  std::uint64_t hash = ValueBits(value);
+  std::uint64_t hash = std::bit_cast<std::uint64_t>(value);
   hash ^= static_cast<std::uint64_t>(static_cast<std::uint32_t>(i)) *
           0x9e3779b185ebca87ULL;
   hash ^= static_cast<std::uint64_t>(static_cast<std::uint32_t>(j)) *
