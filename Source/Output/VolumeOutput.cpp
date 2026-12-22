@@ -109,9 +109,6 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
 struct Workspace {
   amrex::Gpu::PinnedVector<std::uint8_t> flags;
   std::vector<double> fractions;
-  std::tuple<FieldBuffer<double>, FieldBuffer<std::uint8_t>,
-             FieldBuffer<std::int32_t>>
-      buffers;
 
   void Prepare(std::vector<VolumeRegion>& regions, OutputMask const& mask,
                FieldReadback& readback) {
@@ -187,13 +184,17 @@ struct Workspace {
 
 class VolumeFile : public ScientificFile {
   FieldReadback& m_readback;
+  // These static fields need storage only while writing the first frame.
+  FieldBuffer<std::uint8_t> m_flags;
+  FieldBuffer<std::int32_t> m_levels;
   struct Field : FieldDescriptor {
     hid_t dataset = -1;
   };
 
   template <class T, class Generate>
   void Write(Field const& field, Box const& region, Batch const& batch,
-             Workspace& work, Generate generate) {
+             Workspace const& work, FieldBuffer<T>& encoding,
+             Generate generate) {
     if (!Writes(field.lifetime))
       return;
     auto space = H5Dget_space(field.dataset);
@@ -215,7 +216,7 @@ class VolumeFile : public ScientificFile {
     Check(memory >= 0);
     if (!size)
       Check(H5Sselect_none(memory) >= 0);
-    auto* buffer = std::get<FieldBuffer<T>>(work.buffers).ForWrite(capacity);
+    auto* buffer = encoding.ForWrite(capacity);
     auto* dest = buffer;
     for (auto const& run : batch.runs)
       for (int i = run.offset; i < run.offset + run.length; ++i) {
@@ -302,31 +303,29 @@ public:
     }
     Check(H5Pclose(create) >= 0);
     m_grid << "</Grid>\n";
+    auto& values = m_readback.encoding;
     Batch empty;
     for (int i = 0; i < rounds; ++i) {
       auto const& batch = i < int(batches.size()) ? batches[i] : empty;
       work.Gather(solver, level, batch, mask, m_append, m_readback);
-      Write<double>(fields[0], region, batch, work,
-                    [](Sample const& s, double* v) { *v = s.value.rho; });
-      Write<double>(fields[1], region, batch, work,
-                    [](Sample const& s, double* v) {
-                      v[0] = s.value.ux;
-                      v[1] = s.value.uy;
-                      v[2] = s.value.uz;
-                    });
-      Write<double>(fields[2], region, batch, work,
-                    [](Sample const& s, double* v) { *v = s.fraction; });
-      Write<std::uint8_t>(
-          fields[3], region, batch, work,
-          [](Sample const& s, std::uint8_t* v) { *v = s.kind; });
-      Write<std::uint8_t>(
-          fields[4], region, batch, work,
-          [](Sample const& s, std::uint8_t* v) { *v = s.kind >= 2; });
-      Write<std::int32_t>(
-          fields[5], region, batch, work,
-          [level](Sample const&, std::int32_t* v) { *v = level; });
-      Write<double>(fields[6], region, batch, work,
-                    [dx](Sample const&, double* v) { *v = dx[0]; });
+      Write(fields[0], region, batch, work, values,
+            [](Sample const& s, double* v) { *v = s.value.rho; });
+      Write(fields[1], region, batch, work, values,
+            [](Sample const& s, double* v) {
+              v[0] = s.value.ux;
+              v[1] = s.value.uy;
+              v[2] = s.value.uz;
+            });
+      Write(fields[2], region, batch, work, values,
+            [](Sample const& s, double* v) { *v = s.fraction; });
+      Write(fields[3], region, batch, work, m_flags,
+            [](Sample const& s, std::uint8_t* v) { *v = s.kind; });
+      Write(fields[4], region, batch, work, m_flags,
+            [](Sample const& s, std::uint8_t* v) { *v = s.kind >= 2; });
+      Write(fields[5], region, batch, work, m_levels,
+            [level](Sample const&, std::int32_t* v) { *v = level; });
+      Write(fields[6], region, batch, work, values,
+            [dx](Sample const&, double* v) { *v = dx[0]; });
     }
     for (auto& field : fields)
       if (field.dataset >= 0)

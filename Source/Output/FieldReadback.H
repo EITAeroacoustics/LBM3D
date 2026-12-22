@@ -1,6 +1,7 @@
 #ifndef LBM3D_FIELD_READBACK_H_
 #define LBM3D_FIELD_READBACK_H_
 
+#include "FieldBuffer.H"
 #include <PhysicalPopulations.H>
 #include <AMReX_GpuContainers.H>
 #include <AMReX_GpuLaunch.H>
@@ -13,6 +14,8 @@ namespace lbm3d {
 // completed batches. No old samples need to survive a resize.
 struct FieldReadback {
   amrex::Gpu::PinnedVector<Moments> host;
+  // Serial plane and volume writes also share one host encoding buffer.
+  FieldBuffer<double> encoding;
 
   void Prepare(std::size_t tile, std::size_t batch, std::size_t kinds) {
     auto grow = [](auto& v, std::size_t n) {

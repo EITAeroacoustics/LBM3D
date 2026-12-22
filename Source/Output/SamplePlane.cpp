@@ -113,7 +113,7 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
   PlaneMeshView mesh{
       work.levels,           covered, axis, index, levels.front()->Time(),
       levels.front()->Step()};
-  WritePlaneXdmf(path, mesh, cells, plan.layout, first_step, work.encoding);
+  WritePlaneXdmf(path, mesh, cells, plan.layout, first_step, readback.encoding);
   work.levels.clear();
 }
 } // namespace lbm3d
