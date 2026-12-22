@@ -63,9 +63,14 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
   };
   for (auto const& block : fluid) {
     BlockCellLookup cells(boxes, block.box_id);
+    // Neither a direct neighbor nor its predecessor crosses the home
+    // box from this interior. Solid cells still mask implicit streaming.
+    auto const interior = amrex::grow(boxes[block.box_id], -eb_transport_reach);
     for (auto const& f : block.fluid_cells) {
       if (f.volume <= 0.)
         excluded[f.cell] = ~0;
+      if (interior.contains(amrex::IntVect(f.cell)))
+        continue;
       for (int q = 1; q < d3q19::ndir; ++q) {
         predecessor(f.cell, q, block.box_id);
         CellIndex target;
