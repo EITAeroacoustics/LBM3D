@@ -614,23 +614,37 @@ ACOUSTIC_RULES = {
     "Tests/FWH/check_hanson.py": "fwh-p6-reference fwh-p6-delivery",
     "Tests/FWH/check_dual.py": "fwh-p6-reference fwh-p6-delivery",
     "Tests/FWH/check_p6.py": "fwh-p6-reference fwh-p6-delivery fwh-p6",
-    "Postprocess/FWH/rotating.py": "fwh-p6 fwh-p6-reference fwh-p6-delivery",
-    "Postprocess/FWH/job.py": "fwh-p6 fwh-p4-p6 fwh-p6-delivery",
-    "Postprocess/FWH/acoustic.py": "fwh-p6 fwh-p4-p6 fwh-p6-reference fwh-p6-delivery",
+    "Postprocess/FWH/CMakeLists.txt": "fwh-native",
+    "Postprocess/FWH/Kernels.cpp": "fwh-native",
+    "Postprocess/FWH/native.py": "fwh-native fwh-p6-delivery",
+    "Tests/FWH/check_native.py": "fwh-native",
+    "Postprocess/FWH/rotating.py": "fwh-native fwh-p6 fwh-p6-reference fwh-p6-delivery",
+    "Postprocess/FWH/job.py": "fwh-native fwh-p6 fwh-p4-p6 fwh-p6-delivery",
+    "Postprocess/FWH/acoustic.py": "fwh-native fwh-p6 fwh-p4-p6 fwh-p6-reference fwh-p6-delivery",
 }
 ACOUSTIC_JOBS = {}
 if any((ROOT / path).exists() for path in ACOUSTIC_RULES):
     ACOUSTIC_JOBS = {
+        "fwh-native": (
+            "按 Docs/FWH-install.md 分别构建可选 CPU 和 CUDA 程序，"
+            "分别运行 python3 -B Tests/FWH/check_native.py <absolute-executable>"
+        ),
         "fwh-p6": "python3 -B Tests/FWH/check_p6_stability.py && python3 -B Tests/FWH/check_p6_shared.py",
         "fwh-p6-reference": "python3 -B Tests/FWH/check_p6.py && python3 -B Tests/FWH/check_hanson.py && python3 -B Tests/FWH/check_axial.py && python3 -B Tests/FWH/check_dual.py",
         "fwh-p6-delivery": "python3 -B Tests/FWH/check_p6_delivery.py --python <isolated-python>",
         "fwh-p4-p6": "python3 -B Tests/FWH/check_p4_p6.py --preprocess <preprocess> --solver <exaflow>",
     }
-    EXTRA.update(ACOUSTIC_JOBS)
     SCRIPTS.update(ACOUSTIC_RULES)
     for path in ("Postprocess/FWH/motion.py", "Tests/FWH/write_p2b.py"):
-        SCRIPTS[path] += " fwh-p6 fwh-p6-reference fwh-p6-delivery"
+        SCRIPTS[path] += " fwh-p6 fwh-p6-reference fwh-p6-delivery fwh-native"
     SCRIPTS["Postprocess/FWH/replay.py"] += " " + " ".join(ACOUSTIC_JOBS)
+    EXTRA.update(ACOUSTIC_JOBS)
+    for path in (
+        "Tests/FWH/check_p6_shared.py",
+        "Tests/FWH/check_p6.py",
+        "Tests/FWH/check_dual.py",
+    ):
+        SCRIPTS[path] += " fwh-native"
     SCRIPTS["Postprocess/FWH/repair.py"] += " fwh-p6-delivery"
     SCRIPTS["Postprocess/FWH/subfiles.py"] = (
         " ".join(

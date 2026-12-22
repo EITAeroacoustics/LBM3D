@@ -412,7 +412,18 @@ def space(target, required):
     return free
 
 
-def plan(path, pair, limit, target=None, *, workers=1, block_frames=None):
+def grouping(estimates):
+    union = sorted({n for group in estimates.values() for n in group})
+    singles = {g[0] for g in estimates.values() if len(g) == 1}
+    joint = (
+        len(union) > 1
+        and len(singles) == len(union)
+        and any(len(g) == len(union) for g in estimates.values())
+    )
+    return union, joint
+
+
+def plan(path, pair, limit, target=None, *, workers=1, block_frames=None, amrex=None):
     require(1 <= workers <= 4, "expected 1..4 workers")
     record = pair.record
     options, locations, inputs = parse(path, limit, record, block_frames=block_frames)
@@ -531,6 +542,34 @@ def plan(path, pair, limit, target=None, *, workers=1, block_frames=None):
             + sum(2048 + 32 * len(k.encode()) for k in obs) * len(groups)
             + 128 * min(n, 4096) * 8,
         )
+        if amrex is not None:
+            executable = Path(amrex).resolve(strict=True)
+            require(
+                executable.is_file() and os.access(executable, os.X_OK),
+                f"not an executable AMReX worker: {executable}",
+            )
+            # Each distinct window retains a process through the last batch.
+            # Include native array storage in the host estimate even on CUDA.
+            union, joint = grouping(estimates)
+            joint = joint and all(kinds[s][1] for s in union)
+            windows_native = [union] if joint else groups
+            native_bytes = 0
+            for group in windows_native:
+                panels = sum(sizes[s] for s in group)
+                if any(kinds[s][1] for s in group):
+                    native_bytes += 112 * panels
+                else:
+                    native_bytes += (72 * panels + 8 * count) * len(obs) + 64 * panels
+            terms["native_arrays"] = native_bytes
+            # Planning does not run the executable. Budget the larger runtime
+            # (CUDA host context) plus the 1 MiB transfer window for either build.
+            terms["native_runtime"] = 641 * MIB * len(windows_native)
+            guard(terms, limit)
+            digest = hashlib.sha256()
+            with executable.open("rb") as binary:
+                for chunk in iter(lambda: binary.read(MIB), b""):
+                    digest.update(chunk)
+            record["amrex"] = dict(executable=str(executable), sha256=digest.hexdigest())
         while True:
             terms["frame_batches"] = (2 * block + 4) * (40 * n + 4096 * len(sizes))
             if sum(terms.values()) <= limit or block == 1 or block_frames is not None:
@@ -549,6 +588,7 @@ def plan(path, pair, limit, target=None, *, workers=1, block_frames=None):
                     "replay.py",
                     "subfiles.py",
                     "motion.py",
+                    "native.py",
                     "rotating.py",
                 )
             },

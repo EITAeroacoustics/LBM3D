@@ -59,6 +59,7 @@ def build(output):
             "rotating",
             "replay",
             "motion",
+            "native",
             "repair",
             "subfiles",
         ):

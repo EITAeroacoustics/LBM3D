@@ -46,21 +46,33 @@ def check_sweep(motion, mesh, obs, c, stream, *, direct=False):
         )
 
 
-def panels(frame, names, stream):
-    positions, velocities, flux, loads = [], [], [], []
+def panels(frame, names, stream, workspace=None):
+    # Only the current emission uses these arrays. The arrival histories own
+    # separate time and pressure vectors, never views of this workspace.
+    if workspace is None:
+        n = sum(len(frame.surfaces[name]["geometry"]["area"]) for name in names)
+        workspace = np.empty((n, 3)), np.empty((n, 3)), np.empty(n), np.empty((n, 3))
+    x, v, q, load = workspace
+    poses = {}
+    start = 0
     for name in names:
         s = frame.surfaces[name]
-        pose = RigidPose.at(frame.motions[s["attributes"]["region_id"]], frame.time)
+        region = s["attributes"]["region_id"]
+        if region not in poses:
+            poses[region] = RigidPose.at(frame.motions[region], frame.time)
+        pose = poses[region]
         g = s["geometry"]
-        x, v = pose.transform(g["centroid"])
+        part = slice(start, start + len(g["area"]))
+        x[part], v[part] = pose.transform(g["centroid"])
         area = pose.rotate(g["normal"]) * g["area"][:, None] / (4 * np.pi)
-        positions.append(x)
-        velocities.append(v)
-        flux.append(
-            frame.metadata["reference_density"] * np.sum((v - stream) * area, axis=1)
+        q[part] = frame.metadata["reference_density"] * np.sum(
+            (v[part] - stream) * area, axis=1
         )
-        loads.append(frame.fields[name]["pressure_fluctuation"][:, None] * area)
-    return tuple(np.concatenate(a) for a in (positions, velocities, flux, loads))
+        np.multiply(
+            frame.fields[name]["pressure_fluctuation"][:, None], area, out=load[part]
+        )
+        start = part.stop
+    return workspace
 
 
 def deposit(history, trace):
@@ -104,7 +116,18 @@ def propagation(rvec, mach):
 
 
 def integrate_walls(
-    clock, names, obs, order, omega, first, dt, stream, *, split=False, individual=None
+    clock,
+    names,
+    obs,
+    order,
+    omega,
+    first,
+    dt,
+    stream,
+    *,
+    split=False,
+    individual=None,
+    worker=None,
 ):
     count = first.metadata["committed_count"]
     c = first.metadata["sound_speed"]
@@ -124,25 +147,30 @@ def integrate_walls(
     stop = count + 3
     early = late = None
     begin = 0
+    workspace = None
     while group := (yield):
         for f in group:
             before = perf_counter()
-            x, v, q, load = panels(f, names, stream)
+            workspace = panels(f, names, stream, workspace)
+            x, v, q, effective = workspace
             clock["motion_s"] += perf_counter() - before
             if origin is None:
                 origin = (
                     max(propagation(y - x, mach)[2].max() for y in obs.values()) / c
                 )
             # Convected derivative of thickness and negative divergence of loading.
-            effective = load - q[:, None] * stream
+            effective -= q[:, None] * stream
             for j, y in enumerate(obs.values()):
                 before = perf_counter()
-                star, g, length, h = propagation(y - x, mach)
+                if worker is None:
+                    star, g, length, h = propagation(y - x, mach)
+                    d = 1 - np.sum(v * h, axis=1) / c
+                    a = (q + np.sum(effective * h, axis=1) / c) / star
+                    b = np.sum(effective * g, axis=1) / (star * star)
+                else:
+                    length, d, a, b = worker.rotor(y - x, mach, v, q, effective, c)
                 clock["propagation_s"] += perf_counter() - before
-                d = 1 - np.sum(v * h, axis=1) / c
                 require(np.all(d > 0), "nonmonotone rotor arrival time")
-                a = (q + np.sum(effective * h, axis=1) / c) / star
-                b = np.sum(effective * g, axis=1) / (star * star)
                 # dt_receiver = D dt_emission cancels the retarded Jacobian.
                 for k, w in enumerate(omega):
                     values = (1j * w * a + b) * np.exp(-1j * w * (f.time + length / c))

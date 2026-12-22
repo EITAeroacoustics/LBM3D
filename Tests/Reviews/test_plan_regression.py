@@ -1083,7 +1083,13 @@ class SelectionTest(unittest.TestCase):
         if (regression.ROOT / "Postprocess/FWH/acoustic.py").is_file():
             self.assertEqual(
                 set(regression.plan(["Postprocess/FWH/acoustic.py"])["additional"]),
-                {"fwh-p6", "fwh-p6-reference", "fwh-p6-delivery", "fwh-p4-p6"},
+                {
+                    "fwh-p6",
+                    "fwh-p6-reference",
+                    "fwh-p6-delivery",
+                    "fwh-p4-p6",
+                    "fwh-native",
+                },
             )
             self.assertIn("fwh-p4-p6", targets)
             for path, job in [

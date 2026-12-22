@@ -48,6 +48,7 @@ def check(args, temp):
     assert manifest["version"] == "1.0"
     assert manifest["format"] == "EXAFLOW_FWH_V1"
     modules = {"acoustic", "job", "rotating", "motion", "replay", "repair", "subfiles"}
+    modules.add("native")
     expected = {f"lib/Postprocess/FWH/{n}.py" for n in modules} | {
         "manual.html",
         "INSTALL.md",

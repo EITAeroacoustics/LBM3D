@@ -31,6 +31,31 @@ fwh job.inputs pressure.csv
 
 示例为人工信号。每个目录应出现一对新的结果文件。固定盒只含 box，双桨含 fore、aft 和 pair。固定盒同时输出时域和直接频点，双桨仅输出时域。作业必须填写 `reference.velocity`，静止介质填 `0 0 0`。配置预检检查时间轴和接收窗，正式运行才会逐帧校验并积分。重算用新目标名。人工档没有求解器的断点授权，不能用于修复。
 
+## 可选 AMReX 积分程序
+
+默认声学计算沿用独立 NumPy 路径。使用原生程序时另取同版源码，从仓库根目录按目标硬件选择下面一组命令。需要 CMake 3.25 以上、Ninja、相应的 3D 双精度 AMReX 安装和匹配的依赖。变量 `CPU_AMREX` 和 `GPU_AMREX` 应分别指向包含 AMReXConfig.cmake 的目录。两组构建使用不同目录。
+
+```sh
+cmake -S Postprocess/FWH -B build-fwh-cpu -G Ninja -DCMAKE_BUILD_TYPE=Release -DAMReX_DIR="$CPU_AMREX"
+python3 -B Tools/incremental_build.py build-fwh-cpu exaflow_fwh_kernels
+python3 -B Tests/FWH/check_native.py "$PWD/build-fwh-cpu/exaflow_fwh_kernels"
+
+cmake -S Postprocess/FWH -B build-fwh-cuda -G Ninja -DCMAKE_BUILD_TYPE=Release -DAMReX_DIR="$GPU_AMREX" -DCMAKE_CUDA_ARCHITECTURES="$CUDA_ARCH"
+python3 -B Tools/incremental_build.py build-fwh-cuda exaflow_fwh_kernels
+python3 -B Tests/FWH/check_native.py "$PWD/build-fwh-cuda/exaflow_fwh_kernels"
+```
+
+CUDA 构建前按目标 GPU 设置 CUDA_ARCH。使用同版可执行文件的绝对路径，例如在样例目录执行下列命令。
+
+```sh
+fwh --amrex "$KERNEL" --estimate job.inputs accelerated.csv
+fwh --amrex "$KERNEL" job.inputs accelerated.csv
+```
+
+每个独立接收窗启动一个单进程程序。原生程序可使用带 MPI 的 AMReX 构建，直接启动 fwh，避免多个进程写同一结果。按分配资源设置 OMP_NUM_THREADS 和 CUDA_VISIBLE_DEVICES。首次使用建议先对照独立计算的结果与总耗时。程序启动、进程间传输和逐测点有序累加可能抵消并行收益，尤其是小作业。
+
+原生计算负责固定面时延、时域声压项和有序累加，以及旋转面传播和声学项。时间窗、固定面直接频谱和旋转四节点插值继续在 Python 端处理。估算与预检会核对程序路径，正式积分才启动子进程。运行记录包含程序摘要和实际后端。执行失败停止发布。估算按每个独立接收窗为运行时和传输窗口保守预留 641 MiB，另计原生数组。此项按 CUDA 主机端开销估算，CPU 实际用量通常更低，运行时和内存池预留随平台变化。估算无法保证设备可用容量。
+
 ## 仅恢复已获授权的归档
 
 `--with-repair` 安装 Python 修复入口。封装程序 `exaflow_fwh_pack` 由同版 ExaFlow 的 CPU 前处理安装提供，运行时需要 MPI 和启用 Subfiling 的并行 HDF5。请将该安装的 `bin` 目录放到 PATH 首位，并用 `command -v exaflow_fwh_pack` 核对来源。

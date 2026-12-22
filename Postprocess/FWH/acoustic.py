@@ -336,6 +336,7 @@ def integrate(
     split=False,
     individual=None,
     checked_geometry=None,
+    worker=None,
 ):
     start_time = perf_counter()
     meta = first.metadata
@@ -368,6 +369,7 @@ def integrate(
                 stream,
                 split=split,
                 individual=individual,
+                worker=worker,
             )
         )
 
@@ -389,7 +391,21 @@ def integrate(
         rays, count, order, dt, obs, first.time, individual
     )
     width = order // 2
-    trace = np.zeros((len(obs), count))
+    if worker is not None:
+        worker.fixed(rays, c, m, start, dt, end)
+        if not len(bins):
+            rays = ()
+    else:
+        trace = np.zeros((len(obs), end))
+        # The accepted window bounds each offset below count. Account for
+        # adding the emission row and the second interpolation slot as well.
+        dtype = np.int32 if count <= np.iinfo(np.int32).max // 2 else np.int64
+        delays = []
+        for tau, *_ in rays:
+            fraction = (tau - start) / dt
+            index = fraction.astype(dtype)
+            fraction -= index
+            delays.append((index, fraction, int(index.max())))
     spectrum = np.zeros((len(obs), len(bins)), complex)
     history = deque(maxlen=order + 1)
     background_flux = None if solid else rho * (n @ stream)
@@ -422,34 +438,43 @@ def integrate(
             history.append((q, force))
             ready = len(history) == order + 1
             if ready:
-                dq, df = (
-                    sum(coef * z[j] for coef, z in zip(coeff, history))
-                    for j in range(2)
-                )
+                dq = q if solid else sum(coef * z[0] for coef, z in zip(coeff, history))
+                df = sum(coef * z[1] for coef, z in zip(coeff, history))
                 qc, fc = history[width]
+                if worker is not None:
+                    worker.add(row - width, dq, df, qc, fc)
+                else:
+                    projection = fc @ m
+            if len(bins):
+                direct = force @ m
             for j, (tau, h, a, k) in enumerate(rays):
-
-                def terms(mass, load):
-                    radial = np.sum(load * h, axis=1)
-                    return a * (mass + radial / c), a / (tau * c) * (
-                        c * k * mass + (1 + k) * radial - load @ m
-                    )
-
                 if len(bins):
-                    far, near = terms(q, force)
+                    radial = np.sum(force * h, axis=1)
+                    far = a * (q + radial / c)
+                    near = a / (tau * c) * (c * k * q + (1 + k) * radial - direct)
                     for i, w in enumerate(omega):
                         spectrum[j, i] += np.sum(
                             (1j * w * far + near) * np.exp(-1j * w * (tau + frame.time))
                         )
-                if ready:
-                    p = terms(dq, df)[0] + terms(qc, fc)[1]
-                    lag = (tau - start) / dt
-                    index = lag.astype(int)
-                    frac = lag - index
+                if ready and worker is None:
+                    # Only the far term uses the derivative. Keep the same
+                    # two ordered scatter passes for repeated receiver slots.
+                    p = a * (dq + np.sum(df * h, axis=1) / c)
+                    p += (
+                        a
+                        / (tau * c)
+                        * (c * k * qc + (1 + k) * np.sum(fc * h, axis=1) - projection)
+                    )
+                    index, frac, maximum = delays[j]
                     slot = row - width + index
                     for dest, weights in ((slot, p * (1 - frac)), (slot + 1, p * frac)):
-                        keep = dest < end
-                        np.add.at(trace[j], dest[keep], weights[keep])
+                        if row - width + maximum + 1 < end:
+                            np.add.at(trace[j], dest, weights)
+                        else:
+                            keep = dest < end
+                            np.add.at(trace[j], dest[keep], weights[keep])
+    if worker is not None:
+        trace = worker.trace()
     require(
         np.isfinite(trace).all() and np.isfinite(spectrum).all(), "nonfinite pressure"
     )
@@ -504,17 +529,6 @@ def advance(item):
     return perf_counter() - start, None
 
 
-def grouping(estimates):
-    union = sorted({n for group in estimates.values() for n in group})
-    singles = {g[0] for g in estimates.values() if len(g) == 1}
-    joint = (
-        len(union) > 1
-        and len(singles) == len(union)
-        and any(len(g) == len(union) for g in estimates.values())
-    )
-    return union, joint
-
-
 def check_config(settings, pair):
     entry, estimates, obs, stream, order, _, bins = settings
     with closing(
@@ -534,7 +548,7 @@ def check_config(settings, pair):
         field_payload_checked=False,
     )
     job.frequencies(pair.record, bins, dt, count, estimated=False)
-    union, joint = grouping(estimates)
+    union, joint = job.grouping(estimates)
     observer_distances(first, union, obs, pair.record)
     joint = joint and all(
         first.motions[first.surfaces[n]["attributes"]["region_id"]]["motion_type"]
@@ -585,7 +599,7 @@ def check_config(settings, pair):
 
 def estimates_from(settings, pair):
     entry, estimates, obs, stream, order, block, bins = settings
-    union, joint = grouping(estimates)
+    union, joint = job.grouping(estimates)
     pair.verify()
     labels = {}
     for name, names in estimates.items():
@@ -647,6 +661,13 @@ def estimates_from(settings, pair):
                     geometry_s=0.0, propagation_s=0.0, motion_s=0.0, worker_s=0.0
                 )
                 clocks.append(clock)
+                worker = None
+                if "amrex" in pair.record:
+                    from .native import Worker
+
+                    info = pair.record["amrex"]
+                    worker = stack.enter_context(Worker(info["executable"]))
+                    info["backend"] = worker.backend
                 state = integrate(
                     first,
                     dt,
@@ -659,6 +680,7 @@ def estimates_from(settings, pair):
                     split=joint,
                     individual=tables[group],
                     checked_geometry=geometry,
+                    worker=worker,
                 )
                 states.append((label, stack.enter_context(closing(state))))
             workers = pair.record["workers_effective"]
@@ -754,7 +776,7 @@ def sync(out):
     return os.fstat(out.fileno()).st_size
 
 
-def publish(inputs, target, *, limit=None, workers=1, block_frames=None):
+def publish(inputs, target, *, limit=None, workers=1, block_frames=None, amrex=None):
     start = perf_counter()
     pair = InputPair()
     options = job.plan(
@@ -764,6 +786,7 @@ def publish(inputs, target, *, limit=None, workers=1, block_frames=None):
         target,
         workers=workers,
         block_frames=block_frames,
+        amrex=amrex,
     )
     report = job.report_path(target)
     with tempfile.TemporaryDirectory(prefix=".fwh-", dir=target.parent) as folder:
@@ -937,6 +960,12 @@ For rotating walls omit frequency.bins and analyse the received time signal.""",
     parser.add_argument(
         "--block-frames", type=int, help="override automatic frame batch (1..64)"
     )
+    parser.add_argument(
+        "--amrex",
+        type=Path,
+        metavar="EXECUTABLE",
+        help="use an optional AMReX kernel executable (default: independent NumPy)",
+    )
     args = parser.parse_args()
     if not (args.estimate or args.check_config or args.output):
         parser.error("specify a new output, --estimate or --check-config")
@@ -955,6 +984,7 @@ For rotating walls omit frequency.bins and analyse the received time signal.""",
                 args.output,
                 workers=args.workers,
                 block_frames=args.block_frames,
+                amrex=args.amrex,
             )
             if args.check_config:
                 with np.errstate(over="raise", divide="raise", invalid="raise"):
@@ -975,6 +1005,7 @@ For rotating walls omit frequency.bins and analyse the received time signal.""",
                 limit=limit,
                 workers=args.workers,
                 block_frames=args.block_frames,
+                amrex=args.amrex,
             )
             # A disconnected terminal must not turn successful publication into failure.
             with suppress(OSError, UnicodeError):
