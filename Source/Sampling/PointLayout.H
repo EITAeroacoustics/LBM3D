@@ -4,9 +4,12 @@
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Geometry.H>
+#include <AMReX_GpuAllocators.H>
+#include <AMReX_PODVector.H>
 #include <AMReX_REAL.H>
 
 #include <array>
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -51,7 +54,13 @@ DistributedPoints ReadProbeGroup(std::string const& path,
 // Host storage shared by sequential drains of one observer, never across
 // observers. Only the root needs the receive buffer in a multi-rank run.
 struct PointBuffers {
-  std::vector<amrex::Real> local, received;
+  using Allocator = amrex::PolymorphicArenaAllocator<amrex::Real>;
+  static constexpr std::size_t target_bytes = 8u << 20;
+
+  // Construct inside the active AMReX session, once per observer or final
+  // output. Only the direct download buffer uses the pinned arena.
+  PointBuffers();
+  amrex::PODVector<amrex::Real, Allocator> local, received;
 };
 
 namespace sample_point_detail {

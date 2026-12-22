@@ -216,6 +216,18 @@ DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
 } // namespace lbm3d::sample_point_detail
 
 namespace lbm3d {
+// A single-rank download already has the final row storage. The multi-rank
+// root gathers into ordinary CPU memory after downloading its own part.
+PointBuffers::PointBuffers()
+    : local(Allocator{amrex::The_Pinned_Arena()}),
+      received(Allocator{amrex::ParallelDescriptor::NProcs() == 1
+                             ? amrex::The_Pinned_Arena()
+                             : amrex::The_Cpu_Arena()}) {
+  static_assert(4 * sample_point_detail::sample_points_per_batch *
+                    sizeof(amrex::Real) <=
+                target_bytes);
+}
+
 DistributedPoints ReadProbeGroup(std::string const& path,
                                  std::string const& name,
                                  std::vector<PointLevel> const& levels,
@@ -301,7 +313,7 @@ void PointGather::Collect(PointBuffers& buffers,
   bool const serial = pd::NProcs() == 1;
   auto& host = serial ? buffers.received : buffers.local;
   if (local > host.size())
-    host.resize(local);
+    host.resize(local, amrex::GrowthStrategy::Exact);
   if (local)
     amrex::Gpu::copy(amrex::Gpu::deviceToHost, device.begin(),
                      device.begin() + local, host.begin());
@@ -314,7 +326,7 @@ void PointGather::Collect(PointBuffers& buffers,
     end += m_counts[rank];
   }
   if (end > buffers.received.size())
-    buffers.received.resize(end);
+    buffers.received.resize(end, amrex::GrowthStrategy::Exact);
   auto const type = pd::Mpi_typemap<amrex::Real>::type();
   BL_MPI_REQUIRE(MPI_Gatherv(host.data(), local, type, buffers.received.data(),
                              m_counts.data(), m_offsets.data(), type,
@@ -326,7 +338,8 @@ std::span<amrex::Real const> PointGather::Values(PointBuffers const& buffers,
   auto const [owner, local] = m_rows[point];
   int const offset =
       m_offsets[owner] + m_fields * (slot * m_points[owner] + local);
-  return std::span<amrex::Real const>(buffers.received)
+  return std::span<amrex::Real const>(buffers.received.data(),
+                                      buffers.received.size())
       .subspan(offset, m_fields);
 }
 

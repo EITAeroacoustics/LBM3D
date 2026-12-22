@@ -21,7 +21,6 @@
 namespace lbm3d {
 namespace {
 constexpr int maximum_probe_buffer_steps = 64;
-constexpr std::size_t probe_buffer_target_bytes = 8 << 20;
 } // namespace
 
 using namespace sample_point_detail;
@@ -55,7 +54,7 @@ struct ProbeSeries::Impl {
     buffer_steps = std::max(
         1, std::min(maximum_probe_buffer_steps,
                     static_cast<int>(
-                        probe_buffer_target_bytes /
+                        PointBuffers::target_bytes /
                         (field_count * sizeof(amrex::Real) * point_count))));
 
     std::vector<DeviceCell> local_cells;
@@ -66,9 +65,10 @@ struct ProbeSeries::Impl {
     device_cells.resize(local_cells.size());
     device_values.resize(field_count * local_cells.size() * buffer_steps);
     if (amrex::ParallelDescriptor::NProcs() > 1)
-      buffers.local.reserve(device_values.size());
+      buffers.local.reserve(device_values.size(), amrex::GrowthStrategy::Exact);
     if (rank == root)
-      buffers.received.reserve(field_count * point_count * buffer_steps);
+      buffers.received.reserve(field_count * point_count * buffer_steps,
+                               amrex::GrowthStrategy::Exact);
     if (!local_cells.empty()) {
       amrex::Gpu::copy(amrex::Gpu::hostToDevice, local_cells.begin(),
                        local_cells.end(), device_cells.begin());

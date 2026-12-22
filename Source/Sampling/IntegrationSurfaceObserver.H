@@ -9,6 +9,7 @@
 #include <mpi.h>
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <AMReX_Print.H>
 #include <functional>
 #include <unordered_map>
@@ -53,7 +54,11 @@ class IntegrationSurfaceSampler {
   std::vector<std::vector<points::BoxBatch>> batches;
   amrex::Gpu::DeviceVector<points::DeviceCell> cells;
   amrex::Gpu::DeviceVector<amrex::Real> device;
-  std::vector<double> incoming, outgoing;
+  using HostAllocator = amrex::PolymorphicArenaAllocator<double>;
+  std::optional<amrex::PODVector<double, HostAllocator>> incoming;
+  std::vector<double> outgoing;
+
+  std::span<double> Incoming() { return {incoming->data(), incoming->size()}; }
 
   // Each rank keeps its own row order. Slots are local to a peer and follow
   // first occurrence in request order at both ends of the exchange.
@@ -128,9 +133,9 @@ class IntegrationSurfaceSampler {
       auto& v = rows[i];
       int id = RowTerm(i);
       if (id < 0)
-        std::copy_n(incoming.data() + 4 * (-1 - id), 4, v.data());
+        std::copy_n(incoming->data() + 4 * (-1 - id), 4, v.data());
       else
-        Interpolate(terms[id], incoming, v.data());
+        Interpolate(terms[id], Incoming(), v.data());
       v[4] = (v[0] - 1.) / 3.;
       valid &= Valid(v);
     }
@@ -199,7 +204,8 @@ public:
 
   IntegrationSurfaceSampler(std::span<Surface const> faces,
                             SamplingWindow window, Grid const& grid,
-                            Exclusion const& exclude, std::int64_t frames)
+                            Exclusion const& exclude, std::int64_t frames,
+                            std::size_t& pinned_left)
       : level(faces.front().first) {
     std::vector<PlanCounts> counts;
     counts.reserve(faces.size());
@@ -258,7 +264,18 @@ public:
                  send_index[outgoing_values / 4 + slot - local_offset / 4];
     send_index.resize(outgoing_values / 4);
     send_index.shrink_to_fit();
-    incoming.resize(local_offset + 4 * owned.size());
+    // Keep a single receive prefix and download tail. Pin the whole range
+    // only when the tail is at least half and the batch fits the shared cap.
+    auto const download = 4 * owned.size();
+    auto const total = local_offset + download;
+    bool const pin = frames > 0 && download != 0 &&
+                     download >= static_cast<std::size_t>(local_offset) &&
+                     total <= pinned_left / sizeof(double);
+    auto& buffer = incoming.emplace(HostAllocator{
+        pin ? amrex::The_Pinned_Arena() : amrex::The_Cpu_Arena()});
+    buffer.resize(total, amrex::GrowthStrategy::Exact);
+    if (pin)
+      pinned_left -= total * sizeof(double);
     outgoing.resize(outgoing_values);
     PlanOverlap();
     Validate(faces, counts, grid[level].geometry, window);
@@ -548,7 +565,7 @@ private:
   // Remote entries occupy the prefix. Local entries go directly to their
   // disjoint receive interval. Preflight and production share this layout.
   void Exchange(int tag) {
-    auto host = std::span(incoming).subspan(local_offset);
+    auto host = Incoming().subspan(local_offset);
     for (std::size_t i = 0; i < outgoing.size(); i += 4) {
       int index = send_index[i / 4];
       if (index < 0)
@@ -576,7 +593,7 @@ private:
   void Validate(std::span<Surface const> faces,
                 std::vector<PlanCounts> const& counts, amrex::Geometry const& g,
                 SamplingWindow window) {
-    auto host = std::span(incoming).subspan(local_offset);
+    auto host = Incoming().subspan(local_offset);
     for (std::size_t index = 0; index < owned.size(); ++index) {
       auto* dst = host.data() + 4 * index;
       auto const& cell = owned[index].cell;
@@ -585,7 +602,7 @@ private:
         dst[a + 1] = g.ProbLo(a) +
                      (cell[a] - g.Domain().smallEnd(a) + .5) * g.CellSize(a);
     }
-    Exchange(peers.Begin(incoming.data()));
+    Exchange(peers.Begin(incoming->data()));
     for (std::size_t j = 0; j < segments.size(); ++j) {
       auto const& face = segments[j];
       auto const& box = faces[j].second;
@@ -622,10 +639,11 @@ public:
   Prepare(std::span<Surface const> faces, SamplingWindow window,
           Grid const& grid, Exclusion const& exclude, std::int64_t frames) {
     std::vector<std::unique_ptr<IntegrationSurfaceSampler>> result;
+    std::size_t pinned_left = 8u << 20; // Across all levels on this rank.
     while (!faces.empty()) {
       auto count = BatchSize(faces);
       result.push_back(std::make_unique<IntegrationSurfaceSampler>(
-          faces.first(count), window, grid, exclude, frames));
+          faces.first(count), window, grid, exclude, frames, pinned_left));
       faces = faces.subspan(count);
     }
     return result;
@@ -663,7 +681,7 @@ public:
       for (auto run : local_runs)
         local_rows += run.end - run.begin;
       auto const host_bytes =
-          (incoming.capacity() + outgoing.capacity()) * sizeof(double) +
+          (incoming->capacity() + outgoing.capacity()) * sizeof(double) +
           local_runs.capacity() * sizeof(Run) +
           rows.capacity() * sizeof(Values) +
           (terms.capacity() + source_terms.capacity()) * sizeof(terms.front()) +
@@ -704,10 +722,10 @@ public:
                                 device.data(), 0, int(cells.size()), 4,
                                 {0, 1, 2, 3});
     // MPI receives only touch the prefix, never the download range.
-    int const tag = peers.Begin(incoming.data());
+    int const tag = peers.Begin(incoming->data());
     if (!device.empty())
       amrex::Gpu::copy(amrex::Gpu::deviceToHost, device.begin(), device.end(),
-                       incoming.begin() + local_offset);
+                       incoming->begin() + local_offset);
     Exchange(tag);
   }
 };
