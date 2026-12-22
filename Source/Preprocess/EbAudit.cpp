@@ -1,6 +1,7 @@
 #include "EbAudit.H"
 #include "EbTransport.H"
 #include "DistributedRecords.H"
+#include "GridOwners.H"
 #include <GridQuery.H>
 
 #include <AMReX_ParallelDescriptor.H>
@@ -52,12 +53,10 @@ std::vector<int> AuditPeers(BoxArray const& boxes,
                             DistributionMapping const& mapping,
                             std::vector<EbBlock> const& plans) {
   std::set<int> peers{ParallelDescriptor::MyProc()};
-  grid::Hits hits;
-  for (auto const& plan : plans) {
-    grid::Neighbors(boxes, plan.box_id, 1, hits);
-    for (auto const& hit : hits)
-      peers.insert(mapping[hit.first]);
-  }
+  GridOwners owners;
+  for (auto const& plan : plans)
+    owners.ForEach(boxes, mapping, boxes[plan.box_id], 1,
+                   [&](int rank) { peers.insert(rank); });
   return {peers.begin(), peers.end()};
 }
 

@@ -1,6 +1,7 @@
 #include "EbSurface.H"
 #include "DistributedRecords.H"
 #include "DistributedSurfaceValidation.H"
+#include "GridOwners.H"
 #include <GridQuery.H>
 #include <RefinementBoxLimits.H>
 
@@ -135,7 +136,7 @@ void Sample(Triangle const& triangle, int axis, RecordBuffers& send) {
 
 void Route(Key const& key, EbSpan span, BoxArray const& grids,
            DistributionMapping const& mapping, int ratio, int guard,
-           grid::Hits& overlaps, std::vector<int>& recipients) {
+           GridOwners& owners, std::vector<int>& recipients) {
   int const axis = key[0];
   if (!guard &&
       (axis != 0 || key[1] % ratio != ratio / 2 || key[2] % ratio != ratio / 2))
@@ -146,9 +147,8 @@ void Route(Key const& key, EbSpan span, BoxArray const& grids,
   }
   lo[axis] = int(std::floor(span.lower / ratio));
   hi[axis] = int(std::floor(span.upper / ratio));
-  grid::Intersections(grids, grow(Box(lo, hi), guard + 1), overlaps);
-  for (auto const& overlap : overlaps)
-    recipients.push_back(mapping[overlap.first]);
+  owners.ForEach(grids, mapping, Box(lo, hi), guard + 1,
+                 [&](int rank) { recipients.push_back(rank); });
 }
 } // namespace
 
@@ -245,7 +245,7 @@ EbSurface PrepareEbSurface(std::string const& path,
       .ForEach<Crossing>(
           [&](auto const& item, int) { lines[item.line].push_back(item); });
   RecordBuffers spans(ranks);
-  grid::Hits overlaps;
+  GridOwners owners;
   std::vector<int> recipients;
   for (auto& [line, hits] : lines) {
     std::sort(hits.begin(), hits.end(), [](auto const& a, auto const& b) {
@@ -264,7 +264,7 @@ EbSurface PrepareEbSurface(std::string const& path,
       recipients.clear();
       for (int level = 0; level <= finest; ++level) {
         Route(line, span, mesh.boxArray(level), mesh.DistributionMap(level),
-              scale >> level, level == finest ? 6 : 0, overlaps, recipients);
+              scale >> level, level == finest ? 6 : 0, owners, recipients);
       }
       std::sort(recipients.begin(), recipients.end());
       recipients.erase(std::unique(recipients.begin(), recipients.end()),
