@@ -469,12 +469,17 @@ def digest(data, seed=14695981039346656037):
     return seed
 
 
-def rows(key, values):
+def rows(key, values, *columns):
     """Match the distributed writer. Return checkpoint and mixed content digests."""
     seed = digest(key.encode())
     raw = mixed = 0
     for first in range(0, len(values), 65536):
-        block = np.ascontiguousarray(values[first : first + 65536])
+        # Keep row numbers global and interleave only the current field block.
+        part = slice(first, first + 65536)
+        if columns:
+            block = np.column_stack([a[part] for a in (values, *columns)])
+        else:
+            block = np.ascontiguousarray(values[part])
         octets = block.view(np.uint8).reshape(len(block), -1)
         h = np.arange(first, first + len(block), dtype=np.uint64) + np.uint64(seed)
         for column in octets.T:
@@ -617,8 +622,7 @@ def verify_fields(groups, fields, row, step, time, start, profile):
     result = 0
     for name, values in fields.items():
         group = groups[name]["Fields"][f"{row:08d}"]
-        data = np.column_stack([values[key] for key in DYNAMIC])
-        raw, mixed = rows(group.name, data)
+        raw, mixed = rows(group.name, *(values[key] for key in DYNAMIC))
         require(
             (mixed ^ stamp) == unsigned(group, "checksum"),
             f"{group.name} checksum mismatch",
@@ -716,15 +720,11 @@ def _frames(entry, *, on_open, identify, timing, timeline):
             try:
                 grid = next(stream, None)
                 require(grid is not None, "missing XML frame")
-                if timeline:
-                    if row % 4096 == 0:
-                        block_steps = steps[row : row + 4096]
-                        block_times = times[row : row + 4096]
-                    step = int(block_steps[row % 4096])
-                    time = float(block_times[row % 4096])
-                else:
-                    step = int(steps[row])
-                    time = float(times[row])
+                if row % 4096 == 0:
+                    block_steps = steps[row : row + 4096]
+                    block_times = times[row : row + 4096]
+                step = int(block_steps[row % 4096])
+                time = float(block_times[row % 4096])
                 interval = meta["interval_steps"]
                 require(
                     last_step < step

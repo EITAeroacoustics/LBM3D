@@ -4,6 +4,7 @@ import argparse
 import os
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -281,6 +282,12 @@ def repair(checkpoint, prefix):
     xml = prefix.parent / (prefix.name + ".xdmf")
     for path in (xml, h5):
         require(not os.path.lexists(path), f"output exists: {path}")
+    pack = shutil.which("exaflow_fwh_pack")
+    require(
+        pack is not None,
+        "exaflow_fwh_pack not found or not executable. Add the matching ExaFlow "
+        "CPU installation's bin directory to PATH.",
+    )
     with tempfile.TemporaryDirectory(dir=prefix.parent, prefix=".fwh-") as tmp:
         data = Path(tmp) / h5.name
         entry = Path(tmp) / xml.name
@@ -293,7 +300,7 @@ def repair(checkpoint, prefix):
                 for name in sorted(dst["Surfaces"]):
                     seal = v1.unsigned(dst["Surfaces"][name]["Geometry"], "checksum")
                     checksum = v1.digest(struct.pack("<Q", seal), checksum)
-        subprocess.run(["exaflow_fwh_pack", scratch, data], check=True)
+        subprocess.run([pack, scratch, data], check=True)
         scratch.unlink()
         starts = 0
         for frame in v1.read_frames(entry):

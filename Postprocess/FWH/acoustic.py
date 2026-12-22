@@ -328,15 +328,19 @@ def integrate(
         )
 
     def geometry(k):
+        if len(surfaces) == 1:
+            return surfaces[0]["geometry"][k]
         return np.concatenate([s["geometry"][k] for s in surfaces])
 
     n = geometry("normal")
+    points = geometry("centroid")
+    areas = geometry("area")
     ray_start = perf_counter()
-    rays = []
-    for x in obs.values():
-        delay, h, a, k = ray(x - geometry("centroid"), c, m, geometry("area"))
-        rays.append((delay, h, a, k))
-    clock["propagation_s"] += perf_counter() - ray_start
+    clock["geometry_s"] += ray_start - start_time
+    rays = [ray(x - points, c, m, areas) for x in obs.values()]
+    del points, areas
+    start_time = perf_counter()
+    clock["propagation_s"] += start_time - ray_start
     start, begin, end = fixed_bounds(
         rays, count, order, dt, obs, first.time, individual
     )
@@ -344,6 +348,7 @@ def integrate(
     trace = np.zeros((len(obs), count))
     spectrum = np.zeros((len(obs), len(bins)), complex)
     history = deque(maxlen=order + 1)
+    background_flux = None if solid else rho * (n @ stream)
     coeff = (
         np.array([-1, 0, 1]) / (2 * dt)
         if order == 2
@@ -355,14 +360,20 @@ def integrate(
             row = frame.row
 
             def field(k):
+                if len(names) == 1:
+                    return frame.fields[names[0]][k]
                 return np.concatenate([frame.fields[name][k] for name in names])
 
-            force = field("pressure_fluctuation")[:, None] * n
-            q = np.zeros(len(n))
+            # Reuse the expired source slot only after all observers consumed it.
+            if len(history) == history.maxlen:
+                q, force = history.popleft()
+            else:
+                q, force = np.zeros(len(n)), np.empty_like(n)
+            np.multiply(field("pressure_fluctuation")[:, None], n, out=force)
             if not solid:
                 u = field("velocity")
                 flux = field("density") * np.sum(u * n, axis=1)
-                q = flux - rho * (n @ stream)
+                np.subtract(flux, background_flux, out=q)
                 force += flux[:, None] * (u - stream)
             history.append((q, force))
             ready = len(history) == order + 1
@@ -546,6 +557,8 @@ def estimates_from(settings, pair):
             start = perf_counter()
             first, second = next(frames), next(frames)
             dt = pair.interval(first, second)
+            setup_start = perf_counter()
+            metrics["read_validate_s"] += setup_start - start
             pair.record.update(
                 sample_interval=dt,
                 first_emission=first.time,
@@ -603,7 +616,7 @@ def estimates_from(settings, pair):
                 dispatch = stack.enter_context(
                     ThreadPoolExecutor(max_workers=workers)
                 ).map
-            metrics["read_validate_s"] += perf_counter() - start
+            metrics["setup_s"] = perf_counter() - setup_start
             # Prime once, then rendezvous after each bounded, read-only batch.
             batch = None
             while True:
@@ -710,6 +723,7 @@ def publish(inputs, target, *, limit=None, workers=1, block_frames=None):
             stats["through_csv_sync_s"] = perf_counter() - start
             stats["overhead_s"] = (
                 stats["through_csv_sync_s"]
+                - stats["setup_s"]
                 - stats["read_validate_s"]
                 - stats["integration_s"]
                 - stats["csv_sync_s"]

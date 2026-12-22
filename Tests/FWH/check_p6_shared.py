@@ -15,7 +15,7 @@ import h5py
 import numpy as np
 
 from check_p6 import box, write_h5, xdmf
-from Postprocess.FWH import acoustic
+from Postprocess.FWH import acoustic, replay
 
 
 def fixture(path, n=3, count=64, *, mixed=False):
@@ -47,6 +47,18 @@ def fixture(path, n=3, count=64, *, mixed=False):
     requests = [f"estimate.{name}.surfaces = {name}\n" for name in groups]
     cfg.write_text(base + "".join(requests))
     return cfg, base, requests
+
+
+def check_row_blocks():
+    # One full verification batch and a short tail. Include signed zero.
+    data = np.arange(65539 * 5, dtype="<f8").reshape(-1, 5)
+    data[-1, 2] = -0.0
+    key = "/Surfaces/wall/Fields/00000000"
+    reference = replay.rows(key, data)
+    columns = [data[:, 0].copy(), data[:, 1:4].copy(), data[:, 4].copy()]
+    assert replay.rows(key, *columns) == reference
+    columns[-1][-1] += 1
+    assert replay.rows(key, *columns) != reference
 
 
 def compare(path):
@@ -200,5 +212,6 @@ if __name__ == "__main__":
         if args.benchmark:
             benchmark(Path(folder))
         else:
+            check_row_blocks()
             compare(Path(folder))
             mixed_estimates(Path(folder))

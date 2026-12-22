@@ -40,12 +40,13 @@ def verify(work):
     zero_signal(work)
     commands = Path(os.environ["EXAFLOW_FWH_BIN"]).resolve()
 
-    def run(name, *args, fail=False):
+    def run(name, *args, fail=False, path=None):
         p = subprocess.run(
             [commands / name, *args],
             cwd=work,
             env=dict(
-                PATH=os.pathsep.join([os.environ["FWH_PACK_BIN"], "/usr/bin", "/bin"]),
+                PATH=path
+                or os.pathsep.join([os.environ["FWH_PACK_BIN"], "/usr/bin", "/bin"]),
                 OPENBLAS_NUM_THREADS="1",
                 OMP_NUM_THREADS="1",
             ),
@@ -59,6 +60,11 @@ def verify(work):
     reference = json.loads(run("fwh-replay", "fwh.xdmf").stdout)
     assert reference["last_step"] == 10
     (work / "fwh.xdmf").unlink()
+    missing = run(
+        "fwh-repair", "state_10", "--output", "recovered", fail=True, path=str(work)
+    )
+    assert "exaflow_fwh_pack" in missing.stderr and "PATH" in missing.stderr
+    assert not list(work.glob("recovered*"))
     run("fwh-repair", "state_10", "--output", "recovered")
     restored = run("fwh-replay", "recovered.xdmf")
     assert json.loads(restored.stdout) == reference
