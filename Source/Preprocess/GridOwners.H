@@ -4,10 +4,37 @@
 #include <GridQuery.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_ParallelDescriptor.H>
+#include <array>
 #include <set>
 #include <vector>
 
 namespace lbm3d::preprocess {
+
+// Bind one source block in a fixed, disjoint layout. Only misses reach the
+// fallback, so its cached box never duplicates the home containment check.
+class BlockCellLookup {
+  int home_id;
+  amrex::Box home;
+  grid::CellLookup outside;
+
+public:
+  BlockCellLookup(amrex::BoxArray const& boxes, int hint)
+      : home_id(hint >= 0 && hint < boxes.size() ? hint : -1), outside(boxes) {
+    if (home_id >= 0)
+      home = boxes[home_id];
+  }
+
+  int Find(std::array<int, 3> const& cell) {
+    amrex::IntVect const iv(cell);
+    return home_id >= 0 && home.contains(iv) ? home_id : outside.Find(iv);
+  }
+
+  int FindOwner(std::array<int, 3> const& cell,
+                amrex::DistributionMapping const& mapping) {
+    int const id = Find(cell);
+    return id < 0 ? -1 : mapping[id];
+  }
+};
 
 // One scratch buffer per routing pass. Visit the owner of each intersecting
 // box in AMReX order. Callers union ranks across regions or levels and decide

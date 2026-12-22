@@ -61,19 +61,24 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
     if (receiver >= 0 && !boxes[receiver].contains(amrex::IntVect(cell)))
       requests[{cell, receiver}][1] |= 1 << q;
   };
-  for (auto const& block : fluid)
+  for (auto const& block : fluid) {
+    BlockCellLookup cells(boxes, block.box_id);
     for (auto const& f : block.fluid_cells) {
       if (f.volume <= 0.)
         excluded[f.cell] = ~0;
       for (int q = 1; q < d3q19::ndir; ++q) {
         predecessor(f.cell, q, block.box_id);
         CellIndex target;
-        if (f.volume > 0. && ShiftCell(f.cell, q, 1, geometry, target) &&
-            !boxes[block.box_id].contains(amrex::IntVect(target)))
-          predecessor(target, q, lookup.Find(target));
+        if (f.volume > 0. && ShiftCell(f.cell, q, 1, geometry, target)) {
+          int const receiver = cells.Find(target);
+          if (receiver >= 0 && receiver != block.box_id)
+            predecessor(target, q, receiver);
+        }
       }
     }
+  }
   for (auto const& block : plans) {
+    BlockCellLookup cells(boxes, block.box_id);
     for (auto const& source : block.sources)
       for (int q = 1; q < d3q19::ndir; ++q) {
         auto const& routes = source.directions[q].routes;
@@ -82,7 +87,7 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
         excluded[source.source] |= 1 << q;
         for (auto const& route : routes)
           predecessor(route.target, route.outgoing_direction,
-                      lookup.Find(route.target));
+                      cells.Find(route.target));
       }
     for (auto const& gradient : block.gradients) {
       int const mask = excluded.at(gradient.source_cell);

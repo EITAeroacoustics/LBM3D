@@ -77,8 +77,8 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
   TransportMoment const regular{
       volume, {volume * dx / 2, volume * dx / 2, volume * dx / 2}};
   grid::CellLookup lookup(boxes);
-  auto owner = [&](CellIndex const& cell) {
-    int const peer = lookup.FindOwner(cell, mapping);
+  auto owner = [&](auto& cells, CellIndex const& cell) {
+    int const peer = cells.FindOwner(cell, mapping);
     if (peer < 0)
       throw std::invalid_argument("EB2 route outside finest valid cells.");
     return peer;
@@ -127,6 +127,7 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
   RecordBuffers faces(slots), stencils(slots);
   std::set<CellIndex> required;
   for (auto const& block : plans) {
+    BlockCellLookup cells(boxes, block.box_id);
     for (auto const& boundary : block.boundaries) {
       auto const fluid_cell = moments.find(boundary.cell);
       if (fluid_cell == moments.end() || fluid_cell->second.volume <= 0.)
@@ -141,7 +142,7 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
           --lower[f / 2];
         Face const face{
             {lower, f / 2}, fraction, boundary.face_centroid[f], f % 2};
-        int const peer = owner(lower);
+        int const peer = owner(cells, lower);
         if (peer == rank)
           verify_face(face);
         else
@@ -161,7 +162,7 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
   std::exception_ptr stencil_error;
   try {
     for (auto const& cell : required) {
-      int const peer = owner(cell);
+      int const peer = owner(lookup, cell);
       if (peer == rank)
         require_fluid(cell);
       else
@@ -196,15 +197,16 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
     } else
       row.Add(entry.moment);
   };
-  auto send = [&](Arrival const& entry) {
-    int const peer = owner(entry.key.cell);
-    if (peer == rank)
-      deliver(entry);
-    else
-      AppendRecord(sends[exchange.Slot(peer)], entry);
-  };
   std::size_t cut_cells = 0, sources = 0, paths = 0;
   for (auto const& block : plans) {
+    BlockCellLookup cells(boxes, block.box_id);
+    auto send = [&](Arrival const& entry) {
+      int const peer = owner(cells, entry.key.cell);
+      if (peer == rank)
+        deliver(entry);
+      else
+        AppendRecord(sends[exchange.Slot(peer)], entry);
+    };
     cut_cells += block.boundaries.size();
     sources += block.sources.size();
     for (auto const& source : block.sources) {
@@ -250,7 +252,7 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
     if (row.explicit_predecessor)
       continue;
     auto const previous = Move(key.cell, d3q19::opposite[key.direction]);
-    int const peer = owner(previous);
+    int const peer = owner(lookup, previous);
     if (peer == rank)
       row.Add(moment(previous));
     else
