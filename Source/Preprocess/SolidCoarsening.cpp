@@ -4,9 +4,11 @@
 #include "EbGeometry.H"
 #include "EbGuards.H"
 #include <algorithm>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <AMReX_BoxIterator.H>
+#include <AMReX_FabArrayBase.H>
 #include <AMReX_MFIter.H>
 #include <AMReX_ParallelDescriptor.H>
 
@@ -122,29 +124,49 @@ void MarkSolidGuards(EbSurface const& surface, amrex::AmrMesh const& mesh,
   }
   // The layout is replicated, but all cell and transport data remain local.
   ParallelDescriptor::ReduceIntMax(guards.data(), boxes.size());
-  if (std::find(guards.begin(), guards.end(), 0) == guards.end())
+  auto const removed = std::count(guards.begin(), guards.end(), 0);
+  if (!removed)
     return;
   auto const& parent_boxes = mesh.boxArray(level - 1);
   auto const& parent_owners = mesh.DistributionMap(level - 1);
   int const parent_ratio = surface.subdivisions * (1 << (finest - level + 1));
-  grid::Hits parents;
-  for (int i = 0; i < boxes.size(); ++i) {
+  // Only the parent owner has the EB2 lines for these centers.
+  auto non_solid = [&](Box const& region) -> std::optional<IntVect> {
+    for (BoxIterator it(region); it.ok(); ++it)
+      if (surface.Sign(it() * parent_ratio + IntVect(parent_ratio / 2)) <= 0)
+        return it();
+    return std::nullopt;
+  };
+
+  grid::Hits hits;
+  Long first = 0;
+  FabArrayBase const local(parent_boxes, parent_owners, 1, 0);
+  if (removed > local.IndexArray().size()) {
+    // Probe the smaller set. Clipping to a refined parent before coarsening
+    // gives the same parent cells as clipping the coarsened child.
+    first = boxes.size();
+    for (int parent : local.IndexArray()) {
+      if (parent_owners[parent] != ParallelDescriptor::MyProc())
+        continue;
+      grid::Intersections(boxes, refine(parent_boxes[parent], 2), hits);
+      for (auto const& [id, part] : hits)
+        if (id < first && !guards[id] && non_solid(coarsen(part, 2)))
+          first = id;
+    }
+    // On failure replay the first bad child in the original parent order.
+  }
+  for (Long i = first; i < boxes.size(); ++i) {
     if (guards[i])
       continue;
-    // The parent rank already owns the EB2 lines for these centers.
-    // A fluid parent here contradicts the fine classification.
-    grid::ParentOverlaps(parent_boxes, boxes[i], 2, parents);
-    for (auto const& hit : parents) {
-      if (parent_owners[hit.first] != ParallelDescriptor::MyProc())
+    grid::ParentOverlaps(parent_boxes, boxes[i], 2, hits);
+    for (auto const& [id, part] : hits) {
+      if (parent_owners[id] != ParallelDescriptor::MyProc())
         continue;
-      for (BoxIterator it(hit.second); it.ok(); ++it) {
-        if (surface.Sign(it() * parent_ratio + IntVect(parent_ratio / 2)) <=
-            0) {
-          std::ostringstream error;
-          error << "Cannot coarsen L" << level << " block " << boxes[i]
-                << " above non-solid parent " << it();
-          throw std::invalid_argument(error.str());
-        }
+      if (auto cell = non_solid(part)) {
+        std::ostringstream error;
+        error << "Cannot coarsen L" << level << " block " << boxes[i]
+              << " above non-solid parent " << *cell;
+        throw std::invalid_argument(error.str());
       }
     }
   }
