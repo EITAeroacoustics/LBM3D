@@ -220,6 +220,7 @@ SOURCE = {
         "RunControl": "08 10 17@state 22 75 82@control,paths,restart 83@control user@control callback-mpi T16",
         "SingleLevelDriver": "08 10 17@state 22 75@single 82@control callback-mpi T16",
         "FixedHierarchyDriver": f"10 17@state 22 {REFINEMENT} 34 75@refined 82@restart T76 callback-mpi T16",
+        "MetricReduction": "08 11 17 27 structure 31 34 78 82@probes layout-limits fwh-p5",
         "CompositeMetrics CompositeMetricsPlan CoveredCellPlan": "17@state 27 structure 31 34 78 82@probes",
         "PhysicalStateDiagnostics PhysicalStateDiagnosticsPlan": "08 17 27 34 layout-limits fwh-p5",
         "SolverParameters": CORE + " 10 smaginput",

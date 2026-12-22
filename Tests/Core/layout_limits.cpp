@@ -5,6 +5,7 @@
 #include <InitialMacroWriter.H>
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
+#include <MetricReduction.H>
 #include <PhysicalStateDiagnosticsPlan.H>
 #include <RefinementBoxLimits.H>
 #include <SurfaceStencil.H>
@@ -12,6 +13,9 @@
 #include <AMReX.H>
 #include <AMReX_BoxIterator.H>
 #include <AMReX_Print.H>
+#include <AMReX_ParallelContext.H>
+#include <AMReX_ParallelDescriptor.H>
+#include <mpi.h>
 #include <climits>
 #include <limits>
 #include <memory>
@@ -28,6 +32,29 @@ void Check(bool pass, char const* label) {
     ++failures;
     Print() << "FAIL " << label << '\n';
   }
+}
+
+void SubgroupMetrics() {
+  namespace pd = amrex::ParallelDescriptor;
+  namespace context = amrex::ParallelContext;
+  int const group = pd::MyProc() % 2;
+  MPI_Comm comm;
+  BL_MPI_REQUIRE(
+      MPI_Comm_split(pd::Communicator(), group, -pd::MyProc(), &comm));
+  context::push(comm);
+  int const n = context::NProcsSub();
+  Real totals[] = {Real(group + 1), Real(context::MyProcSub())};
+  Long first = pd::MyProc();
+  unsigned long long count = (1ULL << 40) + group;
+  lbm3d::detail::ReduceMetrics(MPI_SUM, totals);
+  lbm3d::detail::ReduceMetric(MPI_MIN, first);
+  lbm3d::detail::ReduceMetric(MPI_SUM, count);
+  context::pop();
+  BL_MPI_REQUIRE(MPI_Comm_free(&comm));
+  Check(totals[0] == Real(group + 1) * n &&
+            totals[1] == Real(n) * (n - 1) / 2 && first == group &&
+            count == ((1ULL << 40) + group) * n,
+        "diagnostics must reduce only within the current AMReX context");
 }
 
 template <class Test> bool Rejected(Test test, std::string_view reason) {
@@ -197,6 +224,7 @@ int main(int argc, char** argv) {
   amrex::Initialize(argc, argv);
   amrex::SetErrorHandler(
       [](char const* error) { throw std::runtime_error(error); });
+  SubgroupMetrics();
   GhostWidths();
   Scales();
   Diagnose(2);

@@ -1,4 +1,5 @@
 #include "CoveredCellPlan.H"
+#include "MetricReduction.H"
 #include "PhysicalStateDiagnostics.H"
 #include "PhysicalStateDiagnosticsPlan.H"
 
@@ -72,10 +73,8 @@ void LocateFirstInvalid(LBM3D const& solver, CoveredCellPlan const* plan,
                     ? missing
                     : (Long(k) - lo_z) * ny + (Long(j) - lo_y)};
       });
-  auto const type = amrex::ParallelDescriptor::Mpi_typemap<Long>::type();
-  auto const comm = amrex::ParallelContext::CommunicatorSub();
-  Long row = missing;
-  BL_MPI_REQUIRE(MPI_Allreduce(&local_row, &row, 1, type, MPI_MIN, comm));
+  Long row = local_row;
+  detail::ReduceMetric(MPI_MIN, row);
   if (row == missing)
     return;
 
@@ -103,7 +102,7 @@ void LocateFirstInvalid(LBM3D const& solver, CoveredCellPlan const* plan,
     }
     slot = amrex::get<0>(data.value());
   }
-  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, &slot, 1, type, MPI_MIN, comm));
+  detail::ReduceMetric(MPI_MIN, slot);
   if (slot != missing) {
     result.first_cell = {lo_x + static_cast<int>(slot / directions), y, z};
     result.first_direction = static_cast<int>(slot % directions);
@@ -169,9 +168,8 @@ detail::LocateMachPeak(std::vector<LBM3D const*> const& levels,
   }
   // Fixed-size traffic even for many levels: select the finest level and
   // first global box, then share one offset from its actual AMReX owner.
-  auto const type = amrex::ParallelDescriptor::Mpi_typemap<Long>::type();
   auto const comm = context::CommunicatorSub();
-  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, &key, 1, type, MPI_MIN, comm));
+  detail::ReduceMetric(MPI_MIN, key);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(key != none,
                                    "Cannot locate sampled Mach maximum.");
   MachPeak peak;
@@ -210,11 +208,7 @@ PhysicalStateCheck detail::CheckPhysicalStates(
     invalid_cells[level] =
         LocalInvalidCells(*levels[level], covered_plans[level]);
   }
-  auto const type = amrex::ParallelDescriptor::Mpi_typemap<amrex::Long>::type();
-  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, invalid_cells.data(),
-                               static_cast<int>(invalid_cells.size()), type,
-                               MPI_SUM,
-                               amrex::ParallelContext::CommunicatorSub()));
+  detail::ReduceMetrics(MPI_SUM, invalid_cells.data(), invalid_cells.size());
   for (std::size_t level = 0; level < levels.size(); ++level) {
     if (invalid_cells[level] == 0) {
       continue;
@@ -294,15 +288,9 @@ PhysicalStateMetrics ReducePhysicalStateMetrics(LBM3D const& solver) {
                              amrex::get<5>(reduced)};
   auto const local_speed_sq = -minimums[2];
   unsigned long long nonfinite = amrex::get<4>(reduced);
-  MPI_Comm const communicator = amrex::ParallelContext::CommunicatorSub();
-  auto const real_type =
-      amrex::ParallelDescriptor::Mpi_typemap<amrex::Real>::type();
-  BL_MPI_REQUIRE(
-      MPI_Allreduce(MPI_IN_PLACE, sums, 2, real_type, MPI_SUM, communicator));
-  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, minimums, 3, real_type, MPI_MIN,
-                               communicator));
-  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, &nonfinite, 1,
-                               MPI_UNSIGNED_LONG_LONG, MPI_SUM, communicator));
+  detail::ReduceMetrics(MPI_SUM, sums);
+  detail::ReduceMetrics(MPI_MIN, minimums);
+  detail::ReduceMetric(MPI_SUM, nonfinite);
   amrex::Long const valid_cells = distribution.boxArray().numPts();
   amrex::Real const cells = static_cast<amrex::Real>(valid_cells);
   PhysicalStateMetrics metrics{valid_cells,
