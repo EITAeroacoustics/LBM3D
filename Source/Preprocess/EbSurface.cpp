@@ -36,6 +36,14 @@ Key Line(IntVect const& node, int axis) {
   return {axis, node[(axis + 1) % 3], node[(axis + 2) % 3]};
 }
 
+IntVect LineNode(Key const& line, double coordinate) {
+  IntVect node;
+  node[line[0]] = int(std::floor(coordinate));
+  node[(line[0] + 1) % 3] = line[1];
+  node[(line[0] + 2) % 3] = line[2];
+  return node;
+}
+
 // Winding produces disjoint spans, including point contacts. Joined
 // bodies have disjoint supports, so both endpoints remain ordered.
 std::span<EbSpan const> Overlaps(EbSurface const& surface, Key const& key,
@@ -150,13 +158,10 @@ void Route(Key const& key, EbSpan span, BoxArray const& grids,
   if (!guard &&
       (axis != 0 || key[1] % ratio != ratio / 2 || key[2] % ratio != ratio / 2))
     return;
-  IntVect lo, hi;
-  for (int d = 1; d <= 2; ++d) {
-    lo[(axis + d) % 3] = hi[(axis + d) % 3] = key[d] / ratio;
-  }
-  lo[axis] = int(std::floor(span.lower / ratio));
-  hi[axis] = int(std::floor(span.upper / ratio));
-  owners.ForEach(grids, mapping, Box(lo, hi), guard + 1,
+  // Both endpoints are inclusive. Coarsen cell indices so an exact upper
+  // boundary belongs to the cell on its high side, as in the guard check.
+  Box const interval(LineNode(key, span.lower), LineNode(key, span.upper));
+  owners.ForEach(grids, mapping, amrex::coarsen(interval, ratio), guard + 1,
                  [&](int rank) { recipients.push_back(rank); });
 }
 } // namespace
@@ -243,11 +248,8 @@ EbSurface PrepareEbSurface(std::string const& path,
     });
     auto emit = [&](EbSpan span) {
       for (double coordinate : {span.lower, span.upper}) {
-        IntVect node;
-        node[line[0]] = int(std::floor(coordinate));
-        node[(line[0] + 1) % 3] = line[1];
-        node[(line[0] + 2) % 3] = line[2];
-        auto const cell = amrex::coarsen(node, subdivisions);
+        auto const cell =
+            amrex::coarsen(LineNode(line, coordinate), subdivisions);
         if (protection.CoveredBox(cell) < 0)
           Unresolved(line, coordinate, "edge crossing outside finest guard");
       }
@@ -314,10 +316,7 @@ EbSurface PrepareEbSurface(std::string const& path,
     for (auto const& span : intervals) {
       if (span.lower == span.upper || std::ceil(span.lower) <= span.upper)
         continue;
-      IntVect node;
-      node[key[0]] = int(std::floor(span.lower));
-      node[(key[0] + 1) % 3] = key[1];
-      node[(key[0] + 2) % 3] = key[2];
+      auto const node = LineNode(key, span.lower);
       auto const cell = amrex::coarsen(node, subdivisions);
       int const id = lookup.Find(cell);
       if (id < 0)
