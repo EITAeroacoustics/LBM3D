@@ -246,16 +246,6 @@ std::array<long double, 2> PlaneSection(WideTriangle const& triangle,
 }
 
 bool TrianglesIntersect(Triangle const& a, Triangle const& b) {
-  for (int axis = 0; axis < 3; ++axis) {
-    auto a_bounds = std::minmax(
-        {a.vertices[0][axis], a.vertices[1][axis], a.vertices[2][axis]});
-    auto b_bounds = std::minmax(
-        {b.vertices[0][axis], b.vertices[1][axis], b.vertices[2][axis]});
-    if (a_bounds.second < b_bounds.first || b_bounds.second < a_bounds.first) {
-      return false;
-    }
-  }
-
   WidePoint origin{};
   for (int axis = 0; axis < 3; ++axis) {
     origin[axis] = a.vertices[0][axis];
@@ -290,8 +280,7 @@ bool TrianglesIntersect(Triangle const& a, Triangle const& b) {
 
 } // namespace
 
-bool TrianglesOverlapBeyondSharedBoundary(Triangle const& a,
-                                          Triangle const& b) {
+bool FacetConflictInOverlappingBounds(Triangle const& a, Triangle const& b) {
   std::array<WidePoint, 3> shared{};
   int shared_count = 0;
   for (Point3 const& a_vertex : a.vertices) {

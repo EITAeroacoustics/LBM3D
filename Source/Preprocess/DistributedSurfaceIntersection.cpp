@@ -226,7 +226,7 @@ void ValidateDistributedSurfaceIntersections(
         std::array<std::uint64_t, 2> const pair{
             std::min(a.triangle.id, b.triangle.id),
             std::max(a.triangle.id, b.triangle.id)};
-        if (pair < best && TrianglesOverlapBeyondSharedBoundary(
+        if (pair < best && FacetConflictInOverlappingBounds(
                                a.triangle.geometry, b.triangle.geometry)) {
           best = pair;
           for (int axis = 0; axis < 3; ++axis) {

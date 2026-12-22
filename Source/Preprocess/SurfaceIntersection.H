@@ -25,7 +25,14 @@ inline double MaxFacetSpan(amrex::RealBox const& bounds) noexcept {
 
 // A closed mesh permits neighboring facets to meet only at their shared
 // vertex or edge. Detect other contact or overlap, including coplanar folds.
-bool TrianglesOverlapBeyondSharedBoundary(Triangle const& a, Triangle const& b);
+// The bin sweep has already checked the closed bounds.
+bool FacetConflictInOverlappingBounds(Triangle const& a, Triangle const& b);
+
+inline bool TrianglesOverlapBeyondSharedBoundary(Triangle const& a,
+                                                 Triangle const& b) {
+  return FacetBounds(a).intersects(FacetBounds(b)) &&
+         FacetConflictInOverlappingBounds(a, b);
+}
 
 } // namespace lbm3d::preprocess
 
