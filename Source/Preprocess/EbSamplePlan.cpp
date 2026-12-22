@@ -1,11 +1,13 @@
 #include <GridQuery.H>
 #include "EbSamplePlan.H"
 #include "DistributedRecords.H"
+#include "GridOwners.H"
 #include <LatticeShift.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <algorithm>
 #include <cstdint>
 #include <map>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 
@@ -14,6 +16,36 @@ using case_io::CellIndex;
 namespace pd = amrex::ParallelDescriptor;
 
 namespace {
+// An EB flight moves at most one cell per axis. Its target's implicit
+// predecessor may be one more cell away. Gradient samples need only one.
+// Include every local block, even without sources, for a symmetric handshake.
+std::vector<int> SamplePeers(amrex::BoxArray const& boxes,
+                             amrex::DistributionMapping const& mapping,
+                             amrex::Geometry const& geometry,
+                             std::vector<case_io::EbBlock> const& plans) {
+  std::set<int> peers{pd::MyProc()};
+  GridOwners owners;
+  auto add = [&](int rank) { peers.insert(rank); };
+  auto const& domain = geometry.Domain();
+  auto const shifts = geometry.periodicity().shiftIntVect();
+  for (auto const& plan : plans) {
+    auto const region = amrex::grow(boxes[plan.box_id], 2);
+    owners.ForEach(boxes, mapping, region, 0, add);
+    if (domain.contains(region))
+      continue;
+    // Include simultaneous wraps across periodic axes, as in ShiftCell.
+    for (auto const& shift : shifts) {
+      if (shift == amrex::IntVect(0))
+        continue;
+      auto image = region;
+      image.shift(shift);
+      if (image.intersects(domain))
+        owners.ForEach(boxes, mapping, image, 0, add);
+    }
+  }
+  return {peers.begin(), peers.end()};
+}
+
 ReceivedByteChunks GatherPins(RecordBuffer&& payload) {
   int const root = pd::IOProcessorNumber();
   int const rank = pd::MyProc();
@@ -89,28 +121,34 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
           requests[{n.cell, block.box_id}][0] |= mask;
     }
   }
-  RecordBuffers send(pd::NProcs());
-  // The map orders consumers of the same cell together. Only implicit
-  // predecessors can fall in a hole of the sparse layout.
-  for (auto it = requests.begin(); it != requests.end();) {
-    auto const& cell = it->first.first;
-    int const peer = lookup.FindOwner(cell, mapping);
-    do {
-      auto const& [key, m] = *it;
-      if (peer >= 0)
-        AppendRecord(send[peer], Request{cell, key.second, m[0], m[1]});
-      else
-        AMREX_ALWAYS_ASSERT(m[0] == 0);
-      ++it;
-    } while (it != requests.end() && it->first.first == cell);
+  {
+    RecordExchangeWorkspace exchange(
+        pd::NProcs() > 1 ? SamplePeers(boxes, mapping, geometry, plans)
+                         : std::vector<int>{});
+    RecordBuffers send(exchange.Slots());
+    // The map orders consumers of the same cell together. Only implicit
+    // predecessors can fall in a hole of the sparse layout.
+    for (auto it = requests.begin(); it != requests.end();) {
+      auto const& cell = it->first.first;
+      int const peer = lookup.FindOwner(cell, mapping);
+      int const slot = peer < 0 ? -1 : exchange.Slot(peer);
+      do {
+        auto const& [key, m] = *it;
+        if (slot >= 0)
+          AppendRecord(send[slot], Request{cell, key.second, m[0], m[1]});
+        else
+          AMREX_ALWAYS_ASSERT(m[0] == 0);
+        ++it;
+      } while (it != requests.end() && it->first.first == cell);
+    }
+    requests.clear();
+    auto merge = [&](Request const& r, int) {
+      auto& m = requests[{r.cell, r.box}];
+      m[0] |= r.gradient;
+      m[1] |= r.implicit;
+    };
+    exchange.ExchangeAndVisit<Request>(std::move(send), merge);
   }
-  requests.clear();
-  ExchangeByteChunks(std::move(send))
-      .ForEach<Request>([&](Request const& r, int) {
-        auto& m = requests[{r.cell, r.box}];
-        m[0] |= r.gradient;
-        m[1] |= r.implicit;
-      });
 
   // For one (cell,q), sends = distinct ranks in {donor, consumers} minus
   // one. Store identical incidence sets once, with separate phase counts.
