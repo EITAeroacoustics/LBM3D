@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -105,17 +106,23 @@ public:
 
   // Sorting requires aligned, mutable records in sender order. Validate
   // each sender separately, even if the concatenated byte count is valid.
-  template <class Record>
-  amrex::PODVector<Record> ExchangeAndCollect(RecordBuffers&& outgoing,
-                                              char const* incomplete) {
-    amrex::PODVector<Record> records;
+  // Project directly into the final storage when sorting needs derived keys.
+  template <class Record, class Result = Record, class Project = std::identity>
+  amrex::PODVector<Result> ExchangeAndCollect(RecordBuffers&& outgoing,
+                                              char const* incomplete,
+                                              Project project = {}) {
+    amrex::PODVector<Result> records;
     ExchangeAndConsume(
         std::move(outgoing), [&](ReceivedByteChunks const& incoming) {
-          records.resize(incoming.bytes.size() / sizeof(Record),
-                         amrex::GrowthStrategy::Exact);
+          auto const count = incoming.bytes.size() / sizeof(Record);
+          if (count > MaxRecordBytes / sizeof(Result))
+            throw std::length_error(
+                "Distributed records exceed host capacity.");
+          records.resize(count, amrex::GrowthStrategy::Exact);
           auto next = records.begin();
           incoming.ForEach<Record>(
-              [&](Record const& record, int) { *next++ = record; }, incomplete);
+              [&](Record const& record, int) { *next++ = project(record); },
+              incomplete);
         });
     return records;
   }

@@ -4,6 +4,7 @@
 
 #include <AMReX_BLProfiler.H>
 #include <AMReX_BoxIterator.H>
+#include <AMReX_PODVector.H>
 #include <AMReX_ParallelDescriptor.H>
 #ifdef LBM_STL_DENSE_BINS
 #include <AMReX_DenseBins.H>
@@ -21,7 +22,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <tuple>
-#include <vector>
+#include <utility>
 
 namespace lbm3d::preprocess {
 namespace {
@@ -88,9 +89,9 @@ bool Before(Candidate const& a, Candidate const& b) {
          std::tie(b.bin_id, b.bounds.lo()[0], b.triangle.id);
 }
 
-std::vector<Candidate> RouteCandidates(StlShard const& shard,
-                                       SpatialBins const& bins,
-                                       RecordExchangeWorkspace& all_ranks) {
+amrex::PODVector<Candidate>
+RouteCandidates(StlShard const& shard, SpatialBins const& bins,
+                RecordExchangeWorkspace& all_ranks) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
   RecordBuffers outgoing(ranks);
   for (SurfaceTriangle const& triangle : shard.triangles) {
@@ -106,22 +107,16 @@ std::vector<Candidate> RouteCandidates(StlShard const& shard,
       AppendRecord(outgoing[bin_id % ranks], RoutedFacet{bin_id, triangle});
     }
   }
-  std::vector<Candidate> candidates;
-  all_ranks.ExchangeAndConsume(
-      std::move(outgoing), [&](ReceivedByteChunks const& received) {
-        candidates.reserve(received.bytes.size() / sizeof(RoutedFacet));
-        received.ForEach<RoutedFacet>(
-            [&](RoutedFacet const& facet, int) {
-              candidates.push_back({facet.bin_id, facet.triangle,
-                                    FacetBounds(facet.triangle.geometry)});
-            },
-            "Incomplete STL intersection candidate.");
+  return all_ranks.ExchangeAndCollect<RoutedFacet, Candidate>(
+      std::move(outgoing), "Incomplete STL intersection candidate.",
+      [](RoutedFacet const& facet) {
+        return Candidate{facet.bin_id, facet.triangle,
+                         FacetBounds(facet.triangle.geometry)};
       });
-  return candidates;
 }
 
 template <class Sweep>
-void SweepBins(std::vector<Candidate>& values, SpatialBins const& bins,
+void SweepBins(amrex::PODVector<Candidate>& values, SpatialBins const& bins,
                Sweep const& sweep) {
 #ifdef LBM_STL_DENSE_BINS
   // Routing uses global_bin % ranks. The quotient is a compact local bin.
