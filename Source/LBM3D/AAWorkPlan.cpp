@@ -2,6 +2,8 @@
 #include "AAWorkPlan.H"
 #include "HaloExchange.H"
 
+#include <SpongeLayout.H>
+
 #include <AMReX.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_BoxList.H>
@@ -41,17 +43,16 @@ LocalSpongePatches(DistributionFab const& distribution,
   }
   auto const& boxes = distribution.boxArray();
   auto const& mapping = distribution.DistributionMap();
+  SpongeParentLookup parents(boxes);
   for (MFIter mfi(*strength, false); mfi.isValid(); ++mfi) {
     Box const& cells = mfi.validbox();
-    auto const parents = boxes.intersections(cells);
+    int const parent = parents.Find(cells);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        parents.size() == 1 && boxes[parents.front().first].contains(cells) &&
-            mapping[parents.front().first] ==
-                strength->DistributionMap()[mfi.index()],
+        mapping[parent] == strength->DistributionMap()[mfi.index()],
         "Sparse sponge patch must belong to one local distribution box.");
     // GPU array handles use each MultiFab's local index, not the global box
     // index. Keep both indices in the group after confirming the same owner.
-    int const local_box = distribution.localindex(parents.front().first);
+    int const local_box = distribution.localindex(parent);
     patches[local_box].push_back({cells, strength->localindex(mfi.index())});
   }
   return patches;

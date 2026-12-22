@@ -106,8 +106,9 @@ amrex::Vector<double> Costs(std::string const& directory,
   }
   if (level == 0) {
     auto const& sponge = package.sponge_layout;
-    for (int i = 0; i < sponge.boxes.size(); ++i)
-      cost[sponge.ParentIndex(i)] += weights[1] * sponge.boxes[i].numPts();
+    sponge.ForEachPatch([&](int patch, int parent) {
+      cost[parent] += weights[1] * sponge.boxes[patch].numPts();
+    });
   }
   if (package.has_surfels && level == package.surfel_level) {
     ReadEbWork(directory, package, [&](int box, EbBlockWork work) {
