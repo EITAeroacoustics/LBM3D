@@ -78,6 +78,8 @@ amrex::Vector<double> Costs(std::string const& directory,
   amrex::BoxArray covered;
   if (level + 1 < LevelCount(package))
     covered = amrex::coarsen(LevelBoxes(package, level + 1), 2);
+  // The nested strip query must not invalidate the shifted-face hits.
+  grid::Hits faces, overlaps;
   for (int b = 0; b < boxes.size(); ++b) {
     auto const box = boxes[b];
     amrex::Long interface_cells = 0;
@@ -87,13 +89,16 @@ amrex::Vector<double> Costs(std::string const& directory,
         auto shifted = amrex::shift(box, d, sign);
         if (level > 0) {
           interface_cells += box.numPts();
-          for (auto const& hit : boxes.intersections(shifted))
+          grid::Intersections(boxes, shifted, faces);
+          for (auto const& hit : faces)
             interface_cells -= hit.second.numPts();
         }
-        for (auto const& hit : covered.intersections(shifted)) {
+        grid::Intersections(covered, shifted, faces);
+        for (auto const& hit : faces) {
           auto strip = amrex::shift(hit.second, d, -sign);
           interface_cells += strip.numPts();
-          for (auto const& overlap : covered.intersections(strip))
+          grid::Intersections(covered, strip, overlaps);
+          for (auto const& overlap : overlaps)
             interface_cells -= overlap.second.numPts();
         }
       }
