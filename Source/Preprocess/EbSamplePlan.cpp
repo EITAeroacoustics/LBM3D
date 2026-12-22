@@ -4,19 +4,43 @@
 #include <LatticeShift.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <algorithm>
+#include <cstdint>
 #include <map>
 #include <sstream>
 #include <stdexcept>
 
 namespace lbm3d::preprocess {
 using case_io::CellIndex;
+namespace pd = amrex::ParallelDescriptor;
+
+namespace {
+ReceivedByteChunks GatherPins(RecordBuffer&& payload) {
+  int const root = pd::IOProcessorNumber();
+  int const rank = pd::MyProc();
+  // The root uses rank order. Leaves only need the root and their own slot.
+  std::vector<int> peers;
+  if (rank != root)
+    peers = {std::min(rank, root), std::max(rank, root)};
+  RecordExchangeWorkspace exchange(std::move(peers));
+
+  // All ranks supply known counts so only the chunked payload needs a tag.
+  // Leaves receive nothing, including from themselves.
+  RecordCounts incoming(exchange.Slots());
+  if (rank != root)
+    std::fill(incoming.begin(), incoming.end(), 0);
+  std::uint64_t bytes = payload.size();
+  pd::Gather(&bytes, 1, incoming.data(), 1, root);
+  RecordBuffers outgoing(exchange.Slots());
+  outgoing[exchange.Slot(root)] = std::move(payload);
+  return exchange.Exchange(std::move(outgoing), incoming);
+}
+} // namespace
 
 std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
                               amrex::DistributionMapping const& mapping,
                               amrex::Geometry const& geometry,
                               std::vector<SurfelBoxData> const& fluid,
                               std::vector<case_io::EbBlock> const& plans) {
-  namespace pd = amrex::ParallelDescriptor;
   struct Request {
     CellIndex cell;
     int box, gradient, implicit;
@@ -123,8 +147,7 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
         }
       }
   }
-  RecordBuffers compact(pd::NProcs());
-  auto& payload = compact[pd::IOProcessorNumber()];
+  RecordBuffer payload;
   ReserveRecords<PinRecord>(payload, pin_count);
   for (auto const& [ids, counts] : groups)
     for (int id : ids)
@@ -132,16 +155,15 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
                                       id == ids.back() ? counts[1] : 0});
   groups.clear();
   pins.clear();
-  ExchangeByteChunks(std::move(compact))
-      .ForEach<PinRecord>([&](auto const& r, int) {
-        pins.push_back(int(r[0]));
-        if (r[1] || r[2]) {
-          auto& count = groups[pins];
-          count[0] += r[1];
-          count[1] += r[2];
-          pins.clear();
-        }
-      });
+  GatherPins(std::move(payload)).ForEach<PinRecord>([&](auto const& r, int) {
+    pins.push_back(int(r[0]));
+    if (r[1] || r[2]) {
+      auto& count = groups[pins];
+      count[0] += r[1];
+      count[1] += r[2];
+      pins.clear();
+    }
+  });
   AMREX_ALWAYS_ASSERT(pins.empty());
   std::ostringstream out;
   for (auto const& [ids, counts] : groups) {
