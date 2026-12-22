@@ -31,6 +31,7 @@ struct Batch {
   std::vector<Tile> tiles;
   std::vector<Run> runs;
   int count = 0;
+  bool regular = true;
 
   // HDF5 visits the union of disjoint hyperslabs in [k,j,i] order.
   // Retain contiguous source ranges, not a second copy of the samples.
@@ -116,14 +117,19 @@ struct Workspace {
              std::vector<std::int32_t>>
       buffers;
 
-  void Prepare(std::vector<VolumeRegion> const& regions) {
+  void Prepare(std::vector<VolumeRegion>& regions, OutputMask const& mask) {
     int cells = 0;
     amrex::Long tile_size = 0;
-    for (auto const& region : regions)
-      for (auto const& batch : region.batches) {
+    // The plan is reused only with the same hierarchy and EB2 mask.
+    for (auto& region : regions)
+      for (auto& batch : region.batches) {
         cells = std::max(cells, batch.count);
-        for (auto const& tile : batch.tiles)
+        for (auto const& tile : batch.tiles) {
           tile_size = std::max(tile_size, tile.box.numPts());
+          if (!tile.covered.empty() ||
+              !mask.Entries(region.level, tile.block).empty())
+            batch.regular = false;
+        }
       }
     device.resize(tile_size);
     host.resize(cells);
@@ -132,19 +138,15 @@ struct Workspace {
     active.resize(cells);
   }
 
-  void Gather(LBM3D const& solver, int level, Batch const& batch,
-              OutputMask const& mask) {
-    if (!batch.count)
-      return;
-    auto const& state = solver.DistributionState();
-    auto const reader = solver.MakePhysicalPopulationReader();
+  bool PrepareMask(amrex::BoxArray const& boxes, int level, Batch const& batch,
+                   OutputMask const& mask) {
     std::fill_n(masks.begin(), batch.count, CellMask{});
     int base = 0;
     for (auto const& tile : batch.tiles) {
       auto const& box = tile.box;
       auto part = std::span(masks).subspan(base, box.numPts());
-      OutputMask::FillSlice(mask.Entries(level, tile.block),
-                            state.boxArray()[tile.block], box, part);
+      OutputMask::FillSlice(mask.Entries(level, tile.block), boxes[tile.block],
+                            box, part);
       for (auto const& hit : tile.covered)
         for (amrex::Long q = 0; q < hit.numPts(); ++q)
           part[box.index(hit.atOffset(q))] = {
@@ -159,7 +161,20 @@ struct Workspace {
     if (masked)
       amrex::Gpu::copyAsync(amrex::Gpu::hostToDevice, flags.begin(),
                             flags.begin() + batch.count, active.begin());
-    base = 0;
+    return masked;
+  }
+
+  void Gather(LBM3D const& solver, int level, Batch const& batch,
+              OutputMask const& mask, bool append) {
+    if (!batch.count)
+      return;
+    auto const& state = solver.DistributionState();
+    auto const reader = solver.MakePhysicalPopulationReader();
+    // Regular appended frames write only density and velocity. Never reuse
+    // validity flags left in the shared workspace by a different batch.
+    bool const masked = (!append || !batch.regular) &&
+                        PrepareMask(state.boxArray(), level, batch, mask);
+    int base = 0;
     for (auto const& tile : batch.tiles) {
       int local = state.localindex(tile.block);
       auto src = state[tile.block].const_array();
@@ -303,7 +318,7 @@ public:
     Batch empty;
     for (int i = 0; i < rounds; ++i) {
       auto const& batch = i < int(batches.size()) ? batches[i] : empty;
-      work.Gather(solver, level, batch, mask);
+      work.Gather(solver, level, batch, mask, m_append);
       Write<double>(fields[0], region, batch, work,
                     [](Sample const& s, double* v) { *v = s.value.rho; });
       Write<double>(fields[1], region, batch, work,
@@ -369,7 +384,7 @@ void VolumePlan::Write(std::string const& path,
         storage->regions.push_back({lev, region, std::move(batches), rounds});
       }
     }
-    storage->work.Prepare(storage->regions);
+    storage->work.Prepare(storage->regions, mask);
   }
   int count = 0;
   for (auto const& region : storage->regions) {
