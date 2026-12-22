@@ -69,12 +69,25 @@ public:
   ReceivedByteChunks Exchange(RecordBuffers&& outgoing,
                               RecordCounts const& known = {});
 
+  // The callback borrows the payload synchronously. Keep only the offset
+  // storage for the next exchange, even if its record type is different.
+  template <typename Consume>
+  void ExchangeAndConsume(RecordBuffers&& outgoing, Consume consume,
+                          RecordCounts const& known = {}) {
+    auto incoming = Exchange(std::move(outgoing), known);
+    consume(std::as_const(incoming));
+    offsets_ = std::move(incoming.offsets);
+  }
+
   template <typename Record, typename Visit>
   void ExchangeAndVisit(RecordBuffers&& outgoing, Visit visit,
                         RecordCounts const& known = {}) {
-    auto incoming = Exchange(std::move(outgoing), known);
-    incoming.ForEach<Record>(visit);
-    offsets_ = std::move(incoming.offsets);
+    ExchangeAndConsume(
+        std::move(outgoing),
+        [&](ReceivedByteChunks const& incoming) {
+          incoming.ForEach<Record>(visit);
+        },
+        known);
   }
 
 private:

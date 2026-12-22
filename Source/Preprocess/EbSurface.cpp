@@ -188,7 +188,10 @@ EbSurface PrepareEbSurface(std::string const& path,
     for (auto& point : face.geometry.vertices)
       for (int d = 0; d < 3; ++d)
         point[d] += translation[d];
-  auto const bounds = ValidateDistributedClosedSurface(shard);
+  // Edges, vertices, intersection candidates, crossings, spans and probes
+  // each discover fresh byte counts using the same all-rank storage.
+  RecordExchangeWorkspace all_ranks;
+  auto const bounds = ValidateDistributedClosedSurface(shard, all_ranks);
   EbSurface result;
   result.subdivisions = subdivisions;
   IntVect lo, hi;
@@ -221,9 +224,9 @@ EbSurface PrepareEbSurface(std::string const& path,
       Sample(face.geometry, axis, samples);
   }
   std::map<Key, std::vector<Crossing>> lines;
-  ExchangeByteChunks(std::move(samples))
-      .ForEach<Crossing>(
-          [&](auto const& item, int) { lines[item.line].push_back(item); });
+  all_ranks.ExchangeAndVisit<Crossing>(
+      std::move(samples),
+      [&](auto const& item, int) { lines[item.line].push_back(item); });
   RecordBuffers spans(ranks);
   GridOwners owners;
   std::vector<int> recipients;
@@ -288,8 +291,8 @@ EbSurface PrepareEbSurface(std::string const& path,
   // Packed spans own their endpoints. Release crossings before receiving
   // the local intervals and building the probe buffers.
   lines.clear();
-  ExchangeByteChunks(std::move(spans))
-      .ForEach<LineSpan>([&](auto const& item, int) {
+  all_ranks.ExchangeAndVisit<LineSpan>(
+      std::move(spans), [&](auto const& item, int) {
         result.lines[item.line].push_back(item.span);
       });
   for (auto& [key, intervals] : result.lines) {
@@ -352,8 +355,8 @@ EbSurface PrepareEbSurface(std::string const& path,
   }
   // Each owner must check its first copy, including local and grazing probes.
   recent.fill(-1);
-  ExchangeByteChunks(std::move(probes))
-      .ForEach<std::array<int, 3>>([&](auto const& coords, int) {
+  all_ranks.ExchangeAndVisit<std::array<int, 3>>(
+      std::move(probes), [&](auto const& coords, int) {
         IntVect node(coords);
         if (repeated(node))
           return;

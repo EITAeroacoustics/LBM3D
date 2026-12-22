@@ -73,18 +73,22 @@ double Dot(Point3 const& a, Point3 const& b) {
 }
 
 template <class Record>
-std::vector<Record> Collect(RecordBuffers&& outgoing, char const* incomplete) {
-  auto const received = ExchangeByteChunks(std::move(outgoing));
+std::vector<Record> Collect(RecordExchangeWorkspace& all_ranks,
+                            RecordBuffers&& outgoing, char const* incomplete) {
   std::vector<Record> records;
-  records.reserve(received.bytes.size() / sizeof(Record));
-  received.ForEach<Record>(
-      [&](Record const& record, int) { records.push_back(record); },
-      incomplete);
+  all_ranks.ExchangeAndConsume(
+      std::move(outgoing), [&](ReceivedByteChunks const& received) {
+        records.reserve(received.bytes.size() / sizeof(Record));
+        received.ForEach<Record>(
+            [&](Record const& record, int) { records.push_back(record); },
+            incomplete);
+      });
   return records;
 }
 
 std::pair<std::vector<EdgeRecord>, RecordCounts>
-ExchangeEdges(std::vector<SurfaceTriangle> const& local_triangles) {
+ExchangeEdges(std::vector<SurfaceTriangle> const& local_triangles,
+              RecordExchangeWorkspace& all_ranks) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const rank = amrex::ParallelDescriptor::MyProc();
   RecordBuffers outgoing(ranks);
@@ -107,7 +111,7 @@ ExchangeEdges(std::vector<SurfaceTriangle> const& local_triangles) {
   // CheckTopology rejects invalid edge pairs collectively before
   // RouteNeighbors returns exactly one neighbor per original edge record.
   auto reply_bytes = OneToOneReplyBytes<EdgeRecord, NeighborRecord>(outgoing);
-  auto edges = Collect<EdgeRecord>(std::move(outgoing),
+  auto edges = Collect<EdgeRecord>(all_ranks, std::move(outgoing),
                                    "Incomplete distributed STL edge record.");
   std::sort(edges.begin(), edges.end(),
             [](EdgeRecord const& a, EdgeRecord const& b) {
@@ -116,7 +120,8 @@ ExchangeEdges(std::vector<SurfaceTriangle> const& local_triangles) {
   return {std::move(edges), std::move(reply_bytes)};
 }
 
-void CheckTopology(std::vector<EdgeRecord> const& edges, amrex::Long facets) {
+void CheckTopology(std::vector<EdgeRecord> const& edges, amrex::Long facets,
+                   RecordExchangeWorkspace& all_ranks) {
   amrex::Long local_edges = 0;
   amrex::Long invalid_edge = 0;
   int const ranks = amrex::ParallelDescriptor::NProcs();
@@ -147,7 +152,7 @@ void CheckTopology(std::vector<EdgeRecord> const& edges, amrex::Long facets) {
       AppendRecord(outgoing[owner], point);
     }
   }
-  auto points = Collect<Point3>(std::move(outgoing),
+  auto points = Collect<Point3>(all_ranks, std::move(outgoing),
                                 "Incomplete distributed STL vertex record.");
   std::sort(points.begin(), points.end());
   auto const vertices =
@@ -329,6 +334,13 @@ std::pair<SurfaceBounds, double> ValidateFacets(StlShard const& shard) {
 } // namespace
 
 SurfaceBounds ValidateDistributedClosedSurface(StlShard const& shard) {
+  RecordExchangeWorkspace all_ranks;
+  return ValidateDistributedClosedSurface(shard, all_ranks);
+}
+
+SurfaceBounds
+ValidateDistributedClosedSurface(StlShard const& shard,
+                                 RecordExchangeWorkspace& all_ranks) {
   auto [bounds, maximum_span] = ValidateFacets(shard);
   Point3 origin{};
   for (int axis = 0; axis < 3; ++axis) {
@@ -345,13 +357,15 @@ SurfaceBounds ValidateDistributedClosedSurface(StlShard const& shard) {
   }
   double volume = local_volume;
   amrex::ParallelDescriptor::ReduceRealSum(volume);
-  auto [edges, reply_bytes] = ExchangeEdges(shard.triangles);
-  CheckTopology(edges, static_cast<amrex::Long>(shard.triangle_count));
+  auto [edges, reply_bytes] = ExchangeEdges(shard.triangles, all_ranks);
+  CheckTopology(edges, static_cast<amrex::Long>(shard.triangle_count),
+                all_ranks);
   if (!(volume > 0.0))
     throw std::invalid_argument("Distributed STL must face outward.");
   CheckConnected(RouteNeighbors(std::move(edges)), std::move(reply_bytes),
                  shard);
-  ValidateDistributedSurfaceIntersections(shard, bounds, maximum_span);
+  ValidateDistributedSurfaceIntersections(shard, bounds, maximum_span,
+                                          all_ranks);
   return bounds;
 }
 } // namespace lbm3d::preprocess

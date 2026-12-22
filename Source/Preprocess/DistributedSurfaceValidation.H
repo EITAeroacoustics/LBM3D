@@ -11,6 +11,12 @@ namespace lbm3d::preprocess {
 // Return the collective bounds used for validation so EB2 can reuse them.
 SurfaceBounds ValidateDistributedClosedSurface(StlShard const& shard);
 
+// Reuse all-rank scratch across validation and EB surface reconstruction.
+class RecordExchangeWorkspace;
+SurfaceBounds
+ValidateDistributedClosedSurface(StlShard const& shard,
+                                 RecordExchangeWorkspace& all_ranks);
+
 } // namespace lbm3d::preprocess
 
 #endif

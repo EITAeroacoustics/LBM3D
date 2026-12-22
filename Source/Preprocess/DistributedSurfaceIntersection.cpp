@@ -104,7 +104,8 @@ bool Before(Candidate const& a, Candidate const& b) {
 }
 
 std::vector<Candidate> RouteCandidates(StlShard const& shard,
-                                       SpatialBins const& bins) {
+                                       SpatialBins const& bins,
+                                       RecordExchangeWorkspace& all_ranks) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
   RecordBuffers outgoing(ranks);
   for (SurfaceTriangle const& triangle : shard.triangles) {
@@ -126,15 +127,15 @@ std::vector<Candidate> RouteCandidates(StlShard const& shard,
     }
   }
   std::vector<Candidate> candidates;
-  {
-    auto const received = ExchangeByteChunks(std::move(outgoing));
-    candidates.reserve(received.bytes.size() / sizeof(RoutedFacet));
-    received.ForEach<RoutedFacet>(
-        [&](RoutedFacet const& facet, int) {
-          candidates.push_back(MakeCandidate(facet));
-        },
-        "Incomplete STL intersection candidate.");
-  }
+  all_ranks.ExchangeAndConsume(
+      std::move(outgoing), [&](ReceivedByteChunks const& received) {
+        candidates.reserve(received.bytes.size() / sizeof(RoutedFacet));
+        received.ForEach<RoutedFacet>(
+            [&](RoutedFacet const& facet, int) {
+              candidates.push_back(MakeCandidate(facet));
+            },
+            "Incomplete STL intersection candidate.");
+      });
   return candidates;
 }
 
@@ -211,10 +212,18 @@ void ValidateDistributedSurfaceIntersections(StlShard const& shard,
 void ValidateDistributedSurfaceIntersections(StlShard const& shard,
                                              SurfaceBounds const& bounds,
                                              double maximum_span) {
+  RecordExchangeWorkspace all_ranks;
+  ValidateDistributedSurfaceIntersections(shard, bounds, maximum_span,
+                                          all_ranks);
+}
+
+void ValidateDistributedSurfaceIntersections(
+    StlShard const& shard, SurfaceBounds const& bounds, double maximum_span,
+    RecordExchangeWorkspace& all_ranks) {
   BL_PROFILE("LBM.ValidateStlIntersections");
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
   auto const bins = MakeBins(shard, bounds, maximum_span);
-  auto candidates = RouteCandidates(shard, bins);
+  auto candidates = RouteCandidates(shard, bins, all_ranks);
   std::array<std::uint64_t, 2> best{std::numeric_limits<std::uint64_t>::max(),
                                     std::numeric_limits<std::uint64_t>::max()};
   Point3 location{};

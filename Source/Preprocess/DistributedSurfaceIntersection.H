@@ -15,6 +15,11 @@ void ValidateDistributedSurfaceIntersections(StlShard const& shard,
                                              SurfaceBounds const& bounds,
                                              double maximum_span);
 
+class RecordExchangeWorkspace;
+void ValidateDistributedSurfaceIntersections(
+    StlShard const& shard, SurfaceBounds const& bounds, double maximum_span,
+    RecordExchangeWorkspace& all_ranks);
+
 } // namespace lbm3d::preprocess
 
 #endif
