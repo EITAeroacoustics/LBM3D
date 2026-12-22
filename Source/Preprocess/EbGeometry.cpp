@@ -1,5 +1,6 @@
 #include <AMReX_BLProfiler.H>
 #include "EbGeometry.H"
+#include "EbGuards.H"
 #include "EbTransport.H"
 #include "PopulationGradientPlan.H"
 #include "ParallelGeometry.H"
@@ -249,19 +250,7 @@ BuildTileSources(EBFArrayBoxFactory const& factory, MFIter const& it, int n,
       m *= volume / (n * n * n) * h;
   });
   auto const measure = measures.const_array();
-  // Every guard queried below is a subset of this expanded tile. Only a
-  // mixed tile near a block edge needs a search across the finest layout.
-  auto const support = grow(tile, 2);
-  BoxList gaps;
-  if (!boxes[fluid.box_id].contains(support))
-    boxes.complementIn(gaps, support);
-  // A radius-two guard touches a gap iff its center is in the grown gap.
-  for (auto& gap : gaps.data())
-    gap.grow(2);
-  auto supported = [&](IntVect const& cell) {
-    return std::none_of(gaps.data().begin(), gaps.data().end(),
-                        [&](Box const& gap) { return gap.contains(cell); });
-  };
+  EbTileGuards const guards(boxes, fluid.box_id, tile);
   // Only the center's candidate flag changes. Compact in tile order below.
   LoopConcurrentOnCpu(tile, [&](int i, int j, int k) noexcept {
     auto& center = cells(i, j, k);
@@ -285,7 +274,7 @@ BuildTileSources(EBFArrayBoxFactory const& factory, MFIter const& it, int n,
       fluid.fluid_cells.push_back({Index(cell), m.volume, m.centroid});
       if (m.volume == 0.)
         continue;
-      if (!supported(cell))
+      if (!guards.Covers(cell))
         Reject(cell, "boundary outside finest support");
       CheckConnectivity(refine(Box(cell, cell), n), flags);
       plan.boundaries.push_back(
@@ -319,7 +308,7 @@ BuildTileSources(EBFArrayBoxFactory const& factory, MFIter const& it, int n,
       continue;
     IntVect const cell(source.source);
     // Nonregular candidates with fluid passed the boundary check above.
-    if (measure(cell).regular && !supported(cell))
+    if (measure(cell).regular && !guards.Covers(cell))
       Reject(cell, "source outside finest support");
     sources.push_back(source.source);
     plan.sources.push_back(std::move(source));

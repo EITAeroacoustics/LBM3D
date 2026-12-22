@@ -2,12 +2,43 @@
 #define LBM3D_PREPROCESS_EB_GUARDS_H_
 
 #include <GridQuery.H>
+#include <AMReX_BoxList.H>
+#include <algorithm>
 
 namespace lbm3d::preprocess {
 
-inline amrex::Box EbGuardRegion(amrex::IntVect const& cell) {
-  return amrex::grow(amrex::Box(cell, cell), 2);
+inline constexpr int eb_guard_radius = 2;
+
+inline amrex::Box EbGuardRegion(amrex::Box const& region) {
+  return amrex::grow(region, eb_guard_radius);
 }
+
+inline amrex::Box EbGuardRegion(amrex::IntVect const& cell) {
+  return EbGuardRegion(amrex::Box(cell, cell));
+}
+
+// For centers in this tile, the expanded tile contains every guard. A
+// guard touches a gap exactly when its center lies in the expanded gap.
+class EbTileGuards {
+  amrex::BoxList gaps;
+
+public:
+  EbTileGuards(amrex::BoxArray const& boxes, int home_id,
+               amrex::Box const& tile) {
+    auto const support = EbGuardRegion(tile);
+    if (boxes[home_id].contains(support))
+      return;
+    boxes.complementIn(gaps, support);
+    for (auto& gap : gaps.data())
+      gap.grow(eb_guard_radius);
+  }
+
+  bool Covers(amrex::IntVect const& cell) const {
+    return std::none_of(
+        gaps.data().begin(), gaps.data().end(),
+        [&](amrex::Box const& gap) { return gap.contains(cell); });
+  }
+};
 
 // Borrow one disjoint finest layout and its optional, monotone keep mask
 // for a single geometry or coarsening pass. Rebuild after a layout change.
