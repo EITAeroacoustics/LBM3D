@@ -1,4 +1,5 @@
 #include "ScientificOutput.H"
+#include "FieldReadback.H"
 #include "ScientificFile.H"
 #include "OutputMask.H"
 
@@ -105,11 +106,7 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
   return result;
 }
 
-// All regions share a single bounded staging area. The same GPU stream
-// orders each tile's readback before the next reuse of the device tile.
 struct Workspace {
-  amrex::Gpu::DeviceVector<Moments> device;
-  amrex::Gpu::PinnedVector<Moments> host;
   amrex::Gpu::DeviceVector<std::uint8_t> active;
   amrex::Gpu::PinnedVector<std::uint8_t> flags;
   std::vector<CellMask> masks;
@@ -117,7 +114,8 @@ struct Workspace {
              std::vector<std::int32_t>>
       buffers;
 
-  void Prepare(std::vector<VolumeRegion>& regions, OutputMask const& mask) {
+  void Prepare(std::vector<VolumeRegion>& regions, OutputMask const& mask,
+               FieldReadback& readback) {
     int cells = 0;
     amrex::Long tile_size = 0;
     // The plan is reused only with the same hierarchy and EB2 mask.
@@ -131,8 +129,7 @@ struct Workspace {
             batch.regular = false;
         }
       }
-    device.resize(tile_size);
-    host.resize(cells);
+    readback.Prepare(tile_size, cells);
     masks.resize(cells);
     flags.resize(cells);
     active.resize(cells);
@@ -165,7 +162,7 @@ struct Workspace {
   }
 
   void Gather(LBM3D const& solver, int level, Batch const& batch,
-              OutputMask const& mask, bool append) {
+              OutputMask const& mask, bool append, FieldReadback& readback) {
     if (!batch.count)
       return;
     auto const& state = solver.DistributionState();
@@ -180,7 +177,7 @@ struct Workspace {
       auto src = state[tile.block].const_array();
       auto const& box = tile.box;
       auto valid = masked ? active.data() + base : nullptr;
-      auto values = device.data();
+      auto values = readback.device.data();
       amrex::ParallelFor(
           box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
             auto q = box.index(IntVect(i, j, k));
@@ -188,8 +185,7 @@ struct Workspace {
                             ? Moments{}
                             : reader.ReadMoments(src, local, i, j, k);
           });
-      amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, device.begin(),
-                            device.begin() + box.numPts(), host.begin() + base);
+      readback.CopyAsync(base, box.numPts());
       base += box.numPts();
     }
     amrex::Gpu::streamSynchronize();
@@ -197,12 +193,13 @@ struct Workspace {
       double const nan = std::numeric_limits<double>::quiet_NaN();
       for (int i = 0; i < batch.count; ++i)
         if (!flags[i])
-          host[i] = {nan, nan, nan, nan};
+          readback.host[i] = {nan, nan, nan, nan};
     }
   }
 };
 
 class VolumeFile : public ScientificFile {
+  FieldReadback& m_readback;
   struct Field : FieldDescriptor {
     hid_t dataset = -1;
   };
@@ -237,7 +234,7 @@ class VolumeFile : public ScientificFile {
     auto* dest = buffer.data();
     for (auto const& run : batch.runs)
       for (int i = run.offset; i < run.offset + run.length; ++i) {
-        generate(Sample{work.host[i], work.masks[i]}, dest);
+        generate(Sample{m_readback.host[i], work.masks[i]}, dest);
         dest += field.components;
       }
     Check(dest == buffer.data() + size);
@@ -247,7 +244,11 @@ class VolumeFile : public ScientificFile {
   }
 
 public:
-  using ScientificFile::ScientificFile;
+  VolumeFile(std::string const& path, LBM3D const& coarse, int first_step,
+             FieldReadback& readback)
+      : ScientificFile(path, coarse.Time(), coarse.Step(), "Volume",
+                       first_step),
+        m_readback(readback) {}
   void Region(LBM3D const& solver, VolumeRegion const& plan, int id,
               Workspace& work, OutputMask const& mask) {
     auto const& [level, region, batches, rounds] = plan;
@@ -318,7 +319,7 @@ public:
     Batch empty;
     for (int i = 0; i < rounds; ++i) {
       auto const& batch = i < int(batches.size()) ? batches[i] : empty;
-      work.Gather(solver, level, batch, mask, m_append);
+      work.Gather(solver, level, batch, mask, m_append, m_readback);
       Write<double>(fields[0], region, batch, work,
                     [](Sample const& s, double* v) { *v = s.value.rho; });
       Write<double>(fields[1], region, batch, work,
@@ -364,10 +365,10 @@ VolumePlan::~VolumePlan() = default;
 void VolumePlan::Write(std::string const& path,
                        std::vector<LBM3D const*> const& levels,
                        std::vector<amrex::BoxArray> const& covered,
-                       OutputMask const& mask, int first_step) {
+                       OutputMask const& mask, FieldReadback& readback,
+                       int first_step) {
   BL_PROFILE("LBM.WriteVolumeXdmf");
-  VolumeFile file(path, levels.front()->Time(), levels.front()->Step(),
-                  "Volume", first_step);
+  VolumeFile file(path, *levels.front(), first_step, readback);
   if (!storage) {
     storage = std::make_unique<Storage>();
     for (int lev = 0; lev < int(levels.size()); ++lev) {
@@ -384,7 +385,7 @@ void VolumePlan::Write(std::string const& path,
         storage->regions.push_back({lev, region, std::move(batches), rounds});
       }
     }
-    storage->work.Prepare(storage->regions, mask);
+    storage->work.Prepare(storage->regions, mask, readback);
   }
   int count = 0;
   for (auto const& region : storage->regions) {

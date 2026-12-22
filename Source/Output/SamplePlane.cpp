@@ -14,7 +14,8 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
                       std::vector<amrex::BoxArray> const& covered, int axis,
                       int index, std::string const& path,
                       OutputMask const& mask, PlanePlan& plan,
-                      PlaneWorkspace& work, int first_step) {
+                      PlaneWorkspace& work, FieldReadback& readback,
+                      int first_step) {
   BL_PROFILE("LBM.WriteNativePlane");
   auto const& fine = levels.back()->DomainGeometry();
   int offset = index - fine.Domain().smallEnd(axis);
@@ -48,7 +49,7 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
                mask.Slice(level, mfi.index(), mfi.validbox(), box)});
       }
     }
-    std::size_t capacity = work.device.size(), masked = work.masks.size();
+    std::size_t capacity = 0, masked = work.masks.size();
     std::size_t samples = 0;
     for (auto const& tile : plan.tiles) {
       auto n = std::size_t(tile.box.numPts());
@@ -62,9 +63,9 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
     }
     // At most 64K samples per batch unless a single tile is larger.
     constexpr std::size_t batch_limit = 64 * 1024;
-    work.host.resize(
-        std::max({work.host.size(), capacity, std::min(samples, batch_limit)}));
-    work.device.resize(capacity);
+    work.batch_size =
+        std::max({work.batch_size, capacity, std::min(samples, batch_limit)});
+    readback.Prepare(capacity, work.batch_size);
     work.masks.resize(masked);
   }
   auto& cells = work.cells;
@@ -76,7 +77,7 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
     std::size_t end = first, offset = 0;
     while (end < plan.tiles.size()) {
       auto const& tile = plan.tiles[end];
-      if (tile.box.numPts() > work.host.size() - offset)
+      if (tile.box.numPts() > work.batch_size - offset)
         break;
       auto const& [level, block, box, masks] = tile;
       auto const& solver = *levels[level];
@@ -84,7 +85,7 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
       auto reader = solver.MakePhysicalPopulationReader();
       int local = state.localindex(block);
       auto field = state.const_arrays()[local];
-      auto values = work.device.data();
+      auto values = readback.device.data();
       if (!masks.empty())
         amrex::Gpu::copyAsync(amrex::Gpu::hostToDevice, masks.begin(),
                               masks.end(), work.masks.begin());
@@ -98,9 +99,7 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
             }
             values[q] = reader.ReadMoments(field, local, i, j, k);
           });
-      amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, work.device.begin(),
-                            work.device.begin() + box.numPts(),
-                            work.host.begin() + offset);
+      readback.CopyAsync(offset, box.numPts());
       offset += box.numPts();
       ++end;
     }
@@ -111,7 +110,7 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
       auto const& [level, block, box, masks] = plan.tiles[first];
       for (amrex::Long q = 0; q < box.numPts(); ++q) {
         auto iv = box.atOffset(q);
-        auto const& m = work.host[offset + q];
+        auto const& m = readback.host[offset + q];
         PlaneCell p{m.rho, {m.ux, m.uy, m.uz}, level};
         p.iv = {iv[0], iv[1], iv[2]};
         p.block = block;

@@ -862,7 +862,7 @@ class SelectionTest(unittest.TestCase):
                 self.assertLessEqual(jobs, plan["jobs"].keys())
 
     def test_volume_and_series_select_field_io(self):
-        for source in ("VolumeOutput.cpp", "ScientificOutput.H"):
+        for source in ("VolumeOutput.cpp", "ScientificOutput.H", "FieldReadback.H"):
             with self.subTest(source=source):
                 result = regression.plan([f"Source/Output/{source}"])
                 self.assertIn("field-io", result["additional"])

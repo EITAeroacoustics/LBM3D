@@ -11,11 +11,12 @@ namespace amrex {
 class BoxArray;
 class Geometry;
 class DistributionMapping;
-}
+} // namespace amrex
 
 namespace lbm3d {
 class LBM3D;
 class OutputMask;
+struct FieldReadback;
 // The fixed hierarchy and block ownership are immutable throughout a run.
 class VolumePlan {
   struct Storage;
@@ -27,7 +28,7 @@ public:
   // Collective, synchronous. Reuse only for the same hierarchy and mask.
   void Write(std::string const& path, std::vector<LBM3D const*> const& levels,
              std::vector<amrex::BoxArray> const& covered,
-             OutputMask const& mask, int first_step);
+             OutputMask const& mask, FieldReadback& readback, int first_step);
 };
 struct SurfelBoxData;
 struct PlaneCell {

@@ -2,7 +2,7 @@
 #define LBM3D_SAMPLE_PLANE_H_
 
 #include "ScientificOutput.H"
-#include <Moments.H>
+#include "FieldReadback.H"
 #include <AMReX_GpuContainers.H>
 #include "OutputMask.H"
 #include <string>
@@ -25,12 +25,10 @@ struct PlanePlan {
   std::vector<Tile> tiles;
 };
 
-// One serial writer per run. All planes share a device tile, a bounded
-// readback batch and the largest local set of visible rows.
+// Keep the plane batch limit independent of volume readback capacity.
 struct PlaneWorkspace {
-  amrex::Gpu::DeviceVector<Moments> device;
+  std::size_t batch_size = 0;
   amrex::Gpu::DeviceVector<CellMask> masks;
-  amrex::Gpu::PinnedVector<Moments> host;
   std::vector<PlaneCell> cells;
   std::vector<double> encoding;
   std::vector<PlaneLevelView> levels;
@@ -41,7 +39,8 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
                       std::vector<amrex::BoxArray> const& covered, int axis,
                       int index, std::string const& path,
                       OutputMask const& mask, PlanePlan& plan,
-                      PlaneWorkspace& work, int first_step);
+                      PlaneWorkspace& work, FieldReadback& readback,
+                      int first_step);
 
 } // namespace lbm3d
 
