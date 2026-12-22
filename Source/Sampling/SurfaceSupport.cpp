@@ -4,6 +4,7 @@
 #include "OutputMask.H"
 #include <AMReX_BLProfiler.H>
 #include <AMReX_BoxIterator.H>
+#include <AMReX_FabArrayBase.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <algorithm>
 #include <climits>
@@ -296,6 +297,43 @@ std::vector<double> ExchangeGeometry(GeometryPeers& peers) {
   return recv;
 }
 
+namespace {
+using Strips = std::map<int, std::vector<amrex::Box>>;
+using GeometryRoutes = std::map<int, Strips>;
+
+GeometryRoutes BuildGeometryRoutes(amrex::BoxArray const& boxes,
+                                   amrex::DistributionMapping const& mapping,
+                                   SupportLayout const& layout,
+                                   GeometryPeers& peers) {
+  // IndexArray includes boxes without facets and can include team peers.
+  // Only the owner sends. Keep the ordered routes for deterministic packing.
+  amrex::FabArrayBase const local(boxes, mapping, 1, 0);
+  GeometryRoutes routes;
+  grid::Hits scratch;
+  for (int i : local.IndexArray()) {
+    if (!layout.needed[i] || mapping[i] != pd::MyProc())
+      continue;
+    auto& destinations = routes[i];
+    auto const cached = layout.patches.find(i);
+    if (cached == layout.patches.end())
+      grid::Neighbors(boxes, i, density_ghost_cells, scratch);
+    auto const& hits =
+        cached == layout.patches.end() ? scratch : cached->second;
+    for (auto const& hit : hits) {
+      int const j = hit.first;
+      if (!layout.needed[j])
+        continue;
+      int const dest = mapping[j];
+      peers.try_emplace(dest);
+      // The cached overlap is on j. Send the reciprocal strip on i.
+      destinations[dest].push_back(boxes[i] &
+                                   amrex::grow(boxes[j], density_ghost_cells));
+    }
+  }
+  return routes;
+}
+} // namespace
+
 // EB2 fine-grid aperture arrays are transient. Exchange only nonregular
 // cells and the V24 polygon loops needed across this partition boundary.
 // All bodies occlude rays even when only one surface was requested.
@@ -307,30 +345,9 @@ Obstacles GatherObstacles(amrex::BoxArray const& boxes,
                           SupportLayout const& layout, std::string& error) {
   BL_PROFILE("LBM.GatherSurfaceObstacles");
   auto const& needed = layout.needed;
-  // Store source-side strips once per local box. Several strips may have
-  // the same destination, but each cell must reach that rank only once.
-  using Strips = std::map<int, std::vector<amrex::Box>>;
-  std::map<int, Strips> routes;
   GeometryPeers peers;
-  grid::Hits scratch;
-  for (int i = 0; i < boxes.size(); ++i) {
-    if (!needed[i] || mapping[i] != pd::MyProc())
-      continue;
-    auto& destinations = routes[i];
-    auto cached = layout.patches.find(i);
-    if (cached == layout.patches.end())
-      grid::Neighbors(boxes, i, density_ghost_cells, scratch);
-    auto const& hits =
-        cached == layout.patches.end() ? scratch : cached->second;
-    for (auto const& [j, overlap] : hits) {
-      if (!needed[j])
-        continue;
-      int const dest = mapping[j];
-      peers.try_emplace(dest);
-      destinations[dest].push_back(boxes[i] &
-                                   amrex::grow(boxes[j], density_ghost_cells));
-    }
-  }
+  auto routes = BuildGeometryRoutes(boxes, mapping, layout, peers);
+  // Several strips may reach the same rank. Send each cell only once.
   auto send = [&](Strips const& destinations, Cell const& cell, int kind,
                   std::vector<Point> const* verts, std::uint64_t facet = 0) {
     amrex::IntVect const iv(cell);
