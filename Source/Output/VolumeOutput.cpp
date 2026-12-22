@@ -4,11 +4,9 @@
 #include "OutputMask.H"
 
 #include <LBM3D.H>
-#include <PhysicalPopulations.H>
 #include <AMReX_BLProfiler.H>
 #include <AMReX_BoxList.H>
 #include <AMReX_GpuContainers.H>
-#include <AMReX_GpuLaunch.H>
 #include <AMReX_Print.H>
 #include <algorithm>
 #include <limits>
@@ -107,7 +105,6 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
 }
 
 struct Workspace {
-  amrex::Gpu::DeviceVector<std::uint8_t> active;
   amrex::Gpu::PinnedVector<std::uint8_t> flags;
   std::vector<CellMask> masks;
   std::tuple<std::vector<double>, std::vector<std::uint8_t>,
@@ -129,10 +126,9 @@ struct Workspace {
             batch.regular = false;
         }
       }
-    readback.Prepare(tile_size, cells);
+    readback.Prepare(tile_size, cells, cells);
     masks.resize(cells);
     flags.resize(cells);
-    active.resize(cells);
   }
 
   bool PrepareMask(amrex::BoxArray const& boxes, int level, Batch const& batch,
@@ -152,12 +148,9 @@ struct Workspace {
     }
     bool masked = false;
     for (int i = 0; i < batch.count; ++i) {
-      flags[i] = masks[i].kind >= 2;
-      masked |= !flags[i];
+      flags[i] = masks[i].kind;
+      masked |= flags[i] < 2;
     }
-    if (masked)
-      amrex::Gpu::copyAsync(amrex::Gpu::hostToDevice, flags.begin(),
-                            flags.begin() + batch.count, active.begin());
     return masked;
   }
 
@@ -171,28 +164,20 @@ struct Workspace {
     // validity flags left in the shared workspace by a different batch.
     bool const masked = (!append || !batch.regular) &&
                         PrepareMask(state.boxArray(), level, batch, mask);
+    auto const* kinds =
+        masked ? readback.UploadAsync({flags.data(), std::size_t(batch.count)})
+               : nullptr;
     int base = 0;
     for (auto const& tile : batch.tiles) {
-      int local = state.localindex(tile.block);
-      auto src = state[tile.block].const_array();
-      auto const& box = tile.box;
-      auto valid = masked ? active.data() + base : nullptr;
-      auto values = readback.device.data();
-      amrex::ParallelFor(
-          box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-            auto q = box.index(IntVect(i, j, k));
-            values[q] = valid && !valid[q]
-                            ? Moments{}
-                            : reader.ReadMoments(src, local, i, j, k);
-          });
-      readback.CopyAsync(base, box.numPts());
-      base += box.numPts();
+      readback.GatherAsync(state, reader, tile.block, tile.box,
+                           kinds ? kinds + base : nullptr, base);
+      base += tile.box.numPts();
     }
     amrex::Gpu::streamSynchronize();
     if (masked) {
       double const nan = std::numeric_limits<double>::quiet_NaN();
       for (int i = 0; i < batch.count; ++i)
-        if (!flags[i])
+        if (flags[i] < 2)
           readback.host[i] = {nan, nan, nan, nan};
     }
   }

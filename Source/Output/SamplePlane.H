@@ -3,7 +3,7 @@
 
 #include "ScientificOutput.H"
 #include "FieldReadback.H"
-#include <AMReX_GpuContainers.H>
+#include <cstdint>
 #include "OutputMask.H"
 #include <string>
 #include <vector>
@@ -18,7 +18,8 @@ struct PlanePlan {
   struct Tile {
     int level, block;
     amrex::Box box;
-    std::vector<CellMask> masks;
+    std::vector<std::uint8_t> kinds;
+    std::vector<double> fractions;
   };
   std::size_t visible = 0;
   MeshLayout layout;
@@ -28,7 +29,6 @@ struct PlanePlan {
 // Keep the plane batch limit independent of volume readback capacity.
 struct PlaneWorkspace {
   std::size_t batch_size = 0;
-  amrex::Gpu::DeviceVector<CellMask> masks;
   std::vector<PlaneCell> cells;
   std::vector<double> encoding;
   std::vector<PlaneLevelView> levels;

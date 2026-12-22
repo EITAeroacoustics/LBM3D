@@ -1,36 +1,68 @@
 #ifndef LBM3D_FIELD_READBACK_H_
 #define LBM3D_FIELD_READBACK_H_
 
-#include <Moments.H>
+#include <PhysicalPopulations.H>
 #include <AMReX_GpuContainers.H>
+#include <AMReX_GpuLaunch.H>
 #include <cstddef>
+#include <cstdint>
+#include <span>
 
 namespace lbm3d {
 // A serial field writer owns one tile and one batch. Grow only between
 // completed batches. No old samples need to survive a resize.
 struct FieldReadback {
-  amrex::Gpu::DeviceVector<Moments> device;
   amrex::Gpu::PinnedVector<Moments> host;
 
-  void Prepare(std::size_t tile, std::size_t batch) {
+  void Prepare(std::size_t tile, std::size_t batch, std::size_t kinds) {
     auto grow = [](auto& v, std::size_t n) {
       if (v.size() < n) {
         v.clear();
         v.resize(n, amrex::GrowthStrategy::Exact);
       }
     };
-    grow(device, tile);
+    grow(m_device, tile);
     grow(host, batch);
+    grow(m_kind, kinds);
+  }
+
+  // Planes upload a tile. Volumes upload a batch and pass its tile spans.
+  // The input must remain valid until the writer waits for this stream.
+  std::uint8_t const* UploadAsync(std::span<std::uint8_t const> kinds) {
+    if (kinds.empty())
+      return nullptr;
+    AMREX_ALWAYS_ASSERT(kinds.size() <= m_kind.size());
+    amrex::Gpu::copyAsync(amrex::Gpu::hostToDevice, kinds.begin(), kinds.end(),
+                          m_kind.begin());
+    return m_kind.data();
   }
 
   // A single stream orders each copy before the next tile overwrites
   // device. Host ranges must be disjoint until the caller waits.
-  void CopyAsync(std::size_t offset, std::size_t count) {
-    AMREX_ALWAYS_ASSERT(count <= device.size() && offset <= host.size() &&
+  void GatherAsync(DistributionFab const& state,
+                   PhysicalPopulationReader const& reader, int block,
+                   amrex::Box const& box, std::uint8_t const* kinds,
+                   std::size_t offset) {
+    auto const count = std::size_t(box.numPts());
+    AMREX_ALWAYS_ASSERT(count <= m_device.size() && offset <= host.size() &&
                         count <= host.size() - offset);
-    amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, device.begin(),
-                          device.begin() + count, host.begin() + offset);
+    int const local = state.localindex(block);
+    auto field = state[block].const_array();
+    auto values = m_device.data();
+    amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+      auto q = box.index(amrex::IntVect(i, j, k));
+      // Covered (0) and solid (1) cells have no physical sample.
+      values[q] = kinds && kinds[q] < 2
+                      ? Moments{}
+                      : reader.ReadMoments(field, local, i, j, k);
+    });
+    amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, m_device.begin(),
+                          m_device.begin() + count, host.begin() + offset);
   }
+
+private:
+  amrex::Gpu::DeviceVector<Moments> m_device;
+  amrex::Gpu::DeviceVector<std::uint8_t> m_kind;
 };
 } // namespace lbm3d
 #endif
