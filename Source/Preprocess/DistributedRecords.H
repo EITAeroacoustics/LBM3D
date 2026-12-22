@@ -9,6 +9,7 @@
 #include <limits>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace lbm3d::preprocess {
@@ -17,6 +18,7 @@ namespace lbm3d::preprocess {
 // receive before use. Keep a movable buffer for the single-rank path.
 using RecordBuffer = amrex::PODVector<char>;
 using RecordBuffers = std::vector<RecordBuffer>;
+using RecordCounts = amrex::PODVector<std::uint64_t>;
 inline constexpr std::size_t MaxRecordBytes =
     std::numeric_limits<std::ptrdiff_t>::max();
 
@@ -45,15 +47,19 @@ struct ReceivedByteChunks {
   }
 };
 
+// Discover both byte counts in one collective. The payloads can still be
+// exchanged and consumed separately. Single-rank exchanges need no counts.
+std::pair<RecordCounts, RecordCounts>
+PairedReceiveCounts(RecordBuffers const& first, RecordBuffers const& second);
+
 // Consume rank-addressed byte streams and release send buffers before the
 // caller parses received records. No complete stream is limited by MPI int.
 // Transient records remain local to the same executable; the on-disk case
 // format is independent of the in-memory record layout.
 // If the protocol fixes incoming sizes, all ranks must supply one byte count
 // per sender (including zeroes). Otherwise all ranks discover them together.
-ReceivedByteChunks
-ExchangeByteChunks(RecordBuffers&& outgoing,
-                   amrex::PODVector<std::uint64_t> receive_counts = {});
+ReceivedByteChunks ExchangeByteChunks(RecordBuffers&& outgoing,
+                                      RecordCounts receive_counts = {});
 
 template <typename Record>
 void ReserveRecords(RecordBuffer& bytes, std::size_t count) {

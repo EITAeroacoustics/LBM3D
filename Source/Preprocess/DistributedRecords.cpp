@@ -11,10 +11,47 @@
 #include <utility>
 
 namespace lbm3d::preprocess {
+namespace {
+// Facet hashes may target any rank, including an otherwise empty one.
+RecordCounts DiscoverCounts(RecordBuffers const& first,
+                            RecordBuffers const* second = nullptr) {
+  int const width = second ? 2 : 1;
+  RecordCounts send(first.size() * width);
+  for (std::size_t peer = 0; peer < first.size(); ++peer) {
+    send[width * peer] = first[peer].size();
+    if (second)
+      send[width * peer + 1] = (*second)[peer].size();
+  }
+  RecordCounts received(send.size());
+  BL_MPI_REQUIRE(MPI_Alltoall(send.data(), width, MPI_UINT64_T, received.data(),
+                              width, MPI_UINT64_T,
+                              amrex::ParallelDescriptor::Communicator()));
+  return received;
+}
+} // namespace
 
-ReceivedByteChunks
-ExchangeByteChunks(RecordBuffers&& outgoing,
-                   amrex::PODVector<std::uint64_t> receive_counts) try {
+std::pair<RecordCounts, RecordCounts>
+PairedReceiveCounts(RecordBuffers const& first,
+                    RecordBuffers const& second) try {
+  auto const ranks =
+      static_cast<std::size_t>(amrex::ParallelDescriptor::NProcs());
+  AMREX_ALWAYS_ASSERT(first.size() == ranks && second.size() == ranks);
+  if (ranks == 1)
+    return {};
+  auto const received = DiscoverCounts(first, &second);
+  RecordCounts a(ranks), b(ranks);
+  for (std::size_t peer = 0; peer < ranks; ++peer) {
+    a[peer] = received[2 * peer];
+    b[peer] = received[2 * peer + 1];
+  }
+  return {std::move(a), std::move(b)};
+} catch (std::bad_alloc const&) {
+  amrex::Abort("Insufficient host memory for distributed record counts.");
+  throw;
+}
+
+ReceivedByteChunks ExchangeByteChunks(RecordBuffers&& outgoing,
+                                      RecordCounts receive_counts) try {
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const rank = amrex::ParallelDescriptor::MyProc();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -31,15 +68,8 @@ ExchangeByteChunks(RecordBuffers&& outgoing,
     return {std::move(bytes), {0, size}};
   }
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
-  if (receive_counts.empty()) {
-    // Facet hashes may target any rank, including an otherwise empty one.
-    amrex::PODVector<std::uint64_t> send_counts(ranks);
-    for (int peer = 0; peer < ranks; ++peer)
-      send_counts[peer] = outgoing[peer].size();
-    receive_counts.resize(ranks, amrex::GrowthStrategy::Exact);
-    BL_MPI_REQUIRE(MPI_Alltoall(send_counts.data(), 1, MPI_UINT64_T,
-                                receive_counts.data(), 1, MPI_UINT64_T, comm));
-  }
+  if (receive_counts.empty())
+    receive_counts = DiscoverCounts(outgoing);
   ReceivedByteChunks received;
   received.offsets.resize(outgoing.size() + 1);
   // No allocation may invalidate the request list or unwind the byte buffers

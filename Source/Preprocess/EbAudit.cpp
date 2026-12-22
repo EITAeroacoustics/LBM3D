@@ -6,6 +6,7 @@
 #include <AMReX_ParallelDescriptor.H>
 
 #include <cstdint>
+#include <exception>
 #include <map>
 #include <set>
 #include <sstream>
@@ -133,22 +134,33 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
       for (auto const& neighbor : gradient.neighbors)
         required.insert(neighbor.cell);
   }
-  ExchangeByteChunks(std::move(faces))
-      .ForEach<Face>([&](auto const& face, int) { verify_face(face); });
-  if (!pending.empty())
-    throw std::invalid_argument("Missing neighbor on an EB2 partial face.");
   auto require_fluid = [&](CellIndex const& cell) {
     if (moment(cell).volume <= 0.)
       throw std::invalid_argument("EB2 gradient samples a solid neighbor.");
   };
-  for (auto const& cell : required) {
-    int const peer = owner(cell);
-    if (peer == rank)
-      require_fluid(cell);
-    else
-      AppendRecord(stencils[peer], cell);
+  // Route each unique stencil cell once, preserving the original priority
+  // of shared-face diagnostics over local stencil errors.
+  std::exception_ptr stencil_error;
+  try {
+    for (auto const& cell : required) {
+      int const peer = owner(cell);
+      if (peer == rank)
+        require_fluid(cell);
+      else
+        AppendRecord(stencils[peer], cell);
+    }
+  } catch (std::invalid_argument const&) {
+    stencil_error = std::current_exception();
   }
-  ExchangeByteChunks(std::move(stencils))
+  required.clear();
+  auto [face_bytes, stencil_bytes] = PairedReceiveCounts(faces, stencils);
+  ExchangeByteChunks(std::move(faces), std::move(face_bytes))
+      .ForEach<Face>([&](auto const& face, int) { verify_face(face); });
+  if (!pending.empty())
+    throw std::invalid_argument("Missing neighbor on an EB2 partial face.");
+  if (stencil_error)
+    std::rethrow_exception(stencil_error);
+  ExchangeByteChunks(std::move(stencils), std::move(stencil_bytes))
       .ForEach<CellIndex>([&](auto const& cell, int) { require_fluid(cell); });
   RecordBuffers sends(ranks);
   std::map<Key, Row> rows;
