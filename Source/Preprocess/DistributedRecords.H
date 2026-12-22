@@ -19,12 +19,13 @@ namespace lbm3d::preprocess {
 using RecordBuffer = amrex::PODVector<char>;
 using RecordBuffers = std::vector<RecordBuffer>;
 using RecordCounts = amrex::PODVector<std::uint64_t>;
+using RecordOffsets = amrex::PODVector<std::size_t>;
 inline constexpr std::size_t MaxRecordBytes =
     std::numeric_limits<std::ptrdiff_t>::max();
 
 struct ReceivedByteChunks {
   RecordBuffer bytes;
-  std::vector<std::size_t> offsets;
+  RecordOffsets offsets;
 
   // A record may span MPI chunks, never two senders. Copy into a properly
   // aligned object and preserve sender order even for empty ranks.
@@ -52,14 +53,35 @@ struct ReceivedByteChunks {
 std::pair<RecordCounts, RecordCounts>
 PairedReceiveCounts(RecordBuffers const& first, RecordBuffers const& second);
 
+// Each round rediscovers counts. Only rank-sized metadata survives a visit.
+class RecordExchangeWorkspace {
+public:
+  ReceivedByteChunks Exchange(RecordBuffers&& outgoing,
+                              RecordCounts const& known = {});
+
+  template <typename Record, typename Visit>
+  void ExchangeAndVisit(RecordBuffers&& outgoing, Visit visit) {
+    auto incoming = Exchange(std::move(outgoing));
+    incoming.ForEach<Record>(visit);
+    offsets_ = std::move(incoming.offsets);
+  }
+
+private:
+  RecordCounts send_, receive_;
+  RecordOffsets offsets_;
+};
+
 // Consume rank-addressed byte streams and release send buffers before the
 // caller parses received records. No complete stream is limited by MPI int.
 // Transient records remain local to the same executable; the on-disk case
 // format is independent of the in-memory record layout.
 // If the protocol fixes incoming sizes, all ranks must supply one byte count
 // per sender (including zeroes). Otherwise all ranks discover them together.
-ReceivedByteChunks ExchangeByteChunks(RecordBuffers&& outgoing,
-                                      RecordCounts receive_counts = {});
+inline ReceivedByteChunks ExchangeByteChunks(RecordBuffers&& outgoing,
+                                             RecordCounts receive_counts = {}) {
+  return RecordExchangeWorkspace{}.Exchange(std::move(outgoing),
+                                            receive_counts);
+}
 
 template <typename Record>
 void ReserveRecords(RecordBuffer& bytes, std::size_t count) {

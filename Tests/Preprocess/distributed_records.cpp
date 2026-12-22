@@ -43,17 +43,28 @@ int main(int argc, char* argv[]) {
   }
   AMREX_ALWAYS_ASSERT(rejected);
 
-  // A single active edge leaves other ranks with neither sends nor receives.
-  lbm3d::preprocess::RecordBuffers sparse(ranks);
-  if (rank == 0)
-    lbm3d::preprocess::AppendRecord(sparse[ranks - 1], std::uint64_t{73});
-  int visits = 0;
-  lbm3d::preprocess::ExchangeByteChunks(std::move(sparse))
-      .ForEach<std::uint64_t>([&](auto value, int sender) {
-        AMREX_ALWAYS_ASSERT(sender == 0 && value == 73);
-        ++visits;
-      });
-  AMREX_ALWAYS_ASSERT(visits == (rank == ranks - 1));
+  // Reverse a single edge across an empty round. Reused metadata must
+  // describe the current round even on ranks with neither sends nor receives.
+  {
+    lbm3d::preprocess::RecordExchangeWorkspace exchange;
+    lbm3d::preprocess::RecordBuffers sparse;
+    for (int phase = 0; phase < 3; ++phase) {
+      sparse.resize(ranks);
+      int const source = phase == 0 ? 0 : ranks - 1;
+      int const destination = phase == 0 ? ranks - 1 : 0;
+      std::uint64_t const value = 73 + phase;
+      if (phase != 1 && rank == source)
+        lbm3d::preprocess::AppendRecord(sparse[destination], value);
+      int visits = 0;
+      exchange.ExchangeAndVisit<std::uint64_t>(
+          std::move(sparse), [&](auto received, int sender) {
+            AMREX_ALWAYS_ASSERT(sender == source && received == value);
+            ++visits;
+          });
+      AMREX_ALWAYS_ASSERT(sparse.empty());
+      AMREX_ALWAYS_ASSERT(visits == (phase != 1 && rank == destination));
+    }
+  }
 
   for (int phase = 0; phase < 2; ++phase) {
     lbm3d::preprocess::RecordBuffers outgoing(ranks);

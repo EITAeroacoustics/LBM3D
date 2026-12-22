@@ -6,6 +6,7 @@
 #include <AMReX_BoxIterator.H>
 #include <AMReX_FabArrayBase.H>
 #include <AMReX_ParallelDescriptor.H>
+#include <AMReX_PODVector.H>
 #include <algorithm>
 #include <climits>
 #include <cmath>
@@ -232,7 +233,7 @@ struct GeometryPeer {
 };
 using GeometryPeers = std::map<int, GeometryPeer>;
 
-std::vector<double> ExchangeGeometry(GeometryPeers& peers) {
+amrex::PODVector<double> ExchangeGeometry(GeometryPeers& peers) {
   BL_PROFILE("LBM.ExchangeSurfaceGeometry");
   auto const comm = pd::Communicator();
   auto const rank = pd::MyProc();
@@ -262,7 +263,8 @@ std::vector<double> ExchangeGeometry(GeometryPeers& peers) {
     incoming += peer.in;
   CheckRanks(incoming > INT_MAX ? "geometry halo receive exceeds MPI count"
                                 : "");
-  std::vector<double> recv(incoming);
+  // Each interval is filled by the self copy or a completed receive.
+  amrex::PODVector<double> recv(incoming);
   surface::SurfaceExchange exchange;
   int offset = 0;
   // Preserve the original source-rank order, including local records.

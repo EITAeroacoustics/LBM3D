@@ -228,8 +228,11 @@ void CheckConnected(RecordBuffers outgoing, StlShard const& shard) {
     }
   };
   std::size_t next = 0;
+  RecordExchangeWorkspace exchange;
+  RecordBuffers frontier;
   for (;;) {
-    RecordBuffers frontier(ranks);
+    // Exchange clears all peer payloads and keeps the outer capacity.
+    frontier.resize(ranks);
     while (next < queue.size()) {
       for (Neighbor const& neighbor : neighbors[queue[next++]]) {
         if (neighbor.rank == rank) {
@@ -239,8 +242,8 @@ void CheckConnected(RecordBuffers outgoing, StlShard const& shard) {
         }
       }
     }
-    ExchangeByteChunks(std::move(frontier))
-        .ForEach<std::uint64_t>([&](std::uint64_t id, int) { enqueue(id); });
+    exchange.ExchangeAndVisit<std::uint64_t>(
+        std::move(frontier), [&](std::uint64_t id, int) { enqueue(id); });
     // Each local facet is queued at most once. Once all facets are known,
     // expanding the last remote arrivals could only send duplicates.
     amrex::Long progress[]{static_cast<amrex::Long>(queue.size()),

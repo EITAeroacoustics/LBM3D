@@ -13,20 +13,20 @@
 namespace lbm3d::preprocess {
 namespace {
 // Facet hashes may target any rank, including an otherwise empty one.
-RecordCounts DiscoverCounts(RecordBuffers const& first,
-                            RecordBuffers const* second = nullptr) {
+void DiscoverCounts(RecordBuffers const& first, RecordCounts& send,
+                    RecordCounts& received,
+                    RecordBuffers const* second = nullptr) {
   int const width = second ? 2 : 1;
-  RecordCounts send(first.size() * width);
+  send.resize(first.size() * width, amrex::GrowthStrategy::Exact);
   for (std::size_t peer = 0; peer < first.size(); ++peer) {
     send[width * peer] = first[peer].size();
     if (second)
       send[width * peer + 1] = (*second)[peer].size();
   }
-  RecordCounts received(send.size());
+  received.resize(send.size(), amrex::GrowthStrategy::Exact);
   BL_MPI_REQUIRE(MPI_Alltoall(send.data(), width, MPI_UINT64_T, received.data(),
                               width, MPI_UINT64_T,
                               amrex::ParallelDescriptor::Communicator()));
-  return received;
 }
 } // namespace
 
@@ -38,7 +38,8 @@ PairedReceiveCounts(RecordBuffers const& first,
   AMREX_ALWAYS_ASSERT(first.size() == ranks && second.size() == ranks);
   if (ranks == 1)
     return {};
-  auto const received = DiscoverCounts(first, &second);
+  RecordCounts send, received;
+  DiscoverCounts(first, send, received, &second);
   RecordCounts a(ranks), b(ranks);
   for (std::size_t peer = 0; peer < ranks; ++peer) {
     a[peer] = received[2 * peer];
@@ -50,28 +51,31 @@ PairedReceiveCounts(RecordBuffers const& first,
   throw;
 }
 
-ReceivedByteChunks ExchangeByteChunks(RecordBuffers&& outgoing,
-                                      RecordCounts receive_counts) try {
+ReceivedByteChunks
+RecordExchangeWorkspace::Exchange(RecordBuffers&& outgoing,
+                                  RecordCounts const& known) try {
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const rank = amrex::ParallelDescriptor::MyProc();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       outgoing.size() == static_cast<std::size_t>(ranks),
       "Distributed transport needs one outgoing buffer per MPI rank.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      receive_counts.empty() || (receive_counts.size() == outgoing.size() &&
-                                 receive_counts[rank] == outgoing[rank].size()),
+      known.empty() || (known.size() == outgoing.size() &&
+                        known[rank] == outgoing[rank].size()),
       "Invalid distributed transport receive counts.");
+  ReceivedByteChunks received{{}, std::move(offsets_)};
+  received.offsets.resize(outgoing.size() + 1, amrex::GrowthStrategy::Exact);
+  received.offsets[0] = 0;
   if (ranks == 1) {
-    auto const size = outgoing.front().size();
-    auto bytes = std::move(outgoing.front());
+    received.offsets[1] = outgoing.front().size();
+    received.bytes = std::move(outgoing.front());
     outgoing.clear();
-    return {std::move(bytes), {0, size}};
+    return received;
   }
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
-  if (receive_counts.empty())
-    receive_counts = DiscoverCounts(outgoing);
-  ReceivedByteChunks received;
-  received.offsets.resize(outgoing.size() + 1);
+  if (known.empty())
+    DiscoverCounts(outgoing, send_, receive_);
+  auto const& receive_counts = known.empty() ? receive_ : known;
   // No allocation may invalidate the request list or unwind the byte buffers
   // while an MPI operation still owns them.
   constexpr std::size_t chunk_bytes = 16 * 1024 * 1024;
