@@ -87,6 +87,13 @@ std::vector<PopulationGradientStencil>
 BuildPopulationGradientPlan(std::vector<CellIndex> source_cells,
                             FluidCellMoment const& fluid_moment,
                             ValidGridCell const& valid_cell) {
+  return BuildPopulationGradientPlan(std::move(source_cells), fluid_moment,
+                                     valid_cell, {});
+}
+
+std::vector<PopulationGradientStencil> BuildPopulationGradientPlan(
+    std::vector<CellIndex> source_cells, FluidCellMoment const& fluid_moment,
+    ValidGridCell const& valid_cell, GradientSlot const& gradient_slot) {
   if (!fluid_moment || !valid_cell) {
     throw std::invalid_argument(
         "Population gradient needs fluid moments and grid coverage.");
@@ -96,7 +103,25 @@ BuildPopulationGradientPlan(std::vector<CellIndex> source_cells,
                      source_cells.end());
 
   std::map<CellIndex, VolumeMoment> fluid_cache;
+  std::vector<VolumeMoment> tile_cache;
+  if (gradient_slot) {
+    tile_cache.reserve(source_cells.size());
+  }
   auto fluid_at = [&](CellIndex const& cell) -> VolumeMoment const& {
+    if (gradient_slot) {
+      int& slot = gradient_slot(cell);
+      if (slot == -1) {
+        if (tile_cache.size() >= std::numeric_limits<int>::max()) {
+          throw std::overflow_error("Population gradient cache is too large.");
+        }
+        tile_cache.push_back(CheckedMoment(fluid_moment, cell));
+        slot = static_cast<int>(tile_cache.size() - 1);
+      } else if (slot < 0 ||
+                 static_cast<std::size_t>(slot) >= tile_cache.size()) {
+        throw std::invalid_argument("Invalid population gradient cache slot.");
+      }
+      return tile_cache[slot];
+    }
     auto [entry, inserted] = fluid_cache.try_emplace(cell);
     if (inserted) {
       entry->second = CheckedMoment(fluid_moment, cell);
@@ -110,7 +135,8 @@ BuildPopulationGradientPlan(std::vector<CellIndex> source_cells,
       throw std::invalid_argument(
           "Population gradient source leaves the valid grid.");
     }
-    VolumeMoment const& source = fluid_at(source_cell);
+    // Appending neighbors can reallocate the tile cache.
+    VolumeMoment const source = fluid_at(source_cell);
     if (source.volume == 0.0) {
       throw std::invalid_argument(
           "Population gradient source has no fluid volume.");

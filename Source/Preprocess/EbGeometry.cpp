@@ -75,6 +75,7 @@ struct CellMeasure {
   case_io::TransportMoment fluid;
   bool regular = true;
   bool candidate = false;
+  int gradient_slot = -1;
 };
 
 // EB2 stores the midpoint of the open part of each cut edge relative to
@@ -362,7 +363,7 @@ void BuildTile(Box const& tile, EbSurface const& surface,
     BaseFab<CellMeasure> measures(region, 1);
     auto sources = BuildTileSources(*fine_data, it, n, geometry, boxes, fluid,
                                     plan, measures);
-    auto const measure = measures.const_array();
+    auto const measure = measures.array();
     auto moment = [&](CellIndex const& key) {
       IntVect const cell(key);
       return CellMoment(measure(cell).fluid, cell, geometry);
@@ -371,7 +372,10 @@ void BuildTile(Box const& tile, EbSurface const& surface,
     // gradient stencil only needs to stay inside the local measure array.
     auto gradients = BuildPopulationGradientPlan(
         std::move(sources), moment,
-        [&](CellIndex const& cell) { return region.contains(IntVect(cell)); });
+        [&](CellIndex const& cell) { return region.contains(IntVect(cell)); },
+        [&](CellIndex const& cell) -> int& {
+          return measure(IntVect(cell)).gradient_slot;
+        });
     for (auto& gradient : gradients)
       plan.gradients.push_back(std::move(gradient));
   }

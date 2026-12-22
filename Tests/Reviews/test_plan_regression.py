@@ -394,6 +394,14 @@ class SelectionTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 regression.build_batch(plan, jobs)
 
+    def test_gradient_contracts(self):
+        test = regression.plan(["Tests/IBM/population_gradient_plan.cpp"])
+        self.assertEqual(set(test["additional"]), {"gradient-contract"})
+        self.assertFalse(test["jobs"] or test["unmapped"])
+        shared = regression.plan(["Source/Preprocess/PopulationGradientPlan.H"])
+        self.assertIn("gradient-contract", shared["additional"])
+        self.assertIn("69", shared["jobs"])
+
     def test_stl_contracts(self):
         test = regression.plan(["Tests/Preprocess/distributed_records.cpp"])
         self.assertEqual(set(test["additional"]), {"stl-contract"})

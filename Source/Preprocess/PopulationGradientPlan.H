@@ -31,6 +31,14 @@ BuildPopulationGradientPlan(std::vector<CellIndex> source_cells,
                             FluidCellMoment const& fluid_moment,
                             ValidGridCell const& valid_cell);
 
+// A tile can supply one distinct, stable slot per valid cell. Initialize
+// slots to -1 and give this call exclusive use. Discard the slots together
+// with the tile, including on failure. An empty callback uses the map cache.
+using GradientSlot = std::function<int&(CellIndex const&)>;
+std::vector<PopulationGradientStencil> BuildPopulationGradientPlan(
+    std::vector<CellIndex> source_cells, FluidCellMoment const& fluid_moment,
+    ValidGridCell const& valid_cell, GradientSlot const& gradient_slot);
+
 } // namespace lbm3d::preprocess
 
 #endif

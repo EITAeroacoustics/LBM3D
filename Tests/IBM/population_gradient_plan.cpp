@@ -1,6 +1,7 @@
 #include "PopulationGradientPlan.H"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <map>
@@ -53,6 +54,22 @@ void CheckAffine(PopulationGradientStencil const& stencil,
   }
 }
 
+void CheckSamePlan(std::vector<PopulationGradientStencil> const& reference,
+                   std::vector<PopulationGradientStencil> const& actual) {
+  assert(reference.size() == actual.size());
+  for (std::size_t source = 0; source < reference.size(); ++source) {
+    auto const& a = reference[source];
+    auto const& b = actual[source];
+    assert(a.source_cell == b.source_cell);
+    assert(a.source_coefficient == b.source_coefficient);
+    assert(a.neighbors.size() == b.neighbors.size());
+    for (std::size_t n = 0; n < a.neighbors.size(); ++n) {
+      assert(a.neighbors[n].cell == b.neighbors[n].cell);
+      assert(a.neighbors[n].coefficient == b.neighbors[n].coefficient);
+    }
+  }
+}
+
 void CheckPlanarCut() {
   auto fluid = [](CellIndex const& cell) -> VolumeMoment {
     if (cell[0] < 0) {
@@ -79,19 +96,26 @@ void CheckPlanarCut() {
   }
   auto const reordered =
       BuildPopulationGradientPlan({{0, 0, 0}, {1, 0, 0}}, fluid, valid);
-  assert(plan.size() == 2 && reordered.size() == 2);
-  for (std::size_t source = 0; source < plan.size(); ++source) {
-    auto const& a = plan[source];
-    auto const& b = reordered[source];
-    assert(a.source_cell == b.source_cell);
-    assert(a.source_coefficient == b.source_coefficient);
-    assert(a.neighbors.size() == b.neighbors.size());
-    for (std::size_t n = 0; n < a.neighbors.size(); ++n) {
-      assert(a.neighbors[n].cell == b.neighbors[n].cell);
-      assert(a.neighbors[n].coefficient == b.neighbors[n].coefficient);
-    }
-    CheckAffine(a, fluid);
-  }
+  assert(plan.size() == 2);
+  CheckSamePlan(plan, reordered);
+  // Two adjacent sources visit 36 cells, including the solid plane x = -1.
+  std::array<int, 4 * 3 * 3> slots;
+  slots.fill(-1);
+  std::map<CellIndex, int> indexed_queries;
+  auto const indexed = BuildPopulationGradientPlan(
+      {{1, 0, 0}, {0, 0, 0}, {1, 0, 0}},
+      [&](CellIndex const& cell) {
+        ++indexed_queries[cell];
+        return fluid(cell);
+      },
+      valid,
+      [&](CellIndex const& cell) -> int& {
+        return slots.at(cell[0] + 1 + 4 * (cell[1] + 1 + 3 * (cell[2] + 1)));
+      });
+  assert(queries.size() == slots.size() && indexed_queries == queries);
+  CheckSamePlan(plan, indexed);
+  for (auto const& stencil : plan)
+    CheckAffine(stencil, fluid);
   assert(plan.front().neighbors.size() == 17);
 }
 
@@ -129,14 +153,37 @@ void CheckSingularStencil() {
   auto line = [](CellIndex const& cell) {
     return cell[0] >= -1 && cell[0] <= 1 && cell[1] == 0 && cell[2] == 0;
   };
-  bool rejected = false;
-  try {
-    BuildPopulationGradientPlan({{0, 0, 0}}, fluid, line);
-  } catch (std::runtime_error const& error) {
-    rejected = std::string(error.what()) ==
-               "Population gradient stencil has no 3D span.";
+  for (bool indexed : {false, true}) {
+    std::array<int, 3> slots{-1, -1, -1};
+    bool rejected = false;
+    try {
+      if (indexed) {
+        BuildPopulationGradientPlan({{0, 0, 0}}, fluid, line,
+                                    [&](CellIndex const& cell) -> int& {
+                                      assert(line(cell));
+                                      return slots.at(cell[0] + 1);
+                                    });
+      } else {
+        BuildPopulationGradientPlan({{0, 0, 0}}, fluid, line);
+      }
+    } catch (std::runtime_error const& error) {
+      rejected = std::string(error.what()) ==
+                 "Population gradient stencil has no 3D span.";
+    }
+    assert(rejected);
   }
-  assert(rejected);
+  for (int invalid_slot : {-2, 0}) {
+    bool rejected = false;
+    try {
+      BuildPopulationGradientPlan(
+          {{0, 0, 0}}, fluid, line,
+          [&](CellIndex const&) -> int& { return invalid_slot; });
+    } catch (std::invalid_argument const& error) {
+      rejected = std::string(error.what()) ==
+                 "Invalid population gradient cache slot.";
+    }
+    assert(rejected);
+  }
 }
 
 } // namespace
