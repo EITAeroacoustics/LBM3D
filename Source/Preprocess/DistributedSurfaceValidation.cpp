@@ -188,7 +188,7 @@ RecordBuffers RouteNeighbors(std::vector<EdgeRecord> edges) {
 }
 
 void CheckConnected(RecordBuffers outgoing, RecordCounts reply_bytes,
-                    StlShard const& shard) {
+                    StlShard const& shard, RecordExchangeWorkspace& all_ranks) {
   int const rank = amrex::ParallelDescriptor::MyProc();
   std::unordered_map<std::uint64_t, std::size_t> local_index;
   local_index.reserve(shard.triangles.size());
@@ -205,8 +205,9 @@ void CheckConnected(RecordBuffers outgoing, RecordCounts reply_bytes,
     std::vector<unsigned char> degree(shard.triangles.size(), 0);
     int local_error = local_index.size() != shard.triangles.size();
     try {
-      ExchangeByteChunks(std::move(outgoing), std::move(reply_bytes))
-          .ForEach<NeighborRecord>([&](NeighborRecord const& record, int) {
+      all_ranks.ExchangeAndVisit<NeighborRecord>(
+          std::move(outgoing),
+          [&](NeighborRecord const& record, int) {
             auto const position = local_index.find(record.facet_id);
             if (position == local_index.end() ||
                 degree[position->second] == 3) {
@@ -217,7 +218,8 @@ void CheckConnected(RecordBuffers outgoing, RecordCounts reply_bytes,
               if (record.neighbor.rank != rank)
                 owners.insert(record.neighbor.rank);
             }
-          });
+          },
+          reply_bytes);
     } catch (std::runtime_error const&) {
       // Propagate a truncated adjacency stream to all ranks before traversal.
       local_error = 1;
@@ -232,7 +234,8 @@ void CheckConnected(RecordBuffers outgoing, RecordCounts reply_bytes,
     }
     peers.assign(owners.begin(), owners.end());
   }
-  // Drop the all-rank buffer slots before allocating the traversal workspace.
+  // Only the symmetric peer list is needed for the traversal.
+  reply_bytes = RecordCounts{};
   RecordBuffers{}.swap(outgoing);
   std::vector<unsigned char> reached(shard.triangles.size(), 0);
   std::vector<std::size_t> queue;
@@ -360,7 +363,7 @@ ValidateDistributedClosedSurface(StlShard const& shard,
   if (!(volume > 0.0))
     throw std::invalid_argument("Distributed STL must face outward.");
   CheckConnected(RouteNeighbors(std::move(edges)), std::move(reply_bytes),
-                 shard);
+                 shard, all_ranks);
   ValidateDistributedSurfaceIntersections(shard, bounds, maximum_span,
                                           all_ranks);
   return bounds;
