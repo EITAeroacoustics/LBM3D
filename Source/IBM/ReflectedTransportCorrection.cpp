@@ -238,6 +238,7 @@ struct ReflectedTransportCorrection::Impl {
         odd_routes->TargetRoutes().size());
     odd_rows.reset();
     odd_routes->ReleaseRouteRecords();
+    gather->ReleaseCellMetadata();
   }
 
   std::vector<double> body_loads;

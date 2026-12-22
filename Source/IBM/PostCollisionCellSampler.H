@@ -46,6 +46,11 @@ public:
     return m_cells;
   }
 
+  // A bound gather plan only needs the device jobs. Standalone callers
+  // retain Cells() until they explicitly release its ordering metadata.
+  std::size_t SampleCount() const noexcept { return m_jobs.size(); }
+  void ReleaseCellMetadata() { decltype(m_cells)().swap(m_cells); }
+
   // For the gather plan, slot -1-i writes consumer[i]. Nonnegative
   // slots address the returned export buffer. Slots are unique per cell.
   // Both outputs stay valid on this stream until the next sample.

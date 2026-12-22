@@ -180,7 +180,7 @@ ReflectedPopulationGather::Gather(PhysicalPopulationReader const& physical,
     stats->ibm_slot_storage_bytes = (m_even.pack.size() + m_even.unpack.size() +
                                      m_odd.pack.size() + m_odd.unpack.size()) *
                                     sizeof(DirectionSlot);
-    stats->samples += m_sampler->Cells().size();
+    stats->samples += m_sampler->SampleCount();
     if (old_step_even)
       stats->sample_even_send_bytes += plan.pack.size() * sizeof(double);
     stats->sample_send_bytes += plan.pack.size() * sizeof(double);
