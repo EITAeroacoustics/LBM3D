@@ -5,7 +5,6 @@
 #include <AMReX.H>
 #include <AMReX_BoxArray.H>
 #include <AMReX_Gpu.H>
-#include <AMReX_GpuLaunch.H>
 #include <AMReX_Reduce.H>
 #include <AMReX_ParallelDescriptor.H>
 
@@ -62,11 +61,7 @@ SurfelGpuSampler::SurfelGpuSampler(DistributionFab const& distribution,
             "current grid mapping.");
     local.push_back({cell, distribution.localindex(box_id)});
   }
-  if (!local.empty()) {
-    m_cells.resize(local.size());
-    amrex::Gpu::copy(amrex::Gpu::hostToDevice, local.begin(), local.end(),
-                     m_cells.begin());
-  }
+  m_cells.Upload(local);
   if (!weights.empty()) {
     m_weights.resize(weights.size());
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, weights.begin(), weights.end(),
@@ -102,11 +97,9 @@ SurfelGpuSampler::SampleMoments(PhysicalPopulationReader const& physical) {
   m_samples.resize(m_cells.size());
   m_device_samples.resize(m_cells.size());
   auto const fields = m_distribution.const_arrays();
-  auto const cells = m_cells.data();
   auto const values = m_device_samples.data();
-  amrex::ParallelFor(
-      static_cast<int>(m_cells.size()), [=] AMREX_GPU_DEVICE(int i) noexcept {
-        auto const& item = cells[i];
+  m_cells.Submit(
+      [=] AMREX_GPU_DEVICE(LocalSurfelCell const& item, int i) noexcept {
         auto const& cell = item.cell;
         auto const moments = physical.ReadMoments(fields[item.box], item.box,
                                                   cell[0], cell[1], cell[2]);
@@ -115,27 +108,6 @@ SurfelGpuSampler::SampleMoments(PhysicalPopulationReader const& physical) {
   amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_device_samples.begin(),
                    m_device_samples.end(), m_samples.begin());
   return m_samples;
-}
-
-void SurfelGpuSampler::SampleDensity(PhysicalPopulationReader const& physical,
-                                     std::vector<double>& densities) {
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      densities.size() == m_cells.size(),
-      "Surfel density sample count must match its request plan.");
-  if (m_cells.empty()) {
-    return;
-  }
-  m_device_densities.resize(m_cells.size());
-  auto const fields = m_distribution.const_arrays();
-  auto const cells = m_cells.data();
-  auto const values = m_device_densities.data();
-  amrex::ParallelFor(
-      static_cast<int>(m_cells.size()), [=] AMREX_GPU_DEVICE(int i) noexcept {
-        auto const& item = cells[i];
-        values[i] = ReadDensity(fields[item.box], physical, item.cell);
-      });
-  amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_device_densities.begin(),
-                   m_device_densities.end(), densities.begin());
 }
 
 } // namespace lbm3d::ibm
