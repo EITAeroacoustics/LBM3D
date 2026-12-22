@@ -73,6 +73,7 @@ void CheckConnectivity(Box const& fine, Array4<EBCellFlag const> const& flags) {
 struct CellMeasure {
   case_io::TransportMoment fluid;
   bool regular = true;
+  bool candidate = false;
 };
 
 // EB2 stores the midpoint of the open part of each cut edge relative to
@@ -281,6 +282,21 @@ void BuildTile(Box const& tile, EbSurface const& surface,
       return std::none_of(gaps.data().begin(), gaps.data().end(),
                           [&](Box const& gap) { return gap.contains(cell); });
     };
+    // Only the center's candidate flag changes. Compact in tile order below.
+    LoopConcurrentOnCpu(tile, [&](int i, int j, int k) noexcept {
+      auto& center = cells(i, j, k);
+      if (!center.regular) {
+        center.candidate = center.fluid.volume != 0.;
+        return;
+      }
+      for (int z = k - 1; z <= k + 1; ++z)
+        for (int y = j - 1; y <= j + 1; ++y)
+          for (int x = i - 1; x <= i + 1; ++x)
+            if (!measure(x, y, z).regular) {
+              center.candidate = true;
+              return;
+            }
+    });
     std::vector<IntVect> candidates;
     for (BoxIterator cell_it(tile); cell_it.ok(); ++cell_it) {
       auto const cell = cell_it();
@@ -295,12 +311,8 @@ void BuildTile(Box const& tile, EbSurface const& surface,
         plan.boundaries.push_back(
             Boundary(*fine_data, it, cell, n, h, geometry, fluid));
       }
-      for (BoxIterator near(grow(Box(cell, cell), 1)); near.ok(); ++near) {
-        if (!measure(near()).regular) {
-          candidates.push_back(cell);
-          break;
-        }
-      }
+      if (measure(cell).candidate)
+        candidates.push_back(cell);
     }
     std::vector<EbTransportCell> results(candidates.size());
     ParallelGeometry(
