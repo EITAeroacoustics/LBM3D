@@ -105,6 +105,17 @@ int main(int argc, char* argv[]) {
 
   CheckNeighbors(rank, ranks);
 
+  // Empty slots must not renumber the following nonempty segments.
+  lbm3d::preprocess::ReceivedByteChunks const grouped{{1, 2, 3, 4, 5},
+                                                      {0, 0, 2, 2, 5}};
+  int seen = 0;
+  grouped.ForEachWithSlot<char>(
+      [&](char value, std::size_t slot, std::size_t count) {
+        ++seen;
+        AMREX_ALWAYS_ASSERT(value == seen && slot == (value <= 2 ? 1u : 3u) &&
+                            count == (value <= 2 ? 2u : 3u));
+      });
+  AMREX_ALWAYS_ASSERT(seen == 5);
   // The concatenated length is valid, but neither sender has a full record.
   lbm3d::preprocess::ReceivedByteChunks const split{{1, 2, 3, 4}, {0, 1, 4}};
   bool rejected = false;

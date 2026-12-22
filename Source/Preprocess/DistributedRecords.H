@@ -28,28 +28,39 @@ inline constexpr std::size_t MaxRecordBytes =
 struct ReceivedByteChunks {
   RecordBuffer bytes;
   RecordOffsets offsets;
-  // Sparse offsets index slots. Visitors still receive MPI ranks.
+  // Sparse offsets index slots. ForEach translates them to MPI ranks.
   std::shared_ptr<std::vector<int> const> senders = {};
 
-  // A record may span MPI chunks, never two senders. Copy into a properly
-  // aligned object and preserve sender order even for empty ranks.
+  // A record may span MPI chunks, never two senders. Replies on the same
+  // plan can use the sender slot and its validated record count directly.
   template <class Record, class Visit>
-  void ForEach(Visit visit,
-               char const* incomplete =
-                   "Incomplete distributed transport record.") const {
+  void ForEachWithSlot(Visit visit,
+                       char const* incomplete =
+                           "Incomplete distributed transport record.") const {
     static_assert(std::is_trivially_copyable_v<Record>);
     for (std::size_t sender = 0; sender + 1 < offsets.size(); ++sender) {
-      int const rank = senders ? (*senders)[sender] : static_cast<int>(sender);
       auto const end = offsets[sender + 1];
-      if ((end - offsets[sender]) % sizeof(Record) != 0)
+      auto const length = end - offsets[sender];
+      if (length % sizeof(Record) != 0)
         throw std::runtime_error(incomplete);
       for (auto cursor = offsets[sender]; cursor < end;
            cursor += sizeof(Record)) {
         Record record;
         std::memcpy(&record, bytes.data() + cursor, sizeof(Record));
-        visit(record, rank);
+        visit(record, sender, length / sizeof(Record));
       }
     }
+  }
+
+  template <class Record, class Visit>
+  void ForEach(Visit visit,
+               char const* incomplete =
+                   "Incomplete distributed transport record.") const {
+    ForEachWithSlot<Record>(
+        [&](Record& record, std::size_t slot, std::size_t) {
+          visit(record, senders ? (*senders)[slot] : static_cast<int>(slot));
+        },
+        incomplete);
   }
 };
 

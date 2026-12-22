@@ -259,20 +259,17 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
       AppendRecord(requests[exchange.Slot(peer)], key);
   }
   auto const reply_bytes = OneToOneReplyBytes<Key, Arrival>(requests);
-  {
-    auto const incoming = exchange.Exchange(std::move(requests));
-    incoming.ForEach<Key>([&](Key const& key, int sender) {
-      int const peer = exchange.Slot(sender);
-      auto& reply = answers[peer];
-      // Each validated sender segment needs exactly one arrival per key.
-      if (reply.empty()) {
-        auto const bytes = incoming.offsets[peer + 1] - incoming.offsets[peer];
-        ReserveRecords<Arrival>(reply, bytes / sizeof(Key));
-      }
-      auto const previous = Move(key.cell, d3q19::opposite[key.direction]);
-      AppendRecord(reply, Arrival{key, moment(previous), false});
-    });
-  }
+  exchange.ExchangeAndConsume(
+      std::move(requests), [&](ReceivedByteChunks const& incoming) {
+        incoming.ForEachWithSlot<Key>([&](Key const& key, std::size_t slot,
+                                          std::size_t count) {
+          auto& reply = answers[slot];
+          if (reply.empty())
+            ReserveRecords<Arrival>(reply, count);
+          auto const previous = Move(key.cell, d3q19::opposite[key.direction]);
+          AppendRecord(reply, Arrival{key, moment(previous), false});
+        });
+      });
   exchange.ExchangeAndVisit<Arrival>(
       std::move(answers), [&](auto const& entry, int) { deliver(entry); },
       reply_bytes);
