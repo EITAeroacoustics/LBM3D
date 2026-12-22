@@ -146,11 +146,7 @@ private:
   std::shared_ptr<amrex::MultiFab const> m_sponge_strength;
   DistributionFab m_distribution;
   std::unique_ptr<detail::AAWorkPlan> m_aa_plan;
-  amrex::Gpu::DeviceVector<amrex::Real> m_weights_device;
-  amrex::Gpu::DeviceVector<int> m_cx_device;
-  amrex::Gpu::DeviceVector<int> m_cy_device;
-  amrex::Gpu::DeviceVector<int> m_cz_device;
-  amrex::GpuArray<int, d3q19::ndir> m_opposite{};
+  amrex::Gpu::DeviceVector<detail::PopulationStencil> m_stencil;
 
   std::unique_ptr<HaloExchange> m_halo_exchange;
   std::unique_ptr<ChannelWall> m_channel_wall;

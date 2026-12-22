@@ -1,6 +1,9 @@
 #ifndef LBM3D_DISTRIBUTION_H_
 #define LBM3D_DISTRIBUTION_H_
 
+#include "D3Q19.H"
+
+#include <AMReX_Array.H>
 #include <AMReX_MultiFab.H>
 #include <AMReX_GpuQualifiers.H>
 
@@ -27,6 +30,14 @@ inline constexpr char const* population_representation = "physical";
 #endif
 static_assert(sizeof(Population) == (LBM_DISTRIBUTION_FP32 ? 4 : 8),
               "distribution storage precision does not match build option");
+
+namespace detail {
+// One immutable device record per level. Readers borrow it for one AA phase.
+struct PopulationStencil {
+  amrex::GpuArray<amrex::Real, d3q19::ndir> weights;
+  amrex::GpuArray<int, d3q19::ndir> cx, cy, cz, opposite;
+};
+} // namespace detail
 
 // Local payload, including ghosts. Reading the FAB descriptors requires
 // neither a collective nor a device transfer. Excludes allocator padding.

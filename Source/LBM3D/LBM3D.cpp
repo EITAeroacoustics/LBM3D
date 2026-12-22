@@ -201,9 +201,7 @@ std::size_t LBM3D::PlanDeviceBytes() const {
   return count * sizeof(detail::AACellGroup) +
          plan.force_mask_offsets.size() * sizeof(int) +
          plan.force_mask_patches.size() * sizeof(SpongeForcePatch) +
-         m_weights_device.size() * sizeof(Real) +
-         (m_cx_device.size() + m_cy_device.size() + m_cz_device.size()) *
-             sizeof(int) +
+         m_stencil.size() * sizeof(detail::PopulationStencil) +
          m_halo_exchange->PlanDeviceBytes() +
          (m_channel_wall ? m_channel_wall->DeviceBytes() : 0) +
          (m_reflecting_boundary ? m_reflecting_boundary->DeviceBytes() : 0) +
@@ -244,8 +242,7 @@ void LBM3D::ApplyNonperiodicBoundaries(bool old_step_even) {
   }
   if (m_open_boundary) {
     PhysicalPopulationReader post_step_reader(
-        m_weights_device.data(), m_cx_device.data(), m_cy_device.data(),
-        m_cz_device.data(), m_opposite, old_step_even, m_force_impulse,
+        m_stencil.data(), old_step_even, m_force_impulse,
         CurrentSpongeForceMask(), m_relaxation);
     m_open_boundary->Apply(old_step_even, post_step_reader);
   }
@@ -261,15 +258,8 @@ PhysicalPopulationReader LBM3D::MakePhysicalPopulationReader() const {
 }
 
 PhysicalPopulationReader LBM3D::CurrentPhysicalReader() const {
-  return {m_weights_device.data(),
-          m_cx_device.data(),
-          m_cy_device.data(),
-          m_cz_device.data(),
-          m_opposite,
-          (m_step % 2) != 0,
-          m_force_impulse,
-          CurrentSpongeForceMask(),
-          m_relaxation};
+  return {m_stencil.data(), (m_step % 2) != 0, m_force_impulse,
+          CurrentSpongeForceMask(), m_relaxation};
 }
 
 SpongeForceMask LBM3D::CurrentSpongeForceMask() const {
