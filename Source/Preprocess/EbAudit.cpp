@@ -259,15 +259,7 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
     else
       AppendRecord(requests[exchange.Slot(peer)], key);
   }
-  // Each sent key returns one arrival from the same peer. Save the reverse
-  // sizes before the request exchange consumes the outgoing buffers.
-  RecordCounts reply_bytes(slots);
-  for (int peer = 0; peer < slots; ++peer) {
-    auto const count = requests[peer].size() / sizeof(Key);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(count <= MaxRecordBytes / sizeof(Arrival),
-                                     "EB2 audit replies exceed host capacity.");
-    reply_bytes[peer] = count * sizeof(Arrival);
-  }
+  auto const reply_bytes = OneToOneReplyBytes<Key, Arrival>(requests);
   {
     auto const incoming = exchange.Exchange(std::move(requests));
     incoming.ForEach<Key>([&](Key const& key, int sender) {

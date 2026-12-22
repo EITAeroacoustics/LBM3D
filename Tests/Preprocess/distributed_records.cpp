@@ -45,6 +45,17 @@ void CheckNeighbors(int rank, int ranks) {
       AppendRecord(second[exchange.Slot(peer)], std::uint64_t(100 + peer));
   }
   auto const [a, b] = exchange.PairedReceiveCounts(first, second);
+  // The reverse stream has one wider record per request, even for self.
+  auto const expected = OneToOneReplyBytes<int, std::uint64_t>(first);
+  if (ranks == 1) {
+    AMREX_ALWAYS_ASSERT(b.empty());
+    AMREX_ALWAYS_ASSERT(expected.size() == 1 &&
+                        expected[0] == sizeof(std::uint64_t));
+  } else {
+    AMREX_ALWAYS_ASSERT(expected.size() == b.size());
+    for (std::size_t i = 0; i < b.size(); ++i)
+      AMREX_ALWAYS_ASSERT(expected[i] == b[i]);
+  }
   std::vector<int> sources;
   RecordBuffers replies(peers.size());
   exchange.ExchangeAndVisit<int>(

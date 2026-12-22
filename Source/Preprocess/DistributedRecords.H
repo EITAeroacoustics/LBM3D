@@ -1,6 +1,7 @@
 #ifndef LBM3D_PREPROCESS_DISTRIBUTED_RECORDS_H_
 #define LBM3D_PREPROCESS_DISTRIBUTED_RECORDS_H_
 
+#include <AMReX_BLassert.H>
 #include <AMReX_PODVector.H>
 
 #include <cstddef>
@@ -97,6 +98,26 @@ inline ReceivedByteChunks ExchangeByteChunks(RecordBuffers&& outgoing,
                                              RecordCounts receive_counts = {}) {
   return RecordExchangeWorkspace{}.Exchange(std::move(outgoing),
                                             receive_counts);
+}
+
+// Save the reverse counts before Exchange consumes the requests. Only
+// valid when each request gets one reply from the same peer. Keep zero
+// slots, including on idle ranks, so no rank enters count discovery.
+template <typename Request, typename Reply>
+RecordCounts OneToOneReplyBytes(RecordBuffers const& requests) {
+  static_assert(std::is_trivially_copyable_v<Request> &&
+                std::is_trivially_copyable_v<Reply>);
+  RecordCounts sizes(requests.size());
+  for (std::size_t slot = 0; slot < requests.size(); ++slot) {
+    auto const bytes = requests[slot].size();
+    AMREX_ALWAYS_ASSERT(bytes % sizeof(Request) == 0);
+    auto const count = bytes / sizeof(Request);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        count <= MaxRecordBytes / sizeof(Reply),
+        "Distributed replies exceed host capacity.");
+    sizes[slot] = count * sizeof(Reply);
+  }
+  return sizes;
 }
 
 template <typename Record>
