@@ -372,13 +372,8 @@ void BuildTile(Box const& tile, EbSurface const& surface,
     auto gradients = BuildPopulationGradientPlan(
         std::move(sources), moment,
         [&](CellIndex const& cell) { return region.contains(IntVect(cell)); });
-    for (auto const& gradient : gradients) {
-      case_io::GradientStencilData entry{
-          gradient.source_cell, gradient.source_coefficient, {}};
-      for (auto const& neighbor : gradient.neighbors)
-        entry.neighbors.push_back({neighbor.cell, neighbor.coefficient});
-      plan.gradients.push_back(std::move(entry));
-    }
+    for (auto& gradient : gradients)
+      plan.gradients.push_back(std::move(gradient));
   }
 }
 

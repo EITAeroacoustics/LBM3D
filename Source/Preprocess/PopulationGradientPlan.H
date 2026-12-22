@@ -2,8 +2,9 @@
 #define LBM3D_PREPROCESS_POPULATION_GRADIENT_PLAN_H_
 
 #include "SurfelTypes.H"
-#include <functional>
+#include <ReflectedTransportData.H>
 
+#include <functional>
 #include <vector>
 
 namespace lbm3d::preprocess {
@@ -16,16 +17,8 @@ struct VolumeMoment {
 using FluidCellMoment = std::function<VolumeMoment(CellIndex const&)>;
 using ValidGridCell = std::function<bool(CellIndex const&)>;
 
-struct PopulationGradientNeighbor {
-  CellIndex cell;
-  Point3 coefficient;
-};
-
-struct PopulationGradientStencil {
-  CellIndex source_cell;
-  Point3 source_coefficient;
-  std::vector<PopulationGradientNeighbor> neighbors;
-};
+using PopulationGradientNeighbor = case_io::GradientNeighborData;
+using PopulationGradientStencil = case_io::GradientStencilData;
 
 // Build one geometric stencil per distinct fluid source cell. For each
 // postcollision population f*_q, its gradient is source_coefficient*f*_q(x)

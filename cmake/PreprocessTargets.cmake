@@ -137,6 +137,7 @@ add_executable(lbm3d_population_gradient_plan_contract EXCLUDE_FROM_ALL
     Tests/IBM/population_gradient_plan.cpp
     Source/Preprocess/PopulationGradientPlan.cpp)
 target_include_directories(lbm3d_population_gradient_plan_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
 target_compile_options(lbm3d_population_gradient_plan_contract PRIVATE -UNDEBUG)
 
