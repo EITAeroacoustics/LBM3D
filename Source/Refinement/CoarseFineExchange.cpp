@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <map>
+#include <utility>
+#include <vector>
 
 using namespace amrex;
 
@@ -13,6 +15,7 @@ namespace lbm3d::detail {
 namespace {
 constexpr int tile_size = CoarseFineExchange::tile_size;
 using Tile = CoarseFineExchange::Tile;
+using Hits = std::vector<std::pair<int, Box>>;
 using Groups = std::map<int, std::vector<Tile>>;
 
 struct Builder {
@@ -55,11 +58,11 @@ struct Builder {
 };
 
 // Both endpoints enumerate intersections in the same global box order.
-auto Intersections(BoxArray const& boxes, Box const& region) {
-  auto hits = boxes.intersections(region);
+void SortedIntersections(BoxArray const& boxes, Box const& region, Hits& hits) {
+  hits.clear();
+  boxes.intersections(region, hits);
   std::sort(hits.begin(), hits.end(),
             [](auto const& a, auto const& b) { return a.first < b.first; });
-  return hits;
 }
 
 enum class Operation { Local, Pack, Unpack };
@@ -124,9 +127,14 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
   // Enumerate only those candidates, preserving the same global order on peers.
   std::vector<int> candidates(level.IndexArray().begin(),
                               level.IndexArray().end());
-  for (int index : shell.IndexArray())
-    for (auto const& hit : valid.intersections(amrex::grow(exterior[index], 2)))
+  // Nested endpoint searches must not invalidate the current crossing.
+  Hits hits, endpoints;
+  for (int index : shell.IndexArray()) {
+    hits.clear();
+    valid.intersections(amrex::grow(exterior[index], 2), hits);
+    for (auto const& hit : hits)
       candidates.push_back(hit.first);
+  }
   std::sort(candidates.begin(), candidates.end());
   candidates.erase(std::unique(candidates.begin(), candidates.end()),
                    candidates.end());
@@ -136,7 +144,8 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
     for (int i : candidates) {
       Box shifted = valid[i];
       shifted.shift(shift);
-      for (auto const& [middle, region] : Intersections(exterior, shifted)) {
+      SortedIntersections(exterior, shifted, hits);
+      for (auto const& [middle, region] : hits) {
         crossing.Add(region, q, false, i, middle, level, shell);
         Box end = region;
         end.shift(shift);
@@ -145,13 +154,15 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
         // the interpolation job at B forwards it into C only at full time.
         // These writes cannot collide: the preceding cell is respectively
         // outside or inside the level coverage.
-        for (auto const& [target, part] : Intersections(exterior, end)) {
+        SortedIntersections(exterior, end, endpoints);
+        for (auto const& [target, part] : endpoints) {
           Box b = part;
           b.shift(-shift);
           snapshot.Add(b, q, false, i, target, level, shell);
           assigned += part.numPts();
         }
-        for (auto const& hit : Intersections(valid, end)) {
+        SortedIntersections(valid, end, endpoints);
+        for (auto const& hit : endpoints) {
           Box b = hit.second;
           b.shift(-shift);
           snapshot.Add(b, q, true, i, middle, level, shell);
@@ -194,17 +205,20 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
   // Only enumerate shell segments within reach of a local endpoint.
   candidates.assign(coarse_shell.IndexArray().begin(),
                     coarse_shell.IndexArray().end());
-  for (int i : parent.IndexArray())
-    for (auto const& hit : coarse_shell.boxArray().intersections(
-             amrex::grow(parent.boxArray()[i], 2)))
+  for (int i : parent.IndexArray()) {
+    hits.clear();
+    coarse_shell.boxArray().intersections(amrex::grow(parent.boxArray()[i], 2),
+                                          hits);
+    for (auto const& hit : hits)
       candidates.push_back(hit.first);
+  }
   std::sort(candidates.begin(), candidates.end());
   candidates.erase(std::unique(candidates.begin(), candidates.end()),
                    candidates.end());
   for (int index : candidates) {
     auto const region = coarse_shell.boxArray()[index];
-    for (auto const& [parent_index, overlap] :
-         Intersections(parent.boxArray(), amrex::grow(region, 2))) {
+    SortedIntersections(parent.boxArray(), amrex::grow(region, 2), hits);
+    for (auto const& [parent_index, overlap] : hits) {
       if (parent.localindex(parent_index) < 0 &&
           coarse_shell.localindex(index) < 0)
         continue;
