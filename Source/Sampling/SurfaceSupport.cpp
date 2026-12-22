@@ -6,6 +6,7 @@
 #include <AMReX_BoxIterator.H>
 #include <AMReX_FabArrayBase.H>
 #include <AMReX_ParallelDescriptor.H>
+#include <AMReX_ParallelReduce.H>
 #include <AMReX_PODVector.H>
 #include <algorithm>
 #include <climits>
@@ -17,6 +18,7 @@
 #ifdef LBM_SUPPORT_DENSE_BINS
 #include <AMReX_DenseBins.H>
 #endif
+#include <type_traits>
 #include <utility>
 #include <stdexcept>
 
@@ -30,6 +32,9 @@ static_assert(density_ghost_cells == stencil_radius_cells + 1);
 constexpr std::size_t max_patch_facets = INT_MAX / 4;
 
 namespace {
+// Precompute exchanges one byte per box. Runtime sampling retains its
+// original int reduction and both return the same public SupportLayout.
+template <class Flag = unsigned char>
 SupportLayout SelectBoxes(amrex::BoxArray const& boxes,
                           std::vector<SurfelBoxData> const& local_facets,
                           bool build_tables, std::string& error) {
@@ -38,9 +43,9 @@ SupportLayout SelectBoxes(amrex::BoxArray const& boxes,
     error = "surface layout exceeds MPI box count";
     return {};
   }
-  constexpr int oversized = 2;
+  constexpr Flag oversized = 2;
   SupportLayout layout;
-  layout.needed.resize(boxes.size());
+  std::vector<Flag> needed(boxes.size(), 0);
   grid::Hits scratch;
   for (auto const& box : local_facets) {
     if (box.facets.empty())
@@ -48,7 +53,7 @@ SupportLayout SelectBoxes(amrex::BoxArray const& boxes,
     // Neighbors grows the active box before the selection is shared.
     if (box.facets.size() > max_patch_facets ||
         !SurfacePatchCells(boxes[box.box_id])) {
-      layout.needed[box.box_id] = oversized;
+      needed[box.box_id] = oversized;
       break;
     }
     auto& hits = build_tables ? layout.patches[box.box_id] : scratch;
@@ -56,7 +61,7 @@ SupportLayout SelectBoxes(amrex::BoxArray const& boxes,
       continue;
     grid::Neighbors(boxes, box.box_id, density_ghost_cells, hits);
     for (auto const& hit : hits)
-      layout.needed[hit.first] = 1;
+      needed[hit.first] = 1;
   }
   // Neighbors without local facets also need halos. Native archives cover
   // every box. Split the replicated layout check across ranks and reuse the
@@ -66,18 +71,25 @@ SupportLayout SelectBoxes(amrex::BoxArray const& boxes,
   int const end = static_cast<int>(count * (rank + 1) / ranks);
   for (int id = static_cast<int>(count * rank / ranks); id < end; ++id) {
     if (!SurfacePatchCells(boxes[id])) {
-      layout.needed[id] = oversized;
+      needed[id] = oversized;
       break;
     }
   }
-  mpi::ReduceIntMax(layout.needed.data(), boxes.size());
-  auto const& needed = layout.needed;
+  if constexpr (std::is_same_v<Flag, int>)
+    mpi::ReduceIntMax(needed.data(), boxes.size());
+  else if (!needed.empty())
+    amrex::ParallelAllReduce::Max(needed.data(), static_cast<int>(count),
+                                  mpi::Communicator());
   auto const bad = std::find(needed.begin(), needed.end(), oversized);
   if (bad != needed.end()) {
     error =
         "oversized surface patch box=" + std::to_string(bad - needed.begin());
     return {};
   }
+  if constexpr (std::is_same_v<Flag, int>)
+    layout.needed = std::move(needed);
+  else
+    layout.needed.assign(needed.begin(), needed.end());
   return layout;
 }
 } // namespace
@@ -86,7 +98,7 @@ SupportLayout NeededBoxes(amrex::BoxArray const& boxes,
                           std::vector<SurfelBoxData> const& local_facets,
                           bool build_tables) {
   std::string error;
-  auto layout = SelectBoxes(boxes, local_facets, build_tables, error);
+  auto layout = SelectBoxes<int>(boxes, local_facets, build_tables, error);
   if (!error.empty())
     throw std::runtime_error("Surfel centroid reconstruction failed: " + error);
   return layout;
