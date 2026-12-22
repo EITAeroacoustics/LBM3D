@@ -22,6 +22,7 @@ def check_sweep(motion, mesh, obs, c, stream, *, direct=False):
     origin = np.array(motion["rotation_origin"])
     points = mesh["coordinates"] - origin
     z = points @ axis
+    lower, upper = z.min(), z.max()
     radius = np.linalg.norm(np.cross(axis, points), axis=1).max()
     # Over a revolution the outer tip moves opposite to the crossflow once.
     # The same bound holds for both signs of v, hence 0 < dt_rec/dt_emit < 2.
@@ -35,9 +36,10 @@ def check_sweep(motion, mesh, obs, c, stream, *, direct=False):
     )
     for key, point in obs.items():
         v = point - origin
+        axial = v @ axis
         require(
-            v @ axis < z.min()
-            or v @ axis > z.max()
+            axial < lower
+            or axial > upper
             or np.linalg.norm(np.cross(axis, v)) > radius,
             f"observer {key} inside bounding cylinder of rotor sweep. Move the receiver outside the swept cylinder."
             + (f" ({obs.location(key)})" if hasattr(obs, "location") else ""),

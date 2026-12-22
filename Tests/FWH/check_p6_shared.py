@@ -9,6 +9,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from time import perf_counter
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import h5py
@@ -59,6 +60,44 @@ def check_row_blocks():
     assert replay.rows(key, *columns) == reference
     columns[-1][-1] += 1
     assert replay.rows(key, *columns) != reference
+
+
+def check_geometry_search():
+    # Disjoint shells straddle a gap inside the common bounding box.
+    # Their 4704 triangles also exercise the final partial batch.
+    mesh, _ = box(14)
+    points = np.array(mesh["vertices"])
+    faces = np.array([e["vertices"] for e in mesh["elements"]])
+    quads = np.concatenate((faces, faces + len(points)))
+    g = dict(
+        coordinates=np.concatenate((points - [3, 0, 0], points + [3, 0, 0])),
+        connectivity=np.column_stack((np.tile([3, 4], (len(quads), 1)), quads)),
+    )
+    wall = dict(attributes=dict(region_id="r", surface_type="solid"), geometry=g)
+    first = SimpleNamespace(
+        metadata={"sound_speed": 1.0},
+        motions={"r": {"motion_type": "fixed"}},
+        surfaces={"a": wall, "b": wall},
+        time=0.0,
+    )
+    obs = dict(gap=np.zeros(3), edge=np.array([5, 2, 0]), vertex=np.array([5, 2, 2]))
+    record = {"observers": {key: {} for key in obs}}
+    acoustic.observer_distances(first, ["b", "a"], obs, record)
+    for key, distance in zip(obs, [2, np.sqrt(2), np.sqrt(3)], strict=True):
+        result = record["observers"][key]
+        assert result["nearest_surface"] == "b"
+        np.testing.assert_allclose(result["first_frame_distance"], distance, rtol=1e-14)
+    obs["gap2"] = np.array([1, 0, 0])
+    checked = set()
+    with patch.object(acoustic, "fan_indices", wraps=acoustic.fan_indices) as fans:
+        for group in (["a"], ["a", "b"]):
+            acoustic.check_geometry(
+                first, group, obs, np.zeros(3), np.array([]), checked=checked
+            )
+        assert fans.call_count == 2
+    for x in ([3, 0, 0], [2, 0, 0], [2, 1, 1]):
+        with np.testing.assert_raises(ValueError):
+            acoustic.outside(np.array(x), g)
 
 
 def compare(path):
@@ -213,5 +252,6 @@ if __name__ == "__main__":
             benchmark(Path(folder))
         else:
             check_row_blocks()
+            check_geometry_search()
             compare(Path(folder))
             mixed_estimates(Path(folder))

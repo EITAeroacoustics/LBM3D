@@ -38,50 +38,56 @@ def ray(x, c, m, area):
     return r / c, h, a, (radial - squared) * factor
 
 
-def outside(x, g):
-    # Oriented solid angle of the actual polygon fans, including concavities.
-    p = g["coordinates"] - x
-    require(np.any(p.min(axis=0) < p.max(axis=0)), "degenerate surface")
-    if np.any((p.min(axis=0) > 0) | (p.max(axis=0) < 0)):
-        return
-    triangles = []
+def fan_indices(g):
     ids = g["connectivity"].ravel()
     i = 0
     while i < len(ids):
-        n = int(ids[i + 1])
-        triangles.extend(
-            (ids[i + 2], ids[i + j + 1], ids[i + j + 2]) for j in range(2, n)
+        count = int(ids[i + 1])
+        for j in range(2, count):
+            yield ids[i + 2], ids[i + j + 1], ids[i + j + 2]
+        i += count + 2
+
+
+def outside(x, g, *, cache=None):
+    # One cache per fixed surface. Only observers inside its bounds need fans.
+    if cache is None:
+        cache = {}
+    points = g["coordinates"]
+    if "bounds" not in cache:
+        cache["bounds"] = points.min(axis=0), points.max(axis=0)
+    lower, upper = cache["bounds"]
+    require(np.any(lower < upper), "degenerate surface")
+    if np.any((x < lower) | (x > upper)):
+        return
+    if "fans" not in cache:
+        cache["fans"] = np.fromiter(fan_indices(g), dtype=(np.int64, 3))
+    fans = cache["fans"]
+    # Preserve the original oriented sum order, including for concave walls.
+    angles = np.empty(len(fans))
+    for start in range(0, len(fans), 4096):
+        part = slice(start, start + 4096)
+        v = points[fans[part]] - x
+        length = np.linalg.norm(v, axis=2)
+        require(np.all(length > 0), "observer at vertex")
+        a, b, d = (v / length[:, :, None]).transpose(1, 0, 2)
+        num = np.sum(a * np.cross(b, d), axis=1)
+        den = 1 + np.sum(a * b + b * d + d * a, axis=1)
+        require(
+            not np.any((abs(num) < 1e-14) & (den <= 0)),
+            "observer inside/on surface. Move the receiver outside the closed surface.",
         )
-        i += n + 2
-    v = p[triangles]
-    length = np.linalg.norm(v, axis=2)
-    require(np.all(length > 0), "observer at vertex")
-    a, b, d = (v / length[:, :, None]).transpose(1, 0, 2)
-    num = np.sum(a * np.cross(b, d), axis=1)
-    den = 1 + np.sum(a * b + b * d + d * a, axis=1)
+        angles[part] = np.arctan2(num, den)
     require(
-        not np.any((abs(num) < 1e-14) & (den <= 0))
-        and abs(np.arctan2(num, den).sum()) < 1e-6,
+        abs(angles.sum()) < 1e-6,
         "observer inside/on surface. Move the receiver outside the closed surface.",
     )
 
 
 def triangle_batches(g):
     """Bound scratch storage for polygon fans, including non-quad solid walls."""
-    points = g["coordinates"]
-    ids = g["connectivity"].ravel()
-    batch = []
-    i = 0
-    while i < len(ids):
-        count = int(ids[i + 1])
-        for j in range(2, count):
-            batch.append((ids[i + 2], ids[i + j + 1], ids[i + j + 2]))
-            if len(batch) == 4096:
-                yield points[batch]
-                batch.clear()
-        i += count + 2
-    if batch:
-        yield points[batch]
+    indices = fan_indices(g)
+    while batch := list(islice(indices, 4096)):
+        yield g["coordinates"][batch]
 
 
 def distance2(triangles, x):
@@ -123,13 +129,32 @@ def observer_distances(first, names, obs, record):
             for x in nearest
         }
         for triangles in triangle_batches(s["geometry"]):
-            lower = triangles.min(axis=(0, 1))
-            upper = triangles.max(axis=(0, 1))
+            # The distance to each triangle's box is a lower bound. Any
+            # actual vertex supplies an upper bound even in the first batch.
+            boxes = len(triangles) >= 256
+            if boxes:
+                lo, hi = triangles.min(axis=1), triangles.max(axis=1)
+                lower, upper = lo.min(axis=0), hi.max(axis=0)
+            else:
+                lower, upper = triangles.min(axis=(0, 1)), triangles.max(axis=(0, 1))
             for x, y in local.items():
                 delta = np.maximum(np.maximum(lower - y, y - upper), 0.0)
                 if delta @ delta >= nearest[x][0]:
                     continue
-                d = distance2(triangles, y)
+                candidates = triangles
+                if boxes:
+                    v = triangles[:, 0] - y
+                    bound = min(nearest[x][0], np.einsum("ij,ij->i", v, v).min())
+                    delta = np.maximum(np.maximum(lo - y, y - hi), 0.0)
+                    # Only prune strict separation, allowing for roundoff.
+                    keep = np.einsum("ij,ij->i", delta, delta) <= bound * (
+                        1 + 16 * np.finfo(float).eps
+                    )
+                    if not keep.any():
+                        continue
+                    if not keep.all():
+                        candidates = triangles[keep]
+                d = distance2(candidates, y)
                 if d < nearest[x][0]:
                     nearest[x] = (d, name)
     for key, x in obs.items():
@@ -231,7 +256,7 @@ def uniform(frames, origin, dt):
         yield frame
 
 
-def check_geometry(first, names, obs, stream, bins):
+def check_geometry(first, names, obs, stream, bins, *, checked=None):
     c = first.metadata["sound_speed"]
     for name in names:
         require(name in first.surfaces, f"unknown surface {name}")
@@ -245,10 +270,14 @@ def check_geometry(first, names, obs, stream, bins):
     rotating = False
     for surface, s in zip(names, surfaces):
         motion = first.motions[s["attributes"]["region_id"]]
+        if checked is not None and surface in checked:
+            rotating |= motion["motion_type"] != "fixed"
+            continue
         if motion["motion_type"] == "fixed":
+            cache = {}
             for key, x in obs.items():
                 try:
-                    outside(x, s["geometry"])
+                    outside(x, s["geometry"], cache=cache)
                 except ValueError as exc:
                     raise ValueError(
                         f"surface {surface}, observer {key}: {exc}"
@@ -269,6 +298,8 @@ def check_geometry(first, names, obs, stream, bins):
             except ValueError as exc:
                 raise ValueError(f"surface {surface}: {exc}") from exc
             rotating = True
+        if checked is not None:
+            checked.add(surface)
     return surfaces, solid, rotating
 
 
@@ -293,7 +324,18 @@ def fixed_bounds(rays, count, order, dt, obs, first_time, individual):
 
 
 def integrate(
-    first, dt, names, obs, stream, order, bins, clock, *, split=False, individual=None
+    first,
+    dt,
+    names,
+    obs,
+    stream,
+    order,
+    bins,
+    clock,
+    *,
+    split=False,
+    individual=None,
+    checked_geometry=None,
 ):
     start_time = perf_counter()
     meta = first.metadata
@@ -307,7 +349,9 @@ def integrate(
         "positive DFT bins below Nyquist required",
     )
     omega = 2 * np.pi * bins / (dt * count)
-    surfaces, solid, rotating = check_geometry(first, names, obs, stream, bins)
+    surfaces, solid, rotating = checked_geometry or check_geometry(
+        first, names, obs, stream, bins
+    )
     if rotating:
         from .rotating import integrate_walls
 
@@ -499,10 +543,13 @@ def check_config(settings, pair):
     )
     tables = window_tables(pair.record, estimates, union, joint)
     windows = {}
+    checked = set()
     for label, names in estimates.items():
         key = tuple(union if joint else names)
         if key not in windows:
-            surfaces, _, moving = check_geometry(first, key, obs, stream, bins)
+            surfaces, _, moving = check_geometry(
+                first, key, obs, stream, bins, checked=checked
+            )
             if moving:
                 from .rotating import reception_bounds
 
@@ -586,7 +633,16 @@ def estimates_from(settings, pair):
             tables = window_tables(pair.record, estimates, union, joint)
             states = []
             clocks = []
+            # Validate each surface once on the reader thread, before
+            # workers start. The observers, flow and frequency mode are fixed.
+            checked = set()
             for group, label in labels.items():
+                try:
+                    geometry = check_geometry(
+                        first, group, obs, stream, bins, checked=checked
+                    )
+                except ValueError as exc:
+                    raise ValueError(f"estimate {label}: {exc}") from exc
                 clock = dict(
                     geometry_s=0.0, propagation_s=0.0, motion_s=0.0, worker_s=0.0
                 )
@@ -602,6 +658,7 @@ def estimates_from(settings, pair):
                     clock,
                     split=joint,
                     individual=tables[group],
+                    checked_geometry=geometry,
                 )
                 states.append((label, stack.enter_context(closing(state))))
             workers = pair.record["workers_effective"]
