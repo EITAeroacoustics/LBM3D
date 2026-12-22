@@ -33,20 +33,45 @@ static_assert(density_ghost_cells == stencil_radius_cells + 1);
 constexpr std::size_t max_patch_facets = INT_MAX / 4;
 
 namespace {
-// Precompute exchanges one byte per box. Runtime sampling retains its
-// original int reduction and both return the same public SupportLayout.
+// Native roles increase from unused to supplier, stencil and oversized.
+// The local patches contain only stencils built on this rank.
+constexpr unsigned char stencil_box = 2;
+struct NativeLayout {
+  std::vector<unsigned char> needed;
+  decltype(SupportLayout::patches) patches;
+};
+
+// Borrow either selection for one build without expanding the native mask.
+struct LayoutView {
+  decltype(SupportLayout::patches) const& patches;
+  int const* runtime = nullptr;
+  unsigned char const* native = nullptr;
+
+  LayoutView(SupportLayout const& layout)
+      : patches(layout.patches), runtime(layout.needed.data()) {}
+  LayoutView(NativeLayout const& layout)
+      : patches(layout.patches), native(layout.needed.data()) {}
+
+  bool Needed(int i) const { return native ? native[i] != 0 : runtime[i] != 0; }
+};
+
 template <class Flag = unsigned char>
-SupportLayout SelectBoxes(amrex::BoxArray const& boxes,
-                          std::vector<SurfelBoxData> const& local_facets,
-                          bool build_tables, std::string& error) {
+auto SelectBoxes(amrex::BoxArray const& boxes,
+                 std::vector<SurfelBoxData> const& local_facets,
+                 bool build_tables, std::string& error) {
   namespace mpi = amrex::ParallelDescriptor;
+  constexpr bool runtime = std::is_same_v<Flag, int>;
+  using Layout = std::conditional_t<runtime, SupportLayout, NativeLayout>;
   if (boxes.size() > INT_MAX) {
     error = "surface layout exceeds MPI box count";
-    return {};
+    return Layout{};
   }
-  constexpr Flag oversized = 2;
-  SupportLayout layout;
-  std::vector<Flag> needed(boxes.size(), 0);
+  // Runtime needs only membership, retaining its original int max reduction.
+  constexpr Flag stencil = runtime ? 1 : stencil_box;
+  constexpr Flag oversized = stencil + 1;
+  Layout layout;
+  auto& needed = layout.needed;
+  needed.resize(boxes.size());
   grid::Hits scratch;
   for (auto const& box : local_facets) {
     if (box.facets.empty())
@@ -57,12 +82,13 @@ SupportLayout SelectBoxes(amrex::BoxArray const& boxes,
       needed[box.box_id] = oversized;
       break;
     }
+    needed[box.box_id] = std::max(needed[box.box_id], stencil);
     auto& hits = build_tables ? layout.patches[box.box_id] : scratch;
     if (build_tables && !hits.empty())
       continue;
     grid::Neighbors(boxes, box.box_id, density_ghost_cells, hits);
     for (auto const& hit : hits)
-      needed[hit.first] = 1;
+      needed[hit.first] = std::max(needed[hit.first], Flag{1});
   }
   // Neighbors without local facets also need halos. Native archives cover
   // every box. Split the replicated layout check across ranks and reuse the
@@ -76,7 +102,7 @@ SupportLayout SelectBoxes(amrex::BoxArray const& boxes,
       break;
     }
   }
-  if constexpr (std::is_same_v<Flag, int>)
+  if constexpr (runtime)
     mpi::ReduceIntMax(needed.data(), boxes.size());
   else if (!needed.empty())
     amrex::ParallelAllReduce::Max(needed.data(), static_cast<int>(count),
@@ -85,12 +111,8 @@ SupportLayout SelectBoxes(amrex::BoxArray const& boxes,
   if (bad != needed.end()) {
     error =
         "oversized surface patch box=" + std::to_string(bad - needed.begin());
-    return {};
+    return Layout{};
   }
-  if constexpr (std::is_same_v<Flag, int>)
-    layout.needed = std::move(needed);
-  else
-    layout.needed.assign(needed.begin(), needed.end());
   return layout;
 }
 } // namespace
@@ -310,7 +332,7 @@ using GeometryRoutes = std::map<int, Strips>;
 
 GeometryRoutes BuildGeometryRoutes(amrex::BoxArray const& boxes,
                                    amrex::DistributionMapping const& mapping,
-                                   SupportLayout const& layout,
+                                   LayoutView const& layout,
                                    GeometryPeers& peers) {
   // IndexArray includes boxes without facets and can include team peers.
   // Only the owner sends. Keep the ordered routes for deterministic packing.
@@ -318,7 +340,7 @@ GeometryRoutes BuildGeometryRoutes(amrex::BoxArray const& boxes,
   GeometryRoutes routes;
   grid::Hits scratch;
   for (int i : local.IndexArray()) {
-    if (!layout.needed[i] || mapping[i] != pd::MyProc())
+    if (!layout.Needed(i) || mapping[i] != pd::MyProc())
       continue;
     auto& destinations = routes[i];
     auto const cached = layout.patches.find(i);
@@ -328,7 +350,7 @@ GeometryRoutes BuildGeometryRoutes(amrex::BoxArray const& boxes,
         cached == layout.patches.end() ? scratch : cached->second;
     for (auto const& hit : hits) {
       int const j = hit.first;
-      if (!layout.needed[j])
+      if (!layout.Needed(j))
         continue;
       int const dest = mapping[j];
       peers.try_emplace(dest);
@@ -348,10 +370,9 @@ Obstacles GatherObstacles(amrex::BoxArray const& boxes,
                           amrex::DistributionMapping const& mapping,
                           OutputMask const& mask, int level,
                           std::vector<SurfelBoxData> const& all,
-                          amrex::Geometry const& geom,
-                          SupportLayout const& layout, std::string& error) {
+                          amrex::Geometry const& geom, LayoutView const& layout,
+                          std::string& error) {
   BL_PROFILE("LBM.GatherSurfaceObstacles");
-  auto const& needed = layout.needed;
   GeometryPeers peers;
   auto routes = BuildGeometryRoutes(boxes, mapping, layout, peers);
   // Several strips may reach the same rank. Send each cell only once.
@@ -384,7 +405,7 @@ Obstacles GatherObstacles(amrex::BoxArray const& boxes,
     }
   }
   for (auto const& box : all) {
-    if (!needed[box.box_id] || box.facets.empty())
+    if (!layout.Needed(box.box_id) || box.facets.empty())
       continue;
     auto const route = routes.find(box.box_id);
     for (auto const& f : box.facets) {
@@ -581,7 +602,7 @@ struct SupportCost {
 SurfaceStencil MakeTable(amrex::Geometry const& geom,
                          amrex::BoxArray const& boxes, SurfelBoxData const& box,
                          ObstacleIndex const& geometry,
-                         SupportLayout const& layout, std::string const& name,
+                         LayoutView const& layout, std::string const& name,
                          std::string& error, SupportCost& cost,
                          SupportSearch search) {
   SurfaceStencil table;
@@ -657,12 +678,14 @@ SurfaceStencil MakeTable(amrex::Geometry const& geom,
   return table;
 }
 
+namespace {
 std::vector<SurfaceStencil>
-Build(amrex::Geometry const& geom, amrex::BoxArray const& boxes,
-      amrex::DistributionMapping const& mapping, OutputMask const& mask,
-      int level, std::vector<SurfelBoxData> const& facets,
-      std::string const& label, std::vector<SurfelBoxData> const* all_bodies,
-      SupportSearch search, SupportLayout const& layout, std::string& error) {
+BuildTables(amrex::Geometry const& geom, amrex::BoxArray const& boxes,
+            amrex::DistributionMapping const& mapping, OutputMask const& mask,
+            int level, std::vector<SurfelBoxData> const& facets,
+            std::string const& label,
+            std::vector<SurfelBoxData> const* all_bodies, SupportSearch search,
+            LayoutView const& layout, std::string& error) {
   BL_PROFILE("LBM.BuildSurfaceSupport");
   std::vector<SurfaceStencil> tables;
   auto obstacles =
@@ -689,6 +712,17 @@ Build(amrex::Geometry const& geom, amrex::BoxArray const& boxes,
                  pd::MyProc(), label.c_str(), cost.expanded, cost.norm);
   return tables;
 }
+} // namespace
+
+std::vector<SurfaceStencil>
+Build(amrex::Geometry const& geom, amrex::BoxArray const& boxes,
+      amrex::DistributionMapping const& mapping, OutputMask const& mask,
+      int level, std::vector<SurfelBoxData> const& facets,
+      std::string const& label, std::vector<SurfelBoxData> const* all_bodies,
+      SupportSearch search, SupportLayout const& layout, std::string& error) {
+  return BuildTables(geom, boxes, mapping, mask, level, facets, label,
+                     all_bodies, search, layout, error);
+}
 
 bool Precompute(amrex::Geometry const& geom, amrex::BoxArray const& boxes,
                 amrex::DistributionMapping const& mapping, int level,
@@ -703,12 +737,13 @@ bool Precompute(amrex::Geometry const& geom, amrex::BoxArray const& boxes,
     return false;
   }
   auto const& needed = layout.needed;
-  if (std::none_of(needed.begin(), needed.end(), [](int n) { return n; }))
+  if (std::none_of(needed.begin(), needed.end(), [](auto n) { return n; }))
     return false;
   OutputMask mask;
   mask.AddLevel(level, geom, boxes, facets);
-  tables = Build(geom, boxes, mapping, mask, level, facets, "native surface",
-                 nullptr, SupportSearch::Standard, layout, error);
+  tables =
+      BuildTables(geom, boxes, mapping, mask, level, facets, "native surface",
+                  nullptr, SupportSearch::Standard, layout, error);
   int failed = !error.empty();
   pd::ReduceIntMax(failed);
   if (failed && !error.empty())

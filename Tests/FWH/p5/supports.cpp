@@ -6,6 +6,38 @@
 #include <cassert>
 #include <iostream>
 
+void CheckSelection() {
+  using namespace lbm3d;
+  namespace pd = amrex::ParallelDescriptor;
+  amrex::BoxArray boxes(
+      amrex::Box(amrex::IntVect(0), amrex::IntVect(35, 8, 8)));
+  boxes.maxSize(9);
+  std::vector<SurfelBoxData> local;
+  for (int i = 0; i < boxes.size(); ++i) {
+    int const x = boxes[i].smallEnd(0);
+    if ((x == 0 && pd::MyProc() == 0) ||
+        (x == 9 && pd::MyProc() == pd::NProcs() - 1)) {
+      // Repeated sources and overlapping halos must never demote a stencil.
+      local.push_back({i, {}, {{}}});
+      local.push_back({i, {}, {{}}});
+    }
+  }
+  std::string error;
+  auto native = support::SelectBoxes(boxes, local, true, error);
+  auto runtime = support::NeededBoxes(boxes, local, true);
+  static_assert(sizeof(native.needed[0]) == 1);
+  assert(error.empty() && native.patches.size() == local.size() / 2);
+  for (int i = 0; i < boxes.size(); ++i) {
+    int const x = boxes[i].smallEnd(0);
+    assert(native.needed[i] == (x < 18 ? 2 : x == 18 ? 1 : 0));
+    assert(runtime.needed[i] == int(x < 27));
+  }
+  // A box with no facets still needs an indexable grown shell.
+  amrex::BoxArray large(amrex::Box(amrex::IntVect(0), amrex::IntVect(1289)));
+  auto invalid = support::SelectBoxes(large, {}, true, error);
+  assert(error == "oversized surface patch box=0" && invalid.needed.empty());
+}
+
 // A corner reaches two blocks on the same remote rank. Send each facet
 // only once, include the third layer, and exclude the fourth. The left
 // owner has no geometry to return during the count handshake.
@@ -50,6 +82,7 @@ void CheckGeometryPeers() {
 
 int main(int argc, char** argv) {
   amrex::Initialize(argc, argv);
+  CheckSelection();
   CheckGeometryPeers();
   {
     using namespace lbm3d;
