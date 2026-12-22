@@ -18,7 +18,7 @@ public:
   template <class Callback>
   int Capture(MPI_Comm comm, char const* phase, int step,
               Callback const& call) {
-    BL_MPI_REQUIRE(MPI_Comm_size(comm, &ranks));
+    ranks = amrex::ParallelDescriptor::NProcs(comm);
     if (ranks == 1) {
       call();
       return 0;
@@ -46,8 +46,8 @@ public:
   void Rethrow(MPI_Comm comm, int code) const {
     if (!code)
       return;
-    BL_MPI_REQUIRE(
-        MPI_Bcast(message, sizeof(message), MPI_CHAR, ranks - code, comm));
+    amrex::ParallelDescriptor::Bcast(message, sizeof(message), ranks - code,
+                                     comm);
     throw std::runtime_error(message);
   }
 

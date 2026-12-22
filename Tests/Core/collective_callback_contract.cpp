@@ -1,5 +1,6 @@
 // One owning rank, all others idle. A fault on an idle rank must stop the
 // owner before another step, including restored and wall-clock polling steps.
+#include <CollectiveCallback.H>
 #include <FixedHierarchyDriver.H>
 #include <InitialStateWriter.H>
 #include <MultiRegionDriver.H>
@@ -66,6 +67,36 @@ void Rest(InitialStateWriter& writer, int step = 0) {
         FailLast();
     };
   });
+}
+
+void CheckSubcommunicators() {
+  // A one-rank communicator must preserve the original exception type.
+  try {
+    detail::CollectiveCallback(MPI_COMM_SELF, "self", 1, [] { throw Fault{}; });
+    amrex::Abort("Lost local callback failure");
+  } catch (Fault const&) {
+  }
+  if (pd::NProcs() != 4)
+    return;
+  // Reverse each pair so the selected sender differs from its global rank.
+  int const group = pd::MyProc() % 2;
+  MPI_Comm comm;
+  BL_MPI_REQUIRE(
+      MPI_Comm_split(pd::Communicator(), group, -pd::MyProc(), &comm));
+  bool caught = false;
+  try {
+    detail::CollectiveCallback(comm, "split", 3, [=] {
+      if (group == 0 || pd::MyProc() == 1)
+        throw std::runtime_error(std::to_string(pd::MyProc()));
+    });
+  } catch (std::runtime_error const& e) {
+    std::string const expected =
+        group == 0 ? "split step=3 rank=0: 2" : "split step=3 rank=1: 1";
+    AMREX_ALWAYS_ASSERT(expected == e.what());
+    caught = true;
+  }
+  AMREX_ALWAYS_ASSERT(caught);
+  BL_MPI_REQUIRE(MPI_Comm_free(&comm));
 }
 
 void CheckSingle() {
@@ -145,6 +176,7 @@ void CheckRegions(bool old) {
 
 int main(int argc, char** argv) {
   amrex::Initialize(argc, argv);
+  CheckSubcommunicators();
   CheckSingle();
   CheckHierarchy();
   CheckRegions(true);
