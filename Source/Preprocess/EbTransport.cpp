@@ -292,43 +292,47 @@ std::array<double, 8> EbTransportView::Weights(IntVect const& cell) const {
   return m_cut_weights[m_cut_index.const_array()(cell)];
 }
 
-EbTransportCell EbTransportView::Build(IntVect const& source) const {
+EbTransportCell EbTransportView::Build(IntVect const& source, Halo halo) const {
   if (!m_valid.contains(source)) {
     InvalidCell(source, "source outside owned box");
   }
+  int const steps = m_subdivisions;
+  Point3 const cell_size{steps * m_width[0], steps * m_width[1],
+                         steps * m_width[2]};
+  auto const fine_box = amrex::refine(amrex::Box(source, source), steps);
+  // A regular halo guarantees straight flight for every phase and velocity.
+  bool regular = halo == Halo::Unchecked;
+  auto const neighborhood = EbTransportRegion(fine_box, steps);
+  for (amrex::BoxIterator it(neighborhood); regular && it.ok(); ++it)
+    regular = m_flags(it()).isRegular();
+  if (!regular)
+    return Trace(source, fine_box, cell_size);
+  EbTransportCell result;
+  result.source = {source[0], source[1], source[2]};
+  result.fluid.volume = cell_size[0] * cell_size[1] * cell_size[2];
+  for (int d = 0; d < 3; ++d) {
+    result.fluid.first_moment[d] = 0.5 * cell_size[d] * result.fluid.volume;
+  }
+  for (int q = 0; q < d3q19::ndir; ++q) {
+    case_io::CellIndex const target{source[0] + d3q19::cx[q],
+                                    source[1] + d3q19::cy[q],
+                                    source[2] + d3q19::cz[q]};
+    result.directions[q].routes.push_back(
+        {target, q, 0, result.fluid, result.fluid, {}});
+  }
+  return result;
+}
+
+EbTransportCell EbTransportView::Trace(IntVect const& source,
+                                       amrex::Box const& fine_box,
+                                       Point3 const& cell_size) const {
   EbTransportCell result;
   result.source = {source[0], source[1], source[2]};
   int const steps = m_subdivisions;
   double const fine_volume = m_width[0] * m_width[1] * m_width[2];
-  Point3 const cell_size{steps * m_width[0], steps * m_width[1],
-                         steps * m_width[2]};
   // Accumulate in fine lattice units so that repeated whole-cell additions
   // are exact even when the physical grid spacing is not a power of two.
-  auto const fine_box = amrex::refine(amrex::Box(source, source), steps);
   auto const lower = fine_box.smallEnd();
-  // A regular halo guarantees straight flight for every phase and velocity.
-  bool regular = true;
-  auto const neighborhood = EbTransportRegion(fine_box, steps);
-  for (amrex::BoxIterator it(neighborhood); it.ok(); ++it) {
-    if (!m_flags(it()).isRegular()) {
-      regular = false;
-      break;
-    }
-  }
-  if (regular) {
-    result.fluid.volume = cell_size[0] * cell_size[1] * cell_size[2];
-    for (int d = 0; d < 3; ++d) {
-      result.fluid.first_moment[d] = 0.5 * cell_size[d] * result.fluid.volume;
-    }
-    for (int q = 0; q < d3q19::ndir; ++q) {
-      case_io::CellIndex const target{source[0] + d3q19::cx[q],
-                                      source[1] + d3q19::cy[q],
-                                      source[2] + d3q19::cz[q]};
-      result.directions[q].routes.push_back(
-          {target, q, 0, result.fluid, result.fluid, {}});
-    }
-    return result;
-  }
   std::array<DirectionSum, d3q19::ndir> sums;
   MomentSum fluid;
   for (amrex::BoxIterator it(fine_box); it.ok(); ++it) {

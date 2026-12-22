@@ -26,9 +26,16 @@ public:
                   amrex::MFIter const& tile, int subdivisions,
                   double length_unit = 1.);
 
-  EbTransportCell Build(amrex::IntVect const& source) const;
+  // Nonregular means at least one flag in the one-cell halo (including
+  // the source) was already found to be nonregular on this same EB2 tile.
+  enum class Halo { Unchecked, Nonregular };
+  EbTransportCell Build(amrex::IntVect const& source,
+                        Halo halo = Halo::Unchecked) const;
 
 private:
+  EbTransportCell Trace(amrex::IntVect const& source,
+                        amrex::Box const& fine_box,
+                        case_io::Point3 const& cell_size) const;
   std::array<double, 8> Weights(amrex::IntVect const& cell) const;
   amrex::Array4<amrex::EBCellFlag const> m_flags;
   amrex::Array4<double const> m_fraction;

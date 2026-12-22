@@ -285,7 +285,8 @@ BuildTileSources(EBFArrayBoxFactory const& factory, MFIter const& it, int n,
   std::vector<EbTransportCell> results(candidates.size());
   auto trace = [&](std::size_t position) {
     auto const& cell = candidates[position];
-    auto data = view.Build(cell);
+    // Every candidate has a nonregular source or neighbor in this halo.
+    auto data = view.Build(cell, EbTransportView::Halo::Nonregular);
     auto const& expected = measure(cell).fluid;
     CheckEbRow(data.fluid, expected, {dx, dx, dx}, n * n * n);
     bool affected = false;
