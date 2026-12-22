@@ -11,7 +11,7 @@
 #include <AMReX_Print.H>
 #include <algorithm>
 #include <limits>
-#include <tuple>
+#include <utility>
 
 namespace lbm3d {
 namespace {
@@ -51,10 +51,8 @@ struct Batch {
         rows.push_back({box.atOffset(q), {count + q, box.length(0)}});
       count += box.numPts();
     }
-    std::sort(rows.begin(), rows.end(), [](Row const& a, Row const& b) {
-      return std::tuple{a.start[2], a.start[1], a.start[0]} <
-             std::tuple{b.start[2], b.start[1], b.start[0]};
-    });
+    std::sort(rows.begin(), rows.end(),
+              [](Row const& a, Row const& b) { return a.start < b.start; });
     for (auto const& row : rows) {
       if (!runs.empty() &&
           runs.back().offset + runs.back().length == row.run.offset)
@@ -82,25 +80,46 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
   constexpr int side = 64;
   constexpr int capacity = side * side * side;
   std::vector<Batch> result;
-  int count = 0;
+  // Treat consecutive x-neighbours as one unit when they fit. Splitting
+  // a full-width strip would turn a contiguous slab into many short writes.
+  constexpr std::size_t max_tiles = 128;
+  std::vector<std::pair<int, Box>> strip, hits;
+  int count = 0, pending = 0;
+  auto flush = [&]() {
+    if (strip.empty())
+      return;
+    if (result.empty() || count + pending > capacity ||
+        result.back().tiles.size() + strip.size() > max_tiles) {
+      result.emplace_back();
+      count = 0;
+    }
+    for (auto const& [id, box] : strip) {
+      auto& tile = result.back().tiles.emplace_back(Tile{id, box, {}});
+      if (covered) {
+        covered->intersections(box, hits);
+        for (auto const& hit : hits)
+          tile.covered.push_back(hit.second);
+      }
+    }
+    count += pending;
+    strip.clear();
+    pending = 0;
+  };
   for (auto const& [id, part] : state.boxArray().intersections(region)) {
     if (state.DistributionMap()[id] != mpi::MyProc())
       continue;
     amrex::BoxList tiles(part);
     tiles.maxSize(side);
     for (auto const& box : tiles.data()) {
-      if (result.empty() || count + box.numPts() > capacity ||
-          result.back().tiles.size() >= 128) {
-        result.emplace_back();
-        count = 0;
-      }
-      auto& tile = result.back().tiles.emplace_back(Tile{id, box, {}});
-      if (covered)
-        for (auto const& hit : covered->intersections(box))
-          tile.covered.push_back(hit.second);
-      count += box.numPts();
+      if (pending + box.numPts() > capacity || strip.size() == max_tiles ||
+          (!strip.empty() &&
+           amrex::adjCellHi(strip.back().second, 0, box.length(0)) != box))
+        flush();
+      strip.emplace_back(id, box);
+      pending += box.numPts();
     }
   }
+  flush();
   for (auto& batch : result)
     batch.PlanRows();
   return result;
