@@ -3,6 +3,7 @@
 #include "SurfaceIntersection.H"
 
 #include <AMReX_BLProfiler.H>
+#include <AMReX_BoxIterator.H>
 #include <AMReX_ParallelDescriptor.H>
 #ifdef LBM_STL_DENSE_BINS
 #include <AMReX_DenseBins.H>
@@ -31,16 +32,13 @@ constexpr double maximum_facet_span_in_bins = 8.0;
 
 struct SpatialBins {
   SurfaceBounds bounds;
-  std::array<int, 3> counts;
+  amrex::Box layout;
   Point3 widths;
-
-  std::uint64_t Id(int i, int j, int k) const {
-    return (static_cast<std::uint64_t>(k) * counts[1] + j) * counts[0] + i;
-  }
 
   int Index(double coordinate, int axis) const {
     double const offset = (coordinate - bounds.lower[axis]) / widths[axis];
-    return static_cast<int>(std::clamp(offset, 0.0, double(counts[axis] - 1)));
+    return static_cast<int>(
+        std::clamp(offset, 0.0, double(layout.bigEnd(axis))));
   }
 };
 
@@ -88,12 +86,15 @@ SpatialBins MakeBins(StlShard const& shard, SurfaceBounds const& bounds,
     throw std::invalid_argument("STL bounds cannot define spatial bins.");
   }
   SpatialBins bins{bounds, {}, {}};
+  amrex::IntVect counts;
   for (int axis = 0; axis < 3; ++axis) {
-    bins.counts[axis] =
+    counts[axis] =
         static_cast<int>(std::clamp(std::ceil(extent[axis] / nominal_width),
                                     1.0, double(maximum_bins_per_axis)));
-    bins.widths[axis] = extent[axis] / bins.counts[axis];
+    bins.widths[axis] = extent[axis] / counts[axis];
   }
+  // The same zero-based, x-fast layout numbers routed and shared bins.
+  bins.layout = amrex::Box(amrex::IntVect(0), counts - 1);
   return bins;
 }
 
@@ -110,20 +111,15 @@ std::vector<Candidate> RouteCandidates(StlShard const& shard,
   RecordBuffers outgoing(ranks);
   for (SurfaceTriangle const& triangle : shard.triangles) {
     Candidate const candidate = MakeCandidate({0, triangle});
-    std::array<int, 3> first{};
-    std::array<int, 3> last{};
+    amrex::IntVect first, last;
     for (int axis = 0; axis < 3; ++axis) {
       first[axis] = bins.Index(candidate.lower[axis], axis);
       last[axis] = bins.Index(candidate.upper[axis], axis);
     }
-    for (int k = first[2]; k <= last[2]; ++k) {
-      for (int j = first[1]; j <= last[1]; ++j) {
-        for (int i = first[0]; i <= last[0]; ++i) {
-          std::uint64_t const bin_id = bins.Id(i, j, k);
-          RoutedFacet const record{bin_id, triangle};
-          AppendRecord(outgoing[bin_id % ranks], record);
-        }
-      }
+    amrex::Box const touched(first, last);
+    for (amrex::BoxIterator it(touched); it.ok(); ++it) {
+      std::uint64_t const bin_id = bins.layout.index(it());
+      AppendRecord(outgoing[bin_id % ranks], RoutedFacet{bin_id, triangle});
     }
   }
   std::vector<Candidate> candidates;
@@ -145,7 +141,7 @@ void SweepBins(std::vector<Candidate>& values, SpatialBins const& bins,
 #ifdef LBM_STL_DENSE_BINS
   // Routing uses global_bin % ranks. The quotient is a compact local bin.
   int const ranks = amrex::ParallelDescriptor::NProcs();
-  auto const count = bins.Id(0, 0, bins.counts[2]);
+  std::uint64_t const count = bins.layout.numPts();
   auto const local = (count + ranks - 1) / ranks;
   bool const active =
       values.size() >= local &&
@@ -244,8 +240,9 @@ void ValidateDistributedSurfaceIntersections(
         auto first_common = [&](int d) {
           return bins.Index(std::max(a.lower[d], b.lower[d]), d);
         };
-        if (bins.Id(first_common(0), first_common(1), first_common(2)) !=
-            a.bin_id)
+        amrex::IntVect const common(first_common(0), first_common(1),
+                                    first_common(2));
+        if (static_cast<std::uint64_t>(bins.layout.index(common)) != a.bin_id)
           continue;
         std::array<std::uint64_t, 2> const pair{
             std::min(a.triangle.id, b.triangle.id),
