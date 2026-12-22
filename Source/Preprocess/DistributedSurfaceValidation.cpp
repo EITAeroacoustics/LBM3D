@@ -1,6 +1,7 @@
 #include "DistributedSurfaceValidation.H"
 #include "DistributedRecords.H"
 #include "DistributedSurfaceIntersection.H"
+#include "SurfaceIntersection.H"
 
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Reduce.H>
@@ -286,25 +287,21 @@ std::pair<SurfaceBounds, double> ValidateFacets(StlShard const& shard) {
       ops;
   amrex::ReduceData<double, double, double, double, double, double, double, int>
       data(ops);
-  ops.eval(shard.triangles.size(), data,
-           [&](std::size_t i) noexcept -> decltype(data)::Type {
-             auto const& v = shard.triangles[i].geometry.vertices;
-             Point3 lo = v[0], hi = v[0];
-             for (auto const& vertex : v) {
-               for (int d = 0; d < 3; ++d) {
-                 if (!std::isfinite(vertex[d]))
-                   return {0., 0., 0., 0., 0., 0., 0., 1};
-                 lo[d] = std::min(lo[d], vertex[d]);
-                 hi[d] = std::max(hi[d], vertex[d]);
-               }
-             }
-             auto const normal =
-                 Cross(Subtract(v[1], v[0]), Subtract(v[2], v[0]));
-             int const invalid = !(Dot(normal, normal) > 0.);
-             double const span =
-                 std::max({hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]});
-             return {lo[0], lo[1], lo[2], hi[0], hi[1], hi[2], span, invalid};
-           });
+  ops.eval(
+      shard.triangles.size(), data,
+      [&](std::size_t i) noexcept -> decltype(data)::Type {
+        auto const& face = shard.triangles[i].geometry;
+        auto const& v = face.vertices;
+        for (auto const& vertex : v)
+          for (double value : vertex)
+            if (!std::isfinite(value))
+              return {0., 0., 0., 0., 0., 0., 0., 1};
+        auto const bounds = FacetBounds(face);
+        auto const normal = Cross(Subtract(v[1], v[0]), Subtract(v[2], v[0]));
+        int const invalid = !(Dot(normal, normal) > 0.);
+        return {bounds.lo(0), bounds.lo(1), bounds.lo(2),         bounds.hi(0),
+                bounds.hi(1), bounds.hi(2), MaxFacetSpan(bounds), invalid};
+      });
   auto const result = data.value();
   // Binary STL uses a 32-bit count. Even a malformed shard contributes at
   // most one more, keeping the signed sum representable for INT_MAX ranks.

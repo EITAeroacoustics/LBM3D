@@ -50,24 +50,8 @@ struct RoutedFacet {
 struct Candidate {
   std::uint64_t bin_id;
   SurfaceTriangle triangle;
-  Point3 lower;
-  Point3 upper;
+  amrex::RealBox bounds;
 };
-
-Candidate MakeCandidate(RoutedFacet const& routed) {
-  Candidate result{};
-  result.bin_id = routed.bin_id;
-  result.triangle = routed.triangle;
-  result.lower = routed.triangle.geometry.vertices[0];
-  result.upper = result.lower;
-  for (Point3 const& vertex : routed.triangle.geometry.vertices) {
-    for (int axis = 0; axis < 3; ++axis) {
-      result.lower[axis] = std::min(result.lower[axis], vertex[axis]);
-      result.upper[axis] = std::max(result.upper[axis], vertex[axis]);
-    }
-  }
-  return result;
-}
 
 SpatialBins MakeBins(StlShard const& shard, SurfaceBounds const& bounds,
                      double maximum_span) {
@@ -100,8 +84,8 @@ SpatialBins MakeBins(StlShard const& shard, SurfaceBounds const& bounds,
 
 // Keep the x sweep and tie-breaking identical in both implementations.
 bool Before(Candidate const& a, Candidate const& b) {
-  return std::tie(a.bin_id, a.lower[0], a.triangle.id) <
-         std::tie(b.bin_id, b.lower[0], b.triangle.id);
+  return std::tie(a.bin_id, a.bounds.lo()[0], a.triangle.id) <
+         std::tie(b.bin_id, b.bounds.lo()[0], b.triangle.id);
 }
 
 std::vector<Candidate> RouteCandidates(StlShard const& shard,
@@ -110,11 +94,11 @@ std::vector<Candidate> RouteCandidates(StlShard const& shard,
   int const ranks = amrex::ParallelDescriptor::NProcs();
   RecordBuffers outgoing(ranks);
   for (SurfaceTriangle const& triangle : shard.triangles) {
-    Candidate const candidate = MakeCandidate({0, triangle});
+    auto const bounds = FacetBounds(triangle.geometry);
     amrex::IntVect first, last;
     for (int axis = 0; axis < 3; ++axis) {
-      first[axis] = bins.Index(candidate.lower[axis], axis);
-      last[axis] = bins.Index(candidate.upper[axis], axis);
+      first[axis] = bins.Index(bounds.lo(axis), axis);
+      last[axis] = bins.Index(bounds.hi(axis), axis);
     }
     amrex::Box const touched(first, last);
     for (amrex::BoxIterator it(touched); it.ok(); ++it) {
@@ -128,7 +112,8 @@ std::vector<Candidate> RouteCandidates(StlShard const& shard,
         candidates.reserve(received.bytes.size() / sizeof(RoutedFacet));
         received.ForEach<RoutedFacet>(
             [&](RoutedFacet const& facet, int) {
-              candidates.push_back(MakeCandidate(facet));
+              candidates.push_back({facet.bin_id, facet.triangle,
+                                    FacetBounds(facet.triangle.geometry)});
             },
             "Incomplete STL intersection candidate.");
       });
@@ -194,13 +179,9 @@ void SweepBins(std::vector<Candidate>& values, SpatialBins const& bins,
 void ValidateDistributedSurfaceIntersections(StlShard const& shard,
                                              SurfaceBounds const& bounds) {
   double maximum_span = 0.0;
-  for (SurfaceTriangle const& triangle : shard.triangles) {
-    Candidate const candidate = MakeCandidate({0, triangle});
-    for (int axis = 0; axis < 3; ++axis) {
-      maximum_span =
-          std::max(maximum_span, candidate.upper[axis] - candidate.lower[axis]);
-    }
-  }
+  for (auto const& triangle : shard.triangles)
+    maximum_span =
+        std::max(maximum_span, MaxFacetSpan(FacetBounds(triangle.geometry)));
   amrex::ParallelDescriptor::ReduceRealMax(maximum_span);
   ValidateDistributedSurfaceIntersections(shard, bounds, maximum_span);
 }
@@ -228,17 +209,15 @@ void ValidateDistributedSurfaceIntersections(
       Candidate const& a = at(i);
       for (std::size_t j = i + 1; j < last; ++j) {
         Candidate const& b = at(j);
-        if (b.lower[0] > a.upper[0])
+        if (b.bounds.lo()[0] > a.bounds.hi()[0])
           break;
-        if (a.triangle.id == b.triangle.id || a.upper[1] < b.lower[1] ||
-            b.upper[1] < a.lower[1] || a.upper[2] < b.lower[2] ||
-            b.upper[2] < a.lower[2]) {
+        if (a.triangle.id == b.triangle.id || !a.bounds.intersects(b.bounds)) {
           continue;
         }
         // Both closed AABBs were routed to every touched bin. Their
         // intersection's lower corner selects one common bin on one rank.
         auto first_common = [&](int d) {
-          return bins.Index(std::max(a.lower[d], b.lower[d]), d);
+          return bins.Index(std::max(a.bounds.lo()[d], b.bounds.lo()[d]), d);
         };
         amrex::IntVect const common(first_common(0), first_common(1),
                                     first_common(2));
@@ -251,8 +230,9 @@ void ValidateDistributedSurfaceIntersections(
                                a.triangle.geometry, b.triangle.geometry)) {
           best = pair;
           for (int axis = 0; axis < 3; ++axis) {
-            location[axis] = 0.5 * (std::max(a.lower[axis], b.lower[axis]) +
-                                    std::min(a.upper[axis], b.upper[axis]));
+            location[axis] =
+                0.5 * (std::max(a.bounds.lo()[axis], b.bounds.lo()[axis]) +
+                       std::min(a.bounds.hi()[axis], b.bounds.hi()[axis]));
           }
         }
       }
