@@ -53,6 +53,9 @@ struct LayoutView {
       : patches(layout.patches), native(layout.needed.data()) {}
 
   bool Needed(int i) const { return native ? native[i] != 0 : runtime[i] != 0; }
+  bool Receives(int i) const {
+    return native ? native[i] == stencil_box : runtime[i] != 0;
+  }
 };
 
 template <class Flag = unsigned char>
@@ -342,6 +345,7 @@ GeometryRoutes BuildGeometryRoutes(amrex::BoxArray const& boxes,
   for (int i : local.IndexArray()) {
     if (!layout.Needed(i) || mapping[i] != pd::MyProc())
       continue;
+    bool const receives = layout.Receives(i);
     auto& destinations = routes[i];
     auto const cached = layout.patches.find(i);
     if (cached == layout.patches.end())
@@ -352,8 +356,16 @@ GeometryRoutes BuildGeometryRoutes(amrex::BoxArray const& boxes,
       int const j = hit.first;
       if (!layout.Needed(j))
         continue;
+      // A native stencil needs geometry from every adjacent supplier.
+      // Exchange counts in both directions, including the zero reply.
+      // Runtime treats every needed box as a receiver.
+      bool const sends = layout.Receives(j);
+      if (!receives && !sends)
+        continue;
       int const dest = mapping[j];
       peers.try_emplace(dest);
+      if (!sends)
+        continue;
       // The cached overlap is on j. Send the reciprocal strip on i.
       destinations[dest].push_back(boxes[i] &
                                    amrex::grow(boxes[j], density_ghost_cells));

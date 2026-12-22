@@ -78,6 +78,35 @@ void CheckGeometryPeers() {
   } else {
     assert(cells.empty());
   }
+
+  // Only the two left boxes request native stencils. A different body on
+  // the right supplies an occluder in the third layer and a solid cell in
+  // the fourth. The right owner needs a count reply but no obstacle data.
+  std::vector<SurfelBoxData> selected;
+  for (int i = 0; i < boxes.size(); ++i)
+    if (owners[i] == pd::MyProc() && boxes[i].smallEnd(0) == 0)
+      selected.push_back({i, {}, {{}}});
+  auto native = support::SelectBoxes(boxes, selected, true, error);
+  support::GeometryPeers peers;
+  support::BuildGeometryRoutes(boxes, mapping, native, peers);
+  assert(peers.count(pd::MyProc()) == size_t(pd::MyProc() == 0));
+  auto directed = support::GatherObstacles(boxes, mapping, mask, 0, local, geom,
+                                           native, error);
+  assert(error.empty());
+  if (pd::MyProc() == 0) {
+    assert(directed.size() == 1);
+    assert(directed.at({11, 8, 4}).triangles.size() == 4);
+  } else {
+    assert(directed.empty());
+  }
+
+  // Invalid geometry on just one rank disables native support everywhere.
+  if (!local.empty())
+    local.front().facets.front().surfel_cell[0] = -1;
+  std::vector<SurfaceStencil> tables;
+  bool const prepared =
+      support::Precompute(geom, boxes, mapping, 0, local, tables);
+  assert(!prepared);
 }
 
 int main(int argc, char** argv) {
