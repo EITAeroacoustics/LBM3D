@@ -2,7 +2,7 @@
 #include <MpiProfile.H>
 
 #include "MpiOffsets.H"
-#include "SurfelGrid.H"
+#include <GridQuery.H>
 #include <D3Q19.H>
 #include <PhysicalPopulations.H>
 

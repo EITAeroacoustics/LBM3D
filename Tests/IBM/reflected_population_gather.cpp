@@ -6,7 +6,6 @@
 #include <LBM3D.H>
 #include <PostCollisionCellSampler.H>
 #include <ReflectedPopulationGather.H>
-#include <SurfelGrid.H>
 
 #include <AMReX.H>
 #include <AMReX_MFIter.H>
@@ -61,23 +60,27 @@ void CheckGather(TestMesh const& mesh, bool forced) {
       lbm3d::ibm::ReflectedPopulationGather::DirectionRequest;
   std::vector<DirectionRequest> requested;
   std::map<std::array<int, 3>, int> requested_masks;
+  // The allgather identifies the owning rank independently of the lookup
+  // used by the production plan.
+  std::map<std::array<int, 3>, int> owners;
   for (int owner = 0; owner < ranks; ++owner) {
     std::array<int, 3> const cell{gathered_cells[3 * owner],
                                   gathered_cells[3 * owner + 1],
                                   gathered_cells[3 * owner + 2]};
+    owners.emplace(cell, owner);
     for (int q : {0, owner + 1, 18}) {
       requested.push_back({cell, q});
       requested_masks[cell] |= 1 << q;
     }
   }
+  AMREX_ALWAYS_ASSERT(owners.size() == std::size_t(ranks));
   std::reverse(requested.begin(), requested.end());
   requested.push_back(requested.front());
   lbm3d::ibm::ReflectedPopulationGather gather(state, requested);
   auto const& cells = gather.Cells();
   std::vector<std::array<int, 3>> owned_cells;
   for (auto const& cell : cells) {
-    if (lbm3d::ibm::detail::OwnerOfCell(cell, state.boxArray(),
-                                        state.DistributionMap()) == rank) {
+    if (owners.at(cell) == rank) {
       owned_cells.push_back(cell);
     }
   }
@@ -135,8 +138,7 @@ void CheckGather(TestMesh const& mesh, bool forced) {
                                       sizeof(double)) == 0);
     }
     for (std::size_t index = 0; index < cells.size(); ++index) {
-      int const owner = lbm3d::ibm::detail::OwnerOfCell(
-          cells[index], state.boxArray(), state.DistributionMap());
+      int const owner = owners.at(cells[index]);
       lbm3d::ibm::PostCollisionCellValues expected{};
       if (owner == rank) {
         auto const found =

@@ -7,7 +7,7 @@
 #include <ReflectedTargetRows.H>
 #include <ReflectedTargetRoutes.H>
 #include <ReflectedTargetWriter.H>
-#include <SurfelGrid.H>
+#include <LatticeShift.H>
 #include <SurfelData.H>
 
 #include <D3Q19.H>
@@ -52,10 +52,10 @@ void CheckShiftAtIndexLimits() {
     amrex::Geometry const geometry(domain, bounds, 0, periodic);
     std::array<int, 3> neighbor{};
     AMREX_ALWAYS_ASSERT(
-        lbm3d::ibm::detail::ShiftCell({hi_x, 1, 1}, 1, 1, geometry, neighbor));
+        lbm3d::ShiftCell({hi_x, 1, 1}, 1, 1, geometry, neighbor));
     AMREX_ALWAYS_ASSERT((neighbor == std::array<int, 3>{lo_x, 1, 1}));
     AMREX_ALWAYS_ASSERT(
-        lbm3d::ibm::detail::ShiftCell({lo_x, 1, 1}, 1, -1, geometry, neighbor));
+        lbm3d::ShiftCell({lo_x, 1, 1}, 1, -1, geometry, neighbor));
     AMREX_ALWAYS_ASSERT((neighbor == std::array<int, 3>{hi_x, 1, 1}));
   }
 }
@@ -113,18 +113,19 @@ void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
                                                address.source_route_index);
     lbm3d::case_io::CellIndex expected_slot = address.target_cell;
     if (old_step_even) {
-      AMREX_ALWAYS_ASSERT(lbm3d::ibm::detail::ShiftCell(
-          address.target_cell, address.outgoing_direction, -1, mesh.geometry,
-          expected_slot));
+      AMREX_ALWAYS_ASSERT(lbm3d::ShiftCell(address.target_cell,
+                                           address.outgoing_direction, -1,
+                                           mesh.geometry, expected_slot));
     }
     AMREX_ALWAYS_ASSERT(address.slot_cell == expected_slot);
     AMREX_ALWAYS_ASSERT(
         address.slot_component ==
         (old_step_even ? lbm3d::d3q19::opposite[address.outgoing_direction]
                        : address.outgoing_direction));
-    AMREX_ALWAYS_ASSERT(
-        lbm3d::ibm::detail::OwnerOfCell(address.slot_cell, state.boxArray(),
-                                        state.DistributionMap()) == rank);
+    amrex::IntVect const iv(address.slot_cell);
+    auto const hits = state.boxArray().intersections(amrex::Box(iv, iv));
+    AMREX_ALWAYS_ASSERT(hits.size() == 1 &&
+                        state.DistributionMap()[hits.front().first] == rank);
     ++local_count;
   }
   int global_count = local_count;

@@ -4,7 +4,7 @@
 #include <MpiProfile.H>
 
 #include "MpiOffsets.H"
-#include "SurfelGrid.H"
+#include <LatticeShift.H>
 
 #include <D3Q19.H>
 
@@ -50,8 +50,8 @@ ReflectedTargetRoute MakeRoute(case_io::CellIndex const& source_cell,
   route.slot_cell = target.target_cell;
   if (old_step_even) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        detail::ShiftCell(target.target_cell, target.outgoing_direction, -1,
-                          geometry, route.slot_cell),
+        ShiftCell(target.target_cell, target.outgoing_direction, -1, geometry,
+                  route.slot_cell),
         "Reflected target even AA slot leaves the physical domain.");
   }
   route.slot_component = old_step_even

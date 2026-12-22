@@ -2,7 +2,8 @@
 
 #include "MpiOffsets.H"
 #include "ReflectedTargetRoutes.H"
-#include "SurfelGrid.H"
+#include <GridQuery.H>
+#include <LatticeShift.H>
 
 #include <D3Q19.H>
 #include <SurfelData.H>
@@ -92,7 +93,7 @@ bool MakeSlot(RowKey const& key, amrex::Geometry const& geometry,
               bool old_step_even, SlotKey& slot) {
   slot.first = key.target;
   if (old_step_even &&
-      !detail::ShiftCell(key.target, key.direction, -1, geometry, slot.first)) {
+      !ShiftCell(key.target, key.direction, -1, geometry, slot.first)) {
     return false;
   }
   slot.second = old_step_even ? d3q19::opposite[key.direction] : key.direction;
@@ -162,7 +163,7 @@ ReflectedTargetRows::ReflectedTargetRows(
     int const q = source.incoming_direction;
     local_source_keys.emplace(source.source_cell, q);
     CellIndex successor{};
-    if (detail::ShiftCell(source.source_cell, q, 1, geometry, successor)) {
+    if (ShiftCell(source.source_cell, q, 1, geometry, successor)) {
       candidate_rows.insert({successor, q});
     }
   }
@@ -171,7 +172,7 @@ ReflectedTargetRows::ReflectedTargetRows(
     for (int q = 1; q < d3q19::ndir; ++q) {
       candidate_rows.insert({cell, q});
       CellIndex successor{};
-      if (detail::ShiftCell(cell, q, 1, geometry, successor)) {
+      if (ShiftCell(cell, q, 1, geometry, successor)) {
         candidate_rows.insert({successor, q});
       }
     }
@@ -304,8 +305,8 @@ ReflectedTargetRows::ReflectedTargetRows(
     request_volume(target_owner, {static_cast<int>(index), 0, row.target_cell,
                                   row.outgoing_direction});
     CellIndex predecessor{};
-    if (detail::ShiftCell(row.target_cell, row.outgoing_direction, -1, geometry,
-                          predecessor)) {
+    if (ShiftCell(row.target_cell, row.outgoing_direction, -1, geometry,
+                  predecessor)) {
       int const source_owner =
           old_step_even ? my_rank : lookup.FindOwner(predecessor, mapping);
       if (source_owner >= 0) {

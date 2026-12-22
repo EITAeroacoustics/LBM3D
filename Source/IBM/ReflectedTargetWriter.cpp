@@ -5,7 +5,6 @@
 #include "PostCollisionCellSampler.H"
 #include "ReflectedTargetRows.H"
 #include "ReflectedTargetRoutes.H"
-#include "SurfelGrid.H"
 
 #include <D3Q19.H>
 
