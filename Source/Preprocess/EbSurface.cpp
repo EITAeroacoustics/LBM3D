@@ -119,8 +119,7 @@ void Route(Key const& key, EbSpan span, BoxArray const& grids,
   }
   lo[axis] = int(std::floor(span.lower / ratio));
   hi[axis] = int(std::floor(span.upper / ratio));
-  overlaps.clear();
-  grids.intersections(grow(Box(lo, hi), guard + 1), overlaps);
+  grid::Intersections(grids, grow(Box(lo, hi), guard + 1), overlaps);
   for (auto const& overlap : overlaps)
     recipients.push_back(mapping[overlap.first]);
 }
@@ -158,8 +157,7 @@ EbSurface PrepareEbSurface(std::string const& path,
     if (guard_hits.size() == 1 &&
         fine_boxes[guard_hits.front().first].contains(region))
       return guard_hits.front().first;
-    guard_hits.clear();
-    fine_boxes.intersections(region, guard_hits);
+    grid::Intersections(fine_boxes, region, guard_hits);
     // Valid boxes are disjoint. Sum only the clipped intersections, including
     // those on other ranks, so a covered center cannot hide a hole in its
     // guard.

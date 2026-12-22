@@ -1,6 +1,6 @@
 # 空间搜索与通信审计
 
-基线为 main 的 `86f3fdd4e90c`。静态复核时 main 已到 `12ca85942b90`，期间两次提交涉及配置关闭与检查点计时，未改变下述直接相交和全局交换计数。本轮 T1 的编译、MPI 运行、数值对照和资源测量见[空间查询验证结果](spatial-query-results.md)。工作树另有几何、支撑表尺寸检查、多域和求解器等并行修改。比性能时应固定这些改动，保留双方完整差异和构建配置。
+基线为 main 的 `86f3fdd4e90c`。静态复核时 main 已到 `12ca85942b90`，期间两次提交涉及配置关闭与检查点计时，未改变下述直接相交和全局交换计数。此前 T1 的编译、MPI 运行、数值对照和资源测量见[空间查询验证结果](spatial-query-results.md)。工作树另有几何、支撑表尺寸检查、多域和求解器等并行修改。比性能时应固定这些改动，保留双方完整差异和构建配置。
 
 ## 范围与结论
 
@@ -31,6 +31,17 @@ git grep -nE 'MPI_Alltoallv?\(' 86f3fdd4e90c -- Source
 | [晕层](../Source/LBM3D/HaloExchangePlan.cpp)、[壁面](../Source/LBM3D/ChannelWall.cpp)、[海绵层](../Source/Model/SpongeLayout.H) | 周期镜像、AA 工作区、反射边界、壁面取样平移和海绵层裁剪 | 晕层已有 AMReX getFB。边界面与裁剪后子块包含专用映射，保留原计划。输入、案例描述、归档、求解器的完整性检查与全场计算也保留 |
 | [布局工具](../Tools/amrex_layout.cpp)、[参考布局](../Benchmarks/RefinedSphere3D/sphere_layout_reference.py)、[场对照](../Benchmarks/RefinedSphere3D/T52_layout_field_compare.py)、Tests、Postprocess | 离线布局生成、逐块读回和独立参考遍历 | 继续使用 AMReX 布局工具。保留独立校验与后处理的文件顺序和全量读取，不引入求解器依赖 |
 
+## 前处理空间查询调整
+
+四批前处理修改从 `ab629ac6` 开始，在 `aecf2446` 合入。合并验证覆盖 D48、D96 的 V24 元数据、科学记录、初态及海绵层，24 次计时生成的案例包均通过内容对照。独立复测中 D48 和 D96 的耗时中位数分别变化 −1.53% 和 +1.04%，不能据此推断普遍提速。
+
+[公共查询](../Source/Case/GridQuery.H)的 `grid::Intersections` 清空并复用调用方缓冲区，保留 AMReX 返回的裁剪区域与顺序。单元、邻块和跨层查询，以及前处理的格线路由、保护区和粗化查询共用此入口。周期映射和保护区完整性仍由调用方判定。
+
+- [EB2 表面](../Source/Preprocess/EbSurface.cpp)在互不重叠的最细层有效块上求两格保护区的交集。交集格数之和必须等于保护区格数，同时取得中心归属和所有受保护块。上次命中的单块能完整容纳新保护区时可直接复用。格线跨层路由复用查询缓冲，按进程去重。节点符号查询按原整数端点裁剪，包围盒外按流体处理。
+- [EB2 几何](../Source/Preprocess/EbGeometry.cpp)用 `BoxArray::complementIn` 求粗层未覆盖部分，分片时按原块内线性索引恢复记录顺序。最细层对越过块边界的混合瓦片求两格扩展区内的缺口。缺口扩展两格后包含源格，等价于源格的保护区与缺口相交。通过保护检查后，一格梯度邻域只需检查局部数据范围。
+- [输运审计](../Source/Preprocess/EbAudit.cpp)和掠切弦探测使用固定布局的 `CellLookup`。[固体粗化](../Source/Preprocess/SolidCoarsening.cpp)先检查当前块能否包含整个保护区，跨块时保留所有相交块。
+- [STL 相交](../Source/Preprocess/DistributedSurfaceIntersection.cpp)直接按 DenseBins 的偏移和箱内有序索引扫描候选。精确求交、共同箱选择和错误编号规则保持原逻辑。合并验证中，关闭 STL 分箱后通过了 1、2、4 进程大面片集检查，D48 的逻辑记录与默认配置一致。
+
 ## 查询和稀疏交换边界
 
 [GridQuery.H](../Source/Case/GridQuery.H) 借用固定的、互不重叠的单元中心 BoxArray。各建表器单独持有查询缓存，布局变更后重新构造。Neighbors 包含自身，周期移位由调用方负责。ParentOverlaps 返回父层坐标，保留部分重叠和 AMReX 枚举顺序。LayoutData 与科学数据所有权保持现状。
@@ -49,7 +60,7 @@ git grep -nE 'MPI_Alltoallv?\(' 86f3fdd4e90c -- Source
 
 | 选项 | 改动 | 成本及回退 |
 |---|---|---|
-| `LBM_STL_DENSE_BINS` | 按全局箱号除以进程数所得商建本地箱，箱内沿用原排序键，按置换原地重排候选 | 额外存储候选索引、计数和偏移。候选少于本地箱上界或超出 int 范围时用原排序 |
+| `LBM_STL_DENSE_BINS` | 按全局箱号除以进程数所得商建本地箱，箱内沿用原排序键，按偏移和置换索引访问候选 | 额外存储候选索引、计数和偏移。候选少于本地箱上界或超出 int 范围时用原排序 |
 | `LBM_SUPPORT_DENSE_BINS` | 为面元质心采样按有效块索引障碍格。局部支撑区先标记有效格，再散入该块内命中的障碍物，减少逐格有序表查找 | 保留原障碍表、有效格遍历、射线遮挡和仿射拟合。空集、块多于障碍格或超出索引范围时回退。独立 CSV 探针仍使用 BoxArray |
 
 ## 复验顺序

@@ -44,8 +44,7 @@ void InspectFinest(EbSurface const& surface, AmrMesh const& mesh,
         (*keep)[plan.box_id] = 1;
         return;
       }
-      hits.clear();
-      boxes.intersections(support, hits);
+      grid::Intersections(boxes, support, hits);
       for (auto const& hit : hits)
         (*keep)[hit.first] = 1;
     };

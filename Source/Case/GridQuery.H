@@ -14,6 +14,14 @@
 namespace lbm3d::grid {
 using Hits = std::vector<std::pair<int, amrex::Box>>;
 
+// Reuse the caller's scratch space and preserve AMReX's clipped boxes
+// and traversal order. No periodic images are added.
+inline void Intersections(amrex::BoxArray const& boxes,
+                          amrex::Box const& region, Hits& hits) {
+  hits.clear();
+  boxes.intersections(region, hits);
+}
+
 // Validate externally supplied layouts once, before any lookup or routing.
 // Sparse levels may leave holes. Each covered cell needs exactly one owner.
 inline std::string CellLayoutError(amrex::BoxArray const& boxes,
@@ -50,8 +58,7 @@ public:
     // Adjacent samples often stay in the same disjoint valid box.
     if (!hits.empty() && boxes[hits.front().first].contains(iv))
       return hits.front().first;
-    hits.clear();
-    boxes.intersections(amrex::Box(iv, iv), hits);
+    Intersections(boxes, amrex::Box(iv, iv), hits);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(hits.size() <= 1,
                                      "Valid grid boxes must not overlap.");
     return hits.empty() ? -1 : hits.front().first;
@@ -80,15 +87,13 @@ public:
 // the caller. Preserve AMReX traversal order for floating-point weights.
 inline void Neighbors(amrex::BoxArray const& boxes, int id, int radius,
                       Hits& hits) {
-  hits.clear();
-  boxes.intersections(amrex::grow(boxes[id], radius), hits);
+  Intersections(boxes, amrex::grow(boxes[id], radius), hits);
 }
 
 // Return intersections in parent indices, including partial coverage.
 inline void ParentOverlaps(amrex::BoxArray const& parent,
                            amrex::Box const& child, int ratio, Hits& hits) {
-  hits.clear();
-  parent.intersections(amrex::coarsen(child, ratio), hits);
+  Intersections(parent, amrex::coarsen(child, ratio), hits);
 }
 } // namespace lbm3d::grid
 #endif
