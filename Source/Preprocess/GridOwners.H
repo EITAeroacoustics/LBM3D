@@ -1,6 +1,7 @@
 #ifndef LBM3D_PREPROCESS_GRID_OWNERS_H_
 #define LBM3D_PREPROCESS_GRID_OWNERS_H_
 
+#include "EbGuards.H"
 #include <GridQuery.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -93,8 +94,8 @@ EbPeers EbNeighborRanks(amrex::BoxArray const& boxes,
   for (auto const& block : local_blocks) {
     // A generated flight reaches one cell. Its implicit predecessor can be
     // one cell farther. Clip each unshifted hit before merging by rank.
-    auto const inner = amrex::grow(boxes[block.box_id], 1);
-    auto const region = sample ? amrex::grow(inner, 1) : inner;
+    auto const inner = EbTransportRegion(boxes[block.box_id]);
+    auto const region = sample ? EbTransportRegion(inner) : inner;
     owners.ForEachOverlap(boxes, mapping, region,
                           [&](int rank, amrex::Box const& overlap) {
                             if (audit && inner.intersects(overlap))

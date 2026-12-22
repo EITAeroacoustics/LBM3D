@@ -1,4 +1,5 @@
 #include "EbTransport.H"
+#include "EbGuards.H"
 #include "ParallelGeometry.H"
 #include <vector>
 
@@ -231,7 +232,8 @@ EbTransportView::EbTransportView(amrex::EBFArrayBoxFactory const& factory,
       !m_valid.coarsenable(subdivisions) ||
       amrex::refine(amrex::coarsen(m_valid, subdivisions), subdivisions) !=
           m_valid ||
-      factory.getVolFrac().nGrowVect().min() < subdivisions ||
+      factory.getVolFrac().nGrowVect().min() <
+          eb_transport_reach * subdivisions ||
       !factory.boxArray()[tile.index()].contains(m_valid)) {
     throw std::invalid_argument("EB2 transport requires 1, 2, 4 or 8 aligned "
                                 "subdivisions and a full cell halo.");
@@ -239,7 +241,7 @@ EbTransportView::EbTransportView(amrex::EBFArrayBoxFactory const& factory,
   if (factory.getCentroid().ok(tile)) {
     m_centroid = factory.getCentroid().const_array(tile);
   }
-  auto const halo = amrex::grow(m_valid, subdivisions);
+  auto const halo = EbTransportRegion(m_valid, subdivisions);
   m_cut_index.resize(halo, 1);
   auto const indices = m_cut_index.array();
   // Assign deterministic slots before fitting independent cut cells.
@@ -302,11 +304,11 @@ EbTransportCell EbTransportView::Build(IntVect const& source) const {
                          steps * m_width[2]};
   // Accumulate in fine lattice units so that repeated whole-cell additions
   // are exact even when the physical grid spacing is not a power of two.
-  auto const lower = source * steps;
-  amrex::Box const fine_box(lower, lower + IntVect(steps - 1));
+  auto const fine_box = amrex::refine(amrex::Box(source, source), steps);
+  auto const lower = fine_box.smallEnd();
   // A regular halo guarantees straight flight for every phase and velocity.
   bool regular = true;
-  auto const neighborhood = amrex::grow(fine_box, steps);
+  auto const neighborhood = EbTransportRegion(fine_box, steps);
   for (amrex::BoxIterator it(neighborhood); it.ok(); ++it) {
     if (!m_flags(it()).isRegular()) {
       regular = false;

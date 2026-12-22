@@ -252,19 +252,18 @@ BuildTileSources(EBFArrayBoxFactory const& factory, MFIter const& it, int n,
   auto const measure = measures.const_array();
   EbTileGuards const guards(boxes, fluid.box_id, tile);
   // Only the center's candidate flag changes. Compact in tile order below.
-  LoopConcurrentOnCpu(tile, [&](int i, int j, int k) noexcept {
-    auto& center = cells(i, j, k);
+  LoopConcurrentOnCpu(tile, [&](IntVect const& cell) noexcept {
+    auto& center = cells(cell);
     if (!center.regular) {
       center.candidate = center.fluid.volume != 0.;
       return;
     }
-    for (int z = k - 1; z <= k + 1; ++z)
-      for (int y = j - 1; y <= j + 1; ++y)
-        for (int x = i - 1; x <= i + 1; ++x)
-          if (!measure(x, y, z).regular) {
-            center.candidate = true;
-            return;
-          }
+    auto const neighborhood = EbTransportRegion(Box(cell, cell));
+    bool near_cut = false;
+    LoopOnCpu(neighborhood, [&](IntVect const& node) noexcept {
+      near_cut |= !measure(node).regular;
+    });
+    center.candidate = near_cut;
   });
   PODVector<IntVect> candidates;
   for (BoxIterator cell_it(tile); cell_it.ok(); ++cell_it) {
@@ -323,8 +322,8 @@ void BuildTile(Box const& tile, EbSurface const& surface,
                SurfelBoxData& fluid, case_io::EbBlock& plan) {
   int const n = surface.subdivisions;
   Box const fine = refine(tile, n);
-  constexpr int reach = 1;
-  Box const domain = refine(grow(tile, reach + 2), n);
+  Box const region = EbTransportRegion(tile);
+  Box const domain = refine(grow(region, 2), n);
   RealBox const physical({0., 0., 0.},
                          {double(domain.length(0)), double(domain.length(1)),
                           double(domain.length(2))});
@@ -344,11 +343,10 @@ void BuildTile(Box const& tile, EbSurface const& surface,
   EB2::IndexSpaceImp<EbShop> index(shop, geom, 0, 0, 0, true, true, 0);
   BoxArray const grids(fine);
   DistributionMapping const owner(grids);
-  auto const fine_data =
-      makeEBFabFactory(&index, geom, grids, owner,
-                       {reach * n, reach * n, reach * n}, EBSupport::full);
+  int const halo = eb_transport_reach * n;
+  auto const fine_data = makeEBFabFactory(&index, geom, grids, owner,
+                                          {halo, halo, halo}, EBSupport::full);
   for (MFIter it(fine_data->getVolFrac()); it.isValid(); ++it) {
-    Box const region = grow(tile, 1);
     BaseFab<CellMeasure> measures(region, 1);
     auto sources = BuildTileSources(*fine_data, it, n, geometry, boxes, fluid,
                                     plan, measures);
@@ -380,7 +378,7 @@ BuildEbGeometry(EbSurface const& surface, int levels_to_finest,
   BL_PROFILE("LBM.BuildEbGeometry");
   int const ratio =
       CheckedEbScale(geometry.Domain(), levels_to_finest, surface.subdivisions);
-  auto const active = grow(amrex::coarsen(surface.bounds, ratio), 1);
+  auto const active = EbTransportRegion(amrex::coarsen(surface.bounds, ratio));
   std::vector<SurfelBoxData> output;
   // BuildTile uses its own MFIter inside MPI_COMM_SELF. Obtain the local
   // indices without opening a nested iterator or allocating a field.

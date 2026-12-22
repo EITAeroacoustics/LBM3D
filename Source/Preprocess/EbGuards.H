@@ -7,6 +7,15 @@
 
 namespace lbm3d::preprocess {
 
+// A flight moves at most one transport cell, including on the EB subgrid.
+// Use the same footprint for candidate selection, halos and audit peers.
+inline constexpr int eb_transport_reach = 1;
+
+inline amrex::Box EbTransportRegion(amrex::Box const& box,
+                                    int subdivisions = 1) noexcept {
+  return amrex::grow(box, eb_transport_reach * subdivisions);
+}
+
 inline constexpr int eb_guard_radius = 2;
 
 inline amrex::Box EbGuardRegion(amrex::Box const& region) {
