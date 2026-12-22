@@ -199,7 +199,8 @@ bool UniqueFacetIds(std::vector<SurfaceTriangle> const& faces) {
       [](auto const& a, auto const& b) { return a.id >= b.id; });
   if (unordered == faces.end())
     return true;
-  amrex::PODVector<std::uint64_t> ids(faces.size());
+  amrex::PODVector<std::uint64_t> ids;
+  ids.resize(faces.size(), amrex::GrowthStrategy::Exact);
   std::transform(faces.begin(), faces.end(), ids.begin(),
                  [](auto const& face) { return face.id; });
   std::sort(ids.begin(), ids.end());
@@ -209,14 +210,21 @@ bool UniqueFacetIds(std::vector<SurfaceTriangle> const& faces) {
 void CheckConnected(RecordBuffers outgoing, RecordCounts reply_bytes,
                     StlShard const& shard, RecordExchangeWorkspace& all_ranks) {
   int const rank = amrex::ParallelDescriptor::MyProc();
-  std::vector<std::array<Neighbor, 3>> neighbors(shard.triangles.size());
+  // Every valid facet receives exactly three neighbors. The collective
+  // degree check below precedes any read of the uninitialized slots.
+  auto const local_facets = shard.triangles.size();
+  constexpr auto exact = amrex::GrowthStrategy::Exact;
+  amrex::PODVector<std::array<Neighbor, 3>> neighbors;
+  neighbors.resize(local_facets, exact);
+  amrex::PODVector<unsigned char> reached;
   std::vector<int> peers;
   {
     // RouteNeighbors emits both directions of every edge. The facet owners
     // form a symmetric graph even when only one side has work this round.
     // Keep self on empty ranks so all ranks advance the same exchange tags.
     std::set<int> owners{rank};
-    std::vector<unsigned char> degree(shard.triangles.size(), 0);
+    amrex::PODVector<unsigned char> degree;
+    degree.resize(local_facets, 0, exact);
     int local_error = !UniqueFacetIds(shard.triangles);
     try {
       all_ranks.ExchangeAndVisit<NeighborRecord>(
@@ -245,12 +253,14 @@ void CheckConnected(RecordBuffers outgoing, RecordCounts reply_bytes,
           "Distributed STL facet adjacency is incomplete or duplicated.");
     }
     peers.assign(owners.begin(), owners.end());
+    reached = std::move(degree);
   }
   // Only the symmetric peer list is needed for the traversal.
   reply_bytes = RecordCounts{};
   RecordBuffers{}.swap(outgoing);
-  std::vector<unsigned char> reached(shard.triangles.size(), 0);
-  std::vector<FacetSlot> queue;
+  std::fill(reached.begin(), reached.end(), 0);
+  amrex::PODVector<FacetSlot> queue;
+  queue.reserve(local_facets, exact);
   auto enqueue = [&](FacetSlot slot) {
     AMREX_ALWAYS_ASSERT(slot < reached.size());
     if (!reached[slot]) {
@@ -258,7 +268,7 @@ void CheckConnected(RecordBuffers outgoing, RecordCounts reply_bytes,
       queue.push_back(slot);
     }
   };
-  for (FacetSlot slot = 0; slot < shard.triangles.size(); ++slot) {
+  for (FacetSlot slot = 0; slot < local_facets; ++slot) {
     if (shard.triangles[slot].id == 0) {
       enqueue(slot);
       break;
