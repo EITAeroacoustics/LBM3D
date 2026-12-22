@@ -44,6 +44,7 @@ ReflectedTargetWriter::ReflectedTargetWriter(
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       rows.Rows().size() <= std::size_t(std::numeric_limits<int>::max()),
       "Too many reflected slots for GPU writer indices.");
+  std::vector<ImplicitRequest> requests;
   std::map<std::pair<int, int>, int> implicit_indices;
   std::map<int, std::vector<SlotJob>> by_box;
   grid::CellLookup lookup(boxes);
@@ -70,10 +71,10 @@ ReflectedTargetWriter::ReflectedTargetWriter(
       std::pair<int, int> const key{
           cell_indices.at(row.implicit_predecessor_cell),
           row.outgoing_direction};
-      auto [entry, inserted] = implicit_indices.try_emplace(
-          key, static_cast<int>(m_implicit_requests.size()));
+      auto [entry, inserted] =
+          implicit_indices.try_emplace(key, static_cast<int>(requests.size()));
       if (inserted) {
-        m_implicit_requests.push_back(
+        requests.push_back(
             {key.first, key.second, row.implicit_predecessor_cell});
       }
       job.implicit_sample_index = entry->second;
@@ -87,14 +88,14 @@ ReflectedTargetWriter::ReflectedTargetWriter(
   }
   m_target_boxes = by_box.size();
   m_jobs.Upload(ordered);
-  m_device_requests.Upload(m_implicit_requests);
+  m_device_requests.Upload(requests);
   m_route_count = route_count;
   m_sample_count = sample_cells.size();
-  if (!m_implicit_requests.empty()) {
+  if (!requests.empty()) {
     m_first_failure.resize(1);
     m_host_failure.resize(1);
   }
-  m_implicit_values.resize(m_implicit_requests.size());
+  m_implicit_values.resize(requests.size());
 }
 
 void ReflectedTargetWriter::PrepareImplicit(
@@ -126,7 +127,13 @@ void ReflectedTargetWriter::PrepareImplicit(
   // Complete staged receives even on ranks without implicit predecessors.
   amrex::Gpu::streamSynchronize();
   if (count && m_host_failure[0] != count) {
-    auto const& request = m_implicit_requests[m_host_failure[0]];
+    // Only the error path needs the address. Read one entry from the same
+    // plan that reported the first invalid population.
+    int const index = m_host_failure[0];
+    AMREX_ALWAYS_ASSERT(index >= 0 && index < count);
+    auto const* failed = m_device_requests.data() + index;
+    ImplicitRequest request;
+    amrex::Gpu::copy(amrex::Gpu::deviceToHost, failed, failed + 1, &request);
     throw std::runtime_error(
         "Invalid postcollision implicit predecessor population at cell=(" +
         std::to_string(request.cell[0]) + "," +

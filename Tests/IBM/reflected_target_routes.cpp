@@ -310,28 +310,34 @@ void CheckImplicitPopulationRejected(TestMesh const& mesh, bool old_step_even) {
     writer.PrepareImplicit(device);
   };
   prepare();
-  auto const& row = *std::find_if(
-      rows.Rows().begin(), rows.Rows().end(),
-      [](auto const& candidate) { return candidate.has_implicit_predecessor; });
-  auto const position = std::find(sample_cells.begin(), sample_cells.end(),
-                                  row.implicit_predecessor_cell) -
-                        sample_cells.begin();
-  std::string const address =
-      "cell=(" + std::to_string(row.implicit_predecessor_cell[0]) + "," +
-      std::to_string(row.implicit_predecessor_cell[1]) + "," +
-      std::to_string(row.implicit_predecessor_cell[2]) +
-      ") q=" + std::to_string(row.outgoing_direction);
-  for (double invalid : {-0.01, std::numeric_limits<double>::quiet_NaN(),
-                         std::numeric_limits<double>::infinity()}) {
-    values[position].populations[row.outgoing_direction] = invalid;
-    bool rejected = false;
-    try {
-      prepare();
-    } catch (std::runtime_error const& error) {
-      rejected = std::string(error.what()).find(address) != std::string::npos;
+  int checked = 0;
+  for (auto const& row : rows.Rows()) {
+    if (!row.has_implicit_predecessor)
+      continue;
+    auto const position = std::find(sample_cells.begin(), sample_cells.end(),
+                                    row.implicit_predecessor_cell) -
+                          sample_cells.begin();
+    std::string const address =
+        "cell=(" + std::to_string(row.implicit_predecessor_cell[0]) + "," +
+        std::to_string(row.implicit_predecessor_cell[1]) + "," +
+        std::to_string(row.implicit_predecessor_cell[2]) +
+        ") q=" + std::to_string(row.outgoing_direction);
+    for (double invalid : {-0.01, std::numeric_limits<double>::quiet_NaN(),
+                           std::numeric_limits<double>::infinity()}) {
+      values[position].populations[row.outgoing_direction] = invalid;
+      bool rejected = false;
+      try {
+        prepare();
+      } catch (std::runtime_error const& error) {
+        rejected = std::string(error.what()).find(address) != std::string::npos;
+      }
+      AMREX_ALWAYS_ASSERT(rejected);
     }
-    AMREX_ALWAYS_ASSERT(rejected);
+    values[position].populations[row.outgoing_direction] = 0.1;
+    ++checked;
   }
+  AMREX_ALWAYS_ASSERT(checked > 1);
+  prepare();
 }
 
 } // namespace

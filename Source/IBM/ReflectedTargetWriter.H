@@ -54,7 +54,6 @@ public:
   };
 
   void AddStorage(detail::ReflectedStorage& bytes) const {
-    bytes.host += detail::PayloadBytes(m_implicit_requests);
     bytes.device += detail::PayloadBytes(m_device_requests, m_first_failure,
                                          m_jobs, m_implicit_values);
     bytes.pinned += detail::PayloadBytes(m_host_failure);
@@ -62,7 +61,6 @@ public:
 
 private:
   std::size_t m_target_boxes = 0;
-  std::vector<ImplicitRequest> m_implicit_requests;
   lbm3d::detail::BoundaryPlan<ImplicitRequest> m_device_requests;
   amrex::Gpu::DeviceVector<int> m_first_failure;
   std::size_t m_sample_count = 0;
