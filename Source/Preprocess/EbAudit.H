@@ -6,6 +6,8 @@
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Geometry.H>
+#include <span>
+#include <vector>
 
 namespace lbm3d::preprocess {
 // Only locally generated plans guarantee one-cell reach and one plan per
@@ -16,16 +18,16 @@ enum class EbAuditRouting { AllRanks, GeneratedNeighbors };
 void AuditEbTransport(amrex::BoxArray const& boxes,
                       amrex::DistributionMapping const& mapping,
                       amrex::Geometry const& geometry,
-                      std::vector<SurfelBoxData> const& fluid,
-                      std::vector<case_io::EbBlock> const& plans,
+                      std::span<SurfelBoxData const> fluid,
+                      std::span<case_io::EbBlock const> plans,
                       EbAuditRouting routing = EbAuditRouting::AllRanks);
 
 // Consume the one-cell peers from the same generated layout as the sample plan.
 void AuditEbTransport(amrex::BoxArray const& boxes,
                       amrex::DistributionMapping const& mapping,
                       amrex::Geometry const& geometry,
-                      std::vector<SurfelBoxData> const& fluid,
-                      std::vector<case_io::EbBlock> const& plans,
+                      std::span<SurfelBoxData const> fluid,
+                      std::span<case_io::EbBlock const> plans,
                       std::vector<int> peers);
 } // namespace lbm3d::preprocess
 #endif

@@ -40,8 +40,8 @@ ReceivedByteChunks GatherPins(RecordBuffer&& payload) {
 std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
                               amrex::DistributionMapping const& mapping,
                               amrex::Geometry const& geometry,
-                              std::vector<SurfelBoxData> const& fluid,
-                              std::vector<case_io::EbBlock> const& plans,
+                              std::span<SurfelBoxData const> fluid,
+                              std::span<case_io::EbBlock const> plans,
                               std::vector<int> peers) {
   struct Request {
     CellIndex cell;

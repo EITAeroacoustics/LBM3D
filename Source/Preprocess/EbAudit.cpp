@@ -50,9 +50,8 @@ CellIndex Move(CellIndex const& cell, int q) {
 
 void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
                       Geometry const& geometry,
-                      std::vector<SurfelBoxData> const& fluid,
-                      std::vector<EbBlock> const& plans,
-                      EbAuditRouting routing) {
+                      std::span<SurfelBoxData const> fluid,
+                      std::span<EbBlock const> plans, EbAuditRouting routing) {
   // Generated flights, face checks, gradients and target predecessors
   // reach at most one cell. A package readback has no such guarantee.
   std::vector<int> peers;
@@ -65,9 +64,8 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
 
 void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
                       Geometry const& geometry,
-                      std::vector<SurfelBoxData> const& fluid,
-                      std::vector<EbBlock> const& plans,
-                      std::vector<int> peers) {
+                      std::span<SurfelBoxData const> fluid,
+                      std::span<EbBlock const> plans, std::vector<int> peers) {
   RecordExchangeWorkspace exchange(std::move(peers));
   int const slots = exchange.Slots();
   int const rank = ParallelDescriptor::MyProc();

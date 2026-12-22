@@ -5,7 +5,9 @@
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Geometry.H>
+#include <span>
 #include <string>
+#include <vector>
 
 namespace lbm3d::preprocess {
 // Collective CPU preflight, before fluid records are released. Return compact
@@ -14,8 +16,8 @@ namespace lbm3d::preprocess {
 std::string BuildEbSamplePlan(amrex::BoxArray const&,
                               amrex::DistributionMapping const&,
                               amrex::Geometry const&,
-                              std::vector<SurfelBoxData> const&,
-                              std::vector<case_io::EbBlock> const&,
+                              std::span<SurfelBoxData const>,
+                              std::span<case_io::EbBlock const>,
                               std::vector<int> peers = {});
 } // namespace lbm3d::preprocess
 #endif
