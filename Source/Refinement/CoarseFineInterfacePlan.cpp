@@ -16,6 +16,9 @@
 #include <MpiProfile.H>
 #endif
 
+#include <utility>
+#include <vector>
+
 using namespace amrex;
 
 namespace lbm3d {
@@ -38,38 +41,49 @@ Long CoveredCells(BoxArray const& boxes, Box const& bounds) {
   return cells;
 }
 
-// Build a device mask once from the case's BoxArrays. Each mask FAB is local
-// to an interface segment, so separated refined regions do not allocate a
-// dense mask over their bounding box.
-void FillCoverageMask(iMultiFab& mask, BoxArray const& included) {
+using Hits = std::vector<std::pair<int, Box>>;
+
+void MarkIntersections(BaseFab<int>& dst, BoxArray const& boxes, int value,
+                       Hits& hits) {
+  hits.clear();
+  boxes.intersections(dst.box(), hits);
+  for (auto const& hit : hits)
+    dst.setVal<RunOn::Host>(value, hit.second);
+}
+
+// Keep scratch local to this build. The synchronous copy finishes before
+// resize reuses the CPU allocation for the next (possibly smaller) segment.
+template <class Fill> void FillMask(iMultiFab& mask, Fill fill) {
+  BaseFab<int> host(The_Cpu_Arena());
+  Hits hits;
   for (MFIter mfi(mask, false); mfi.isValid(); ++mfi) {
     auto& fab = mask[mfi];
-    Box const box = fab.box();
-    BaseFab<int> host(box, 1, The_Cpu_Arena());
+    host.resize(fab.box(), 1);
     host.setVal<RunOn::Host>(0);
-    for (auto const& hit : included.intersections(box))
-      host.setVal<RunOn::Host>(1, hit.second);
-    Gpu::copy(Gpu::hostToDevice, host.dataPtr(), host.dataPtr() + box.numPts(),
-              fab.dataPtr());
+    fill(host, hits);
+    Gpu::copy(Gpu::hostToDevice, host.dataPtr(),
+              host.dataPtr() + fab.box().numPts(), fab.dataPtr());
   }
+}
+
+void FillCoverageMask(iMultiFab& mask, BoxArray const& included) {
+  FillMask(mask, [&](BaseFab<int>& host, Hits& hits) {
+    MarkIntersections(host, included, 1, hits);
+  });
 }
 
 // Use the union of all shell segments, including those owned by other ranks.
 // A bit identifies an axis with two centered interface neighbors.
 void FillGradientMask(iMultiFab& mask, BoxArray const& shell,
                       BoxArray const& covered) {
-  for (MFIter mfi(mask, false); mfi.isValid(); ++mfi) {
-    auto& fab = mask[mfi];
-    Box const box = fab.box();
-    BaseFab<int> region(amrex::grow(box, 1), 1, The_Cpu_Arena());
+  BaseFab<int> region(The_Cpu_Arena());
+  FillMask(mask, [&](BaseFab<int>& host, Hits& hits) {
+    auto const& box = host.box();
+    region.resize(amrex::grow(box, 1), 1);
     region.setVal<RunOn::Host>(0);
     constexpr int interface_cell = 1, covered_cell = 2;
-    for (auto const& hit : shell.intersections(region.box()))
-      region.setVal<RunOn::Host>(interface_cell, hit.second);
-    for (auto const& hit : covered.intersections(region.box()))
-      region.setVal<RunOn::Host>(covered_cell, hit.second);
-    BaseFab<int> host(box, 1, The_Cpu_Arena());
-    host.setVal<RunOn::Host>(0);
+    MarkIntersections(region, shell, interface_cell, hits);
+    MarkIntersections(region, covered, covered_cell, hits);
     for (BoxIterator it(box); it.ok(); ++it) {
       if (region(it()) != interface_cell)
         continue;
@@ -87,9 +101,7 @@ void FillGradientMask(iMultiFab& mask, BoxArray const& shell,
       if (covered_faces < 2)
         host(it()) = axes;
     }
-    Gpu::copy(Gpu::hostToDevice, host.dataPtr(), host.dataPtr() + box.numPts(),
-              fab.dataPtr());
-  }
+  });
 }
 
 } // namespace
