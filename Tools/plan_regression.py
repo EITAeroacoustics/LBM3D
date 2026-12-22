@@ -277,6 +277,10 @@ SOURCE = {
         "BlockArchive Hdf5Archive Subfiles Subfiling": f"15 33 34 62 70 83 {RESTART} {FIELDS}",
     },
     "Case": {
+        "PeerCounts": (
+            "stl-contract 33 34 58 67 69 70 71 72 73 78 80 "
+            "fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4 fwh-p5"
+        ),
         "GridQuery": (
             "bodies regions 15 17@probes 22 27 31 58 67 70 72 73 74 78 80 81 82@probes,segments "
             f"83 user@probes {REFLECTION} {SPHERE} {FIELDS} field-io T76 T16 fwh-p5 fwh-p3 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4"

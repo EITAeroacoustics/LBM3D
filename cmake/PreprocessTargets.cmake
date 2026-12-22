@@ -12,7 +12,7 @@ option(LBM_SUPPORT_DENSE_BINS "Index surface sampling obstacles with AMReX Dense
 
 # Production and contracts share the CPU transport and STL implementations.
 add_library(lbm3d_distributed_records STATIC Source/Preprocess/DistributedRecords.cpp)
-target_include_directories(lbm3d_distributed_records PUBLIC Source/Preprocess)
+target_include_directories(lbm3d_distributed_records PUBLIC Source/Preprocess PRIVATE Source/Case)
 target_link_libraries(lbm3d_distributed_records PUBLIC AMReX::amrex_3d)
 
 add_library(lbm3d_stl STATIC

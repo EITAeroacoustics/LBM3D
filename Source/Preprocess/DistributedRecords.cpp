@@ -1,4 +1,5 @@
 #include "DistributedRecords.H"
+#include <PeerCounts.H>
 
 #include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -48,31 +49,18 @@ void RecordExchangeWorkspace::DiscoverCounts(RecordBuffers const& first,
       send_[width * slot + 1] = (*second)[slot].size();
   }
   receive_.resize(send_.size(), amrex::GrowthStrategy::Exact);
-  auto const comm = pd::Communicator();
   if (!peers_) {
+    auto const comm = pd::Communicator();
     // Facet hashes may target any rank, including an otherwise empty one.
     BL_MPI_REQUIRE(MPI_Alltoall(send_.data(), width, MPI_UINT64_T,
                                 receive_.data(), width, MPI_UINT64_T, comm));
     return;
   }
-  int const tag = pd::SeqNum();
-  std::vector<pd::Message> requests;
-  requests.reserve(2 * (peers_->size() - 1));
-  for (std::size_t slot = 0; slot < peers_->size(); ++slot) {
-    auto* dest = receive_.data() + width * slot;
-    if (slot == static_cast<std::size_t>(self_))
-      std::copy_n(send_.data() + width * slot, width, dest);
-    else
-      requests.push_back(pd::Arecv(dest, width, (*peers_)[slot], tag, comm));
-  }
-  for (std::size_t slot = 0; slot < peers_->size(); ++slot) {
-    if (slot == static_cast<std::size_t>(self_))
-      continue;
-    auto* src = send_.data() + width * slot;
-    requests.push_back(pd::Asend(src, width, (*peers_)[slot], tag, comm));
-  }
-  for (auto& request : requests)
-    request.wait();
+  ExchangePeerCounts(peers_->size() - 1, width, [&](auto visit) {
+    for (std::size_t slot = 0; slot < peers_->size(); ++slot)
+      visit((*peers_)[slot], send_.data() + width * slot,
+            receive_.data() + width * slot);
+  });
 }
 
 std::pair<RecordCounts, RecordCounts>

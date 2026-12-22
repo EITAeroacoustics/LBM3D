@@ -2,6 +2,7 @@
 #include "SurfaceExchange.H"
 #include "CentroidFit.H"
 #include "OutputMask.H"
+#include <PeerCounts.H>
 #include <AMReX_BLProfiler.H>
 #include <AMReX_BoxIterator.H>
 #include <AMReX_FabArrayBase.H>
@@ -247,28 +248,20 @@ using GeometryPeers = std::map<int, GeometryPeer>;
 
 amrex::PODVector<double> ExchangeGeometry(GeometryPeers& peers) {
   BL_PROFILE("LBM.ExchangeSurfaceGeometry");
-  auto const comm = pd::Communicator();
   auto const rank = pd::MyProc();
   std::size_t total = 0;
-  for (auto const& [dest, peer] : peers)
+  for (auto& [dest, peer] : peers) {
     total += peer.packet.size();
+    if (total > INT_MAX)
+      break;
+    peer.out = int(peer.packet.size());
+  }
   CheckRanks(total > INT_MAX ? "geometry halo send exceeds MPI count" : "");
 
-  std::vector<pd::Message> counts;
-  counts.reserve(2 * peers.size());
-  int const tag = pd::SeqNum();
-  for (auto& [dest, peer] : peers) {
-    peer.out = int(peer.packet.size());
-    if (dest == rank)
-      peer.in = peer.out;
-    else
-      counts.push_back(pd::Arecv(&peer.in, 1, dest, tag, comm));
-  }
-  for (auto& [dest, peer] : peers)
-    if (dest != rank)
-      counts.push_back(pd::Asend(&peer.out, 1, dest, tag, comm));
-  for (auto& msg : counts)
-    msg.wait();
+  ExchangePeerCounts(peers.size() - peers.count(rank), 1, [&](auto visit) {
+    for (auto& [dest, peer] : peers)
+      visit(dest, &peer.out, &peer.in);
+  });
 
   std::size_t incoming = 0;
   for (auto const& [dest, peer] : peers)
