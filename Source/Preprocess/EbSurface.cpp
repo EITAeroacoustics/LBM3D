@@ -3,6 +3,7 @@
 #include "DistributedSurfaceValidation.H"
 #include "EbGuards.H"
 #include "GridOwners.H"
+#include "SurfaceIntersection.H"
 #include <GridQuery.H>
 #include <RefinementBoxLimits.H>
 
@@ -72,7 +73,8 @@ int SpanSign(EbSpan const& span, int axis, int coordinate) {
 // Sample grid lines, never a triangle-cell volume. Evaluate a shared edge
 // from its canonical endpoint, reversing the sign for the other orientation.
 // The half-open projection assigns a diagonal to just one incident facet.
-void Sample(Triangle const& triangle, int axis, RecordBuffers& send) {
+void SampleAxis(Triangle const& triangle, int axis, IntVect const& lo,
+                IntVect const& hi, RecordBuffers& send) {
   int const u = (axis + 1) % 3, v = (axis + 2) % 3;
   auto const& points = triangle.vertices;
   auto edge = [&](Point3 const& a, Point3 const& b, double x, double y) {
@@ -87,15 +89,8 @@ void Sample(Triangle const& triangle, int axis, RecordBuffers& send) {
   if (area == 0.)
     return;
   int const sign = area > 0 ? 1 : -1;
-  auto range = [&](int d) {
-    return std::pair{
-        int(std::ceil(std::min({points[0][d], points[1][d], points[2][d]}))),
-        int(std::floor(std::max({points[0][d], points[1][d], points[2][d]})))};
-  };
-  auto const [umin, umax] = range(u);
-  auto const [vmin, vmax] = range(v);
-  for (int i = umin; i <= umax; ++i) {
-    for (int j = vmin; j <= vmax; ++j) {
+  for (int i = lo[u]; i <= hi[u]; ++i) {
+    for (int j = lo[v]; j <= hi[v]; ++j) {
       bool inside = true, owned = true;
       double weight = 0., moment = 0.;
       for (int k = 0; k < 3; ++k) {
@@ -133,6 +128,19 @@ void Sample(Triangle const& triangle, int axis, RecordBuffers& send) {
                    Crossing{{axis, i, j}, position, owned ? -sign : 0});
     }
   }
+}
+
+void Sample(Triangle const& triangle, RecordBuffers& send) {
+  // Round each lattice interval once. An empty axial interval does not
+  // exclude crossings in its transverse projection.
+  auto const bounds = FacetBounds(triangle);
+  IntVect lo, hi;
+  for (int d = 0; d < 3; ++d) {
+    lo[d] = int(std::ceil(bounds.lo(d)));
+    hi[d] = int(std::floor(bounds.hi(d)));
+  }
+  for (int axis = 0; axis < 3; ++axis)
+    SampleAxis(triangle, axis, lo, hi, send);
 }
 
 void Route(Key const& key, EbSpan span, BoxArray const& grids,
@@ -220,8 +228,7 @@ EbSurface PrepareEbSurface(std::string const& path,
       for (int d = 0; d < 3; ++d)
         point[d] = (point[d] - base.ProbLo(d)) * scale / base.CellSize(d);
     }
-    for (int axis = 0; axis < 3; ++axis)
-      Sample(face.geometry, axis, samples);
+    Sample(face.geometry, samples);
   }
   std::map<Key, std::vector<Crossing>> lines;
   all_ranks.ExchangeAndVisit<Crossing>(
