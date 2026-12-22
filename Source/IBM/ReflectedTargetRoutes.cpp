@@ -118,13 +118,13 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
                              *target, index, my_rank, geometry, old_step_even);
       int const owner = lookup.Owner(route.slot_cell, mapping);
       m_source_routes.push_back(route);
-      if (owner == my_rank) {
-        m_local_indices.push_back(index);
-      } else {
-        by_rank[owner].push_back(index);
-      }
+      by_rank[owner].push_back(index);
     }
   }
+  m_source_count = m_source_routes.size();
+  // Local routes never enter the MPI payload.
+  std::vector<int> local_indices;
+  local_indices.swap(by_rank[my_rank]);
   std::vector<int> send_offsets(ranks + 1);
   for (int rank = 0; rank < ranks; ++rank) {
     send_offsets[rank + 1] =
@@ -142,8 +142,8 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
       "Too many received reflected routes for MPI_Alltoallv.");
   auto const receive_routes =
       detail::ExchangePayload(send_routes, send_offsets, receive_offsets);
-  m_target_routes.reserve(m_local_indices.size() + receive_routes.size());
-  for (int index : m_local_indices) {
+  m_target_routes.reserve(local_indices.size() + receive_routes.size());
+  for (int index : local_indices) {
     m_target_routes.push_back(m_source_routes[index]);
   }
   for (int rank = 0; rank < ranks; ++rank) {
@@ -156,38 +156,31 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
       m_target_routes.push_back(receive_routes[index]);
     }
   }
-  std::vector<int> sorted_indices(m_target_routes.size());
-  std::iota(sorted_indices.begin(), sorted_indices.end(), 0);
-  std::sort(sorted_indices.begin(), sorted_indices.end(),
+  m_target_sources.resize(m_target_routes.size());
+  std::iota(m_target_sources.begin(), m_target_sources.end(), 0);
+  std::sort(m_target_sources.begin(), m_target_sources.end(),
             [&](int left, int right) {
               return Before(m_target_routes[left], m_target_routes[right]);
             });
   std::vector<ReflectedTargetRoute> sorted;
   sorted.reserve(m_target_routes.size());
-  m_unsorted_to_sorted.resize(m_target_routes.size());
-  for (std::size_t sorted_index = 0; sorted_index < sorted_indices.size();
-       ++sorted_index) {
-    int const index = sorted_indices[sorted_index];
-    m_unsorted_to_sorted[index] = static_cast<int>(sorted_index);
+  // Use the same gather map for the host volume audit and device masses.
+  // Local slots are nonnegative, received slots encode -(offset + 1).
+  for (int& index : m_target_sources) {
     sorted.push_back(m_target_routes[index]);
+    if (std::size_t(index) < local_indices.size()) {
+      index = local_indices[index];
+    } else {
+      index = -1 - (index - static_cast<int>(local_indices.size()));
+    }
   }
   m_target_routes = std::move(sorted);
   m_staging.Define(m_send_indices.size(), receive_offsets.back());
-  // Invert the host scatter once. Nonnegative entries address local GPU
-  // output, negative entries encode -(received index + 1). No reordering
-  // of the FP64 sum within a target slot is permitted.
-  for (int& index : sorted_indices) {
-    if (std::size_t(index) < m_local_indices.size()) {
-      index = m_local_indices[index];
-    } else {
-      index = -1 - (index - static_cast<int>(m_local_indices.size()));
-    }
-  }
-  m_device_target_sources.resize(sorted_indices.size());
+  m_device_target_sources.resize(m_target_sources.size());
   m_device_send_indices.resize(m_send_indices.size());
-  if (!sorted_indices.empty())
-    amrex::Gpu::copy(amrex::Gpu::hostToDevice, sorted_indices.begin(),
-                     sorted_indices.end(), m_device_target_sources.begin());
+  if (!m_target_sources.empty())
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, m_target_sources.begin(),
+                     m_target_sources.end(), m_device_target_sources.begin());
   if (!m_send_indices.empty())
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, m_send_indices.begin(),
                      m_send_indices.end(), m_device_send_indices.begin());
@@ -204,20 +197,17 @@ std::vector<double> const&
 ReflectedTargetRoutes::Route(double const* source_masses,
                              std::size_t source_count) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      source_count == m_local_indices.size() + m_send_indices.size(),
+      source_count == m_source_count,
       "Reflected route masses must match source route order.");
   for (std::size_t index = 0; index < m_send_indices.size(); ++index) {
     m_staging.send[index] = source_masses[m_send_indices[index]];
   }
   ExchangeMasses();
-  m_target_masses.resize(m_unsorted_to_sorted.size());
-  std::size_t position = 0;
-  for (int index : m_local_indices) {
-    m_target_masses[m_unsorted_to_sorted[position++]] = source_masses[index];
-  }
-  for (double mass : m_staging.receive) {
-    m_target_masses[m_unsorted_to_sorted[position++]] = mass;
-  }
+  RoutedMassView const view{m_target_sources.data(), source_masses,
+                            m_staging.receive.data(), m_target_sources.size()};
+  m_target_masses.resize(view.size);
+  for (int i = 0; i < static_cast<int>(view.size); ++i)
+    m_target_masses[i] = view[i];
   return m_target_masses;
 }
 
@@ -233,7 +223,7 @@ RoutedMassView ReflectedTargetRoutes::RouteDevice(
     amrex::Gpu::DeviceVector<double> const& source) {
   BL_PROFILE("LBM.ReflectedTargetRoutes::RouteDevice");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      source.size() == m_local_indices.size() + m_send_indices.size(),
+      source.size() == m_source_count,
       "Device mass buffers must match the AA routing plan.");
   if (auto* stats = profile::current) {
     // AA slot ownership can change with parity. The legacy counter is
