@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <set>
 #include <stdexcept>
 #include <tuple>
 #include <unordered_map>
@@ -178,7 +179,6 @@ RecordBuffers RouteNeighbors(std::vector<EdgeRecord> edges) {
 }
 
 void CheckConnected(RecordBuffers outgoing, StlShard const& shard) {
-  int const ranks = amrex::ParallelDescriptor::NProcs();
   int const rank = amrex::ParallelDescriptor::MyProc();
   std::unordered_map<std::uint64_t, std::size_t> local_index;
   local_index.reserve(shard.triangles.size());
@@ -186,7 +186,12 @@ void CheckConnected(RecordBuffers outgoing, StlShard const& shard) {
     local_index.emplace(shard.triangles[index].id, index);
   }
   std::vector<std::array<Neighbor, 3>> neighbors(shard.triangles.size());
+  std::vector<int> peers;
   {
+    // RouteNeighbors emits both directions of every edge. The facet owners
+    // form a symmetric graph even when only one side has work this round.
+    // Keep self on empty ranks so all ranks advance the same exchange tags.
+    std::set<int> owners{rank};
     std::vector<unsigned char> degree(shard.triangles.size(), 0);
     int local_error = local_index.size() != shard.triangles.size();
     try {
@@ -199,6 +204,8 @@ void CheckConnected(RecordBuffers outgoing, StlShard const& shard) {
             } else {
               neighbors[position->second][degree[position->second]++] =
                   record.neighbor;
+              if (record.neighbor.rank != rank)
+                owners.insert(record.neighbor.rank);
             }
           });
     } catch (std::runtime_error const&) {
@@ -213,7 +220,10 @@ void CheckConnected(RecordBuffers outgoing, StlShard const& shard) {
       throw std::invalid_argument(
           "Distributed STL facet adjacency is incomplete or duplicated.");
     }
+    peers.assign(owners.begin(), owners.end());
   }
+  // Drop the all-rank buffer slots before allocating the traversal workspace.
+  RecordBuffers{}.swap(outgoing);
   std::vector<unsigned char> reached(shard.triangles.size(), 0);
   std::vector<std::size_t> queue;
   if (auto const seed = local_index.find(0); seed != local_index.end()) {
@@ -228,17 +238,17 @@ void CheckConnected(RecordBuffers outgoing, StlShard const& shard) {
     }
   };
   std::size_t next = 0;
-  RecordExchangeWorkspace exchange;
+  RecordExchangeWorkspace exchange(std::move(peers));
   RecordBuffers frontier;
   for (;;) {
     // Exchange clears all peer payloads and keeps the outer capacity.
-    frontier.resize(ranks);
+    frontier.resize(exchange.Slots());
     while (next < queue.size()) {
       for (Neighbor const& neighbor : neighbors[queue[next++]]) {
         if (neighbor.rank == rank) {
           enqueue(neighbor.id);
         } else {
-          AppendRecord(frontier[neighbor.rank], neighbor.id);
+          AppendRecord(frontier[exchange.Slot(neighbor.rank)], neighbor.id);
         }
       }
     }
