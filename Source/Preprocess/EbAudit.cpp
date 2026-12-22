@@ -45,13 +45,35 @@ CellIndex Move(CellIndex const& cell, int q) {
           cell[2] + d3q19::cz[q]};
 }
 
+// A reflected flight takes n substeps of at most one fine cell each.
+// Faces, gradients and the predecessor queried from a target also reach
+// at most one cell. Include even empty blocks to make adjacency symmetric.
+std::vector<int> AuditPeers(BoxArray const& boxes,
+                            DistributionMapping const& mapping,
+                            std::vector<EbBlock> const& plans) {
+  std::set<int> peers{ParallelDescriptor::MyProc()};
+  grid::Hits hits;
+  for (auto const& plan : plans) {
+    grid::Neighbors(boxes, plan.box_id, 1, hits);
+    for (auto const& hit : hits)
+      peers.insert(mapping[hit.first]);
+  }
+  return {peers.begin(), peers.end()};
+}
+
 } // namespace
 
 void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
                       Geometry const& geometry,
                       std::vector<SurfelBoxData> const& fluid,
-                      std::vector<EbBlock> const& plans) {
-  int const ranks = ParallelDescriptor::NProcs();
+                      std::vector<EbBlock> const& plans,
+                      EbAuditRouting routing) {
+  RecordExchangeWorkspace exchange(
+      routing == EbAuditRouting::GeneratedNeighbors &&
+              ParallelDescriptor::NProcs() > 1
+          ? AuditPeers(boxes, mapping, plans)
+          : std::vector<int>{});
+  int const slots = exchange.Slots();
   int const rank = ParallelDescriptor::MyProc();
   double const dx = geometry.CellSize(0);
   double const volume = dx * dx * dx;
@@ -106,7 +128,7 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
           "EB2 shared aperture or face centroid disagrees across cells.");
     pending.erase(position);
   };
-  RecordBuffers faces(ranks), stencils(ranks);
+  RecordBuffers faces(slots), stencils(slots);
   std::set<CellIndex> required;
   for (auto const& block : plans) {
     for (auto const& boundary : block.boundaries) {
@@ -127,7 +149,7 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
         if (peer == rank)
           verify_face(face);
         else
-          AppendRecord(faces[peer], face);
+          AppendRecord(faces[exchange.Slot(peer)], face);
       }
     }
     for (auto const& gradient : block.gradients)
@@ -147,22 +169,27 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
       if (peer == rank)
         require_fluid(cell);
       else
-        AppendRecord(stencils[peer], cell);
+        AppendRecord(stencils[exchange.Slot(peer)], cell);
     }
   } catch (std::invalid_argument const&) {
     stencil_error = std::current_exception();
   }
   required.clear();
-  auto [face_bytes, stencil_bytes] = PairedReceiveCounts(faces, stencils);
-  ExchangeByteChunks(std::move(faces), std::move(face_bytes))
-      .ForEach<Face>([&](auto const& face, int) { verify_face(face); });
-  if (!pending.empty())
-    throw std::invalid_argument("Missing neighbor on an EB2 partial face.");
-  if (stencil_error)
-    std::rethrow_exception(stencil_error);
-  ExchangeByteChunks(std::move(stencils), std::move(stencil_bytes))
-      .ForEach<CellIndex>([&](auto const& cell, int) { require_fluid(cell); });
-  RecordBuffers sends(ranks);
+  {
+    auto [face_bytes, stencil_bytes] =
+        exchange.PairedReceiveCounts(faces, stencils);
+    exchange.ExchangeAndVisit<Face>(
+        std::move(faces), [&](auto const& face, int) { verify_face(face); },
+        face_bytes);
+    if (!pending.empty())
+      throw std::invalid_argument("Missing neighbor on an EB2 partial face.");
+    if (stencil_error)
+      std::rethrow_exception(stencil_error);
+    exchange.ExchangeAndVisit<CellIndex>(
+        std::move(stencils),
+        [&](auto const& cell, int) { require_fluid(cell); }, stencil_bytes);
+  }
+  RecordBuffers sends(slots);
   std::map<Key, Row> rows;
   auto deliver = [&](Arrival const& entry) {
     auto& row = rows[entry.key];
@@ -178,7 +205,7 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
     if (peer == rank)
       deliver(entry);
     else
-      AppendRecord(sends[peer], entry);
+      AppendRecord(sends[exchange.Slot(peer)], entry);
   };
   std::size_t cut_cells = 0, sources = 0, paths = 0;
   for (auto const& block : plans) {
@@ -218,11 +245,11 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
       }
     }
   }
-  ExchangeByteChunks(std::move(sends))
-      .ForEach<Arrival>([&](auto const& entry, int) { deliver(entry); });
+  exchange.ExchangeAndVisit<Arrival>(
+      std::move(sends), [&](auto const& entry, int) { deliver(entry); });
   // A missing replacement marker means the untouched predecessor streams
   // its entire volume. A straight flight preserves the cell-local moment.
-  RecordBuffers requests(ranks), answers(ranks);
+  RecordBuffers requests(slots), answers(slots);
   for (auto& [key, row] : rows) {
     if (row.explicit_predecessor)
       continue;
@@ -231,20 +258,21 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
     if (peer == rank)
       row.Add(moment(previous));
     else
-      AppendRecord(requests[peer], key);
+      AppendRecord(requests[exchange.Slot(peer)], key);
   }
   // Each sent key returns one arrival from the same peer. Save the reverse
   // sizes before the request exchange consumes the outgoing buffers.
-  amrex::PODVector<std::uint64_t> reply_bytes(ranks);
-  for (int peer = 0; peer < ranks; ++peer) {
+  RecordCounts reply_bytes(slots);
+  for (int peer = 0; peer < slots; ++peer) {
     auto const count = requests[peer].size() / sizeof(Key);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(count <= MaxRecordBytes / sizeof(Arrival),
                                      "EB2 audit replies exceed host capacity.");
     reply_bytes[peer] = count * sizeof(Arrival);
   }
   {
-    auto const incoming = ExchangeByteChunks(std::move(requests));
-    incoming.ForEach<Key>([&](Key const& key, int peer) {
+    auto const incoming = exchange.Exchange(std::move(requests));
+    incoming.ForEach<Key>([&](Key const& key, int sender) {
+      int const peer = exchange.Slot(sender);
       auto& reply = answers[peer];
       // Each validated sender segment needs exactly one arrival per key.
       if (reply.empty()) {
@@ -255,8 +283,9 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
       AppendRecord(reply, Arrival{key, moment(previous), false});
     });
   }
-  ExchangeByteChunks(std::move(answers), std::move(reply_bytes))
-      .ForEach<Arrival>([&](auto const& entry, int) { deliver(entry); });
+  exchange.ExchangeAndVisit<Arrival>(
+      std::move(answers), [&](auto const& entry, int) { deliver(entry); },
+      reply_bytes);
   for (auto const& [key, row] : rows) {
     try {
       CheckEbRow(row.total, moment(key.cell), width, row.count);

@@ -23,7 +23,8 @@ void InspectFinest(EbSurface const& surface, AmrMesh const& mesh,
   auto const fluid =
       BuildEbGeometry(surface, 0, boxes, mapping, geometry, nullptr, plans);
   if (!keep) {
-    AuditEbTransport(boxes, mapping, geometry, fluid, plans);
+    AuditEbTransport(boxes, mapping, geometry, fluid, plans,
+                     EbAuditRouting::GeneratedNeighbors);
     return;
   }
   // Regular fluid cells are implicit. Only an explicit zero-volume record

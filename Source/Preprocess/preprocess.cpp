@@ -435,8 +435,9 @@ int main(int argc, char* argv[]) {
           resources.Report("eb_geometry", stage_start, -1, level);
           if (!covered_by_child) {
             stage_start = resources.Start();
-            lbm3d::preprocess::AuditEbTransport(boxes, mapping, level_geometry,
-                                                fluid, plans);
+            lbm3d::preprocess::AuditEbTransport(
+                boxes, mapping, level_geometry, fluid, plans,
+                lbm3d::preprocess::EbAuditRouting::GeneratedNeighbors);
             sample_plan = lbm3d::preprocess::BuildEbSamplePlan(
                 boxes, mapping, level_geometry, fluid, plans);
             resources.Report("transport_audit", stage_start, -1, level);

@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -26,6 +27,8 @@ inline constexpr std::size_t MaxRecordBytes =
 struct ReceivedByteChunks {
   RecordBuffer bytes;
   RecordOffsets offsets;
+  // Sparse offsets index slots. Visitors still receive MPI ranks.
+  std::shared_ptr<std::vector<int> const> senders = {};
 
   // A record may span MPI chunks, never two senders. Copy into a properly
   // aligned object and preserve sender order even for empty ranks.
@@ -35,6 +38,7 @@ struct ReceivedByteChunks {
                    "Incomplete distributed transport record.") const {
     static_assert(std::is_trivially_copyable_v<Record>);
     for (std::size_t sender = 0; sender + 1 < offsets.size(); ++sender) {
+      int const rank = senders ? (*senders)[sender] : static_cast<int>(sender);
       auto const end = offsets[sender + 1];
       if ((end - offsets[sender]) % sizeof(Record) != 0)
         throw std::runtime_error(incomplete);
@@ -42,31 +46,43 @@ struct ReceivedByteChunks {
            cursor += sizeof(Record)) {
         Record record;
         std::memcpy(&record, bytes.data() + cursor, sizeof(Record));
-        visit(record, static_cast<int>(sender));
+        visit(record, rank);
       }
     }
   }
 };
 
-// Discover both byte counts in one collective. The payloads can still be
-// exchanged and consumed separately. Single-rank exchanges need no counts.
-std::pair<RecordCounts, RecordCounts>
-PairedReceiveCounts(RecordBuffers const& first, RecordBuffers const& second);
-
-// Each round rediscovers counts. Only rank-sized metadata survives a visit.
+// The default addresses all ranks. Sparse peers must be symmetric, sorted
+// and unique, including self even on an empty rank. All ranks must agree on
+// the mode and sequence of exchanges so AMReX tags advance in lockstep.
 class RecordExchangeWorkspace {
 public:
+  explicit RecordExchangeWorkspace(std::vector<int> peers = {});
+  int Slots() const { return slots_; }
+  int Slot(int peer);
+
+  // Discover both byte counts together, then consume each payload separately.
+  std::pair<RecordCounts, RecordCounts>
+  PairedReceiveCounts(RecordBuffers const& first, RecordBuffers const& second);
+
   ReceivedByteChunks Exchange(RecordBuffers&& outgoing,
                               RecordCounts const& known = {});
 
   template <typename Record, typename Visit>
-  void ExchangeAndVisit(RecordBuffers&& outgoing, Visit visit) {
-    auto incoming = Exchange(std::move(outgoing));
+  void ExchangeAndVisit(RecordBuffers&& outgoing, Visit visit,
+                        RecordCounts const& known = {}) {
+    auto incoming = Exchange(std::move(outgoing), known);
     incoming.ForEach<Record>(visit);
     offsets_ = std::move(incoming.offsets);
   }
 
 private:
+  void DiscoverCounts(RecordBuffers const& first,
+                      RecordBuffers const* second = nullptr);
+  int Rank(int slot) const { return peers_ ? (*peers_)[slot] : slot; }
+  // Received data can outlive the workspace without copying the peer list.
+  std::shared_ptr<std::vector<int> const> peers_;
+  int slots_, self_, last_ = 0;
   RecordCounts send_, receive_;
   RecordOffsets offsets_;
 };

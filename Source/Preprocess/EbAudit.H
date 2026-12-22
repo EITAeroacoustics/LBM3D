@@ -8,11 +8,16 @@
 #include <AMReX_Geometry.H>
 
 namespace lbm3d::preprocess {
+// Only locally generated plans guarantee one-cell reach and one plan per
+// owned block. Package readback may describe other routes.
+enum class EbAuditRouting { AllRanks, GeneratedNeighbors };
+
 // Collective on the actual write or read mapping, before Complete publication.
 void AuditEbTransport(amrex::BoxArray const& boxes,
                       amrex::DistributionMapping const& mapping,
                       amrex::Geometry const& geometry,
                       std::vector<SurfelBoxData> const& fluid,
-                      std::vector<case_io::EbBlock> const& plans);
+                      std::vector<case_io::EbBlock> const& plans,
+                      EbAuditRouting routing = EbAuditRouting::AllRanks);
 } // namespace lbm3d::preprocess
 #endif

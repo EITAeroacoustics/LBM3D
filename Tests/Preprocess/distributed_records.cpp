@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -23,6 +24,64 @@ std::size_t PayloadBytes(int source, int destination, int phase, int ranks) {
   return destination == (source + 1) % ranks ? 16 * 1024 * 1024 + 19 : 19;
 }
 
+// At eight ranks 0 talks to 2 and 7, while all other ranks have only a
+// self slot. The two streams run in opposite directions with unequal sizes.
+void CheckNeighbors(int rank, int ranks) {
+  using namespace lbm3d::preprocess;
+  std::vector<int> peers;
+  for (int peer = 0; peer < ranks; ++peer) {
+    int const leaf = rank == 0 ? peer : rank;
+    if (peer == rank ||
+        ((rank == 0 || peer == 0) && (leaf == 2 || leaf == ranks - 1)))
+      peers.push_back(peer);
+  }
+  RecordExchangeWorkspace exchange(peers);
+  AMREX_ALWAYS_ASSERT(exchange.Slots() == static_cast<int>(peers.size()));
+  RecordBuffers first(peers.size()), second(peers.size());
+  for (int peer : peers) {
+    if (peer == 0)
+      AppendRecord(first[exchange.Slot(peer)], rank);
+    if (rank == 0)
+      AppendRecord(second[exchange.Slot(peer)], std::uint64_t(100 + peer));
+  }
+  auto const [a, b] = exchange.PairedReceiveCounts(first, second);
+  std::vector<int> sources;
+  RecordBuffers replies(peers.size());
+  exchange.ExchangeAndVisit<int>(
+      std::move(first),
+      [&](int value, int sender) {
+        AMREX_ALWAYS_ASSERT(rank == 0 && sender == value);
+        sources.push_back(sender);
+        AppendRecord(replies[exchange.Slot(sender)], value);
+      },
+      a);
+  if (rank == 0)
+    AMREX_ALWAYS_ASSERT(sources == peers);
+  int visits = 0;
+  exchange.ExchangeAndVisit<std::uint64_t>(
+      std::move(second),
+      [&](auto value, int sender) {
+        AMREX_ALWAYS_ASSERT(sender == 0 && value == std::uint64_t(100 + rank));
+        ++visits;
+      },
+      b);
+  AMREX_ALWAYS_ASSERT(visits == (peers.front() == 0));
+  auto const empty = exchange.Exchange(RecordBuffers(peers.size()));
+  AMREX_ALWAYS_ASSERT(empty.bytes.empty() &&
+                      empty.offsets.size() == peers.size() + 1);
+  RecordCounts sizes(peers.size());
+  for (int peer : peers)
+    sizes[exchange.Slot(peer)] = peer == 0 ? sizeof(int) : 0;
+  exchange.ExchangeAndVisit<int>(
+      std::move(replies),
+      [&](int value, int sender) {
+        AMREX_ALWAYS_ASSERT(sender == 0 && value == rank);
+        --visits;
+      },
+      sizes);
+  AMREX_ALWAYS_ASSERT(visits == 0);
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -32,6 +91,8 @@ int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   int const rank = amrex::ParallelDescriptor::MyProc();
   int const ranks = amrex::ParallelDescriptor::NProcs();
+
+  CheckNeighbors(rank, ranks);
 
   // The concatenated length is valid, but neither sender has a full record.
   lbm3d::preprocess::ReceivedByteChunks const split{{1, 2, 3, 4}, {0, 1, 4}};
