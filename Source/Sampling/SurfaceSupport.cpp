@@ -435,12 +435,22 @@ struct ObstacleIndex {
   };
   std::vector<Item> items;
   amrex::DenseBins<Item> bins;
+  // Empty for direct indexing. Sparse layouts keep only occupied box IDs.
+  std::vector<int> occupied;
+
+  int Bin(int id) const {
+    if (occupied.empty())
+      return id;
+    auto const it = std::lower_bound(occupied.begin(), occupied.end(), id);
+    return it != occupied.end() && *it == id ? int(it - occupied.begin()) : -1;
+  }
 
   ObstacleIndex(Obstacles const& obstacles, amrex::BoxArray const& boxes)
       : cells(obstacles) {
-    // Avoid a global-sized offsets table on sparse or empty ranks.
+    // A single obstacle needs no additional index on the sparse path.
+    bool const compact = std::size_t(boxes.size()) > cells.size();
     if (cells.empty() || cells.size() > INT_MAX || boxes.size() >= INT_MAX ||
-        std::size_t(boxes.size()) > cells.size())
+        (compact && cells.size() == 1))
       return;
     grid::CellLookup lookup(boxes);
     items.reserve(cells.size());
@@ -449,8 +459,22 @@ struct ObstacleIndex {
       AMREX_ALWAYS_ASSERT(box >= 0);
       items.push_back({box, &cell});
     }
-    bins.build(amrex::BinPolicy::Serial, int(items.size()), items.data(),
-               int(boxes.size()), [](Item const& item) { return item.box; });
+    int count = int(boxes.size());
+    if (compact) {
+      // Adjacent cells often share an owner. Sort just the IDs, never the
+      // obstacle records or the array of references used by DenseBins.
+      for (auto const& item : items)
+        if (occupied.empty() || occupied.back() != item.box)
+          occupied.push_back(item.box);
+      std::sort(occupied.begin(), occupied.end());
+      occupied.erase(std::unique(occupied.begin(), occupied.end()),
+                     occupied.end());
+      count = int(occupied.size());
+      for (auto& item : items)
+        item.box = Bin(item.box);
+    }
+    bins.build(amrex::BinPolicy::Serial, int(items.size()), items.data(), count,
+               [](Item const& item) { return item.box; });
   }
 #else
   ObstacleIndex(Obstacles const& obstacles, amrex::BoxArray const&)
@@ -464,8 +488,11 @@ struct ObstacleIndex {
       // Valid regular cells are clear. Outside the valid grid stays opaque.
       for (amrex::BoxIterator it(part); it.ok(); ++it)
         blocks[extent.index(it())] = nullptr;
+      int const bin = Bin(id);
+      if (bin < 0)
+        return;
       auto const* offset = bins.offsetsPtr();
-      for (int i = offset[id]; i < offset[id + 1]; ++i) {
+      for (int i = offset[bin]; i < offset[bin + 1]; ++i) {
         auto const& entry = *items[bins.permutationPtr()[i]].cell;
         amrex::IntVect const iv(entry.first);
         if (part.contains(iv))
