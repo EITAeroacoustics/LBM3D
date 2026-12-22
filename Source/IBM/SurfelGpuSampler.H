@@ -6,6 +6,7 @@
 #include <AMReX_GpuContainers.H>
 
 #include <array>
+#include <span>
 #include <vector>
 
 namespace lbm3d {
@@ -25,11 +26,20 @@ struct SurfelRequest {
   std::array<int, 3> source_cell;
 };
 
+struct LocalSurfelCell {
+  std::array<int, 3> cell;
+  int box;
+};
+
 // Samples sparse fluid cells for composite mass and momentum diagnostics.
 class SurfelGpuSampler {
 public:
   SurfelGpuSampler(DistributionFab const& distribution,
-                   std::vector<SurfelRequest> const& requests);
+                   std::vector<SurfelRequest> const& requests,
+                   std::span<double const> weights = {});
+
+  // Local FP64 sum with the fixed weights supplied at construction.
+  double WeightedDensity(PhysicalPopulationReader const& physical) const;
 
   // The returned samples remain valid until the next SampleMoments call.
   std::vector<SurfelSample> const&
@@ -38,20 +48,12 @@ public:
                      std::vector<double>& densities);
 
 private:
-  struct BoxBatch {
-    int offset = 0;
-    int count = 0;
-  };
-
   DistributionFab const& m_distribution;
-  std::vector<BoxBatch> m_batches;
-  std::vector<int> m_original_positions;
-  amrex::Gpu::DeviceVector<SurfelRequest> m_device_requests;
+  amrex::Gpu::DeviceVector<LocalSurfelCell> m_cells;
+  amrex::Gpu::DeviceVector<double> m_weights;
   amrex::Gpu::DeviceVector<SurfelSample> m_device_samples;
-  amrex::Gpu::PinnedVector<SurfelSample> m_host_samples;
   std::vector<SurfelSample> m_samples;
   amrex::Gpu::DeviceVector<double> m_device_densities;
-  amrex::Gpu::PinnedVector<double> m_host_densities;
 };
 
 } // namespace lbm3d::ibm

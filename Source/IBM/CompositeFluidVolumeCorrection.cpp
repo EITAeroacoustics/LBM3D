@@ -54,8 +54,8 @@ CompositeFluidVolumeCorrection::CompositeFluidVolumeCorrection(
         m_missing_volume += missing;
       }
     }
-    data.sampler = std::make_unique<SurfelGpuSampler>(field, requests);
-    data.densities.resize(data.missing_volumes.size());
+    data.sampler = std::make_unique<SurfelGpuSampler>(field, requests,
+                                                      data.missing_volumes);
     m_levels.push_back(std::move(data));
   }
   amrex::ParallelDescriptor::ReduceRealSum(m_missing_volume);
@@ -70,11 +70,7 @@ double CompositeFluidVolumeCorrection::MissingFluidMass(
       "Composite fluid-volume density readers must match the levels.");
   double mass = 0.0;
   for (std::size_t level = 0; level < m_levels.size(); ++level) {
-    auto& data = m_levels[level];
-    data.sampler->SampleDensity(readers[level], data.densities);
-    for (std::size_t index = 0; index < data.densities.size(); ++index) {
-      mass += data.missing_volumes[index] * data.densities[index];
-    }
+    mass += m_levels[level].sampler->WeightedDensity(readers[level]);
   }
   amrex::ParallelDescriptor::ReduceRealSum(mass);
   return mass;

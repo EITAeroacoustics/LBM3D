@@ -6,52 +6,36 @@
 #include <AMReX_BoxArray.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuLaunch.H>
-#include <AMReX_MFIter.H>
+#include <AMReX_Reduce.H>
 #include <AMReX_ParallelDescriptor.H>
 
 #include <cstddef>
 #include <limits>
-#include <map>
 #include <string>
 #include <type_traits>
-#include <utility>
 #include <vector>
 
 namespace lbm3d::ibm {
 namespace {
 
-void LaunchMoments(amrex::Array4<Population const> const& stored,
-                   PhysicalPopulationReader const& physical, int local_box,
-                   SurfelRequest const* requests, SurfelSample* values,
-                   int count) {
-  amrex::ParallelFor(count, [=] AMREX_GPU_DEVICE(int index) noexcept {
-    auto const& cell = requests[index].source_cell;
-    auto const moments =
-        physical.ReadMoments(stored, local_box, cell[0], cell[1], cell[2]);
-    values[index] = {moments.rho, {moments.ux, moments.uy, moments.uz}};
-  });
-}
-
-void LaunchDensities(amrex::Array4<Population const> const& stored,
-                     PhysicalPopulationReader const& physical,
-                     SurfelRequest const* requests, double* densities,
-                     int count) {
-  amrex::ParallelFor(count, [=] AMREX_GPU_DEVICE(int index) noexcept {
-    auto const& cell = requests[index].source_cell;
-    amrex::Real rho = 0.0;
-    for (int q = 0; q < d3q19::ndir; ++q) {
-      rho += physical.Read(stored, cell[0], cell[1], cell[2], q);
-    }
-    densities[index] = rho;
-  });
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE double
+ReadDensity(amrex::Array4<Population const> const& stored,
+            PhysicalPopulationReader const& physical,
+            std::array<int, 3> const& cell) noexcept {
+  double rho = 0.0;
+  for (int q = 0; q < d3q19::ndir; ++q) {
+    rho += physical.Read(stored, cell[0], cell[1], cell[2], q);
+  }
+  return rho;
 }
 
 } // namespace
 
 SurfelGpuSampler::SurfelGpuSampler(DistributionFab const& distribution,
-                                   std::vector<SurfelRequest> const& requests)
+                                   std::vector<SurfelRequest> const& requests,
+                                   std::span<double const> weights)
     : m_distribution(distribution) {
-  static_assert(std::is_trivially_copyable_v<SurfelRequest> &&
+  static_assert(std::is_trivially_copyable_v<LocalSurfelCell> &&
                 std::is_trivially_copyable_v<SurfelSample>);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       requests.size() <= std::size_t(std::numeric_limits<int>::max()),
@@ -59,7 +43,11 @@ SurfelGpuSampler::SurfelGpuSampler(DistributionFab const& distribution,
   auto const& boxes = distribution.boxArray();
   auto const& mapping = distribution.DistributionMap();
   int const rank = amrex::ParallelDescriptor::MyProc();
-  std::map<int, std::vector<int>> by_box;
+  AMREX_ALWAYS_ASSERT(weights.empty() || weights.size() == requests.size());
+  // Keep request order for both point samples and volume weights. A local
+  // FAB index lets one launch span all the sparse cells on this level.
+  std::vector<LocalSurfelCell> local;
+  local.reserve(requests.size());
   grid::CellLookup lookup(boxes);
   for (int request = 0; request < requests.size(); ++request) {
     auto const& cell = requests[request].source_cell;
@@ -72,79 +60,82 @@ SurfelGpuSampler::SurfelGpuSampler(DistributionFab const& distribution,
             ") must belong to one valid box on rank " + std::to_string(rank) +
             "; check the fluid-cell records and "
             "current grid mapping.");
-    by_box[box_id].push_back(request);
+    local.push_back({cell, distribution.localindex(box_id)});
   }
-  m_batches.resize(distribution.IndexArray().size());
-  std::vector<SurfelRequest> ordered;
-  ordered.reserve(requests.size());
-  m_original_positions.reserve(requests.size());
-  for (auto const& [box, request_indices] : by_box) {
-    m_batches[distribution.localindex(box)] = {
-        static_cast<int>(ordered.size()),
-        static_cast<int>(request_indices.size())};
-    for (int request : request_indices) {
-      ordered.push_back(requests[request]);
-      m_original_positions.push_back(request);
-    }
+  if (!local.empty()) {
+    m_cells.resize(local.size());
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, local.begin(), local.end(),
+                     m_cells.begin());
   }
-  m_device_requests.resize(ordered.size());
-  if (!ordered.empty()) {
-    amrex::Gpu::copy(amrex::Gpu::hostToDevice, ordered.begin(), ordered.end(),
-                     m_device_requests.begin());
+  if (!weights.empty()) {
+    m_weights.resize(weights.size());
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, weights.begin(), weights.end(),
+                     m_weights.begin());
   }
+}
+
+double SurfelGpuSampler::WeightedDensity(
+    PhysicalPopulationReader const& physical) const {
+  AMREX_ALWAYS_ASSERT(m_weights.size() == m_cells.size());
+  if (m_cells.empty()) {
+    return 0.0;
+  }
+  auto const fields = m_distribution.const_arrays();
+  auto const cells = m_cells.data();
+  auto const weights = m_weights.data();
+  amrex::ReduceOps<amrex::ReduceOpSum> sum;
+  amrex::ReduceData<double> data(sum);
+  sum.eval(static_cast<int>(m_cells.size()), data,
+           [=] AMREX_GPU_DEVICE(int i) noexcept -> amrex::GpuTuple<double> {
+             auto const& item = cells[i];
+             return {weights[i] *
+                     ReadDensity(fields[item.box], physical, item.cell)};
+           });
+  return amrex::get<0>(data.value());
 }
 
 std::vector<SurfelSample> const&
 SurfelGpuSampler::SampleMoments(PhysicalPopulationReader const& physical) {
-  m_samples.resize(m_original_positions.size());
-  m_device_samples.resize(m_samples.size());
-  m_host_samples.resize(m_samples.size());
-  for (amrex::MFIter mfi(m_distribution, false); mfi.isValid(); ++mfi) {
-    int const local_box = m_distribution.localindex(mfi.index());
-    BoxBatch const batch = m_batches[local_box];
-    if (batch.count == 0) {
-      continue;
-    }
-    auto const stored = m_distribution[mfi].const_array();
-    LaunchMoments(stored, physical, local_box,
-                  m_device_requests.data() + batch.offset,
-                  m_device_samples.data() + batch.offset, batch.count);
+  if (m_cells.empty()) {
+    return m_samples;
   }
-  if (!m_samples.empty()) {
-    amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_device_samples.begin(),
-                     m_device_samples.end(), m_host_samples.begin());
-    amrex::Gpu::streamSynchronizeAll();
-    for (int index = 0; index < m_original_positions.size(); ++index) {
-      m_samples[m_original_positions[index]] = m_host_samples[index];
-    }
-  }
+  m_samples.resize(m_cells.size());
+  m_device_samples.resize(m_cells.size());
+  auto const fields = m_distribution.const_arrays();
+  auto const cells = m_cells.data();
+  auto const values = m_device_samples.data();
+  amrex::ParallelFor(
+      static_cast<int>(m_cells.size()), [=] AMREX_GPU_DEVICE(int i) noexcept {
+        auto const& item = cells[i];
+        auto const& cell = item.cell;
+        auto const moments = physical.ReadMoments(fields[item.box], item.box,
+                                                  cell[0], cell[1], cell[2]);
+        values[i] = {moments.rho, {moments.ux, moments.uy, moments.uz}};
+      });
+  amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_device_samples.begin(),
+                   m_device_samples.end(), m_samples.begin());
   return m_samples;
 }
 
 void SurfelGpuSampler::SampleDensity(PhysicalPopulationReader const& physical,
                                      std::vector<double>& densities) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      densities.size() == m_original_positions.size(),
+      densities.size() == m_cells.size(),
       "Surfel density sample count must match its request plan.");
-  m_device_densities.resize(densities.size());
-  m_host_densities.resize(densities.size());
-  for (amrex::MFIter mfi(m_distribution, false); mfi.isValid(); ++mfi) {
-    BoxBatch const batch = m_batches[m_distribution.localindex(mfi.index())];
-    if (batch.count == 0) {
-      continue;
-    }
-    auto const stored = m_distribution[mfi].const_array();
-    LaunchDensities(stored, physical, m_device_requests.data() + batch.offset,
-                    m_device_densities.data() + batch.offset, batch.count);
+  if (m_cells.empty()) {
+    return;
   }
-  if (!densities.empty()) {
-    amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_device_densities.begin(),
-                     m_device_densities.end(), m_host_densities.begin());
-    amrex::Gpu::streamSynchronizeAll();
-    for (int index = 0; index < m_original_positions.size(); ++index) {
-      densities[m_original_positions[index]] = m_host_densities[index];
-    }
-  }
+  m_device_densities.resize(m_cells.size());
+  auto const fields = m_distribution.const_arrays();
+  auto const cells = m_cells.data();
+  auto const values = m_device_densities.data();
+  amrex::ParallelFor(
+      static_cast<int>(m_cells.size()), [=] AMREX_GPU_DEVICE(int i) noexcept {
+        auto const& item = cells[i];
+        values[i] = ReadDensity(fields[item.box], physical, item.cell);
+      });
+  amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_device_densities.begin(),
+                   m_device_densities.end(), densities.begin());
 }
 
 } // namespace lbm3d::ibm

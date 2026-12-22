@@ -40,7 +40,6 @@ private:
   struct Level {
     std::unique_ptr<SurfelGpuSampler> sampler;
     std::vector<double> missing_volumes;
-    std::vector<double> densities;
   };
 
   std::vector<Level> m_levels;
