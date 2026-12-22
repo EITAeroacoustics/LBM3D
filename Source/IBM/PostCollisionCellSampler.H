@@ -2,6 +2,7 @@
 #define LBM3D_IBM_POST_COLLISION_CELL_SAMPLER_H_
 
 #include "ReflectedStorage.H"
+#include <BoundaryPlan.H>
 #include <Distribution.H>
 #include <D3Q19.H>
 
@@ -19,6 +20,14 @@ class PhysicalPopulationReader;
 } // namespace lbm3d
 
 namespace lbm3d::ibm {
+
+namespace detail {
+struct PostCollisionJob {
+  std::array<int, 3> cell;
+  int local_box;
+  int slot;
+};
+} // namespace detail
 
 struct PostCollisionCellValues {
   amrex::Real populations[d3q19::ndir];
@@ -49,8 +58,7 @@ public:
 
   void AddStorage(detail::ReflectedStorage& bytes) const {
     bytes.host += detail::PayloadBytes(m_cells);
-    bytes.device += detail::PayloadBytes(m_sorted_positions, m_device_cells,
-                                         m_device_local_boxes, m_device_values);
+    bytes.device += detail::PayloadBytes(m_jobs, m_device_values);
   }
 
 private:
@@ -59,9 +67,7 @@ private:
 
   DistributionFab const& m_distribution;
   std::vector<std::array<int, 3>> m_cells;
-  amrex::Gpu::DeviceVector<int> m_sorted_positions;
-  amrex::Gpu::DeviceVector<std::array<int, 3>> m_device_cells;
-  amrex::Gpu::DeviceVector<int> m_device_local_boxes;
+  lbm3d::detail::BoundaryPlan<detail::PostCollisionJob> m_jobs;
   amrex::Gpu::DeviceVector<PostCollisionCellValues> m_device_values;
 };
 
