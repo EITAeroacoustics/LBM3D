@@ -9,6 +9,7 @@
 #include <AMReX_ParallelDescriptor.H>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <sstream>
@@ -307,6 +308,20 @@ EbSurface PrepareEbSurface(std::string const& path,
                      std::array<int, 3>{node[0], node[1], node[2]});
     }
   }
+  // Repeated vertices and centers at the same EB node have the same guard
+  // and owner. A prime slot count avoids power-of-two lattice strides.
+  // Compare full indices so collisions only repeat checks, in input order.
+  auto const lattice = refine(base.Domain(), scale);
+  std::array<Long, 4093> recent;
+  recent.fill(-1);
+  auto repeated = [&](IntVect const& node) {
+    auto const index = lattice.index(node);
+    auto& last = recent[index % recent.size()];
+    if (last == index)
+      return true;
+    last = index;
+    return false;
+  };
   for (auto const& face : shard.triangles) {
     auto const& points = face.geometry.vertices;
     Point3 center{};
@@ -316,6 +331,8 @@ EbSurface PrepareEbSurface(std::string const& path,
       IntVect node;
       for (int d = 0; d < 3; ++d)
         node[d] = int(std::floor(point[d]));
+      if (repeated(node))
+        continue;
       auto const cell = amrex::coarsen(node, subdivisions);
       int const id = protected_box(cell);
       if (id < 0)
@@ -324,9 +341,13 @@ EbSurface PrepareEbSurface(std::string const& path,
                    std::array<int, 3>{node[0], node[1], node[2]});
     }
   }
+  // Each owner must check its first copy, including local and grazing probes.
+  recent.fill(-1);
   ExchangeByteChunks(std::move(probes))
       .ForEach<std::array<int, 3>>([&](auto const& coords, int) {
         IntVect node(coords);
+        if (repeated(node))
+          return;
         bool fluid = false, solid = false;
         Box const neighborhood(node - IntVect(1), node + IntVect(2));
         for (BoxIterator it(neighborhood); it.ok() && !(fluid && solid); ++it) {
