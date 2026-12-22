@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <map>
-#include <set>
 #include <sstream>
 #include <stdexcept>
 
@@ -16,36 +15,6 @@ using case_io::CellIndex;
 namespace pd = amrex::ParallelDescriptor;
 
 namespace {
-// An EB flight moves at most one cell per axis. Its target's implicit
-// predecessor may be one more cell away. Gradient samples need only one.
-// Include every local block, even without sources, for a symmetric handshake.
-std::vector<int> SamplePeers(amrex::BoxArray const& boxes,
-                             amrex::DistributionMapping const& mapping,
-                             amrex::Geometry const& geometry,
-                             std::vector<case_io::EbBlock> const& plans) {
-  std::set<int> peers{pd::MyProc()};
-  GridOwners owners;
-  auto add = [&](int rank) { peers.insert(rank); };
-  auto const& domain = geometry.Domain();
-  auto const shifts = geometry.periodicity().shiftIntVect();
-  for (auto const& plan : plans) {
-    auto const region = amrex::grow(boxes[plan.box_id], 2);
-    owners.ForEach(boxes, mapping, region, 0, add);
-    if (domain.contains(region))
-      continue;
-    // Include simultaneous wraps across periodic axes, as in ShiftCell.
-    for (auto const& shift : shifts) {
-      if (shift == amrex::IntVect(0))
-        continue;
-      auto image = region;
-      image.shift(shift);
-      if (image.intersects(domain))
-        owners.ForEach(boxes, mapping, image, 0, add);
-    }
-  }
-  return {peers.begin(), peers.end()};
-}
-
 ReceivedByteChunks GatherPins(RecordBuffer&& payload) {
   int const root = pd::IOProcessorNumber();
   int const rank = pd::MyProc();
@@ -122,9 +91,10 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
     }
   }
   {
+    // An EB flight moves at most one cell per axis. The target's implicit
+    // predecessor can be one more cell away, including periodic wraps.
     RecordExchangeWorkspace exchange(
-        pd::NProcs() > 1 ? SamplePeers(boxes, mapping, geometry, plans)
-                         : std::vector<int>{});
+        NeighborRanks(boxes, mapping, plans, 2, &geometry));
     RecordBuffers send(exchange.Slots());
     // The map orders consumers of the same cell together. Only implicit
     // predecessors can fall in a hole of the sparse layout.

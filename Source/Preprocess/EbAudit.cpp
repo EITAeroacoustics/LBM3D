@@ -46,20 +46,6 @@ CellIndex Move(CellIndex const& cell, int q) {
           cell[2] + d3q19::cz[q]};
 }
 
-// A reflected flight takes n substeps of at most one fine cell each.
-// Faces, gradients and the predecessor queried from a target also reach
-// at most one cell. Include even empty blocks to make adjacency symmetric.
-std::vector<int> AuditPeers(BoxArray const& boxes,
-                            DistributionMapping const& mapping,
-                            std::vector<EbBlock> const& plans) {
-  std::set<int> peers{ParallelDescriptor::MyProc()};
-  GridOwners owners;
-  for (auto const& plan : plans)
-    owners.ForEach(boxes, mapping, boxes[plan.box_id], 1,
-                   [&](int rank) { peers.insert(rank); });
-  return {peers.begin(), peers.end()};
-}
-
 } // namespace
 
 void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
@@ -67,11 +53,11 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
                       std::vector<SurfelBoxData> const& fluid,
                       std::vector<EbBlock> const& plans,
                       EbAuditRouting routing) {
-  RecordExchangeWorkspace exchange(
-      routing == EbAuditRouting::GeneratedNeighbors &&
-              ParallelDescriptor::NProcs() > 1
-          ? AuditPeers(boxes, mapping, plans)
-          : std::vector<int>{});
+  // Generated flights, face checks, gradients and target predecessors
+  // reach at most one cell. A package readback has no such guarantee.
+  RecordExchangeWorkspace exchange(routing == EbAuditRouting::GeneratedNeighbors
+                                       ? NeighborRanks(boxes, mapping, plans, 1)
+                                       : std::vector<int>{});
   int const slots = exchange.Slots();
   int const rank = ParallelDescriptor::MyProc();
   double const dx = geometry.CellSize(0);
