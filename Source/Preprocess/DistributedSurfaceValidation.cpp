@@ -77,21 +77,7 @@ double Dot(Point3 const& a, Point3 const& b) {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
-template <class Record>
-std::vector<Record> Collect(RecordExchangeWorkspace& all_ranks,
-                            RecordBuffers&& outgoing, char const* incomplete) {
-  std::vector<Record> records;
-  all_ranks.ExchangeAndConsume(
-      std::move(outgoing), [&](ReceivedByteChunks const& received) {
-        records.reserve(received.bytes.size() / sizeof(Record));
-        received.ForEach<Record>(
-            [&](Record const& record, int) { records.push_back(record); },
-            incomplete);
-      });
-  return records;
-}
-
-std::pair<std::vector<EdgeRecord>, RecordCounts>
+std::pair<amrex::PODVector<EdgeRecord>, RecordCounts>
 ExchangeEdges(std::vector<SurfaceTriangle> const& local_triangles,
               RecordExchangeWorkspace& all_ranks) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
@@ -116,8 +102,8 @@ ExchangeEdges(std::vector<SurfaceTriangle> const& local_triangles,
   // CheckTopology rejects invalid edge pairs collectively before
   // RouteNeighbors returns exactly one neighbor per original edge record.
   auto reply_bytes = OneToOneReplyBytes<EdgeRecord, NeighborRecord>(outgoing);
-  auto edges = Collect<EdgeRecord>(all_ranks, std::move(outgoing),
-                                   "Incomplete distributed STL edge record.");
+  auto edges = all_ranks.ExchangeAndCollect<EdgeRecord>(
+      std::move(outgoing), "Incomplete distributed STL edge record.");
   std::sort(edges.begin(), edges.end(),
             [](EdgeRecord const& a, EdgeRecord const& b) {
               return std::tie(a.lower, a.upper) < std::tie(b.lower, b.upper);
@@ -125,8 +111,8 @@ ExchangeEdges(std::vector<SurfaceTriangle> const& local_triangles,
   return {std::move(edges), std::move(reply_bytes)};
 }
 
-void CheckTopology(std::vector<EdgeRecord> const& edges, amrex::Long facets,
-                   RecordExchangeWorkspace& all_ranks) {
+void CheckTopology(amrex::PODVector<EdgeRecord> const& edges,
+                   amrex::Long facets, RecordExchangeWorkspace& all_ranks) {
   amrex::Long local_edges = 0;
   amrex::Long invalid_edge = 0;
   int const ranks = amrex::ParallelDescriptor::NProcs();
@@ -157,8 +143,8 @@ void CheckTopology(std::vector<EdgeRecord> const& edges, amrex::Long facets,
       AppendRecord(outgoing[owner], point);
     }
   }
-  auto points = Collect<Point3>(all_ranks, std::move(outgoing),
-                                "Incomplete distributed STL vertex record.");
+  auto points = all_ranks.ExchangeAndCollect<Point3>(
+      std::move(outgoing), "Incomplete distributed STL vertex record.");
   std::sort(points.begin(), points.end());
   auto const vertices =
       std::unique(points.begin(), points.end()) - points.begin();
@@ -178,7 +164,7 @@ void CheckTopology(std::vector<EdgeRecord> const& edges, amrex::Long facets,
 }
 
 // Consume the sorted edge pairs before allocating the local adjacency table.
-RecordBuffers RouteNeighbors(std::vector<EdgeRecord> edges) {
+RecordBuffers RouteNeighbors(amrex::PODVector<EdgeRecord> edges) {
   RecordBuffers outgoing(amrex::ParallelDescriptor::NProcs());
   for (std::size_t first = 0; first < edges.size(); first += 2) {
     EdgeRecord const& a = edges[first];

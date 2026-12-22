@@ -103,6 +103,23 @@ public:
         known);
   }
 
+  // Sorting requires aligned, mutable records in sender order. Validate
+  // each sender separately, even if the concatenated byte count is valid.
+  template <class Record>
+  amrex::PODVector<Record> ExchangeAndCollect(RecordBuffers&& outgoing,
+                                              char const* incomplete) {
+    amrex::PODVector<Record> records;
+    ExchangeAndConsume(
+        std::move(outgoing), [&](ReceivedByteChunks const& incoming) {
+          records.resize(incoming.bytes.size() / sizeof(Record),
+                         amrex::GrowthStrategy::Exact);
+          auto next = records.begin();
+          incoming.ForEach<Record>(
+              [&](Record const& record, int) { *next++ = record; }, incomplete);
+        });
+    return records;
+  }
+
 private:
   void DiscoverCounts(RecordBuffers const& first,
                       RecordBuffers const* second = nullptr);
