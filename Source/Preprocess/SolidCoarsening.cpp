@@ -4,10 +4,8 @@
 #include "EbGeometry.H"
 #include "EbGuards.H"
 #include <algorithm>
-#include <optional>
 #include <sstream>
 #include <stdexcept>
-#include <AMReX_BoxIterator.H>
 #include <AMReX_FabArrayBase.H>
 #include <AMReX_MFIter.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -104,22 +102,16 @@ void MarkSolidGuards(EbSurface const& surface, amrex::AmrMesh const& mesh,
     auto const child = coarsen(mesh.boxArray(level + 1), 2);
     // Every boundary and its ancestors are already protected. Uncovered
     // parents use exactly the EB2 sign test used by BuildEbGeometry.
-    int const ratio = surface.subdivisions * (1 << (finest - level));
+    EbSolidCenters centers(surface,
+                           surface.subdivisions * (1 << (finest - level)));
     for (MFIter mfi(boxes, mesh.DistributionMap(level), false); mfi.isValid();
          ++mfi) {
       int const i = mfi.index();
       // Query the retained child union on the owner only. The reduction
       // below combines these marks with the local solid classification.
-      if (child.intersects(mfi.validbox(), 2)) {
+      if (child.intersects(mfi.validbox(), 2) ||
+          centers.FirstNonSolid(mfi.validbox()))
         guards[i] = 1;
-        continue;
-      }
-      for (BoxIterator it(mfi.validbox()); it.ok(); ++it) {
-        if (surface.Sign(it() * ratio + IntVect(ratio / 2)) <= 0) {
-          guards[i] = 1;
-          break;
-        }
-      }
     }
   }
   // The layout is replicated, but all cell and transport data remain local.
@@ -131,13 +123,7 @@ void MarkSolidGuards(EbSurface const& surface, amrex::AmrMesh const& mesh,
   auto const& parent_owners = mesh.DistributionMap(level - 1);
   int const parent_ratio = surface.subdivisions * (1 << (finest - level + 1));
   // Only the parent owner has the EB2 lines for these centers.
-  auto non_solid = [&](Box const& region) -> std::optional<IntVect> {
-    for (BoxIterator it(region); it.ok(); ++it)
-      if (surface.Sign(it() * parent_ratio + IntVect(parent_ratio / 2)) <= 0)
-        return it();
-    return std::nullopt;
-  };
-
+  EbSolidCenters parents(surface, parent_ratio);
   grid::Hits hits;
   Long first = 0;
   FabArrayBase const local(parent_boxes, parent_owners, 1, 0);
@@ -150,7 +136,8 @@ void MarkSolidGuards(EbSurface const& surface, amrex::AmrMesh const& mesh,
         continue;
       grid::Intersections(boxes, refine(parent_boxes[parent], 2), hits);
       for (auto const& [id, part] : hits)
-        if (id < first && !guards[id] && non_solid(coarsen(part, 2)))
+        if (id < first && !guards[id] &&
+            parents.FirstNonSolid(coarsen(part, 2)))
           first = id;
     }
     // On failure replay the first bad child in the original parent order.
@@ -162,7 +149,7 @@ void MarkSolidGuards(EbSurface const& surface, amrex::AmrMesh const& mesh,
     for (auto const& [id, part] : hits) {
       if (parent_owners[id] != ParallelDescriptor::MyProc())
         continue;
-      if (auto cell = non_solid(part)) {
+      if (auto cell = parents.FirstNonSolid(part)) {
         std::ostringstream error;
         error << "Cannot coarsen L" << level << " block " << boxes[i]
               << " above non-solid parent " << *cell;

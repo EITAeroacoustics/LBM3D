@@ -10,6 +10,7 @@
 
 #include <map>
 #include <optional>
+#include <span>
 
 namespace lbm3d::preprocess {
 
@@ -28,6 +29,22 @@ struct EbSurface {
   int Sign(amrex::IntVect const& node) const;
   amrex::BaseFab<signed char> NodeSigns(amrex::Box const& domain) const;
   double Intercept(amrex::IntVect const& node, int axis) const;
+};
+
+// One cursor per traversal of an immutable surface. Adjacent AMReX cells
+// in x share a line. The next query may also jump to another box or row.
+class EbSolidCenters {
+public:
+  EbSolidCenters(EbSurface const& surface, int ratio)
+      : surface_(surface), ratio_(ratio) {}
+  bool Contains(amrex::IntVect const& cell);
+  std::optional<amrex::IntVect> FirstNonSolid(amrex::Box const& region);
+
+private:
+  EbSurface const& surface_;
+  int ratio_;
+  EbSurface::Key line_{-1, 0, 0};
+  std::span<EbSpan const> spans_;
 };
 
 // Facet IDs address the entire EB2 lattice, including unallocated regions.

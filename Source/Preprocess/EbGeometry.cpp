@@ -383,6 +383,7 @@ BuildEbGeometry(EbSurface const& surface, int levels_to_finest,
   std::vector<SurfelBoxData> output;
   // BuildTile uses its own MFIter inside MPI_COMM_SELF. Obtain the local
   // indices without opening a nested iterator or allocating a field.
+  EbSolidCenters centers(surface, ratio);
   FabArrayBase const layout(boxes, mapping, 1, 0);
   for (int id : layout.IndexArray()) {
     auto& block = output.emplace_back();
@@ -396,8 +397,7 @@ BuildEbGeometry(EbSurface const& surface, int levels_to_finest,
       auto const visible = covered->complementIn(region);
       for (auto const& part : visible.data()) {
         for (BoxIterator it(part); it.ok(); ++it) {
-          auto const node = it() * ratio + IntVect(ratio / 2);
-          if (surface.Sign(node) > 0)
+          if (centers.Contains(it()))
             block.fluid_cells.push_back({Index(it()), 0., {}});
         }
       }

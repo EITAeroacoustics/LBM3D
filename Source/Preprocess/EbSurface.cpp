@@ -44,14 +44,17 @@ IntVect LineNode(Key const& line, double coordinate) {
   return node;
 }
 
-// Winding produces disjoint spans, including point contacts. Joined
-// bodies have disjoint supports, so both endpoints remain ordered.
-std::span<EbSpan const> Overlaps(EbSurface const& surface, Key const& key,
-                                 int lo, int hi) {
+std::span<EbSpan const> FindLine(EbSurface const& surface, Key const& key) {
   auto const found = surface.lines.find(key);
   if (found == surface.lines.end())
     return {};
-  auto const& spans = found->second;
+  return found->second;
+}
+
+// Winding produces disjoint spans, including point contacts. Joined
+// bodies have disjoint supports, so both endpoints remain ordered.
+std::span<EbSpan const> Overlaps(std::span<EbSpan const> spans, int lo,
+                                 int hi) {
   auto first =
       std::lower_bound(spans.begin(), spans.end(), lo,
                        [](EbSpan const& s, int x) { return s.upper < x; });
@@ -59,6 +62,11 @@ std::span<EbSpan const> Overlaps(EbSurface const& surface, Key const& key,
   while (last != spans.end() && last->lower <= hi)
     ++last;
   return {first, last};
+}
+
+std::span<EbSpan const> Overlaps(EbSurface const& surface, Key const& key,
+                                 int lo, int hi) {
+  return Overlaps(FindLine(surface, key), lo, hi);
 }
 
 // The coordinate is inside this closed span. A contact on any axis
@@ -377,6 +385,28 @@ EbSurface PrepareEbSurface(std::string const& path,
           Unresolved(Line(node, 0), node[0], "unresolved wall or gap");
       });
   return result;
+}
+
+bool EbSolidCenters::Contains(IntVect const& cell) {
+  auto const node = cell * ratio_ + IntVect(ratio_ / 2);
+  if (!surface_.bounds.contains(node))
+    return false;
+  // Sign tests x first. Only its strict interior can return a positive
+  // sign. Contacts on any axis and missing lines are both non-solid.
+  auto const key = Line(node, 0);
+  if (line_ != key) {
+    line_ = key;
+    spans_ = FindLine(surface_, line_);
+  }
+  auto const hits = Overlaps(spans_, node[0], node[0]);
+  return !hits.empty() && SpanSign(hits.front(), 0, node[0]) > 0;
+}
+
+std::optional<IntVect> EbSolidCenters::FirstNonSolid(Box const& region) {
+  for (BoxIterator it(region); it.ok(); ++it)
+    if (!Contains(it()))
+      return it();
+  return std::nullopt;
 }
 
 int EbSurface::Sign(IntVect const& node) const {
