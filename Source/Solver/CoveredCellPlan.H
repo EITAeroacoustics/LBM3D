@@ -4,9 +4,11 @@
 #include <Distribution.H>
 
 #include <AMReX_BoxArray.H>
+#include <AMReX_BoxList.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuContainers.H>
 
+#include <utility>
 #include <vector>
 
 namespace lbm3d {
@@ -37,11 +39,23 @@ public:
     auto const& local_indices = distribution.IndexArray();
     std::vector<amrex::Box> regions;
     std::vector<amrex::Long> offsets(local_indices.size() + 1);
+    std::vector<std::pair<int, amrex::Box>> hits;
+    amrex::BoxList pieces;
     for (std::size_t local_box = 0; local_box < local_indices.size();
          ++local_box) {
-      for (auto const& intersection :
-           covered.intersections(layout[local_indices[local_box]])) {
-        regions.push_back(intersection.second);
+      hits.clear();
+      covered.intersections(layout[local_indices[local_box]], hits);
+      if (hits.size() == 1) {
+        regions.push_back(hits.front().second);
+      } else if (!hits.empty()) {
+        // Merge only exact neighbors within this parent FAB. The bounded
+        // simplification pass preserves holes and avoids an exhaustive search.
+        pieces.clear();
+        for (auto const& hit : hits)
+          pieces.push_back(hit.second);
+        pieces.simplify();
+        auto const& merged = pieces.data();
+        regions.insert(regions.end(), merged.begin(), merged.end());
       }
       offsets[local_box + 1] = static_cast<amrex::Long>(regions.size());
     }
