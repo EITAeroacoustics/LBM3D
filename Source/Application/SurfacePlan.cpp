@@ -6,6 +6,7 @@
 #include <SurfelPackage.H>
 #include <SolidSurface.H>
 #include <SurfaceSupport.H>
+#include <BodyLookup.H>
 #include <algorithm>
 #include <set>
 #include <map>
@@ -452,6 +453,12 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
   std::vector<surface::QuadSurface> geometry;
   std::map<std::string, std::string> selected;
   std::vector<SurfelBoxData> source;
+  // Ranges keep the original box and facet order without copying vertices
+  // for unselected bodies. All walls still see the full occluding geometry.
+  struct FacetRange {
+    std::size_t block, first, end;
+  };
+  std::vector<std::vector<FacetRange>> facets_by_body;
   std::map<std::string, std::string> envelopes;
   std::vector<std::pair<int, surface::QuadSurface>> fixed;
   for (auto const& id : names) {
@@ -517,7 +524,7 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
                 " invalid region field, clock, partition or velocity");
         }
       }
-      BodyRegion const* region = nullptr;
+      std::size_t body_index = 0;
       if (package.bodies.empty()) {
         if (!rotor && !body.empty() && !(id == "solid" && body == "solid"))
           throw std::runtime_error(id +
@@ -526,12 +533,15 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
         if (!rotor)
           body = "fixed_body";
       } else {
-        for (auto const& b : package.bodies)
-          if (b.name == body)
-            region = &b;
-        if (!region)
+        auto const it =
+            std::lower_bound(package.bodies.begin(), package.bodies.end(), body,
+                             [](BodyRegion const& b, auto const& name) {
+                               return b.name < name;
+                             });
+        if (it == package.bodies.end() || it->name != body)
           throw std::runtime_error("surface_sampling." + id +
                                    " missing or unknown body " + body);
+        body_index = it - package.bodies.begin();
       }
       if (!selected.emplace(body, id).second)
         throw std::runtime_error("duplicate surface_sampling body " + body +
@@ -543,21 +553,37 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
         auto const fine = surface::CheckedSubcellDomain(domain, n);
         source = ReadRefinedSurfelFacetBoxes(directory, package,
                                              grid.back().mapping);
-        int invalid = 0;
-        for (auto const& block : source) {
+        grid::BodyLookup lookup(package.bodies);
+        bool const multi = package.bodies.size() > 1;
+        int invalid = !lookup.IsDisjoint();
+        if (multi)
+          facets_by_body.resize(package.bodies.size());
+        for (std::size_t b = 0; b < source.size() && !invalid; ++b) {
+          auto const& block = source[b];
           std::set<std::uint64_t> seen;
-          for (auto const& facet : block.facets) {
+          for (std::size_t i = 0; i < block.facets.size(); ++i) {
+            auto const& facet = block.facets[i];
             auto cell = amrex::IntVect(facet.surfel_cell);
             auto sub = facet.subcell_id;
-            int owners = package.bodies.empty() ? 1 : 0;
-            for (auto const& b : package.bodies)
-              owners += b.support.contains(cell);
-            if (owners != 1 ||
+            int const owner = multi ? lookup.Find(cell) : 0;
+            if (owner < 0 ||
+                (package.bodies.size() == 1 &&
+                 !package.bodies.front().support.contains(cell)) ||
                 !grid.back().boxes[block.box_id].contains(cell) ||
                 sub >= std::uint64_t(fine.numPts()) ||
                 amrex::coarsen(fine.atOffset(sub), n) != cell ||
-                !seen.insert(sub).second || FacetGeometryError(facet))
+                !seen.insert(sub).second || FacetGeometryError(facet)) {
               invalid = 1;
+              break;
+            }
+            if (multi) {
+              auto& ranges = facets_by_body[owner];
+              if (!ranges.empty() && ranges.back().block == b &&
+                  ranges.back().end == i)
+                ++ranges.back().end;
+              else
+                ranges.push_back({b, i, i + 1});
+            }
           }
         }
         amrex::ParallelDescriptor::ReduceIntMax(invalid);
@@ -567,17 +593,19 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
               id);
       }
       std::vector<SurfelBoxData> local;
-      for (auto const& box : source) {
-        SurfelBoxData part{};
-        part.box_id = box.box_id;
-        for (auto const& facet : box.facets) {
-          auto const& cell = facet.surfel_cell;
-          if (!region || region->support.contains(
-                             amrex::IntVect(cell[0], cell[1], cell[2])))
-            part.facets.push_back(facet);
+      if (facets_by_body.empty()) {
+        for (auto const& box : source)
+          if (!box.facets.empty())
+            local.push_back({box.box_id, {}, box.facets});
+      } else {
+        for (auto const& range : facets_by_body[body_index]) {
+          auto const& box = source[range.block];
+          if (local.empty() || local.back().box_id != box.box_id)
+            local.push_back({box.box_id, {}, {}});
+          auto& facets = local.back().facets;
+          facets.insert(facets.end(), box.facets.begin() + range.first,
+                        box.facets.begin() + range.end);
         }
-        if (!part.facets.empty())
-          local.push_back(std::move(part));
       }
       auto wall = std::make_unique<surface::SolidSurface>(
           id, package.surfel_level, std::move(local));

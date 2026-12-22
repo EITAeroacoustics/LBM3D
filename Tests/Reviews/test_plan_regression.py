@@ -186,7 +186,14 @@ class SelectionTest(unittest.TestCase):
         for path, tasks in {
             "Source/LBM3D/CheckedRefinement.H": {"layout-limits", "T76", "thin"},
             "Source/LBM3D/CollectiveCallback.H": {"callback-mpi", "T16", "fwh-p5"},
-            "Source/Case/GridQuery.H": {"routes4", "T16", "fwh-p5", "field-io"},
+            "Source/Case/BodyLookup.H": {"bodies", "34", "71", "fwh-p4", "fwh-p5"},
+            "Source/Case/GridQuery.H": {
+                "bodies",
+                "routes4",
+                "T16",
+                "fwh-p5",
+                "field-io",
+            },
             "Source/Solver/PhysicalStateDiagnostics.cpp": {"layout-limits", "fwh-p5"},
             "Source/Input/StagedTextFile.H": {"T77", "75", "probe-fault"},
             "Tests/Preprocess/compare_spatial.py": {"67", "70", "stl-contract"},

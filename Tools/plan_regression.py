@@ -278,11 +278,12 @@ SOURCE = {
     },
     "Case": {
         "GridQuery": (
-            "regions 15 17@probes 22 27 31 58 67 70 72 73 74 78 80 81 82@probes,segments "
+            "bodies regions 15 17@probes 22 27 31 58 67 70 72 73 74 78 80 81 82@probes,segments "
             f"83 user@probes {REFLECTION} {SPHERE} {FIELDS} field-io T76 T16 fwh-p5 fwh-p3 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4"
         ),
         "SurfaceStencil": "67 70 73 78 80 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
         "BodyRegion": "bodies 70 71",
+        "BodyLookup": "bodies 33 34 71 fwh-p4 fwh-p4-r3 fwh-p5",
         "CaseData": "15 19 23 24 27 33 34 83 user@boundary",
         "EbTransportData ReflectedTransportData SurfelData": f"58 69 70 67 {REFLECTION}",
     },

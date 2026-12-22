@@ -1,5 +1,6 @@
 #include "ReflectedPopulationGpu.H"
 
+#include <BodyLookup.H>
 #include <D3Q19.H>
 
 #include <AMReX_Gpu.H>
@@ -571,23 +572,28 @@ void ReflectedPopulationGpu::PlanBodyLoads(
   ValidateBodyRegions(bodies);
   ReserveLoads();
   int const count = CheckedCount(m_source_keys.size());
-  auto owner = [&](int i) {
-    auto const& c = m_source_keys[i].cell;
-    auto it = std::find_if(bodies.begin(), bodies.end(), [&](auto const& body) {
-      return body.support.contains(amrex::IntVect(c[0], c[1], c[2]));
-    });
-    if (it == bodies.end())
-      throw std::invalid_argument("EB2 source outside named body supports");
-    return std::size_t(it - bodies.begin());
-  };
   // A sole body covers the validated source sequence in exactly the same
   // order and chunk boundaries as the total. No second device plan is needed.
-  std::vector<int> cursor(bodies.size());
-  for (int i = 0; i < count; ++i)
-    ++cursor[owner(i)];
-  m_planned_bodies = bodies.size();
-  if (bodies.size() == 1)
+  if (bodies.size() == 1) {
+    for (auto const& key : m_source_keys)
+      if (!bodies.front().support.contains(amrex::IntVect(key.cell)))
+        throw std::invalid_argument("EB2 source outside named body supports");
+    m_planned_bodies = 1;
     return;
+  }
+  CheckedCount(bodies.size());
+  std::vector<int> owners(count), cursor(bodies.size());
+  {
+    grid::BodyLookup lookup(bodies);
+    for (int i = 0; i < count; ++i) {
+      int const owner = lookup.Find(m_source_keys[i].cell);
+      if (owner < 0)
+        throw std::invalid_argument("EB2 source outside named body supports");
+      owners[i] = owner;
+      ++cursor[owner];
+    }
+  }
+  m_planned_bodies = bodies.size();
 
   std::vector<LoadRange> chunks, ranges;
   ranges.reserve(bodies.size());
@@ -607,7 +613,7 @@ void ReflectedPopulationGpu::PlanBodyLoads(
   // Stable scatter preserves the source order within each body chunk.
   std::vector<int> indices(count);
   for (int i = 0; i < count; ++i)
-    indices[cursor[owner(i)]++] = i;
+    indices[cursor[owners[i]]++] = i;
   CopyToDevice(indices, m_body_indices);
   CopyToDevice(chunks, m_body_chunks);
   CopyToDevice(ranges, m_body_ranges);
