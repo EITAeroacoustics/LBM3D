@@ -2,6 +2,7 @@
 #define LBM3D_CHANNEL_WALL_H_
 
 #include <PhysicsParameters.H>
+#include "BoundaryPlan.H"
 #include "Distribution.H"
 #include <AMReX_GpuContainers.H>
 #include <AMReX_iMultiFab.H>
@@ -31,9 +32,8 @@ public:
   }
   int const* TargetBoxes() const { return m_target.data(); }
   std::size_t DeviceBytes() const {
-    return (m_source.size() + m_target.size() + m_failure.size()) *
-               sizeof(int) +
-           LocalFabBytes(m_stress) +
+    return m_source.DeviceBytes() + m_target.DeviceBytes() +
+           m_failure.size() * sizeof(int) + LocalFabBytes(m_stress) +
            (m_remote ? LocalFabBytes(m_received) : 0) +
            (m_centered ? LocalFabBytes(m_send) + LocalFabBytes(m_arrival) : 0);
   }
@@ -45,7 +45,7 @@ private:
   int m_layer;
   amrex::Real m_nu, m_distance{};
   int m_low{};
-  amrex::Gpu::DeviceVector<int> m_source, m_target;
+  detail::BoundaryPlan<int> m_source, m_target;
   amrex::MultiFab m_stress, m_received;
   amrex::iMultiFab m_send, m_arrival;
   amrex::Periodicity m_period;

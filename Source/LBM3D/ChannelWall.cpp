@@ -10,6 +10,8 @@
 #include <array>
 #include <cmath>
 #include <string>
+#include <utility>
+#include <vector>
 
 using namespace amrex;
 
@@ -50,6 +52,7 @@ void ChannelWall::Define(DistributionFab& state, Box const& domain, Real dx) {
   auto const& owners = state.DistributionMap();
   BoxList patches;
   Vector<int> sources, targets, source_boxes, target_boxes;
+  std::vector<std::pair<int, Box>> samples;
   for (int side : {1, -1}) {
     int const wall = side > 0 ? m_low : domain.bigEnd(1);
     int const offset = side * (m_layer - 1);
@@ -58,7 +61,9 @@ void ChannelWall::Define(DistributionFab& state, Box const& domain, Real dx) {
     for (auto const& [target, surface] : boxes.intersections(plane)) {
       Box sampled = surface;
       sampled.shift(1, offset);
-      for (auto const& [source, overlap] : boxes.intersections(sampled)) {
+      samples.clear();
+      boxes.intersections(sampled, samples);
+      for (auto const& [source, overlap] : samples) {
         Box patch = overlap;
         patch.shift(1, -offset);
         patches.push_back(patch);
@@ -77,16 +82,15 @@ void ChannelWall::Define(DistributionFab& state, Box const& domain, Real dx) {
   // The two face layouts may have different local orderings. Keep only
   // the corresponding local distribution index for each owned face.
   auto map_faces = [&](MultiFab const& surface, Vector<int> const& indices,
-                       Gpu::DeviceVector<int>& mapping) {
-    Vector<int> local;
+                       detail::BoundaryPlan<int>& mapping) {
+    std::vector<int> local;
+    local.reserve(surface.local_size());
     for (int index : surface.IndexArray()) {
       int const box = state.localindex(indices[index]);
       AMREX_ALWAYS_ASSERT(box >= 0);
       local.push_back(box);
     }
-    mapping.resize(local.size());
-    if (!local.empty())
-      Gpu::copy(Gpu::hostToDevice, local.begin(), local.end(), mapping.begin());
+    mapping.Upload(local);
   };
   map_faces(m_stress, source_boxes, m_source);
   map_faces(m_remote ? m_received : m_stress, target_boxes, m_target);
