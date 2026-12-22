@@ -15,13 +15,10 @@
 #include <AMReX_GpuLaunch.H>
 #include <AMReX_ParallelDescriptor.H>
 
-#include <mpi.h>
-
 #include <algorithm>
 #include <limits>
 #include <numeric>
 #include <tuple>
-#include <type_traits>
 #include <utility>
 
 namespace lbm3d::ibm {
@@ -65,18 +62,13 @@ ReflectedTargetRoute MakeRoute(case_io::CellIndex const& source_cell,
 
 } // namespace
 
-using detail::MpiCounts;
-using detail::MpiDisplacements;
-
 ReflectedTargetRoutes::ReflectedTargetRoutes(
     std::vector<case_io::TransportSourceData> const& local_sources,
     amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
     amrex::Geometry const& geometry, bool old_step_even)
     : m_even(old_step_even) {
-  static_assert(std::is_trivially_copyable_v<ReflectedTargetRoute>);
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const my_rank = amrex::ParallelDescriptor::MyProc();
-  MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
   grid::CellLookup lookup(boxes);
   std::vector<std::vector<int>> by_rank(ranks);
   std::vector<case_io::TransportSourceData const*> sorted_sources;
@@ -145,31 +137,11 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
   for (int index : m_send_indices) {
     send_routes.push_back(m_source_routes[index]);
   }
-  auto const outgoing_counts = MpiCounts(send_offsets, 1);
-  std::vector<int> incoming_counts(ranks);
-  BL_MPI_REQUIRE(MPI_Alltoall(outgoing_counts.data(), 1, MPI_INT,
-                              incoming_counts.data(), 1, MPI_INT, comm));
-  std::vector<int> receive_offsets(ranks + 1);
-  for (int rank = 0; rank < ranks; ++rank) {
-    std::size_t const next =
-        std::size_t(receive_offsets[rank]) + incoming_counts[rank];
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        next <= std::size_t(std::numeric_limits<int>::max() /
-                            sizeof(ReflectedTargetRoute)),
-        "Too many received reflected routes for MPI_Alltoallv.");
-    receive_offsets[rank + 1] = static_cast<int>(next);
-  }
-  std::vector<ReflectedTargetRoute> receive_routes(receive_offsets.back());
-  int const record_bytes = sizeof(ReflectedTargetRoute);
-  auto const send_counts = MpiCounts(send_offsets, record_bytes);
-  auto const send_displacements = MpiDisplacements(send_offsets, record_bytes);
-  auto const receive_counts = MpiCounts(receive_offsets, record_bytes);
-  auto const receive_displacements =
-      MpiDisplacements(receive_offsets, record_bytes);
-  BL_MPI_REQUIRE(MPI_Alltoallv(send_routes.data(), send_counts.data(),
-                               send_displacements.data(), MPI_BYTE,
-                               receive_routes.data(), receive_counts.data(),
-                               receive_displacements.data(), MPI_BYTE, comm));
+  auto const receive_offsets = detail::ReceiveOffsets(
+      send_offsets, sizeof(ReflectedTargetRoute),
+      "Too many received reflected routes for MPI_Alltoallv.");
+  auto const receive_routes =
+      detail::ExchangePayload(send_routes, send_offsets, receive_offsets);
   m_target_routes.reserve(m_local_indices.size() + receive_routes.size());
   for (int index : m_local_indices) {
     m_target_routes.push_back(m_source_routes[index]);

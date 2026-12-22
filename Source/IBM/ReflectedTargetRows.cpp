@@ -13,8 +13,6 @@
 #include <AMReX_Geometry.H>
 #include <AMReX_ParallelDescriptor.H>
 
-#include <mpi.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -26,7 +24,6 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
-#include <type_traits>
 #include <utility>
 
 namespace lbm3d::ibm {
@@ -61,28 +58,6 @@ struct VolumeReply {
   int explicit_source;
 };
 
-template <typename T>
-std::vector<T> ExchangePayload(std::vector<T> const& send_values,
-                               std::vector<int> const& send_offsets,
-                               std::vector<int> const& receive_offsets) {
-  static_assert(std::is_trivially_copyable_v<T>);
-  AMREX_ALWAYS_ASSERT(send_values.size() == std::size_t(send_offsets.back()));
-  int const record_bytes = sizeof(T);
-  auto const send_bytes = detail::MpiCounts(send_offsets, record_bytes);
-  auto const send_positions =
-      detail::MpiDisplacements(send_offsets, record_bytes);
-  auto const receive_bytes = detail::MpiCounts(receive_offsets, record_bytes);
-  auto const receive_positions =
-      detail::MpiDisplacements(receive_offsets, record_bytes);
-  std::vector<T> receive_values(receive_offsets.back());
-  MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
-  BL_MPI_REQUIRE(MPI_Alltoallv(send_values.data(), send_bytes.data(),
-                               send_positions.data(), MPI_BYTE,
-                               receive_values.data(), receive_bytes.data(),
-                               receive_positions.data(), MPI_BYTE, comm));
-  return receive_values;
-}
-
 template <typename T> struct ReceivedRecords {
   std::vector<T> values;
   std::vector<int> send_offsets, receive_offsets;
@@ -92,7 +67,6 @@ template <typename T>
 ReceivedRecords<T>
 ExchangeRecords(std::vector<std::vector<T>> const& outgoing) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
-  MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
   std::vector<int> send_offsets(ranks + 1);
   for (int rank = 0; rank < ranks; ++rank) {
     std::size_t const next =
@@ -102,25 +76,15 @@ ExchangeRecords(std::vector<std::vector<T>> const& outgoing) {
         "Reflected target row exchange exceeds MPI count range.");
     send_offsets[rank + 1] = static_cast<int>(next);
   }
-  auto const send_counts = detail::MpiCounts(send_offsets, 1);
-  std::vector<int> receive_counts(ranks);
-  BL_MPI_REQUIRE(MPI_Alltoall(send_counts.data(), 1, MPI_INT,
-                              receive_counts.data(), 1, MPI_INT, comm));
-  std::vector<int> receive_offsets(ranks + 1);
-  for (int rank = 0; rank < ranks; ++rank) {
-    std::size_t const next =
-        std::size_t(receive_offsets[rank]) + receive_counts[rank];
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        next <= std::size_t(std::numeric_limits<int>::max() / sizeof(T)),
-        "Received reflected target rows exceed MPI count range.");
-    receive_offsets[rank + 1] = static_cast<int>(next);
-  }
+  auto receive_offsets = detail::ReceiveOffsets(
+      send_offsets, sizeof(T),
+      "Received reflected target rows exceed MPI count range.");
   std::vector<T> send_values;
   send_values.reserve(send_offsets.back());
   for (auto const& part : outgoing) {
     send_values.insert(send_values.end(), part.begin(), part.end());
   }
-  return {ExchangePayload(send_values, send_offsets, receive_offsets),
+  return {detail::ExchangePayload(send_values, send_offsets, receive_offsets),
           std::move(send_offsets), std::move(receive_offsets)};
 }
 
@@ -358,7 +322,7 @@ ReflectedTargetRows::ReflectedTargetRows(
   replies.reserve(received_queries.values.size());
   for (auto const& query : received_queries.values)
     replies.push_back(lookup_volume(query));
-  auto const received_replies = ExchangePayload(
+  auto const received_replies = detail::ExchangePayload(
       replies, received_queries.receive_offsets, received_queries.send_offsets);
   for (auto const& reply : received_replies) {
     apply_reply(reply);
