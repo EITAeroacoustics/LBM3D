@@ -1,18 +1,18 @@
 #ifndef LBM3D_MESH_FILE_H_
 #define LBM3D_MESH_FILE_H_
+#include "FieldBuffer.H"
 #include "ScientificFile.H"
 #include "MeshLayout.H"
 #include <algorithm>
-#include <vector>
 #include <type_traits>
 namespace lbm3d {
 class MeshFile : public ScientificFile {
-  std::vector<double>* m_encoding = nullptr;
+  FieldBuffer<double>* m_encoding = nullptr;
 
 public:
   using ScientificFile::ScientificFile;
   MeshFile(std::string const& path, double time, int step,
-           std::string const& grid, int first, std::vector<double>& encoding)
+           std::string const& grid, int first, FieldBuffer<double>& encoding)
       : ScientificFile(path, time, step, grid, first), m_encoding(&encoding) {}
 
   // Reuse floating-point storage across writes. Empty owners join all
@@ -32,15 +32,14 @@ public:
       Check(dataset >= 0 && H5Pclose(create) >= 0);
       constexpr std::int64_t capacity = 131072;
       auto const max_rows = rows.maximum;
-      std::vector<T> temporary;
-      auto* buffer = &temporary;
+      FieldBuffer<T> temporary;
+      auto* storage = &temporary;
       if constexpr (std::is_same_v<T, double>)
         if (m_encoding)
-          buffer = m_encoding;
+          storage = m_encoding;
       auto size = std::max<std::int64_t>(1, std::min(capacity, rows.local)) *
                   components;
-      if (buffer->size() < size)
-        buffer->resize(size);
+      auto* buffer = storage->ForWrite(size);
       std::int64_t written = 0, filled = 0;
       auto flush = [&]() {
         hsize_t start[] = {hsize_t(rows.offset + written), 0},
@@ -54,14 +53,14 @@ public:
         else
           Check(H5Sselect_none(space) >= 0 && H5Sselect_none(memory) >= 0);
         Check(H5Dwrite(dataset, type, memory, space, m_archive.Transfer(),
-                       buffer->data()) >= 0);
+                       buffer) >= 0);
         Check(H5Sclose(memory) >= 0);
         written += filled;
         filled = 0;
       };
       generate([&](auto... values) {
         Check(sizeof...(values) == components && written + filled < rows.local);
-        auto* dest = buffer->data() + filled * components;
+        auto* dest = buffer + filled * components;
         ((*dest++ = static_cast<T>(values)), ...);
         if (++filled == capacity)
           flush();

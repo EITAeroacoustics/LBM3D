@@ -17,6 +17,7 @@ namespace lbm3d {
 class LBM3D;
 class OutputMask;
 struct FieldReadback;
+template <class T> class FieldBuffer;
 // The fixed hierarchy and block ownership are immutable throughout a run.
 class VolumePlan {
   struct Storage;
@@ -56,7 +57,7 @@ struct PlaneMeshView {
 };
 void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
                     std::span<PlaneCell const> cells, MeshLayout& layout_plan,
-                    int first_step, std::vector<double>& encoding);
+                    int first_step, FieldBuffer<double>& encoding);
 // Borrowed for one synchronous write. Geometry is on the finest level,
 // while the published step follows the synchronized coarse clock.
 struct SurfaceMeshView {
@@ -69,6 +70,6 @@ void WriteSurfaceXdmf(std::string const& path, SurfaceMeshView mesh,
                       std::vector<SurfelBoxData> const& boxes,
                       std::span<double const> densities,
                       MeshLayout& layout_plan, int first_step,
-                      std::vector<double>& encoding);
+                      FieldBuffer<double>& encoding);
 } // namespace lbm3d
 #endif

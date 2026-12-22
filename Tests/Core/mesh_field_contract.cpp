@@ -1,7 +1,6 @@
 // Independent consumer: two frames, empty ranks, no solver or IBM dependency.
 #include <AMReX.H>
 #include <mpi.h>
-#include <vector>
 #include "MeshFile.H"
 
 int main(int argc, char** argv) {
@@ -20,7 +19,7 @@ int main(int argc, char** argv) {
     MeshRows points{owner ? 3 : 0, 0, 3, 3};
     MeshRows cells{owner ? 1 : 0, 0, 1, 1};
     MeshRows mixed{owner ? 5 : 0, 0, 5, 5};
-    std::vector<double> encoding;
+    FieldBuffer<double> encoding;
     double const* first = nullptr;
     for (int step : {0, 1}) {
       MeshFile file("trial", 0.5 * step, step, "Triangle", 0, encoding);

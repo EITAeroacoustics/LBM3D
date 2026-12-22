@@ -452,8 +452,11 @@ class SelectionTest(unittest.TestCase):
         self.assertIn("fwh-planar", regression.plan(paths, core_only=True)["excluded"])
 
     def test_field_plans(self):
-        mesh = regression.plan(["Source/Output/MeshLayout.H"])
-        self.assertLessEqual({"mesh-contract", "field-io"}, mesh["additional"].keys())
+        for name in ("MeshLayout", "FieldBuffer"):
+            mesh = regression.plan([f"Source/Output/{name}.H"])
+            self.assertLessEqual(
+                {"mesh-contract", "field-io"}, mesh["additional"].keys()
+            )
         sampler = regression.plan(["Source/Sampling/SurfelSampler.cpp"])
         self.assertLessEqual({"67", "73", "78", "80"}, sampler["jobs"].keys())
 

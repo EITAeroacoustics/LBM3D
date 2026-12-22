@@ -246,7 +246,7 @@ void WritePlaneFields(MeshFile& file, MeshRows const& faces,
 
 void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
                     std::span<PlaneCell const> cells, MeshLayout& layout_plan,
-                    int first_step, std::vector<double>& encoding) {
+                    int first_step, FieldBuffer<double>& encoding) {
   auto const& [levels, covered, axis, index, time, step] = mesh;
   BL_PROFILE("LBM.WritePlaneXdmf");
   auto const& fine = levels.back().geometry;
@@ -367,7 +367,7 @@ void WriteSurfaceXdmf(std::string const& path, SurfaceMeshView mesh,
                       std::vector<SurfelBoxData> const& boxes,
                       std::span<double const> densities,
                       MeshLayout& layout_plan, int first_step,
-                      std::vector<double>& encoding) {
+                      FieldBuffer<double>& encoding) {
   BL_PROFILE("LBM.WriteSurfaceXdmf");
   auto const& layout = mesh.layout;
   auto const& mapping = mesh.mapping;

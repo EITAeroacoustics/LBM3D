@@ -213,7 +213,7 @@ SOURCE = {
         "SamplePlane": "14 17@plane 24 75@refined user@fields 78 80 82@probes",
         "FieldReadback": f"14 17@plane 24 75@refined {FIELDS} 82@probes user@fields field-io",
         "ScientificOutput VolumeOutput": f"{FIELDS} 82@probes user@fields field-io",
-        "ScientificFile MeshFile MeshLayout": f"{FIELDS} 82@probes user@fields mesh-contract field-io",
+        "ScientificFile MeshFile MeshLayout FieldBuffer": f"{FIELDS} 82@probes user@fields mesh-contract field-io",
         "SurfelSurfaceDensity": "67 78 80 fwh-p4-r4 fwh-p4@native",
     },
     "Solver": {

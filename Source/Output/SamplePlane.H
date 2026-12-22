@@ -1,6 +1,7 @@
 #ifndef LBM3D_SAMPLE_PLANE_H_
 #define LBM3D_SAMPLE_PLANE_H_
 
+#include "FieldBuffer.H"
 #include "ScientificOutput.H"
 #include "FieldReadback.H"
 #include <cstdint>
@@ -30,7 +31,7 @@ struct PlanePlan {
 struct PlaneWorkspace {
   std::size_t batch_size = 0;
   std::vector<PlaneCell> cells;
-  std::vector<double> encoding;
+  FieldBuffer<double> encoding;
   std::vector<PlaneLevelView> levels;
 };
 

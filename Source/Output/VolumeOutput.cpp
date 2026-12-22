@@ -1,3 +1,4 @@
+#include "FieldBuffer.H"
 #include "ScientificOutput.H"
 #include "FieldReadback.H"
 #include "ScientificFile.H"
@@ -108,8 +109,8 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
 struct Workspace {
   amrex::Gpu::PinnedVector<std::uint8_t> flags;
   std::vector<double> fractions;
-  std::tuple<std::vector<double>, std::vector<std::uint8_t>,
-             std::vector<std::int32_t>>
+  std::tuple<FieldBuffer<double>, FieldBuffer<std::uint8_t>,
+             FieldBuffer<std::int32_t>>
       buffers;
 
   void Prepare(std::vector<VolumeRegion>& regions, OutputMask const& mask,
@@ -214,19 +215,17 @@ class VolumeFile : public ScientificFile {
     Check(memory >= 0);
     if (!size)
       Check(H5Sselect_none(memory) >= 0);
-    auto& buffer = std::get<std::vector<T>>(work.buffers);
-    if (buffer.size() < capacity)
-      buffer.resize(capacity);
-    auto* dest = buffer.data();
+    auto* buffer = std::get<FieldBuffer<T>>(work.buffers).ForWrite(capacity);
+    auto* dest = buffer;
     for (auto const& run : batch.runs)
       for (int i = run.offset; i < run.offset + run.length; ++i) {
         generate(Sample{m_readback.host[i], work.fractions[i], work.flags[i]},
                  dest);
         dest += field.components;
       }
-    Check(dest == buffer.data() + size);
+    Check(dest == buffer + size);
     Check(H5Dwrite(field.dataset, field.type, memory, space,
-                   m_archive.Transfer(), buffer.data()) >= 0);
+                   m_archive.Transfer(), buffer) >= 0);
     Check(H5Sclose(memory) >= 0 && H5Sclose(space) >= 0);
   }
 
