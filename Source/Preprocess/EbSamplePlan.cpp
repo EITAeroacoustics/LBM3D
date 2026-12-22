@@ -54,30 +54,38 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
   using Key = std::pair<CellIndex, int>;
   std::map<Key, Masks> requests;
   std::map<CellIndex, int> excluded;
+  auto request_implicit = [&](CellIndex const& cell, int receiver, int q) {
+    requests[{cell, receiver}][1] |= 1 << q;
+  };
   auto predecessor = [&](CellIndex const& target, int q, int receiver) {
     CellIndex cell;
     if (!ShiftCell(target, q, -1, geometry, cell))
       return;
     if (receiver >= 0 && !boxes[receiver].contains(amrex::IntVect(cell)))
-      requests[{cell, receiver}][1] |= 1 << q;
+      request_implicit(cell, receiver, q);
   };
   for (auto const& block : fluid) {
-    BlockCellLookup cells(boxes, block.box_id);
+    auto const home = boxes[block.box_id];
     // Neither a direct neighbor nor its predecessor crosses the home
     // box from this interior. Solid cells still mask implicit streaming.
-    auto const interior = amrex::grow(boxes[block.box_id], -eb_transport_reach);
+    auto const interior = amrex::grow(home, -eb_transport_reach);
     for (auto const& f : block.fluid_cells) {
       if (f.volume <= 0.)
         excluded[f.cell] = ~0;
       if (interior.contains(amrex::IntVect(f.cell)))
         continue;
       for (int q = 1; q < d3q19::ndir; ++q) {
-        predecessor(f.cell, q, block.box_id);
-        CellIndex target;
-        if (f.volume > 0. && ShiftCell(f.cell, q, 1, geometry, target)) {
-          int const receiver = cells.Find(target);
-          if (receiver >= 0 && receiver != block.box_id)
-            predecessor(target, q, receiver);
+        CellIndex neighbor;
+        if (!ShiftCell(f.cell, q, 1, geometry, neighbor) ||
+            home.contains(amrex::IntVect(neighbor)))
+          continue;
+        // One wrapped neighbor defines both directions across a box boundary.
+        // The donor lookup below will discard requests into layout holes.
+        request_implicit(neighbor, block.box_id, d3q19::opposite[q]);
+        if (f.volume > 0.) {
+          int const receiver = lookup.Find(neighbor);
+          if (receiver >= 0)
+            request_implicit(f.cell, receiver, q);
         }
       }
     }
