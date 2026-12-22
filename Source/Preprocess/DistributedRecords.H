@@ -3,6 +3,8 @@
 
 #include <AMReX_BLassert.H>
 #include <AMReX_PODVector.H>
+#include <AMReX_ParallelDescriptor.H>
+#include <AMReX_Vector.H>
 
 #include <cstddef>
 #include <cstdint>
@@ -110,6 +112,8 @@ private:
   int slots_, self_, last_ = 0;
   RecordCounts send_, receive_;
   RecordOffsets offsets_;
+  // Retain capacity only. Every message is complete before Exchange returns.
+  amrex::Vector<amrex::ParallelDescriptor::Message> requests_;
 };
 
 // Consume rank-addressed byte streams and release send buffers before the

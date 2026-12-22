@@ -109,7 +109,7 @@ RecordExchangeWorkspace::Exchange(RecordBuffers&& outgoing,
   // while an MPI operation still owns them.
   constexpr std::size_t chunk_bytes = 16 * 1024 * 1024;
   int const message_tag = pd::SeqNum();
-  std::vector<pd::Message> requests;
+  AMREX_ASSERT(requests_.empty());
   std::size_t request_count = 0;
   for (int peer = 0; peer < slots_; ++peer) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -120,7 +120,7 @@ RecordExchangeWorkspace::Exchange(RecordBuffers&& outgoing,
       for (auto bytes : {sent, receive_counts[peer]}) {
         auto const chunks = bytes / chunk_bytes + (bytes % chunk_bytes != 0);
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            chunks <= requests.max_size() - request_count,
+            chunks <= requests_.max_size() - request_count,
             "Distributed transport exceeds MPI request storage capacity.");
         request_count += chunks;
       }
@@ -128,7 +128,7 @@ RecordExchangeWorkspace::Exchange(RecordBuffers&& outgoing,
     received.offsets[peer + 1] =
         received.offsets[peer] + static_cast<std::size_t>(receive_counts[peer]);
   }
-  requests.reserve(request_count);
+  requests_.reserve(request_count);
   received.bytes.resize(received.offsets.back(), amrex::GrowthStrategy::Exact);
   for (int sender = 0; sender < slots_; ++sender) {
     if (sender == self_) {
@@ -138,7 +138,7 @@ RecordExchangeWorkspace::Exchange(RecordBuffers&& outgoing,
          position += chunk_bytes) {
       int const count = static_cast<int>(std::min<std::size_t>(
           chunk_bytes, receive_counts[sender] - position));
-      requests.push_back(
+      requests_.push_back(
           pd::Arecv(received.bytes.data() + received.offsets[sender] + position,
                     count, Rank(sender), message_tag, comm));
     }
@@ -151,9 +151,9 @@ RecordExchangeWorkspace::Exchange(RecordBuffers&& outgoing,
     for (std::size_t position = 0; position < size; position += chunk_bytes) {
       int const count =
           static_cast<int>(std::min<std::size_t>(chunk_bytes, size - position));
-      requests.push_back(pd::Asend(outgoing[destination].data() + position,
-                                   count, Rank(destination), message_tag,
-                                   comm));
+      requests_.push_back(pd::Asend(outgoing[destination].data() + position,
+                                    count, Rank(destination), message_tag,
+                                    comm));
     }
   }
   // The self interval is disjoint from every posted receive.
@@ -161,8 +161,9 @@ RecordExchangeWorkspace::Exchange(RecordBuffers&& outgoing,
     std::copy(outgoing[self_].begin(), outgoing[self_].end(),
               received.bytes.begin() + received.offsets[self_]);
 
-  for (auto& request : requests)
+  for (auto& request : requests_)
     request.wait();
+  requests_.clear();
   outgoing.clear();
   return received;
 } catch (std::bad_alloc const&) {
