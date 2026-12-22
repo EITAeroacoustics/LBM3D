@@ -147,6 +147,10 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
         }
       }
   }
+  // Groups now own all pin IDs and phase counts. Drop the per-cell maps
+  // before allocating the packed records and the I/O rank's receive buffer.
+  requests.clear();
+  excluded.clear();
   RecordBuffer payload;
   ReserveRecords<PinRecord>(payload, pin_count);
   for (auto const& [ids, counts] : groups)

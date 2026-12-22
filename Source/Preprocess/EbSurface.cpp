@@ -285,6 +285,9 @@ EbSurface PrepareEbSurface(std::string const& path,
     if (winding != 0)
       Unresolved(line, start, "unpaired edge crossing");
   }
+  // Packed spans own their endpoints. Release crossings before receiving
+  // the local intervals and building the probe buffers.
+  lines.clear();
   ExchangeByteChunks(std::move(spans))
       .ForEach<LineSpan>([&](auto const& item, int) {
         result.lines[item.line].push_back(item.span);

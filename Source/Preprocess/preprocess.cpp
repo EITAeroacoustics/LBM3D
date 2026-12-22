@@ -432,6 +432,10 @@ int main(int argc, char* argv[]) {
           auto fluid = lbm3d::preprocess::BuildEbGeometry(
               *surface, n_levels - 1 - level, boxes, mapping, level_geometry,
               covered_by_child, plans);
+          // The writer visits levels coarse to fine. The final geometry and
+          // transport plans own their data, so no audit needs the EB spans.
+          if (!covered_by_child)
+            surface.reset();
           resources.Report("eb_geometry", stage_start, -1, level);
           if (!covered_by_child) {
             stage_start = resources.Start();
