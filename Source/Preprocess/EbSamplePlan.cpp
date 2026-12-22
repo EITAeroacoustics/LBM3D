@@ -41,7 +41,8 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
                               amrex::DistributionMapping const& mapping,
                               amrex::Geometry const& geometry,
                               std::vector<SurfelBoxData> const& fluid,
-                              std::vector<case_io::EbBlock> const& plans) {
+                              std::vector<case_io::EbBlock> const& plans,
+                              std::vector<int> peers) {
   struct Request {
     CellIndex cell;
     int box, gradient, implicit;
@@ -91,10 +92,11 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
     }
   }
   {
-    // An EB flight moves at most one cell per axis. The target's implicit
-    // predecessor can be one more cell away, including periodic wraps.
-    RecordExchangeWorkspace exchange(
-        NeighborRanks(boxes, mapping, plans, 2, &geometry));
+    if (peers.empty() && pd::NProcs() > 1)
+      peers = EbNeighborRanks(boxes, mapping, plans, geometry,
+                              EbNeighborhood::Sample)
+                  .sample;
+    RecordExchangeWorkspace exchange(std::move(peers));
     RecordBuffers send(exchange.Slots());
     // The map orders consumers of the same cell together. Only implicit
     // predecessors can fall in a hole of the sparse layout.

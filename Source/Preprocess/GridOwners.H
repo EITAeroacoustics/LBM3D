@@ -17,47 +17,79 @@ class GridOwners {
 
 public:
   template <typename Visit>
+  void ForEachOverlap(amrex::BoxArray const& boxes,
+                      amrex::DistributionMapping const& mapping,
+                      amrex::Box const& region, Visit visit) {
+    grid::Intersections(boxes, region, hits);
+    for (auto const& hit : hits)
+      visit(mapping[hit.first], hit.second);
+  }
+
+  template <typename Visit>
   void ForEach(amrex::BoxArray const& boxes,
                amrex::DistributionMapping const& mapping,
                amrex::Box const& region, int radius, Visit visit) {
-    grid::Intersections(boxes, amrex::grow(region, radius), hits);
-    for (auto const& hit : hits)
-      visit(mapping[hit.first]);
+    ForEachOverlap(boxes, mapping, amrex::grow(region, radius),
+                   [&](int rank, amrex::Box const&) { visit(rank); });
   }
+};
+
+enum class EbNeighborhood { Audit, Sample, Both };
+
+struct EbPeers {
+  std::vector<int> audit, sample;
 };
 
 // Include all owned blocks, even those without sources, so the peer graph
 // is symmetric. Empty ranks keep their own slot. A single rank can use the
 // default all-ranks addressing without building a list.
 template <typename Blocks>
-std::vector<int> NeighborRanks(amrex::BoxArray const& boxes,
-                               amrex::DistributionMapping const& mapping,
-                               Blocks const& local_blocks, int radius,
-                               amrex::Geometry const* periodic = nullptr) {
+EbPeers EbNeighborRanks(amrex::BoxArray const& boxes,
+                        amrex::DistributionMapping const& mapping,
+                        Blocks const& local_blocks,
+                        amrex::Geometry const& geometry,
+                        EbNeighborhood need = EbNeighborhood::Both) {
   if (amrex::ParallelDescriptor::NProcs() == 1)
     return {};
-  std::set<int> peers{amrex::ParallelDescriptor::MyProc()};
+  bool const audit = need != EbNeighborhood::Sample;
+  bool const sample = need != EbNeighborhood::Audit;
+  int const self = amrex::ParallelDescriptor::MyProc();
+  std::set<int> audit_peers, sample_peers;
+  if (audit)
+    audit_peers.insert(self);
+  if (sample)
+    sample_peers.insert(self);
   GridOwners owners;
-  auto add = [&](int rank) { peers.insert(rank); };
   std::vector<amrex::IntVect> shifts;
-  if (periodic)
-    shifts = periodic->periodicity().shiftIntVect();
+  if (sample)
+    shifts = geometry.periodicity().shiftIntVect();
   for (auto const& block : local_blocks) {
-    auto const region = amrex::grow(boxes[block.box_id], radius);
-    owners.ForEach(boxes, mapping, region, 0, add);
-    if (!periodic || periodic->Domain().contains(region))
+    // A generated flight reaches one cell. Its implicit predecessor can be
+    // one cell farther. Clip each unshifted hit before merging by rank.
+    auto const inner = amrex::grow(boxes[block.box_id], 1);
+    auto const region = sample ? amrex::grow(inner, 1) : inner;
+    owners.ForEachOverlap(boxes, mapping, region,
+                          [&](int rank, amrex::Box const& overlap) {
+                            if (audit && inner.intersects(overlap))
+                              audit_peers.insert(rank);
+                            if (sample)
+                              sample_peers.insert(rank);
+                          });
+    if (!sample || geometry.Domain().contains(region))
       continue;
-    // Include simultaneous wraps across periodic axes.
+    // Only sampling includes simultaneous wraps across periodic axes.
     for (auto const& shift : shifts) {
       if (shift == amrex::IntVect(0))
         continue;
       auto image = region;
       image.shift(shift);
-      if (image.intersects(periodic->Domain()))
-        owners.ForEach(boxes, mapping, image, 0, add);
+      if (image.intersects(geometry.Domain()))
+        owners.ForEach(boxes, mapping, image, 0,
+                       [&](int rank) { sample_peers.insert(rank); });
     }
   }
-  return {peers.begin(), peers.end()};
+  return {{audit_peers.begin(), audit_peers.end()},
+          {sample_peers.begin(), sample_peers.end()}};
 }
 
 } // namespace lbm3d::preprocess

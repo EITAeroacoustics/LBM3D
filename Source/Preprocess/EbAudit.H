@@ -19,5 +19,13 @@ void AuditEbTransport(amrex::BoxArray const& boxes,
                       std::vector<SurfelBoxData> const& fluid,
                       std::vector<case_io::EbBlock> const& plans,
                       EbAuditRouting routing = EbAuditRouting::AllRanks);
+
+// Consume the one-cell peers from the same generated layout as the sample plan.
+void AuditEbTransport(amrex::BoxArray const& boxes,
+                      amrex::DistributionMapping const& mapping,
+                      amrex::Geometry const& geometry,
+                      std::vector<SurfelBoxData> const& fluid,
+                      std::vector<case_io::EbBlock> const& plans,
+                      std::vector<int> peers);
 } // namespace lbm3d::preprocess
 #endif

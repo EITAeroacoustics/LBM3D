@@ -11,6 +11,7 @@
 #include "EbGeometry.H"
 #include "EbAudit.H"
 #include "EbSamplePlan.H"
+#include "GridOwners.H"
 #include "SolidCoarsening.H"
 #include <EbPackageWriter.H>
 #include <SurfaceSupport.H>
@@ -439,11 +440,14 @@ int main(int argc, char* argv[]) {
           resources.Report("eb_geometry", stage_start, -1, level);
           if (!covered_by_child) {
             stage_start = resources.Start();
-            lbm3d::preprocess::AuditEbTransport(
-                boxes, mapping, level_geometry, fluid, plans,
-                lbm3d::preprocess::EbAuditRouting::GeneratedNeighbors);
+            auto peers = lbm3d::preprocess::EbNeighborRanks(
+                boxes, mapping, plans, level_geometry);
+            lbm3d::preprocess::AuditEbTransport(boxes, mapping, level_geometry,
+                                                fluid, plans,
+                                                std::move(peers.audit));
             sample_plan = lbm3d::preprocess::BuildEbSamplePlan(
-                boxes, mapping, level_geometry, fluid, plans);
+                boxes, mapping, level_geometry, fluid, plans,
+                std::move(peers.sample));
             resources.Report("transport_audit", stage_start, -1, level);
             stage_start = resources.Start();
             std::vector<lbm3d::SurfaceStencil> tables;

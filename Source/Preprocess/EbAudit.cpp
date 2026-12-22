@@ -55,9 +55,20 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
                       EbAuditRouting routing) {
   // Generated flights, face checks, gradients and target predecessors
   // reach at most one cell. A package readback has no such guarantee.
-  RecordExchangeWorkspace exchange(routing == EbAuditRouting::GeneratedNeighbors
-                                       ? NeighborRanks(boxes, mapping, plans, 1)
-                                       : std::vector<int>{});
+  std::vector<int> peers;
+  if (routing == EbAuditRouting::GeneratedNeighbors)
+    peers =
+        EbNeighborRanks(boxes, mapping, plans, geometry, EbNeighborhood::Audit)
+            .audit;
+  AuditEbTransport(boxes, mapping, geometry, fluid, plans, std::move(peers));
+}
+
+void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
+                      Geometry const& geometry,
+                      std::vector<SurfelBoxData> const& fluid,
+                      std::vector<EbBlock> const& plans,
+                      std::vector<int> peers) {
+  RecordExchangeWorkspace exchange(std::move(peers));
   int const slots = exchange.Slots();
   int const rank = ParallelDescriptor::MyProc();
   double const dx = geometry.CellSize(0);
