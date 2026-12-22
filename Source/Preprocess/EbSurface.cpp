@@ -1,6 +1,7 @@
 #include "EbSurface.H"
 #include "DistributedRecords.H"
 #include "DistributedSurfaceValidation.H"
+#include "EbGuards.H"
 #include "GridOwners.H"
 #include <GridQuery.H>
 #include <RefinementBoxLimits.H>
@@ -177,28 +178,7 @@ EbSurface PrepareEbSurface(std::string const& path,
   int const scale = CheckedEbScale(base.Domain(), finest, subdivisions);
   auto const& fine_boxes = mesh.boxArray(finest);
   auto const& fine_mapping = mesh.DistributionMap(finest);
-  grid::Hits guard_hits;
-  auto protected_box = [&](IntVect const& cell) {
-    auto const region = grow(Box(cell, cell), 2);
-    // A single previously marked box may also cover the entire next guard.
-    if (guard_hits.size() == 1 &&
-        fine_boxes[guard_hits.front().first].contains(region))
-      return guard_hits.front().first;
-    grid::Intersections(fine_boxes, region, guard_hits);
-    // Valid boxes are disjoint. Sum only the clipped intersections, including
-    // those on other ranks, so a covered center cannot hide a hole in its
-    // guard.
-    Long covered = 0;
-    int owner = -1;
-    for (auto const& [id, part] : guard_hits) {
-      if (guards)
-        (*guards)[id] = 1;
-      covered += part.numPts();
-      if (part.contains(cell))
-        owner = id;
-    }
-    return covered == region.numPts() ? owner : -1;
-  };
+  EbGuards protection(fine_boxes, guards);
   auto shard = ReadBinaryStlShard(path, ParallelDescriptor::Communicator());
   if (expected && *expected != shard.triangle_count) {
     throw std::invalid_argument("STL triangle count differs from expected " +
@@ -258,7 +238,7 @@ EbSurface PrepareEbSurface(std::string const& path,
         node[(line[0] + 1) % 3] = line[1];
         node[(line[0] + 2) % 3] = line[2];
         auto const cell = amrex::coarsen(node, subdivisions);
-        if (protected_box(cell) < 0)
+        if (protection.CoveredBox(cell) < 0)
           Unresolved(line, coordinate, "edge crossing outside finest guard");
       }
       recipients.clear();
@@ -360,7 +340,7 @@ EbSurface PrepareEbSurface(std::string const& path,
       if (repeated(node))
         continue;
       auto const cell = amrex::coarsen(node, subdivisions);
-      int const id = protected_box(cell);
+      int const id = protection.CoveredBox(cell);
       if (id < 0)
         Unresolved(Line(node, 0), node[0], "surface outside finest guard");
       AppendRecord(probes[fine_mapping[id]],

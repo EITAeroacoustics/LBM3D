@@ -2,6 +2,7 @@
 #include "SolidCoarsening.H"
 #include "EbAudit.H"
 #include "EbGeometry.H"
+#include "EbGuards.H"
 #include <algorithm>
 #include <sstream>
 #include <stdexcept>
@@ -37,7 +38,7 @@ void InspectFinest(EbSurface const& surface, AmrMesh const& mesh,
                     [](auto const& cell) { return cell.volume != 0.; }))
       (*keep)[block.box_id] = 1;
   }
-  grid::Hits hits;
+  EbGuards protection(boxes, keep);
   for (auto const& plan : plans) {
     auto const home = boxes[plan.box_id];
     auto protect = [&](Box const& support) {
@@ -45,17 +46,15 @@ void InspectFinest(EbSurface const& surface, AmrMesh const& mesh,
         (*keep)[plan.box_id] = 1;
         return;
       }
-      grid::Intersections(boxes, support, hits);
-      for (auto const& hit : hits)
-        (*keep)[hit.first] = 1;
+      protection.Protect(support);
     };
     for (auto const& boundary : plan.boundaries) {
       IntVect const cell(boundary.cell);
-      protect(grow(Box(cell, cell), 2));
+      protect(EbGuardRegion(cell));
     }
     for (auto const& source : plan.sources) {
       IntVect const cell(source.source);
-      auto const guard = grow(Box(cell, cell), 2);
+      auto const guard = EbGuardRegion(cell);
       protect(guard);
       for (auto const& dir : source.directions)
         for (auto const& route : dir.routes) {
@@ -66,7 +65,7 @@ void InspectFinest(EbSurface const& surface, AmrMesh const& mesh,
     }
     for (auto const& gradient : plan.gradients) {
       IntVect const source(gradient.source_cell);
-      auto const guard = grow(Box(source, source), 2);
+      auto const guard = EbGuardRegion(source);
       for (auto const& neighbor : gradient.neighbors) {
         IntVect const target(neighbor.cell);
         if (!guard.contains(target))
