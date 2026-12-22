@@ -62,6 +62,10 @@ public:
   std::size_t FieldBytes() const;
   std::size_t ExchangePinnedBytes() const { return m_exchange->PinnedBytes(); }
   std::size_t ExchangeDeviceBytes() const { return m_exchange->DeviceBytes(); }
+  std::size_t PlanDeviceBytes() const {
+    return m_exchange->PlanDeviceBytes() +
+           m_restriction_cells.size() * sizeof(detail::RestrictionCell);
+  }
   std::size_t OddLinkCount() const { return m_boundary_slots.size(); }
   std::size_t OddLinkBytes() const {
     return m_boundary_slots.size() * sizeof(detail::BoundarySlot) +

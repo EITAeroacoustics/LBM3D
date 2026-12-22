@@ -495,8 +495,9 @@ GridMappingPlan::SelectLevel(std::string const& directory,
                                   ? amrex::Long(options.population_budget_mib)
                                         << 20
                                   : std::numeric_limits<amrex::Long>::max();
-    int exceeded = -1;
-    if (mpi::IOProcessor()) {
+    auto& [exceeded, failed_level] = m_limit_failure;
+    bool const last_level = level + 1 == LevelCount(package);
+    if (mpi::IOProcessor() && exceeded < 0) {
       m_rank_bytes.resize(mpi::NProcs(), 0);
       amrex::Vector<amrex::Long> valid(mpi::NProcs(), 0);
       for (int b = 0; b < boxes.size(); ++b) {
@@ -504,6 +505,7 @@ GridMappingPlan::SelectLevel(std::string const& directory,
         auto const cells = amrex::grow(boxes[b], LBM3D::nghost).numPts();
         if (cells > (limit - used) / bytes_per_cell) {
           exceeded = mapping[b];
+          failed_level = level;
           break;
         }
         used += cells * bytes_per_cell;
@@ -532,8 +534,7 @@ GridMappingPlan::SelectLevel(std::string const& directory,
                          << m_rank_updates[rank] << '\n';
         }
       }
-      if (options.report_resources && exceeded < 0 &&
-          level + 1 == LevelCount(package)) {
+      if (options.report_resources && exceeded < 0 && last_level) {
         auto const peak =
             std::max_element(m_rank_updates.begin(), m_rank_updates.end());
         auto const total =
@@ -553,20 +554,25 @@ GridMappingPlan::SelectLevel(std::string const& directory,
                        << '\n';
       }
     }
-    if (options.population_budget_mib)
-      mpi::Bcast(&exceeded, 1, mpi::IOProcessorNumber());
-    else if (exceeded >= 0)
-      throw std::overflow_error(
-          "AA storage estimate overflows the byte counter.");
-    if (exceeded >= 0)
-      throw std::runtime_error(
-          "AA population budget exceeded on rank " + std::to_string(exceeded) +
-          " through level " + std::to_string(level) + " (limit " +
-          std::to_string(options.population_budget_mib) +
-          " MiB including ghosts). Use more ranks, change the partition or "
-          "increase run.population_budget_mib if memory permits.");
-    if (options.population_budget_mib && mpi::IOProcessor() &&
-        level + 1 == LevelCount(package))
+    // Enforce a configured budget immediately. For estimates alone all
+    // ranks finish mapping, then agree once before any field allocation.
+    if (options.population_budget_mib || last_level) {
+      if (mpi::NProcs() > 1)
+        mpi::Bcast(m_limit_failure.data(), 2, mpi::IOProcessorNumber());
+      if (exceeded >= 0) {
+        auto const where = " on rank " + std::to_string(exceeded) +
+                           " through level " + std::to_string(failed_level);
+        if (!options.population_budget_mib)
+          throw std::overflow_error(
+              "AA storage estimate overflows the byte counter" + where + ".");
+        throw std::runtime_error(
+            "AA population budget exceeded" + where + " (limit " +
+            std::to_string(options.population_budget_mib) +
+            " MiB including ghosts). Use more ranks, change the partition or "
+            "increase run.population_budget_mib if memory permits.");
+      }
+    }
+    if (options.population_budget_mib && mpi::IOProcessor() && last_level)
       amrex::Print() << "CASE_MAPPING_MEMORY max_population_bytes="
                      << *std::max_element(m_rank_bytes.begin(),
                                           m_rank_bytes.end())

@@ -79,6 +79,62 @@ class CheckpointSummaryTest(unittest.TestCase):
 
 
 class ResourceSummaryTest(unittest.TestCase):
+    def test_gpu_observations_and_rank_payloads(self):
+        lines = [
+            "LBM_PAYLOAD phase=initialize rank=1 device_bytes=5 pinned_bytes=4 ibm_device_bytes=2",
+            "LBM_PAYLOAD phase=initialize rank=0 device_bytes=8 pinned_bytes=1 ibm_device_bytes=1",
+            "LBM_RESOURCE phase=run rank=1 window=run gpu_uuid=b device_used_bytes=20",
+            "LBM_RESOURCE phase=run rank=0 window=run gpu_uuid=a device_used_bytes=24",
+            "LBM_PAYLOAD phase=run rank=0 device_bytes=11 pinned_bytes=3",
+            "LBM_PAYLOAD phase=run rank=1 device_bytes=11 pinned_bytes=7",
+        ]
+        init, usage, run = summarize(lines, 2)
+        self.assertEqual(
+            [init["window"], usage["window"], run["window"]], ["init", "run", "run"]
+        )
+        self.assertEqual(
+            init["metrics"]["device_bytes"],
+            dict(max_rank=0, max_gpu_uuid="a", maximum=8, rank_sum=13),
+        )
+        self.assertEqual(init["metrics"]["ibm_device_bytes"]["rank_sum"], 3)
+        self.assertEqual(run["metrics"]["pinned_bytes"]["max_gpu_uuid"], "b")
+        self.assertEqual(run["metrics"]["device_bytes"]["max_rank"], 0)
+        self.assertEqual(
+            usage["metrics"]["device_used_bytes"]["by_gpu"]["b"],
+            dict(max_rank=1, maximum=20),
+        )
+        with self.assertRaisesRegex(ValueError, "incomplete rank to GPU mapping"):
+            summarize(lines[:3], 2)
+        with self.assertRaisesRegex(ValueError, "GPU changed"):
+            summarize(
+                lines + [lines[2].replace("gpu_uuid=b", "gpu_uuid=a") + " step=2"], 2
+            )
+
+    def test_shared_device_observations_and_legacy_log(self):
+        lines = [
+            f"LBM_RESOURCE phase=initialize rank={rank} window=init gpu_uuid=a "
+            f"device_used_bytes={used} sampled_peak_device_used_bytes=14 "
+            "device_total_bytes=32 pinned_live_bytes=4"
+            for rank, used in [(1, 12), (0, 10)]
+        ]
+        metrics = summarize(lines, 2)[0]["metrics"]
+        for key in (
+            "device_used_bytes",
+            "sampled_peak_device_used_bytes",
+            "device_total_bytes",
+        ):
+            self.assertNotIn("rank_sum", metrics[key])
+        self.assertEqual(
+            metrics["device_used_bytes"]["by_gpu"], {"a": dict(max_rank=1, maximum=12)}
+        )
+        self.assertEqual(metrics["sampled_peak_device_used_bytes"]["max_rank"], 0)
+        self.assertEqual(metrics["pinned_live_bytes"]["rank_sum"], 8)
+        legacy = [line.replace(" window=init gpu_uuid=a", "") for line in lines]
+        self.assertEqual(
+            summarize(legacy, 2)[0]["metrics"]["device_used_bytes"],
+            dict(max_rank=1, maximum=12, rank_sum=22),
+        )
+
     def test_phase_totals(self):
         lines = [
             "LBM_RESOURCE phase=run rank=1 step=5 peak_rss_kib=7",

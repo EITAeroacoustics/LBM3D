@@ -97,6 +97,10 @@ std::size_t FixedHierarchyDriver::InterfaceDeviceBytes(int parent) const {
   return m_interfaces.at(parent)->ExchangeDeviceBytes();
 }
 
+std::size_t FixedHierarchyDriver::InterfacePlanDeviceBytes(int parent) const {
+  return m_interfaces.at(parent)->PlanDeviceBytes();
+}
+
 char const* FixedHierarchyDriver::Run(
     std::function<void(FixedHierarchyDriver const&)> const& after_step,
     PopulationStepCorrection* finest_correction,

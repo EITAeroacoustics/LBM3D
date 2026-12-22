@@ -1,6 +1,7 @@
 #ifndef LBM3D_IBM_REFLECTED_TARGET_ROUTES_H_
 #define LBM3D_IBM_REFLECTED_TARGET_ROUTES_H_
 
+#include "ReflectedStorage.H"
 #include "ReflectedExchange.H"
 #include <PopulationMessages.H>
 #include <ReflectedTransportData.H>
@@ -72,6 +73,17 @@ public:
   // valid until source or this plan's staging buffer is reused.
   [[nodiscard]] RoutedMassView
   RouteDevice(amrex::Gpu::DeviceVector<double> const& source);
+
+  void AddStorage(detail::ReflectedStorage& bytes) const {
+    m_exchange.AddStorage(bytes);
+    bytes.host += detail::PayloadBytes(m_source_routes, m_target_routes,
+                                       m_local_indices, m_send_indices,
+                                       m_unsorted_to_sorted, m_target_masses);
+    bytes.device +=
+        detail::PayloadBytes(m_device_send_indices, m_device_target_sources);
+    bytes.device += m_staging.DeviceBytes();
+    bytes.pinned += m_staging.PinnedBytes();
+  }
 
 private:
   void ExchangeMasses();

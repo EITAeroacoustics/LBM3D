@@ -30,6 +30,13 @@ public:
     return m_centered ? &m_arrival : nullptr;
   }
   int const* TargetBoxes() const { return m_target.data(); }
+  std::size_t DeviceBytes() const {
+    return (m_source.size() + m_target.size() + m_failure.size()) *
+               sizeof(int) +
+           LocalFabBytes(m_stress) +
+           (m_remote ? LocalFabBytes(m_received) : 0) +
+           (m_centered ? LocalFabBytes(m_send) + LocalFabBytes(m_arrival) : 0);
+  }
 
 private:
   bool m_centered;

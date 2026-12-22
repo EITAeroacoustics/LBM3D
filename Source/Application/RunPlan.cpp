@@ -16,6 +16,7 @@
 #include <FixedHierarchyDriver.H>
 #include <InputSession.H>
 #include <ResourceLog.H>
+#include <ReflectedTransportCorrection.H>
 #include <LBM3D.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
@@ -273,6 +274,29 @@ struct RunSession {
                                           : nullptr),
         balance(config.diagnostics.open_mass_balance) {}
 
+  // Fixed fields and staging are counted once. AA launch groups and IBM
+  // load buffers can appear after the first use of an execution path.
+  LevelPayload fixed;
+  void ReportPayload(char const* phase) const {
+    if (!resources.Enabled())
+      return;
+    std::size_t plans = 0;
+    for (auto const* level : levels)
+      plans += level->PlanDeviceBytes();
+    ibm::ReflectedTransportCorrection::LocalStorage transport{};
+    if (surface && surface->Correction())
+      transport = surface->Correction()->StorageBytes();
+    amrex::AllPrint() << "LBM_PAYLOAD phase=" << phase
+                      << " rank=" << amrex::ParallelDescriptor::MyProc()
+                      << " device_bytes="
+                      << fixed.device + plans + transport.device
+                      << " pinned_bytes=" << fixed.pinned + transport.pinned
+                      << " level_plan_device_bytes=" << plans
+                      << " ibm_host_bytes=" << transport.host
+                      << " ibm_device_bytes=" << transport.device
+                      << " ibm_pinned_bytes=" << transport.pinned << '\n';
+  }
+
   double FluidMass() {
     double const mass = diagnostics.LatticeMass(
         *levels.front(), hierarchy ? &*hierarchy : nullptr);
@@ -365,10 +389,14 @@ struct RunSession {
     }
     auto initialize = [&](auto const&) {
       diagnostics.InitializeObservers();
-      if (resources.Enabled())
-        for (int level = 0; level < levels.size(); ++level)
-          PrintLevelStorage(*levels[level], level,
-                            hierarchy ? &*hierarchy : nullptr);
+      if (resources.Enabled()) {
+        for (int level = 0; level < levels.size(); ++level) {
+          auto const bytes = PrintLevelStorage(
+              *levels[level], level, hierarchy ? &*hierarchy : nullptr);
+          fixed.device += bytes.device;
+          fixed.pinned += bytes.pinned;
+        }
+      }
       if (surface) {
         auto const start = resources.Start();
         resources.Report("before_ibm", start);
@@ -384,6 +412,8 @@ struct RunSession {
       }
       resources.Report(checkpoint.Restarting() ? "restore" : "initialize",
                        init_start, levels.front()->Step());
+      ReportPayload("initialize");
+      resources.BeginRun();
       Sample();
       advance_start = resources.Start();
     };
@@ -417,6 +447,7 @@ struct RunSession {
     auto const& solver = *levels.front();
     writer.Drain();
     resources.Report("run", advance_start, solver.Step());
+    ReportPayload("run");
     Save(true);
     auto const finish_start = resources.Start();
     if (hierarchy) {

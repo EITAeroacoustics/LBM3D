@@ -1,6 +1,8 @@
 #ifndef LBM3D_STATE_METRICS_H_
 #define LBM3D_STATE_METRICS_H_
 
+#include <cstddef>
+
 namespace lbm3d {
 class LBM3D;
 class FixedHierarchyDriver;
@@ -9,8 +11,11 @@ struct CompositeMoments;
 struct MachPeak;
 
 // Rank-local payloads are already included in arena accounting.
-void PrintLevelStorage(LBM3D const& solver, int level,
-                       FixedHierarchyDriver const* hierarchy);
+struct LevelPayload {
+  std::size_t device = 0, pinned = 0;
+};
+LevelPayload PrintLevelStorage(LBM3D const& solver, int level,
+                               FixedHierarchyDriver const* hierarchy);
 
 void PrintMachPeak(int step, double max_ma, MachPeak const& peak);
 

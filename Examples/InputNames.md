@@ -397,9 +397,11 @@ log.resource_usage = 1
 - `FWH_IO` 在资源诊断开启时也报告固定面积分的累计数据刷新、提交标记刷新及关闭耗时（秒）。各项分别取进程最大值，不能相加估算总耗时。
 - `FWH_BUFFER` 在历史恢复或写出时列出本进程单面字段工作区和独立分量区的容量，单位为字节。`row_bytes` 包含本地行数最多的积分面对应的五个 FP64 分量，无需独立分量工作区，保留 `component_bytes=0` 便于对照。上述容量不含完整进程、分配器或 HDF5 内部开销。
 - `LBM_STORAGE rank=…` 仅在正式求解初始化后列出各进程、各层的实际 AA、海绵、Halo 缓冲、层间暂存场、层间通信缓冲及奇数步边界链接数和字节。接口记在父层，设备缓冲与主机页锁定缓冲分列。所列为有效存储量，不含全部索引、几何和分配器开销，不能再与内存池数值相加。
+- `LBM_PAYLOAD` 在初始化或恢复完成后和推进结束时各报告一次。每个 rank 的 `device_bytes` 汇总上述分层数据、AA 和 Halo 计划、边界工作区与 IBM 反射输运设备数组，`pinned_bytes` 汇总 Halo、层间和 IBM 锁页缓冲。按需建立的奇偶步计划在建立后才计入。`ibm_host_bytes` 单列 IBM 反射输运普通主机数组。各分项已纳入对应合计。这里统计有效载荷，未计入分配余量、临时对象、全部诊断及 I/O 缓冲。`run.population_budget_mib` 仍只约束含 ghost 的 AA 分布函数。
 - 固定 STL 求解可比较 `surface_read`、`before_ibm`、`ibm_plan` 三个时点的内存池变化。断点日志 `LBM_HDF5` 的 `max_batch_bytes` 是单批传输上限内的实测值，`max_block_bytes` 是最大整块载荷。一个大块可以跨多批，规划主机和设备空间时要另计整块打包。
 - `LBM_RESOURCE` 按进程记录阶段耗时及累计主机峰值 `peak_rss_kib`。CPU 前处理记录几何准备、按需粗化和重建、输运审计及写包等阶段。求解按需记录初始化或恢复、运行、断点、科学场帧及末态输出。
 - `device_used_bytes` 是当前设备在采样时刻的使用量，可能包含其他进程。`peak_fab_bytes` 是 AMReX 场分配累计高水位。支持查询时还会显示默认内存池和页锁定内存池的在用量与保留量。这些字段不能相加推算整卡峰值。
+- `window=init/run` 分开记录准备和运行阶段。`sampled_peak_*` 是该阶段截至当前日志的采样最大值，可能漏掉采样间峰值。RSS 与 FAB 高水位继续按进程生命周期统计。用 `python3 Tests/Core/resource_summary.py solve.log --ranks 2` 查找各项最大值所在的 rank 和 GPU。带 `gpu_uuid` 的整卡用量按设备归组，共享同一 GPU 的进程只取该设备观测最大值。
 - `run` 包含步内输出，`package_build_write` 包含几何处理和写入。嵌套阶段不要重复相加。记录使用已有阶段边界，不额外同步 GPU。正式性能比较请关闭该选项。
 
 ### 日志与探针　追加到 run.inputs

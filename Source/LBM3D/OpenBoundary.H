@@ -40,6 +40,7 @@ public:
   void BeginMass(detail::AAWorkPlan const& plan);
   OpenMassTotals TakeMass(double cell_volume);
   bool TracksMass() const { return bool(m_mass); }
+  std::size_t DeviceBytes() const;
   void SampleSponge(PhysicalPopulationReader reader,
                     amrex::MultiFab const& strength,
                     EquilibriumSponge const& sponge, double tau);

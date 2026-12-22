@@ -4,6 +4,7 @@
 
 #include "ReflectedPopulationGather.H"
 #include "ReflectedPopulationGpu.H"
+#include "ReflectedStorage.H"
 #include "ReflectedTargetRoutes.H"
 #include "ReflectedTargetRows.H"
 #include "ReflectedTargetWriter.H"
@@ -289,6 +290,21 @@ void ReflectedTransportCorrection::Initialize(
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !m_impl->gather, "Reflected transport was already initialized.");
   m_impl->Initialize(distribution);
+}
+
+ReflectedTransportCorrection::LocalStorage
+ReflectedTransportCorrection::StorageBytes() const {
+  auto const& state = *m_impl;
+  AMREX_ALWAYS_ASSERT(state.odd_writer);
+  detail::ReflectedStorage bytes;
+  bytes.host += detail::PayloadBytes(state.body_loads);
+  state.gather->AddStorage(bytes);
+  state.gpu->AddStorage(bytes);
+  state.even_routes->AddStorage(bytes);
+  state.odd_routes->AddStorage(bytes);
+  state.even_writer->AddStorage(bytes);
+  state.odd_writer->AddStorage(bytes);
+  return {bytes.host, bytes.device, bytes.pinned};
 }
 
 bool ReflectedTransportCorrection::AllowsOddCollisionSplit() const {

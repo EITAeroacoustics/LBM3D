@@ -6,6 +6,7 @@
 #include <BodyRegion.H>
 
 #include <array>
+#include <cstddef>
 #include <memory>
 #include <vector>
 
@@ -37,6 +38,14 @@ public:
   // Build distribution-dependent routes collectively after the finest level
   // is initialized and before its first AA step.
   void Initialize(DistributionFab const& distribution);
+
+  // After Initialize, local live vector payload in bytes. Host excludes
+  // pinned storage. No borrowed fields, shared AMReX layouts, spare capacity,
+  // transient construction data or allocator overhead. No synchronization.
+  struct LocalStorage {
+    std::size_t host, device, pinned;
+  };
+  LocalStorage StorageBytes() const;
 
   bool RequiresSpongeFreeLevel() const override { return true; }
   bool AllowsOddCollisionSplit() const override;

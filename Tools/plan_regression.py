@@ -262,6 +262,7 @@ SOURCE = {
         "CoarseFineInterface CoarseFineInterfacePlan CoarseFineStateAccess VolumetricTransfer CoarseFineExchange": COARSE_FINE,
     },
     "IBM": {
+        "ReflectedStorage": "81 34",
         "ReflectedExchange": f"bodies {REFLECTION} {SPHERE} 74 T76",
         "ReflectedTargetRoutes ReflectedTargetRows ReflectedTargetWriter SurfelGrid MpiOffsets": f"{REFLECTION} {SPHERE} T76",
         "ReflectedPopulationGather ReflectedPopulationGpu ReflectedTransportCorrection PostCollisionCellSampler": f"bodies {REFLECTION} 74 T76",

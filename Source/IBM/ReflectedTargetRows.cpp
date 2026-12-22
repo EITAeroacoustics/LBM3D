@@ -61,15 +61,36 @@ struct VolumeReply {
   int explicit_source;
 };
 
+template <typename T>
+std::vector<T> ExchangePayload(std::vector<T> const& send_values,
+                               std::vector<int> const& send_offsets,
+                               std::vector<int> const& receive_offsets) {
+  static_assert(std::is_trivially_copyable_v<T>);
+  AMREX_ALWAYS_ASSERT(send_values.size() == std::size_t(send_offsets.back()));
+  int const record_bytes = sizeof(T);
+  auto const send_bytes = detail::MpiCounts(send_offsets, record_bytes);
+  auto const send_positions =
+      detail::MpiDisplacements(send_offsets, record_bytes);
+  auto const receive_bytes = detail::MpiCounts(receive_offsets, record_bytes);
+  auto const receive_positions =
+      detail::MpiDisplacements(receive_offsets, record_bytes);
+  std::vector<T> receive_values(receive_offsets.back());
+  MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
+  BL_MPI_REQUIRE(MPI_Alltoallv(send_values.data(), send_bytes.data(),
+                               send_positions.data(), MPI_BYTE,
+                               receive_values.data(), receive_bytes.data(),
+                               receive_positions.data(), MPI_BYTE, comm));
+  return receive_values;
+}
+
 template <typename T> struct ReceivedRecords {
   std::vector<T> values;
-  std::vector<int> offsets;
+  std::vector<int> send_offsets, receive_offsets;
 };
 
 template <typename T>
 ReceivedRecords<T>
 ExchangeRecords(std::vector<std::vector<T>> const& outgoing) {
-  static_assert(std::is_trivially_copyable_v<T>);
   int const ranks = amrex::ParallelDescriptor::NProcs();
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
   std::vector<int> send_offsets(ranks + 1);
@@ -81,10 +102,7 @@ ExchangeRecords(std::vector<std::vector<T>> const& outgoing) {
         "Reflected target row exchange exceeds MPI count range.");
     send_offsets[rank + 1] = static_cast<int>(next);
   }
-  std::vector<int> send_counts(ranks);
-  for (int rank = 0; rank < ranks; ++rank) {
-    send_counts[rank] = send_offsets[rank + 1] - send_offsets[rank];
-  }
+  auto const send_counts = detail::MpiCounts(send_offsets, 1);
   std::vector<int> receive_counts(ranks);
   BL_MPI_REQUIRE(MPI_Alltoall(send_counts.data(), 1, MPI_INT,
                               receive_counts.data(), 1, MPI_INT, comm));
@@ -102,19 +120,8 @@ ExchangeRecords(std::vector<std::vector<T>> const& outgoing) {
   for (auto const& part : outgoing) {
     send_values.insert(send_values.end(), part.begin(), part.end());
   }
-  std::vector<T> receive_values(receive_offsets.back());
-  int const record_bytes = sizeof(T);
-  auto const send_bytes = detail::MpiCounts(send_offsets, record_bytes);
-  auto const send_positions =
-      detail::MpiDisplacements(send_offsets, record_bytes);
-  auto const receive_bytes = detail::MpiCounts(receive_offsets, record_bytes);
-  auto const receive_positions =
-      detail::MpiDisplacements(receive_offsets, record_bytes);
-  BL_MPI_REQUIRE(MPI_Alltoallv(send_values.data(), send_bytes.data(),
-                               send_positions.data(), MPI_BYTE,
-                               receive_values.data(), receive_bytes.data(),
-                               receive_positions.data(), MPI_BYTE, comm));
-  return {std::move(receive_values), std::move(receive_offsets)};
+  return {ExchangePayload(send_values, send_offsets, receive_offsets),
+          std::move(send_offsets), std::move(receive_offsets)};
 }
 
 bool MakeSlot(RowKey const& key, amrex::Geometry const& geometry,
@@ -231,9 +238,9 @@ ReflectedTargetRows::ReflectedTargetRows(
     }
     row_messages[owner].push_back(key);
   }
-  ReceivedRecords<RowKey> const received_rows = ExchangeRecords(row_messages);
+  auto const received_rows = ExchangeRecords(row_messages).values;
   std::map<SlotKey, RowKey> row_keys;
-  for (RowKey const& key : received_rows.values) {
+  for (RowKey const& key : received_rows) {
     SlotKey slot;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         MakeSlot(key, geometry, old_step_even, slot) &&
@@ -344,19 +351,16 @@ ReflectedTargetRows::ReflectedTargetRows(
       }
     }
   }
-  ReceivedRecords<VolumeQuery> const received_queries =
-      ExchangeRecords(queries);
-  std::vector<std::vector<VolumeReply>> replies(ranks);
-  for (int requester = 0; requester < ranks; ++requester) {
-    for (int index = received_queries.offsets[requester];
-         index < received_queries.offsets[requester + 1]; ++index) {
-      VolumeQuery const& query = received_queries.values[index];
-      replies[requester].push_back(lookup_volume(query));
-    }
-  }
-  ReceivedRecords<VolumeReply> const received_replies =
-      ExchangeRecords(replies);
-  for (VolumeReply const& reply : received_replies.values) {
+  auto const received_queries = ExchangeRecords(queries);
+  // One reply per query in sender order. Reverse the record offsets even on
+  // idle ranks and scale them by the reply width inside ExchangePayload.
+  std::vector<VolumeReply> replies;
+  replies.reserve(received_queries.values.size());
+  for (auto const& query : received_queries.values)
+    replies.push_back(lookup_volume(query));
+  auto const received_replies = ExchangePayload(
+      replies, received_queries.receive_offsets, received_queries.send_offsets);
+  for (auto const& reply : received_replies) {
     apply_reply(reply);
   }
   std::string mismatch;

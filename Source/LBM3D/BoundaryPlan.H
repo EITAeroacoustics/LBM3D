@@ -33,6 +33,7 @@ public:
 
   bool empty() const { return m_jobs.empty(); }
   std::size_t size() const { return m_jobs.size(); }
+  std::size_t DeviceBytes() const { return size() * sizeof(Job); }
   Job const* data() const { return m_jobs.data(); }
 
   // Sparse IBM jobs own individual slots, never padded cells.

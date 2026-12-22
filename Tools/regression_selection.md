@@ -234,7 +234,7 @@ python3 -B Tools/plan_regression.py --review "$REVIEW" --json
 
 ### 卡号与测试资源
 
-使用 Open MPI 和 `rank_gpu.py` 时，同一节点各进程应继承相同的可见设备列表。T08、T15、T17、T22、T67、T75、T82、T84 和 user_config 双卡快检用 `--two-gpu`。例如已分配 `CUDA_VISIBLE_DEVICES=0,2` 时，省略 `LBM_GPU_MAP` 或按相同设备标识指定顺序，如 `2,0`。本机活跃进程所用的前缀必须完整、互异且落在分配范围内。调度器逐进程独立绑卡时应沿用调度器绑定，避免再次分卡。
+使用 Open MPI 和 `rank_gpu.py` 时，同一节点各进程应继承相同的可见设备列表。T08、T15、T17、T22、T34、T67、T75、T82、T84 和 user_config 双卡快检用 `--two-gpu`。例如已分配 `CUDA_VISIBLE_DEVICES=0,2` 时，省略 `LBM_GPU_MAP` 或按相同设备标识指定顺序，如 `2,0`。本机活跃进程所用的前缀必须完整、互异且落在分配范围内。调度器逐进程独立绑卡时应沿用调度器绑定，避免再次分卡。
 
 T08、T11 和 T18 按设备列表顺序选卡，不假设 NUMA 节点数或卡槽拓扑。T08 和 T18 的额外启动器选项通过 `--mpi-options` 显式提供。T18 保留 1～4 进程完整矩阵，必须分配四卡。T10 默认取首个可用设备，显式的 `--gpu`、`--second-gpu` 必须位于已分配设备内。
 

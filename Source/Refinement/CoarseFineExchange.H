@@ -33,6 +33,13 @@ public:
 
   std::size_t DeviceBytes() const { return m_staging.DeviceBytes(); }
   std::size_t PinnedBytes() const { return m_staging.PinnedBytes(); }
+  std::size_t PlanDeviceBytes() const {
+    std::size_t count = 0;
+    for (auto const* plan : {&m_snapshot, &m_crossing, &m_coarse, &m_shifted})
+      count += plan->local.tiles.size() + plan->from_level.tiles.size() +
+               plan->to_shell.tiles.size();
+    return count * sizeof(Tile);
+  }
 
   // A tile covers a contiguous part of a rectangular B region in x-fast order.
   static constexpr int tile_size = 64;

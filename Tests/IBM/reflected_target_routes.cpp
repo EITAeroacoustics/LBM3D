@@ -177,6 +177,46 @@ void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
   }
 }
 
+void CheckOneWayVolumeQueries() {
+  namespace pd = amrex::ParallelDescriptor;
+  if (pd::NProcs() < 2)
+    return;
+
+  // Each +x link crosses the same partition. Only the slot owner sends
+  // queries. Its peer replies, and any other ranks exchange zero records.
+  amrex::Box const domain(amrex::IntVect(0), amrex::IntVect(7, 3, 3));
+  std::array<amrex::Real, 3> const lo{0., 0., 0.}, hi{8., 4., 4.};
+  amrex::Array<int, 3> const periodic{0, 0, 0};
+  amrex::Geometry const geometry(domain, amrex::RealBox(lo, hi), 0, periodic);
+  amrex::BoxArray boxes(domain);
+  boxes.maxSize(4);
+  int const left = boxes[0].smallEnd(0) == 0 ? 0 : 1;
+  amrex::DistributionMapping const mapping(amrex::Vector<int>{left, 1 - left});
+  std::vector<lbm3d::case_io::TransportSourceData> sources;
+  if (pd::MyProc() == 0) {
+    for (int y : {1, 2}) {
+      auto& source = sources.emplace_back();
+      source.source_cell = {3, y, 1};
+      source.incoming_direction = 1;
+      source.targets = {{{4, y, 1}, 1, {1., {0.5, 0.5, 0.5}}}};
+    }
+  }
+  for (bool even : {true, false}) {
+    lbm3d::ibm::ReflectedTargetRoutes routes(sources, boxes, mapping, geometry,
+                                             even);
+    lbm3d::ibm::ReflectedTargetRows rows(sources, {}, routes, boxes, mapping,
+                                         geometry, even);
+    int const owner = even ? 0 : 1;
+    AMREX_ALWAYS_ASSERT(rows.Rows().size() ==
+                        (pd::MyProc() == owner ? 2u : 0u));
+    for (auto const& row : rows.Rows()) {
+      AMREX_ALWAYS_ASSERT(row.target_volume == 1. &&
+                          row.explicit_volume == 1. &&
+                          !row.has_implicit_predecessor);
+    }
+  }
+}
+
 void CheckRowFailureIsCollective(TestMesh const& mesh, bool old_step_even) {
   auto const& boxes = mesh.layout.boxes;
   auto const& mapping = mesh.layout.mapping;
@@ -299,6 +339,7 @@ int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   {
     CheckShiftAtIndexLimits();
+    CheckOneWayVolumeQueries();
     auto const mesh = ReadTestMesh();
     CheckRoutes(mesh, true);
     CheckRoutes(mesh, false);

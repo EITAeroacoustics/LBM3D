@@ -186,6 +186,30 @@ std::size_t LBM3D::HaloDeviceBytes() const {
   return m_halo_exchange->DeviceBytes();
 }
 
+std::size_t LBM3D::PlanDeviceBytes() const {
+  AMREX_ALWAYS_ASSERT(m_initialized && m_aa_plan && m_halo_exchange);
+  auto const& plan = *m_aa_plan;
+  auto groups = [](detail::AAWorkBatch const& batch) {
+    return batch.regular.size() + batch.absorbed.size();
+  };
+  auto count = groups(plan.all_cells);
+  for (auto const& batch : plan.remote)
+    count += groups(batch);
+  for (auto const& streams : plan.interior)
+    for (auto const& batch : streams)
+      count += groups(batch);
+  return count * sizeof(detail::AACellGroup) +
+         plan.force_mask_offsets.size() * sizeof(int) +
+         plan.force_mask_patches.size() * sizeof(SpongeForcePatch) +
+         m_weights_device.size() * sizeof(Real) +
+         (m_cx_device.size() + m_cy_device.size() + m_cz_device.size()) *
+             sizeof(int) +
+         m_halo_exchange->PlanDeviceBytes() +
+         (m_channel_wall ? m_channel_wall->DeviceBytes() : 0) +
+         (m_reflecting_boundary ? m_reflecting_boundary->DeviceBytes() : 0) +
+         (m_open_boundary ? m_open_boundary->DeviceBytes() : 0);
+}
+
 LBM3D::LocalStorage LBM3D::StorageBytes() const {
   AMREX_ALWAYS_ASSERT(m_initialized && m_halo_exchange);
   return {LocalFabBytes(m_distribution), m_halo_exchange->PinnedBytes(),

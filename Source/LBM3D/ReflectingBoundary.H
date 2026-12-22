@@ -33,6 +33,13 @@ public:
   // reflecting ghosts; an odd index writes valid cells. Symmetry exchange
   // completes here; the caller synchronizes the final boundary writes.
   void Apply(bool old_step_even);
+  std::size_t DeviceBytes() const {
+    auto bytes = m_groups.DeviceBytes() + m_pack.DeviceBytes();
+    for (auto const& face : m_specular_faces)
+      if (face)
+        bytes += LocalFabBytes(face->outgoing);
+    return bytes;
+  }
 
 private:
   static constexpr int tangential_directions_per_face =

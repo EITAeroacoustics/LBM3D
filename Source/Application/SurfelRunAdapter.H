@@ -20,7 +20,6 @@ class LBM3D;
 class OutputMask;
 struct SurfaceOutputPlan;
 class CentroidBudget;
-class PopulationStepCorrection;
 struct GridLayout;
 struct SurfaceOptions {
   bool check_only;
@@ -63,7 +62,7 @@ public:
   double FluidMass(std::vector<LBM3D const*> const& levels,
                    double composite_mass);
   bool ObservesSteps() const { return m_load_interval > 0; }
-  PopulationStepCorrection* Correction() const;
+  ibm::ReflectedTransportCorrection* Correction() const;
   void Initialize(std::vector<LBM3D const*> const& levels);
   void AfterStep(std::vector<LBM3D const*> const& levels,
                  std::optional<double> composite_mass);

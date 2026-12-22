@@ -1,6 +1,7 @@
 #ifndef LBM3D_IBM_POST_COLLISION_CELL_SAMPLER_H_
 #define LBM3D_IBM_POST_COLLISION_CELL_SAMPLER_H_
 
+#include "ReflectedStorage.H"
 #include <Distribution.H>
 #include <D3Q19.H>
 
@@ -45,6 +46,12 @@ public:
                            Slots const& slots, std::size_t exports);
   Values const& Sample(PhysicalPopulationReader const& physical,
                        amrex::Real tau, Values* consumer = nullptr);
+
+  void AddStorage(detail::ReflectedStorage& bytes) const {
+    bytes.host += detail::PayloadBytes(m_cells);
+    bytes.device += detail::PayloadBytes(m_sorted_positions, m_device_cells,
+                                         m_device_local_boxes, m_device_values);
+  }
 
 private:
   void Bind(Slots const* slots, std::size_t stored);
