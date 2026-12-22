@@ -6,6 +6,7 @@
 #include <AMReX_EB2.H>
 #include <AMReX_EB_STL_utils.H>
 #include <AMReX_AmrMesh.H>
+#include <AMReX_BaseFab.H>
 
 #include <map>
 #include <optional>
@@ -25,6 +26,7 @@ struct EbSurface {
   amrex::Box bounds;
   int subdivisions;
   int Sign(amrex::IntVect const& node) const;
+  amrex::BaseFab<signed char> NodeSigns(amrex::Box const& domain) const;
   double Intercept(amrex::IntVect const& node, int axis) const;
 };
 
@@ -43,6 +45,9 @@ struct EbShop {
   using FunctionType = EbSurface;
   static constexpr int allregular = -1, mixedcells = 0, allcovered = 1;
   EbSurface const* surface;
+  // Optional read-only view, owned by the mixed tile during EB2 construction.
+  amrex::Array4<signed char const> signs{};
+  int Sign(amrex::IntVect const& node) const;
   static constexpr bool isGPUable() { return false; }
   int getBoxType(amrex::Box const&, amrex::Geometry const&, amrex::RunOn,
                  amrex::Box const&) const;

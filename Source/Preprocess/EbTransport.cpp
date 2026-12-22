@@ -1,4 +1,5 @@
 #include "EbTransport.H"
+#include "ParallelGeometry.H"
 #include <vector>
 
 #include <AMReX_BoxIterator.H>
@@ -238,9 +239,12 @@ EbTransportView::EbTransportView(amrex::EBFArrayBoxFactory const& factory,
   if (factory.getCentroid().ok(tile)) {
     m_centroid = factory.getCentroid().const_array(tile);
   }
-  m_halo = amrex::grow(m_valid, subdivisions);
-  // Fit only once per local cut cell. Build() then reads immutable data.
-  for (amrex::BoxIterator it(m_halo); it.ok(); ++it) {
+  auto const halo = amrex::grow(m_valid, subdivisions);
+  m_cut_index.resize(halo, 1);
+  auto const indices = m_cut_index.array();
+  // Assign deterministic slots before fitting independent cut cells.
+  amrex::PODVector<IntVect> cuts;
+  for (amrex::BoxIterator it(halo); it.ok(); ++it) {
     auto const& cell = it();
     auto const flag = m_flags(cell);
     double const fraction = m_fraction(cell);
@@ -252,6 +256,15 @@ EbTransportView::EbTransportView(amrex::EBFArrayBoxFactory const& factory,
         !(fraction > 0 && fraction <= 1)) {
       InvalidCell(cell, "expected a single EB2 fluid region and valid volume");
     }
+    if (cuts.size() >= std::numeric_limits<int>::max()) {
+      InvalidCell(cell, "too many cut cells in transport tile");
+    }
+    indices(cell) = static_cast<int>(cuts.size());
+    cuts.push_back(cell);
+  }
+  m_cut_weights.resize(cuts.size(), amrex::GrowthStrategy::Exact);
+  ParallelGeometry(cuts.size(), GeometryWorkerCount(), [&](std::size_t i) {
+    auto const& cell = cuts[i];
     Point3 center{};
     for (int d = 0; d < 3; ++d) {
       center[d] = m_centroid(cell, d);
@@ -259,9 +272,8 @@ EbTransportView::EbTransportView(amrex::EBFArrayBoxFactory const& factory,
         InvalidCell(cell, "invalid EB2 centroid");
       }
     }
-    m_cut_weights.emplace(m_halo.index(cell),
-                          FitWeights(cell, fraction, center));
-  }
+    m_cut_weights[i] = FitWeights(cell, m_fraction(cell), center);
+  });
   m_valid.coarsen(subdivisions);
 }
 
@@ -275,7 +287,7 @@ std::array<double, 8> EbTransportView::Weights(IntVect const& cell) const {
   if (flag.isCovered()) {
     return {};
   }
-  return m_cut_weights.at(m_halo.index(cell));
+  return m_cut_weights[m_cut_index.const_array()(cell)];
 }
 
 EbTransportCell EbTransportView::Build(IntVect const& source) const {

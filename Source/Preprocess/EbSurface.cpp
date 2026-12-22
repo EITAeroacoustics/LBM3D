@@ -12,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 
@@ -30,6 +31,31 @@ struct LineSpan {
 };
 Key Line(IntVect const& node, int axis) {
   return {axis, node[(axis + 1) % 3], node[(axis + 2) % 3]};
+}
+
+// Winding produces disjoint spans, including point contacts. Joined
+// bodies have disjoint supports, so both endpoints remain ordered.
+std::span<EbSpan const> Overlaps(EbSurface const& surface, Key const& key,
+                                 int lo, int hi) {
+  auto const found = surface.lines.find(key);
+  if (found == surface.lines.end())
+    return {};
+  auto const& spans = found->second;
+  auto first =
+      std::lower_bound(spans.begin(), spans.end(), lo,
+                       [](EbSpan const& s, int x) { return s.upper < x; });
+  auto last = first;
+  while (last != spans.end() && last->lower <= hi)
+    ++last;
+  return {first, last};
+}
+
+// The coordinate is inside this closed span. A contact on any axis
+// marks the wall; only x-lines classify the interior.
+int SpanSign(EbSpan const& span, int axis, int coordinate) {
+  if (coordinate == span.lower || coordinate == span.upper)
+    return 0;
+  return axis == 0 ? 1 : -1;
 }
 
 [[noreturn]] void Unresolved(Key const& key, double position,
@@ -365,31 +391,57 @@ int EbSurface::Sign(IntVect const& node) const {
   if (!bounds.contains(node))
     return -1;
   for (int axis = 0; axis < 3; ++axis) {
-    auto const found = lines.find(Line(node, axis));
-    if (found == lines.end())
-      continue;
-    for (auto const& span : found->second) {
-      if (span.lower == node[axis] || span.upper == node[axis])
-        return 0;
-      if (axis == 0 && span.lower < node[axis] && node[axis] < span.upper)
-        return 1;
+    for (auto const& span :
+         Overlaps(*this, Line(node, axis), node[axis], node[axis])) {
+      int const sign = SpanSign(span, axis, node[axis]);
+      if (sign >= 0)
+        return sign;
     }
   }
   return -1;
 }
 
+BaseFab<signed char> EbSurface::NodeSigns(Box const& domain) const {
+  auto const nodes = Box(domain.smallEnd(), domain.bigEnd()) & bounds;
+  BaseFab<signed char> result(nodes, 1);
+  result.setVal(-1);
+  auto const values = result.array();
+  // Look up each grid line once. Preserve the same axis priority as Sign.
+  for (int axis = 0; axis < 3; ++axis) {
+    Box plane = nodes;
+    int const lo = nodes.smallEnd(axis), hi = nodes.bigEnd(axis);
+    plane.setBig(axis, lo);
+    LoopConcurrentOnCpu(plane, [&](IntVect node) noexcept {
+      for (auto const& span : Overlaps(*this, Line(node, axis), lo, hi)) {
+        int const first = std::max(lo, int(std::ceil(span.lower)));
+        int const last = std::min(hi, int(std::floor(span.upper)));
+        for (int x = first; x <= last; ++x) {
+          node[axis] = x;
+          auto& value = values(node);
+          if (value < 0)
+            value = SpanSign(span, axis, x);
+        }
+      }
+    });
+  }
+  return result;
+}
+
 double EbSurface::Intercept(IntVect const& node, int axis) const {
   auto const key = Line(node, axis);
-  auto const found = lines.find(key);
-  if (found != lines.end()) {
-    for (auto const& span : found->second) {
-      for (double position : {span.lower, span.upper}) {
-        if (position >= node[axis] && position <= node[axis] + 1)
-          return position;
-      }
+  for (auto const& span : Overlaps(*this, key, node[axis], node[axis] + 1)) {
+    for (double position : {span.lower, span.upper}) {
+      if (position >= node[axis] && position <= node[axis] + 1)
+        return position;
     }
   }
   Unresolved(key, node[axis], "missing edge intercept");
+}
+
+int EbShop::Sign(IntVect const& node) const {
+  if (signs && signs.contains(node))
+    return signs(node);
+  return surface->Sign(node);
 }
 
 int EbShop::getBoxType(Box const& box, Geometry const&, RunOn,
@@ -402,7 +454,7 @@ int EbShop::getBoxType(Box const& box, Geometry const&, RunOn,
     return allregular;
   bool fluid = !surface->bounds.contains(nodes), solid = false;
   for (BoxIterator it(inside); it.ok(); ++it) {
-    int const sign = surface->Sign(it());
+    int const sign = Sign(it());
     fluid |= sign < 0;
     solid |= sign >= 0;
     if (fluid && solid)
@@ -415,7 +467,7 @@ void EbShop::fillFab(BaseFab<double>& phi, Geometry const&, RunOn,
                      Box const&) const {
   auto const values = phi.array();
   LoopConcurrentOnCpu(phi.box(), [&](IntVect const& node) noexcept {
-    values(node) = surface->Sign(node);
+    values(node) = Sign(node);
   });
 }
 

@@ -3,11 +3,12 @@
 
 #include <EbTransportData.H>
 
+#include <AMReX_BaseFab.H>
 #include <AMReX_EBFabFactory.H>
 #include <AMReX_MFIter.H>
+#include <AMReX_PODVector.H>
 
 #include <array>
-#include <unordered_map>
 
 namespace lbm3d::preprocess {
 
@@ -33,8 +34,9 @@ private:
   amrex::Array4<double const> m_fraction;
   amrex::Array4<double const> m_centroid;
   amrex::Box m_valid;
-  amrex::Box m_halo;
-  std::unordered_map<amrex::Long, std::array<double, 8>> m_cut_weights;
+  // Only single-valued cells use the tile-local index, including ghosts.
+  amrex::BaseFab<int> m_cut_index;
+  amrex::PODVector<std::array<double, 8>> m_cut_weights;
   case_io::Point3 m_width;
   int m_subdivisions;
 };

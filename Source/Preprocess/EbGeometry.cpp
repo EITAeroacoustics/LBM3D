@@ -12,6 +12,7 @@
 #include <AMReX_MultiCutFab.H>
 #include <AMReX_MultiFab.H>
 #include <AMReX_ParallelContext.H>
+#include <AMReX_PODVector.H>
 
 #include <algorithm>
 #include <cmath>
@@ -196,14 +197,141 @@ case_io::EbBoundary Boundary(EBFArrayBoxFactory const& factory,
   return data;
 }
 
+VolumeMoment CellMoment(case_io::TransportMoment const& data,
+                        IntVect const& cell, Geometry const& geometry) {
+  double const dx = geometry.CellSize(0);
+  VolumeMoment m{};
+  m.volume = data.volume;
+  if (m.volume > 0.)
+    for (int d = 0; d < 3; ++d)
+      m.centroid[d] = geometry.ProbLo(d) + cell[d] * dx +
+                      data.first_moment[d] / data.volume;
+  return m;
+}
+
+// Only the measures and accepted source indices are needed for gradients.
+// Keep the transport view and its per-candidate scratch local to this pass.
+std::vector<CellIndex>
+BuildTileSources(EBFArrayBoxFactory const& factory, MFIter const& it, int n,
+                 Geometry const& geometry, BoxArray const& boxes,
+                 SurfelBoxData& fluid, case_io::EbBlock& plan,
+                 BaseFab<CellMeasure>& measures) {
+  Box const tile = coarsen(it.validbox(), n);
+  double const dx = geometry.CellSize(0);
+  double const volume = dx * dx * dx;
+  auto const flags = factory.getMultiEBCellFlagFab().const_array(it);
+  auto const alpha = factory.getVolFrac().const_array(it);
+  double const h = dx / n;
+  EbTransportView view(factory, it, n, h);
+  auto const& region = measures.box();
+  auto const cells = measures.array();
+  LoopOnCpu(region, [&](IntVect const& cell) noexcept {
+    auto& data = cells(cell);
+    Box const children = refine(Box(cell, cell), n);
+    // Preserve the x-fastest order of the volume and moment sums.
+    LoopOnCpu(children, [&](IntVect const& node) noexcept {
+      auto const flag = flags(node);
+      data.regular &= flag.isRegular();
+      if (flag.isCovered())
+        return;
+      double const fraction = alpha(node);
+      data.fluid.volume += fraction;
+      for (int d = 0; d < 3; ++d) {
+        double const shift =
+            flag.isRegular() ? 0. : factory.getCentroid()[it](node, d);
+        data.fluid.first_moment[d] +=
+            fraction * (node[d] - children.smallEnd(d) + 0.5 + shift);
+      }
+    });
+    data.fluid.volume *= volume / (n * n * n);
+    for (double& m : data.fluid.first_moment)
+      m *= volume / (n * n * n) * h;
+  });
+  auto const measure = measures.const_array();
+  // Every guard queried below is a subset of this expanded tile. Only a
+  // mixed tile near a block edge needs a search across the finest layout.
+  auto const support = grow(tile, 2);
+  BoxList gaps;
+  if (!boxes[fluid.box_id].contains(support))
+    boxes.complementIn(gaps, support);
+  // A radius-two guard touches a gap iff its center is in the grown gap.
+  for (auto& gap : gaps.data())
+    gap.grow(2);
+  auto supported = [&](IntVect const& cell) {
+    return std::none_of(gaps.data().begin(), gaps.data().end(),
+                        [&](Box const& gap) { return gap.contains(cell); });
+  };
+  // Only the center's candidate flag changes. Compact in tile order below.
+  LoopConcurrentOnCpu(tile, [&](int i, int j, int k) noexcept {
+    auto& center = cells(i, j, k);
+    if (!center.regular) {
+      center.candidate = center.fluid.volume != 0.;
+      return;
+    }
+    for (int z = k - 1; z <= k + 1; ++z)
+      for (int y = j - 1; y <= j + 1; ++y)
+        for (int x = i - 1; x <= i + 1; ++x)
+          if (!measure(x, y, z).regular) {
+            center.candidate = true;
+            return;
+          }
+  });
+  PODVector<IntVect> candidates;
+  for (BoxIterator cell_it(tile); cell_it.ok(); ++cell_it) {
+    auto const cell = cell_it();
+    if (!measure(cell).regular) {
+      auto const m = CellMoment(measure(cell).fluid, cell, geometry);
+      fluid.fluid_cells.push_back({Index(cell), m.volume, m.centroid});
+      if (m.volume == 0.)
+        continue;
+      if (!supported(cell))
+        Reject(cell, "boundary outside finest support");
+      CheckConnectivity(refine(Box(cell, cell), n), flags);
+      plan.boundaries.push_back(
+          Boundary(factory, it, cell, n, h, geometry, fluid));
+    }
+    if (measure(cell).candidate)
+      candidates.push_back(cell);
+  }
+  std::vector<EbTransportCell> results(candidates.size());
+  auto trace = [&](std::size_t position) {
+    auto const& cell = candidates[position];
+    auto data = view.Build(cell);
+    auto const& expected = measure(cell).fluid;
+    CheckEbRow(data.fluid, expected, {dx, dx, dx}, n * n * n);
+    bool affected = false;
+    for (auto& direction : data.directions) {
+      if (direction.routes.size() == 1 &&
+          direction.routes.front().reflections == 0)
+        direction = {};
+      else if (!direction.routes.empty())
+        affected = true;
+    }
+    if (affected)
+      results[position] = std::move(data);
+  };
+  ParallelGeometry(candidates.size(), GeometryWorkerCount(), trace);
+  std::vector<CellIndex> sources;
+  sources.reserve(candidates.size());
+  for (auto& source : results) {
+    if (source.fluid.volume == 0.)
+      continue;
+    IntVect const cell(source.source);
+    // Nonregular candidates with fluid passed the boundary check above.
+    if (measure(cell).regular && !supported(cell))
+      Reject(cell, "source outside finest support");
+    sources.push_back(source.source);
+    plan.sources.push_back(std::move(source));
+  }
+  return sources;
+}
+
 // AMReX rebuilds each bounded tile from the same global lattice coordinates.
 // The extra guard isolates the transport halo from artificial domain edges.
 void BuildTile(Box const& tile, EbSurface const& surface,
                Geometry const& geometry, BoxArray const& boxes,
                SurfelBoxData& fluid, case_io::EbBlock& plan) {
   int const n = surface.subdivisions;
-  double const dx = geometry.CellSize(0);
-  double const volume = dx * dx * dx;
   Box const fine = refine(tile, n);
   constexpr int reach = 1;
   Box const domain = refine(grow(tile, reach + 2), n);
@@ -211,7 +339,7 @@ void BuildTile(Box const& tile, EbSurface const& surface,
                          {double(domain.length(0)), double(domain.length(1)),
                           double(domain.length(2))});
   Geometry const geom(domain, physical, 0, {0, 0, 0});
-  EbShop const shop{&surface};
+  EbShop shop{&surface};
   int const type =
       shop.getBoxType(surroundingNodes(domain), geom, RunOn::Cpu, domain);
   if (type == EbShop::allregular)
@@ -221,6 +349,8 @@ void BuildTile(Box const& tile, EbSurface const& surface,
       fluid.fluid_cells.push_back({Index(it()), 0., {}});
     return;
   }
+  auto const signs = surface.NodeSigns(surroundingNodes(domain));
+  shop.signs = signs.const_array();
   EB2::IndexSpaceImp<EbShop> index(shop, geom, 0, 0, 0, true, true, 0);
   BoxArray const grids(fine);
   DistributionMapping const owner(grids);
@@ -228,121 +358,15 @@ void BuildTile(Box const& tile, EbSurface const& surface,
       makeEBFabFactory(&index, geom, grids, owner,
                        {reach * n, reach * n, reach * n}, EBSupport::full);
   for (MFIter it(fine_data->getVolFrac()); it.isValid(); ++it) {
-    auto const flags = fine_data->getMultiEBCellFlagFab().const_array(it);
-    auto const alpha = fine_data->getVolFrac().const_array(it);
-    double const h = dx / n;
-    EbTransportView view(*fine_data, it, n, h);
     Box const region = grow(tile, 1);
     BaseFab<CellMeasure> measures(region, 1);
-    auto const cells = measures.array();
-    LoopOnCpu(region, [&](IntVect const& cell) noexcept {
-      auto& data = cells(cell);
-      Box const children = refine(Box(cell, cell), n);
-      // Preserve the x-fastest order of the volume and moment sums.
-      LoopOnCpu(children, [&](IntVect const& node) noexcept {
-        auto const flag = flags(node);
-        data.regular &= flag.isRegular();
-        if (flag.isCovered())
-          return;
-        double const fraction = alpha(node);
-        data.fluid.volume += fraction;
-        for (int d = 0; d < 3; ++d) {
-          double const shift =
-              flag.isRegular() ? 0. : fine_data->getCentroid()[it](node, d);
-          data.fluid.first_moment[d] +=
-              fraction * (node[d] - children.smallEnd(d) + 0.5 + shift);
-        }
-      });
-      data.fluid.volume *= volume / (n * n * n);
-      for (double& m : data.fluid.first_moment)
-        m *= volume / (n * n * n) * h;
-    });
+    auto sources = BuildTileSources(*fine_data, it, n, geometry, boxes, fluid,
+                                    plan, measures);
     auto const measure = measures.const_array();
     auto moment = [&](CellIndex const& key) {
       IntVect const cell(key);
-      auto const& data = measure(cell).fluid;
-      VolumeMoment m{};
-      m.volume = data.volume;
-      if (m.volume > 0.)
-        for (int d = 0; d < 3; ++d)
-          m.centroid[d] = geometry.ProbLo(d) + cell[d] * dx +
-                          data.first_moment[d] / data.volume;
-      return m;
+      return CellMoment(measure(cell).fluid, cell, geometry);
     };
-    // Every guard queried below is a subset of this expanded tile. Only a
-    // mixed tile near a block edge needs a search across the finest layout.
-    auto const support = grow(tile, 2);
-    BoxList gaps;
-    if (!boxes[fluid.box_id].contains(support))
-      boxes.complementIn(gaps, support);
-    // A radius-two guard touches a gap iff its center is in the grown gap.
-    for (auto& gap : gaps.data())
-      gap.grow(2);
-    auto supported = [&](IntVect const& cell) {
-      return std::none_of(gaps.data().begin(), gaps.data().end(),
-                          [&](Box const& gap) { return gap.contains(cell); });
-    };
-    // Only the center's candidate flag changes. Compact in tile order below.
-    LoopConcurrentOnCpu(tile, [&](int i, int j, int k) noexcept {
-      auto& center = cells(i, j, k);
-      if (!center.regular) {
-        center.candidate = center.fluid.volume != 0.;
-        return;
-      }
-      for (int z = k - 1; z <= k + 1; ++z)
-        for (int y = j - 1; y <= j + 1; ++y)
-          for (int x = i - 1; x <= i + 1; ++x)
-            if (!measure(x, y, z).regular) {
-              center.candidate = true;
-              return;
-            }
-    });
-    std::vector<IntVect> candidates;
-    for (BoxIterator cell_it(tile); cell_it.ok(); ++cell_it) {
-      auto const cell = cell_it();
-      if (!measure(cell).regular) {
-        auto const m = moment(Index(cell));
-        fluid.fluid_cells.push_back({Index(cell), m.volume, m.centroid});
-        if (m.volume == 0.)
-          continue;
-        if (!supported(cell))
-          Reject(cell, "boundary outside finest support");
-        CheckConnectivity(refine(Box(cell, cell), n), flags);
-        plan.boundaries.push_back(
-            Boundary(*fine_data, it, cell, n, h, geometry, fluid));
-      }
-      if (measure(cell).candidate)
-        candidates.push_back(cell);
-    }
-    std::vector<EbTransportCell> results(candidates.size());
-    ParallelGeometry(
-        candidates.size(), GeometryWorkerCount(), [&](std::size_t position) {
-          auto const& cell = candidates[position];
-          auto data = view.Build(cell);
-          auto const& expected = measure(cell).fluid;
-          CheckEbRow(data.fluid, expected, {dx, dx, dx}, n * n * n);
-          bool affected = false;
-          for (auto& direction : data.directions) {
-            if (direction.routes.size() == 1 &&
-                direction.routes.front().reflections == 0)
-              direction = {};
-            else if (!direction.routes.empty())
-              affected = true;
-          }
-          if (affected)
-            results[position] = std::move(data);
-        });
-    std::vector<CellIndex> sources;
-    for (auto& source : results) {
-      if (source.fluid.volume == 0.)
-        continue;
-      IntVect const cell(source.source);
-      // Nonregular candidates with fluid passed the boundary check above.
-      if (measure(cell).regular && !supported(cell))
-        Reject(cell, "source outside finest support");
-      sources.push_back(source.source);
-      plan.sources.push_back(std::move(source));
-    }
     // Each accepted source has complete two-cell support. Its one-cell
     // gradient stencil only needs to stay inside the local measure array.
     auto gradients = BuildPopulationGradientPlan(

@@ -18,6 +18,10 @@
 
 `surface.eb_subdivisions` 指定最细输运格每轴的 EB2 子格数，默认 4，允许 2、4、8。提高分辨率会增加内存和时间。每个输运格的子格数为 N³，每条路径最多执行 N 个子步。一次输入只使用一套分辨率。固定 `eb2.small_volfrac=1e-12`、`eb2.cover_multiple_cuts=false`，不接受旧切割容差。原始面片 ID 只标识输入文件，不承担 EB2 边界编号。
 
+混合块按需在 AMReX `BaseFab` 中缓存 EB2 节点符号。缓存只覆盖当前局部节点域与几何包围盒的交集，域外查询回到同一组有序线段。边截距直接取原始交点，保留双精度。纯流体块和纯固体块跳过缓存。
+
+输运构建先给块内及一层输运幽灵格中的切割子格按固定顺序编号，用 `BaseFab<int>` 定位 `PODVector` 中的八个权重。各子格独立拟合，随后只读。候选源格按原遍历顺序汇总。生成梯度模板前释放临时权重、候选列表和输运结果数组，保留格体积、一阶矩和已接受的源格索引。上述临时数据均不写入 V24。
+
 构建 `lbm3d_eb_transport_contract`、`lbm3d_eb_package_contract` 和 `lbm3d_preprocess_contract` 后，分别运行 [T69](../../Tests/Preprocess/eb_transport_20261212.md) 和 [T70](../../Tests/Preprocess/eb_package_20261212.md)。[方法契约](../IBM/METHOD.md#v18-的几何和所有权)定义坐标系、法向、共享格面归属和双端守恒。
 
 ## 功能与职责边界
