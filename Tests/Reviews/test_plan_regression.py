@@ -1042,11 +1042,19 @@ class SelectionTest(unittest.TestCase):
         self.assertIn("field-io", plan["additional"])
 
     def test_volume_and_series_select_field_io(self):
-        for source in ("VolumeOutput.cpp", "ScientificOutput.H", "FieldReadback.H"):
+        for source in (
+            "VolumeOutput.cpp",
+            "VolumeStrips.H",
+            "ScientificOutput.H",
+            "FieldReadback.H",
+        ):
             with self.subTest(source=source):
                 result = regression.plan([f"Source/Output/{source}"])
                 self.assertIn("field-io", result["additional"])
                 self.assertLessEqual({"78", "79", "80"}, result["jobs"].keys())
+
+        strips = regression.plan(["Source/Output/VolumeStrips.H"])
+        self.assertIn("layout-limits", strips["additional"])
 
     def test_field_fifo_requires_hooks(self):
         plan = regression.plan(["Source/CaseIO/Hdf5Archive.cpp"])

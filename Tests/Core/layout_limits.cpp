@@ -11,6 +11,7 @@
 #include <PhysicalStateDiagnosticsPlan.H>
 #include <RefinementBoxLimits.H>
 #include <SurfaceStencil.H>
+#include <VolumeStrips.H>
 
 #include <AMReX.H>
 #include <AMReX_BoxIterator.H>
@@ -36,6 +37,50 @@ void Check(bool pass, char const* label) {
     ++failures;
     Print() << "FAIL " << label << '\n';
   }
+}
+
+void VolumeWindows() {
+  namespace pd = amrex::ParallelDescriptor;
+  Box const region(IntVect(-64, -32, 4), IntVect(63, 31, 67));
+  BoxArray boxes(region);
+  boxes.maxSize(IntVect(64, 32, 64));
+  Vector<int> ranks;
+  int const last = pd::NProcs() - 1;
+  for (int i = 0; i < boxes.size(); ++i)
+    ranks.push_back(boxes[i].smallEnd(0) < 0 ? 0 : last);
+  auto plan = volume::PlanStrips(boxes, DistributionMapping(ranks), region);
+  bool const active = last && (pd::MyProc() == 0 || pd::MyProc() == last);
+  Check(plan.size() == (active ? 2u : 0u),
+        "only strip participants retain windows");
+  if (plan.size() == 2) {
+    Check(plan[0].writer == 0 && plan[1].writer == last,
+          "balance equally split strips");
+    Check(plan[0].round == 0 && plan[1].round == 1 &&
+              plan[0].box.numPts() == volume::capacity &&
+              plan[1].box.numPts() == volume::capacity &&
+              plan[0].box.smallEnd() == region.smallEnd() &&
+              plan[1].box.bigEnd() == region.bigEnd(),
+          "bounded complete rows");
+  }
+  for (int i = 0; i < boxes.size(); ++i)
+    ranks[i] = boxes[i].smallEnd(1) < 0 ? 0 : last;
+  Check(volume::PlanStrips(boxes, DistributionMapping(ranks), region).empty(),
+        "keep complete rows local");
+  if (pd::NProcs() != 4)
+    return;
+  // Pair 0/1, then 1/2, then 0/2. Rank 0 skips the middle round.
+  Box const chain(IntVect(0), IntVect(127, 95, 63));
+  BoxArray parts(chain);
+  parts.maxSize(IntVect(64, 32, 64));
+  ranks.clear();
+  for (int i = 0; i < parts.size(); ++i)
+    ranks.push_back((parts[i].smallEnd(1) / 32 + parts[i].smallEnd(0) / 64) %
+                    3);
+  plan = volume::PlanStrips(parts, DistributionMapping(ranks), chain);
+  Check(plan.size() == (pd::MyProc() == 3 ? 0u : 2u),
+        "sparse strip participation");
+  if (pd::MyProc() == 0 && plan.size() == 2)
+    Check(plan[0].round == 0 && plan[1].round == 2, "strip round gap");
 }
 
 void SubgroupMetrics() {
@@ -275,6 +320,7 @@ int main(int argc, char** argv) {
   amrex::SetErrorHandler(
       [](char const* error) { throw std::runtime_error(error); });
   SubgroupMetrics();
+  VolumeWindows();
   PeerLimits();
   GhostWidths();
   Scales();

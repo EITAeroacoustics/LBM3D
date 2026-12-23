@@ -4,6 +4,7 @@
 #include "FieldReadback.H"
 #include "ScientificFile.H"
 #include "OutputMask.H"
+#include "VolumeStrips.H"
 
 #include <LBM3D.H>
 #include <AMReX_BLProfiler.H>
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <functional>
 #include <limits>
+#include <type_traits>
 #include <span>
 #include <utility>
 
@@ -27,7 +29,7 @@ struct Tile {
   Box box;
   std::vector<Box> covered;
 };
-struct Batch {
+struct Selection {
   struct Run {
     int offset, length;
   };
@@ -36,35 +38,8 @@ struct Batch {
     Run run;
   };
   std::vector<Tile> tiles;
-  std::vector<Run> runs, excluded;
+  std::vector<Run> runs;
   int count = 0;
-  bool regular = true;
-
-  // Subsequent frames need only the union of covered and solid cells in
-  // gather order. Limit retained runs to one bit per slot, rounded up to
-  // a whole run. Fragmented batches keep the original sparse box plan.
-  void PlanExclusions(std::span<std::uint8_t const> kinds) {
-    constexpr int slots = 8 * sizeof(Run);
-    int const limit = (count + slots - 1) / slots;
-    std::vector<Run> compact;
-    for (int i = 0; i < count;) {
-      if (kinds[i] >= 2) {
-        ++i;
-        continue;
-      }
-      if (int(compact.size()) == limit)
-        return;
-      int const first = i;
-      while (i < count && kinds[i] < 2)
-        ++i;
-      compact.push_back({first, i - first});
-    }
-    excluded.assign(compact.begin(), compact.end());
-    regular = excluded.empty();
-    for (auto& tile : tiles)
-      std::vector<Box>().swap(tile.covered);
-  }
-
   // HDF5 visits the union of disjoint hyperslabs in [k,j,i] order.
   // Retain contiguous source ranges, not a second copy of the samples.
   void PlanRows(std::vector<Row>& rows) {
@@ -110,6 +85,62 @@ struct Batch {
       runs.push_back(rows[i].run);
   }
 };
+// Each round consists of disjoint groups. The writer receives into the
+// unused tail of its pinned batch, in exactly the order used by PlanRows.
+struct Strip {
+  int writer;
+  std::vector<std::pair<int, int>> sources;
+  Selection output;
+
+  void Exchange(std::span<Moments> data, int local, int tag) const {
+    static_assert(std::is_trivially_copyable_v<Moments>);
+    static_assert(volume::capacity * sizeof(Moments) <=
+                  std::numeric_limits<int>::max());
+    if (writer != mpi::MyProc()) {
+      mpi::Send(reinterpret_cast<char const*>(data.data()),
+                local * sizeof(Moments), writer, tag);
+      return;
+    }
+    for (auto [rank, count] : sources) {
+      AMREX_ALWAYS_ASSERT(local + count <= int(data.size()));
+      mpi::Recv(reinterpret_cast<char*>(data.data() + local),
+                count * sizeof(Moments), rank, tag);
+      local += count;
+    }
+    AMREX_ALWAYS_ASSERT(local == output.count);
+  }
+};
+struct Batch : Selection {
+  int round = 0;
+  std::unique_ptr<Strip> strip;
+  std::vector<Run> excluded;
+  bool regular = true;
+
+  // Subsequent frames need only the union of covered and solid cells in
+  // gather order. Limit retained runs to one bit per slot, rounded up to
+  // a whole run. Fragmented batches keep the original sparse box plan.
+  void PlanExclusions(std::span<std::uint8_t const> kinds) {
+    constexpr int slots = 8 * sizeof(Run);
+    int const limit = (count + slots - 1) / slots;
+    std::vector<Run> compact;
+    for (int i = 0; i < count;) {
+      if (kinds[i] >= 2) {
+        ++i;
+        continue;
+      }
+      if (int(compact.size()) == limit)
+        return;
+      int const first = i;
+      while (i < count && kinds[i] < 2)
+        ++i;
+      compact.push_back({first, i - first});
+    }
+    excluded.assign(compact.begin(), compact.end());
+    regular = excluded.empty();
+    for (auto& tile : tiles)
+      std::vector<Box>().swap(tile.covered);
+  }
+};
 struct VolumeRegion {
   int level;
   Box region;
@@ -121,32 +152,28 @@ struct CellMask {
   std::uint8_t kind = 3;
 };
 
-std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
-                           amrex::BoxArray const* covered) {
-  auto const& state = solver.DistributionState();
-  constexpr int side = 64;
-  constexpr int capacity = side * side * side;
+using volume::capacity;
+using volume::max_tiles;
+using volume::side;
+using Parts = std::vector<std::pair<int, Box>>;
+
+std::vector<Batch> LocalBatches(DistributionFab const& state,
+                                Box const& region) {
   std::vector<Batch> result;
   // Treat consecutive x-neighbours as one unit when they fit. Splitting
   // a full-width strip would turn a contiguous slab into many short writes.
-  constexpr std::size_t max_tiles = 128;
-  std::vector<std::pair<int, Box>> strip, hits;
+  Parts strip;
   int pending = 0;
   auto flush = [&]() {
     if (strip.empty())
       return;
     if (result.empty() || result.back().count + pending > capacity ||
         result.back().tiles.size() + strip.size() > max_tiles) {
-      result.emplace_back();
+      int const round = static_cast<int>(result.size());
+      result.emplace_back().round = round;
     }
     for (auto const& [id, box] : strip) {
-      auto& tile = result.back().tiles.emplace_back(
-          Tile{id, state.localindex(id), box, {}});
-      if (covered) {
-        covered->intersections(box, hits);
-        for (auto const& hit : hits)
-          tile.covered.push_back(hit.second);
-      }
+      result.back().tiles.emplace_back(Tile{id, state.localindex(id), box, {}});
     }
     result.back().count += pending;
     strip.clear();
@@ -167,9 +194,67 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
     }
   }
   flush();
-  std::vector<Batch::Row> rows;
-  for (auto& batch : result)
+
+  return result;
+}
+
+std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
+                           amrex::BoxArray const* covered) {
+  auto const& state = solver.DistributionState();
+  auto const& dm = state.DistributionMap();
+  auto windows = volume::PlanStrips(state.boxArray(), dm, region);
+  std::vector<Batch> result;
+  std::vector<Selection::Row> rows;
+  Parts parts, hits;
+  int const me = mpi::MyProc();
+  if (windows.empty())
+    result = LocalBatches(state, region);
+  for (auto const& [box, round, writer] : windows) {
+    auto& batch = result.emplace_back();
+    batch.round = round;
+    state.boxArray().intersections(box, parts);
+    // Receive a single message per peer. Global block IDs fix the order
+    // within each message independently of intersection enumeration.
+    std::sort(parts.begin(), parts.end(), [&](auto const& a, auto const& b) {
+      return std::pair{dm[a.first], a.first} < std::pair{dm[b.first], b.first};
+    });
+    for (auto const& [id, part] : parts)
+      if (dm[id] == me) {
+        batch.tiles.push_back({id, state.localindex(id), part, {}});
+        batch.count += part.numPts();
+      }
+    if (batch.count == box.numPts())
+      continue;
+    batch.strip = std::make_unique<Strip>();
+    auto& plan = *batch.strip;
+    plan.writer = writer;
+    if (me != writer)
+      continue;
+    auto& out = plan.output;
+    out.tiles = batch.tiles;
+    out.count = box.numPts();
+    for (auto const& [id, part] : parts) {
+      int const peer = dm[id];
+      if (peer == me)
+        continue;
+      if (plan.sources.empty() || plan.sources.back().first != peer)
+        plan.sources.emplace_back(peer, 0);
+      plan.sources.back().second += part.numPts();
+      out.tiles.push_back({-1, -1, part, {}});
+    }
+    out.PlanRows(rows);
+    std::vector<Tile>{{-1, -1, box, {}}}.swap(out.tiles);
+  }
+  for (auto& batch : result) {
+    for (auto& tile : batch.tiles)
+      if (covered) {
+        covered->intersections(tile.box, hits);
+        for (auto const& hit : hits)
+          tile.covered.push_back(hit.second);
+      }
+
     batch.PlanRows(rows);
+  }
   return result;
 }
 
@@ -184,6 +269,8 @@ struct Workspace {
     for (auto& region : regions)
       for (auto& batch : region.batches) {
         cells = std::max(cells, batch.count);
+        if (batch.strip)
+          cells = std::max(cells, batch.strip->output.count);
         for (auto const& tile : batch.tiles) {
           tile_size = std::max(tile_size, tile.box.numPts());
           if (!tile.covered.empty() ||
@@ -264,7 +351,7 @@ class VolumeFile : public ScientificFile {
   };
 
   template <class T, class Generate>
-  void Write(Field const& field, Box const& region, Batch const& batch,
+  void Write(Field const& field, Box const& region, Selection const& batch,
              FieldBuffer<T>& encoding, Generate generate) {
     if (!Writes(field.lifetime))
       return;
@@ -378,12 +465,18 @@ public:
     std::span<double> fractions;
     if (Writes(fraction.lifetime) && !work.flags.empty())
       fractions = {m_fractions.ForWrite(work.flags.size()), work.flags.size()};
+    int const tag = mpi::SeqNum();
+    auto next = batches.begin();
     Batch empty;
     for (int i = 0; i < rounds; ++i) {
-      auto& batch = i < int(batches.size()) ? batches[i] : empty;
+      auto& batch = next != batches.end() && next->round == i ? *next++ : empty;
       work.Gather(solver, level, batch, mask, m_readback, fractions);
+      if (batch.strip)
+        batch.strip->Exchange(m_readback.host, batch.count, tag);
+      auto const& output = batch.strip ? batch.strip->output
+                                       : static_cast<Selection const&>(batch);
       auto moments = [&](Field const& field, auto encode) {
-        Write(field, region, batch, values, [&](int index, auto emit) {
+        Write(field, region, output, values, [&](int index, auto emit) {
           encode(m_readback.host[index], emit);
         });
       };
@@ -403,8 +496,13 @@ public:
             [&](int, auto emit) { GridFields::Level(level, geom, emit); });
       Write(width, region, batch, values,
             [&](int, auto emit) { GridFields::Width(level, geom, emit); });
-      if (m_series && !m_append && !batch.regular)
-        batch.PlanExclusions({work.flags.data(), std::size_t(batch.count)});
+      if (m_series && !m_append) {
+        if (!batch.regular)
+          batch.PlanExclusions({work.flags.data(), std::size_t(batch.count)});
+        // The local selection only serves static fields on routed batches.
+        if (batch.strip)
+          std::vector<Batch::Run>().swap(batch.runs);
+      }
     }
     for (auto const* field : fields)
       if (field->dataset >= 0)
@@ -446,6 +544,11 @@ void VolumePlan::AddStorage(SampleStorage& bytes) const {
     bytes.host += CapacityBytes(region.batches);
     for (auto const& batch : region.batches) {
       bytes.host += CapacityBytes(batch.tiles, batch.runs, batch.excluded);
+      if (batch.strip) {
+        auto const& s = *batch.strip;
+        bytes.host += sizeof(Strip) +
+                      CapacityBytes(s.sources, s.output.tiles, s.output.runs);
+      }
       for (auto const& tile : batch.tiles)
         bytes.host += CapacityBytes(tile.covered);
     }
@@ -470,7 +573,7 @@ void VolumePlan::Write(std::string const& path,
         auto batches =
             Batches(solver, region,
                     lev < int(covered.size()) ? &covered[lev] : nullptr);
-        int rounds = static_cast<int>(batches.size());
+        int rounds = batches.empty() ? 0 : batches.back().round + 1;
         storage->regions.push_back({lev, region, std::move(batches), rounds});
       }
     }
