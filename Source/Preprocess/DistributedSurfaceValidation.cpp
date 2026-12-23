@@ -84,9 +84,14 @@ double Dot(Point3 const& a, Point3 const& b) {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
-std::pair<amrex::PODVector<EdgeRecord>, RecordCounts>
-ExchangeEdges(std::vector<SurfaceTriangle> const& local_triangles,
-              RecordExchangeWorkspace& all_ranks) {
+struct EdgeExchange {
+  amrex::PODVector<EdgeRecord> edges;
+  RecordCounts reply_send_records;
+  RecordCounts reply_receive_bytes;
+};
+
+EdgeExchange ExchangeEdges(std::vector<SurfaceTriangle> const& local_triangles,
+                           RecordExchangeWorkspace& all_ranks) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
   RecordBuffers outgoing(ranks);
   for (FacetSlot slot = 0; slot < local_triangles.size(); ++slot) {
@@ -107,16 +112,16 @@ ExchangeEdges(std::vector<SurfaceTriangle> const& local_triangles,
   // CheckTopology rejects invalid edge pairs collectively before
   // RouteNeighbors returns exactly one neighbor per original edge record.
   auto reply_bytes = OneToOneReplyBytes<EdgeWire, NeighborRecord>(outgoing);
+  RecordCounts incoming_edges;
   auto edges = all_ranks.ExchangeAndCollect<EdgeWire, EdgeRecord>(
       std::move(outgoing), "Incomplete distributed STL edge record.",
-      [](EdgeWire const& edge, int sender) {
-        return EdgeRecord{edge, sender};
-      });
+      [](EdgeWire const& edge, int sender) { return EdgeRecord{edge, sender}; },
+      &incoming_edges);
   std::sort(edges.begin(), edges.end(),
             [](EdgeRecord const& a, EdgeRecord const& b) {
               return a.Endpoints() < b.Endpoints();
             });
-  return {std::move(edges), std::move(reply_bytes)};
+  return {std::move(edges), std::move(incoming_edges), std::move(reply_bytes)};
 }
 
 void CheckTopology(amrex::PODVector<EdgeRecord> const& edges,
@@ -174,8 +179,11 @@ void CheckTopology(amrex::PODVector<EdgeRecord> const& edges,
 }
 
 // Consume the sorted edge pairs before allocating the local adjacency table.
-RecordBuffers RouteNeighbors(amrex::PODVector<EdgeRecord> edges) {
-  RecordBuffers outgoing(amrex::ParallelDescriptor::NProcs());
+RecordBuffers RouteNeighbors(amrex::PODVector<EdgeRecord> edges,
+                             RecordCounts send_records) {
+  RecordBuffers outgoing(send_records.size());
+  for (std::size_t rank = 0; rank < outgoing.size(); ++rank)
+    ReserveRecords<NeighborRecord>(outgoing[rank], send_records[rank]);
   for (std::size_t first = 0; first < edges.size(); first += 2) {
     auto const& [a, rank_a] = edges[first];
     auto const& [b, rank_b] = edges[first + 1];
@@ -380,13 +388,14 @@ ValidateDistributedClosedSurface(StlShard const& shard,
   }
   double volume = local_volume;
   amrex::ParallelDescriptor::ReduceRealSum(volume);
-  auto [edges, reply_bytes] = ExchangeEdges(shard.triangles, all_ranks);
+  auto [edges, send_records, receive_bytes] =
+      ExchangeEdges(shard.triangles, all_ranks);
   CheckTopology(edges, static_cast<amrex::Long>(shard.triangle_count),
                 all_ranks);
   if (!(volume > 0.0))
     throw std::invalid_argument("Distributed STL must face outward.");
-  CheckConnected(RouteNeighbors(std::move(edges)), std::move(reply_bytes),
-                 shard, all_ranks);
+  CheckConnected(RouteNeighbors(std::move(edges), std::move(send_records)),
+                 std::move(receive_bytes), shard, all_ranks);
   ValidateDistributedSurfaceIntersections(shard, bounds, maximum_span,
                                           all_ranks);
   return bounds;

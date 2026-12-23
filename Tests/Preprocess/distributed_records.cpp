@@ -101,13 +101,60 @@ void CheckNeighbors(int rank, int ranks) {
   RecordBuffers outgoing(peers.size());
   if (peers.front() == 0)
     AppendRecord(outgoing[exchange.Slot(0)], 100 + rank);
+  if (rank == 0)
+    AppendRecord(outgoing[exchange.Slot(0)], 101);
+  RecordCounts counts;
   auto const tagged = exchange.ExchangeAndCollect<int, Tagged>(
       std::move(outgoing), "Incomplete tagged record.",
-      [](int value, int sender) { return Tagged{value, sender}; });
-  AMREX_ALWAYS_ASSERT(tagged.size() == (rank == 0 ? peers.size() : 0));
-  for (std::size_t i = 0; i < tagged.size(); ++i) {
-    AMREX_ALWAYS_ASSERT(tagged[i].sender == peers[i]);
-    AMREX_ALWAYS_ASSERT(tagged[i].value == 100 + peers[i]);
+      [](int value, int sender) { return Tagged{value, sender}; }, &counts);
+  // A different exchange overwrites the workspace offsets before reply use.
+  exchange.ExchangeAndVisit<int>(RecordBuffers(peers.size()),
+                                 [](int, int) { AMREX_ALWAYS_ASSERT(false); });
+  AMREX_ALWAYS_ASSERT(counts.size() == peers.size());
+  AMREX_ALWAYS_ASSERT(tagged.size() == (rank == 0 ? peers.size() + 1 : 0));
+  std::size_t cursor = 0;
+  for (std::size_t i = 0; i < peers.size(); ++i) {
+    auto const expected_count = rank == 0 ? (i == 0 ? 2u : 1u) : 0u;
+    AMREX_ALWAYS_ASSERT(counts[i] == expected_count);
+    for (int j = 0; j < static_cast<int>(expected_count); ++j) {
+      AMREX_ALWAYS_ASSERT(tagged[cursor].sender == peers[i]);
+      AMREX_ALWAYS_ASSERT(tagged[cursor].value == 100 + peers[i] + j);
+      ++cursor;
+    }
+  }
+}
+
+// The last rank sends to itself and rank zero, but receives only from
+// itself. Repeat with known counts, then an oversized self allocation.
+void CheckSelfTransfer(int rank, int ranks) {
+  using namespace lbm3d::preprocess;
+  RecordExchangeWorkspace exchange;
+  for (int phase = 0; phase < 3; ++phase) {
+    RecordBuffers outgoing(ranks);
+    ReserveRecords<int>(outgoing[rank], phase == 2 ? 2 : 1);
+    AppendRecord(outgoing[rank], rank);
+    auto const* local = outgoing[rank].data();
+    if (rank == ranks - 1)
+      AppendRecord(outgoing[0], rank);
+    RecordCounts known;
+    if (phase != 0) {
+      known.resize(ranks, 0, amrex::GrowthStrategy::Exact);
+      known[rank] = sizeof(int);
+      if (rank == 0)
+        known[ranks - 1] = sizeof(int);
+    }
+    auto const received = exchange.Exchange(std::move(outgoing), known);
+    AMREX_ALWAYS_ASSERT(outgoing.empty());
+    if (rank != 0 && phase != 2)
+      AMREX_ALWAYS_ASSERT(received.bytes.data() == local);
+    AMREX_ALWAYS_ASSERT(received.bytes.capacity() == received.bytes.size());
+    int visits = 0;
+    received.ForEach<int>([&](int value, int sender) {
+      AMREX_ALWAYS_ASSERT(sender == (visits ? ranks - 1 : rank));
+      AMREX_ALWAYS_ASSERT(value == sender);
+      ++visits;
+    });
+    AMREX_ALWAYS_ASSERT(visits == (rank == 0 ? 2 : 1));
   }
 }
 
@@ -122,6 +169,8 @@ int main(int argc, char* argv[]) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
 
   CheckNeighbors(rank, ranks);
+  if (ranks > 1)
+    CheckSelfTransfer(rank, ranks);
 
   // Empty slots must not renumber the following nonempty segments.
   lbm3d::preprocess::ReceivedByteChunks const grouped{{1, 2, 3, 4, 5},

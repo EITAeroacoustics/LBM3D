@@ -106,10 +106,12 @@ public:
   // Sorting requires aligned, mutable records in sender order. Validate
   // each sender separately, even if the concatenated byte count is valid.
   // Project each record and its MPI sender directly into the final storage.
+  // Optional record counts are indexed by sender slot. Own them separately
+  // so they survive workspace reuse, including exchanges of other types.
   template <class Record, class Result = Record, class Project>
-  amrex::PODVector<Result> ExchangeAndCollect(RecordBuffers&& outgoing,
-                                              char const* incomplete,
-                                              Project project) {
+  amrex::PODVector<Result>
+  ExchangeAndCollect(RecordBuffers&& outgoing, char const* incomplete,
+                     Project project, RecordCounts* counts = nullptr) {
     amrex::PODVector<Result> records;
     ExchangeAndConsume(
         std::move(outgoing), [&](ReceivedByteChunks const& incoming) {
@@ -124,6 +126,12 @@ public:
                 *next++ = project(record, sender);
               },
               incomplete);
+          if (counts) {
+            auto const& offsets = incoming.offsets;
+            counts->resize(offsets.size() - 1, amrex::GrowthStrategy::Exact);
+            for (std::size_t i = 0; i < counts->size(); ++i)
+              (*counts)[i] = (offsets[i + 1] - offsets[i]) / sizeof(Record);
+          }
         });
     return records;
   }

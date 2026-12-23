@@ -129,7 +129,16 @@ RecordExchangeWorkspace::Exchange(RecordBuffers&& outgoing,
         received.offsets[peer] + static_cast<std::size_t>(receive_counts[peer]);
   }
   requests_.reserve(request_count);
-  received.bytes.resize(received.offsets.back(), amrex::GrowthStrategy::Exact);
+  // An exact self interval can supply the entire receive buffer. Remote
+  // sends still use this round's tag and must complete before we return.
+  auto& local = outgoing[self_];
+  auto const total = received.offsets.back();
+  bool const transfer =
+      total != 0 && total == local.size() && total == local.capacity();
+  if (transfer)
+    received.bytes = std::move(local);
+  else
+    received.bytes.resize(total, amrex::GrowthStrategy::Exact);
   for (int sender = 0; sender < slots_; ++sender) {
     if (sender == self_) {
       continue;
@@ -157,8 +166,8 @@ RecordExchangeWorkspace::Exchange(RecordBuffers&& outgoing,
     }
   }
   // The self interval is disjoint from every posted receive.
-  if (!outgoing[self_].empty())
-    std::copy(outgoing[self_].begin(), outgoing[self_].end(),
+  if (!transfer && !local.empty())
+    std::copy(local.begin(), local.end(),
               received.bytes.begin() + received.offsets[self_]);
 
   for (auto& request : requests_)

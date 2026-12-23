@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <istream>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -29,18 +30,20 @@ std::vector<amrex::BoxArray> ReadSparseLayout(std::string const& path,
     std::istream input(&input_buffer);
     std::string magic;
     int level_count = 0;
-    int box_count = 0;
+    amrex::Long box_count = 0;
     input >> magic >> level_count >> box_count;
     if (n_levels == 0)
       n_levels = level_count;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        magic == "LBM3D_REFINEMENT_LAYOUT_V1" && level_count == n_levels &&
-            n_levels >= 2 && n_levels <= 17 && box_count > 0,
+        !input.fail() && magic == "LBM3D_REFINEMENT_LAYOUT_V1" &&
+            level_count == n_levels && n_levels >= 2 && n_levels <= 17 &&
+            box_count > 0,
         ("Sparse layout " + path +
          " must declare the configured level count and boxes.")
             .c_str());
     listed.resize(n_levels);
-    for (int index = 0; index < box_count; ++index) {
+    // The file counts all levels, but each level uses int box indices.
+    for (amrex::Long index = 0; index < box_count; ++index) {
       int level = -1;
       int lo[3]{};
       int hi[3]{};
@@ -52,6 +55,9 @@ std::vector<amrex::BoxArray> ReadSparseLayout(std::string const& path,
           ("Sparse layout " + path + " record " + std::to_string(index + 1) +
            " has an invalid half-open box.")
               .c_str());
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          listed[level].size() < std::numeric_limits<int>::max(),
+          "Sparse layout exceeds the per-level box index range.");
       listed[level].emplace_back(
           amrex::IntVect(AMREX_D_DECL(lo[0], lo[1], lo[2])),
           amrex::IntVect(AMREX_D_DECL(hi[0] - 1, hi[1] - 1, hi[2] - 1)));
