@@ -2,6 +2,7 @@
 #include "BlockArchive.H"
 #include "CasePackagePrivate.H"
 #include "EbBlockCodec.H"
+#include "MemoryInputBuffer.H"
 #include <AMReX_BLProfiler.H>
 
 #include <algorithm>
@@ -139,7 +140,8 @@ ReadEbBlocks(std::string const& directory, LoadedCasePackage const& package,
                          [&](int id, std::string const& data) {
                            auto& block = plans.emplace_back();
                            block.box_id = id;
-                           std::istringstream stream(data);
+                           case_io::MemoryInputBuffer buffer(data);
+                           std::istream stream(&buffer);
                            case_io::detail::EbBlockCodec codec(stream);
                            codec.Transfer(block, level, package.eb_subdivisions,
                                           geometry, boxes);

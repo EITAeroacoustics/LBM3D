@@ -1,5 +1,6 @@
 #include <algorithm>
 #include "BlockArchive.H"
+#include "MemoryInputBuffer.H"
 #include <sstream>
 #include "SurfelPackage.H"
 #include "SurfelPackagePrivate.H"
@@ -65,7 +66,8 @@ std::vector<SurfelFluidCellData> ReadFluidCells(std::istream& input,
 
 SurfelBoxData ReadBox(std::string const& path, int expected_box,
                       std::string const& data) {
-  std::istringstream input(data);
+  case_io::MemoryInputBuffer buffer(data);
+  std::istream input(&buffer);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(input.good(),
                                    "Could not read Surfel box file: " + path +
                                        "; check the case package contents.");
@@ -80,7 +82,8 @@ SurfelBoxData ReadBox(std::string const& path, int expected_box,
 
 SurfelBoxData ReadFacetBox(std::string const& path, int expected_box,
                            std::string const& data) {
-  std::istringstream input(data);
+  case_io::MemoryInputBuffer buffer(data);
+  std::istream input(&buffer);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       input.good(), "Could not read Surfel facet geometry: " + path +
                         "; regenerate the case package with the current "

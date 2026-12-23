@@ -4,15 +4,20 @@
 #include <cstddef>
 #include <ios>
 #include <streambuf>
+#include <string_view>
 
 namespace lbm3d::case_io {
 
-// Parse AMReX's broadcast text buffer without copying the full file.
+// Borrow an AMReX broadcast or archive record for the lifetime of the stream.
 class MemoryInputBuffer : public std::streambuf {
 public:
   MemoryInputBuffer(char* data, std::size_t size) {
     setg(data, data, data + size);
   }
+  // setg requires char*, but only a get area is installed. Neither input
+  // nor seeking writes through the pointer.
+  explicit MemoryInputBuffer(std::string_view record)
+      : MemoryInputBuffer(const_cast<char*>(record.data()), record.size()) {}
 
 protected:
   pos_type seekoff(off_type offset, std::ios_base::seekdir direction,
