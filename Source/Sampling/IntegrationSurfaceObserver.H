@@ -3,6 +3,7 @@
 
 #include "IntegrationBox.H"
 #include <PeerExchange.H>
+#include <PeerLayout.H>
 #include "SamplePointPlan.H"
 #include <LBM3D.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -164,17 +165,6 @@ class IntegrationSurfaceSampler {
     throw std::runtime_error(message);
   }
 
-  static int Offsets(std::vector<int>& counts, std::vector<int>& offsets) {
-    int n = 0;
-    for (int x : counts) {
-      offsets.push_back(n);
-      n += 4 * x;
-    }
-    for (auto& x : counts)
-      x *= 4;
-    return n;
-  }
-
 public:
   static int SurfaceLevel(Grid const& grid, Point const& x) {
     return points::PointLookup(grid)
@@ -228,10 +218,11 @@ public:
       int const self = pd::MyProc();
       int const local = provide[self];
       need[self] = provide[self] = 0;
-      local_offset = Offsets(need, in_offset);
+      local_offset = peer_layout::ScaleCounts(need, in_offset, 4);
+      AMREX_ALWAYS_ASSERT(peer_layout::Fits(local_offset / 4, local, 4));
       in_offset[self] = local_offset;
       incoming_values = local_offset + 4 * local;
-      outgoing_values = Offsets(provide, out_offset);
+      outgoing_values = peer_layout::ScaleCounts(provide, out_offset, 4);
       for (int r = 0; r < pd::NProcs(); ++r) {
         if (need[r])
           peers.receives.push_back({r, in_offset[r], need[r]});
@@ -379,10 +370,11 @@ private:
     }
     Check(error);
     auto comm = pd::Communicator();
-    BL_MPI_REQUIRE(MPI_Alltoall(requests_per_rank.data(), 1, MPI_INT,
-                                supplies_per_rank.data(), 1, MPI_INT, comm));
-    int ni = Offsets(requests_per_rank, request_offsets),
-        no = Offsets(supplies_per_rank, supply_offsets);
+    peer_layout::ExchangeCounts(requests_per_rank, supplies_per_rank);
+    int const ni =
+        peer_layout::ScaleCounts(requests_per_rank, request_offsets, 4);
+    int const no =
+        peer_layout::ScaleCounts(supplies_per_rank, supply_offsets, 4);
     std::vector<int> request(ni), supply(no), cursor = request_offsets;
     for (auto const& key : cells) {
       auto& offset = cursor[layer.mapping[key[0]]];

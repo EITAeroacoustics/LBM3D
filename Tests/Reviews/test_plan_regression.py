@@ -626,6 +626,21 @@ class SelectionTest(unittest.TestCase):
             self.assertEqual(set(shared[group]), set(consumers[group]))
         self.assertEqual(shared["arguments"], consumers["arguments"])
 
+    def test_peer_layout_consumers(self):
+        shared = regression.plan(["Source/Case/PeerLayout.H"])
+        consumers = regression.plan(
+            [
+                "Source/IBM/MpiOffsets.H",
+                "Source/Sampling/IntegrationSurfaceObserver.H",
+                "Source/Sampling/SolidSurface.H",
+                "Tests/Core/layout_limits.cpp",
+            ]
+        )
+        self.assertFalse(shared["unmapped"] or consumers["unmapped"])
+        for group in ("jobs", "additional"):
+            self.assertEqual(set(shared[group]), set(consumers[group]))
+        self.assertEqual(shared["arguments"], consumers["arguments"])
+
     def test_peer_exchange_consumers(self):
         shared = regression.plan(["Source/Case/PeerExchange.H"])
         consumers = regression.plan(

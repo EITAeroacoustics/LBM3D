@@ -270,8 +270,8 @@ SOURCE = {
     },
     "IBM": {
         "ReflectedStorage": "81 34",
-        "ReflectedExchange LocalBoxJobs": REFLECTED_EXCHANGE,
-        "ReflectedTargetRoutes ReflectedTargetRows ReflectedTargetWriter SurfelGrid MpiOffsets": f"{REFLECTION} {SPHERE} T76",
+        "ReflectedExchange LocalBoxJobs MpiOffsets": REFLECTED_EXCHANGE,
+        "ReflectedTargetRoutes ReflectedTargetRows ReflectedTargetWriter SurfelGrid": f"{REFLECTION} {SPHERE} T76",
         "ReflectedPopulationGather ReflectedPopulationGpu ReflectedTransportCorrection PostCollisionCellSampler": f"bodies {REFLECTION} 74 T76",
         "CompositeFluidVolumeCorrection": "27 31 33 34 71 82",
         "SurfelGpuSampler": "34 67 71 78 80",
@@ -288,6 +288,7 @@ SOURCE = {
     "Case": {
         # SurfaceSupport also builds geometry for the CPU package writer.
         "PeerExchange": f"{REFLECTED_EXCHANGE} {SURFACE_EXCHANGE} 78 80",
+        "PeerLayout": f"{REFLECTED_EXCHANGE} {SURFACE_EXCHANGE} layout-limits fwh-p5",
         "PeerCounts": (
             "stl-contract 33 34 58 67 69 70 71 72 73 78 80 "
             "fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4 fwh-p5"

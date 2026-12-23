@@ -7,6 +7,7 @@
 #include <LBM3D.H>
 #include <MassReduction.H>
 #include <MetricReduction.H>
+#include <PeerLayout.H>
 #include <PhysicalStateDiagnosticsPlan.H>
 #include <RefinementBoxLimits.H>
 #include <SurfaceStencil.H>
@@ -23,6 +24,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string_view>
+#include <vector>
 
 namespace {
 using namespace amrex;
@@ -51,6 +53,18 @@ void SubgroupMetrics() {
   lbm3d::detail::ReduceMetrics(MPI_SUM, totals);
   lbm3d::detail::ReduceMetric(MPI_MIN, first);
   lbm3d::detail::ReduceMetric(MPI_SUM, count);
+  // Full-case exchange across subgroups. Only rank zero sends and only the
+  // last rank receives. One rank exercises self, four include idle ranks.
+  std::vector<int> send(pd::NProcs()), receive(send.size()), positions;
+  if (pd::MyProc() == 0)
+    send.back() = 3;
+  peer_layout::ExchangeCounts(send, receive);
+  int const expected = pd::MyProc() == pd::NProcs() - 1 ? 12 : 0;
+  Check(peer_layout::ScaleCounts(receive, positions, 4) == expected &&
+            receive.front() == expected && positions.front() == 0 &&
+            (positions.size() == 1 || positions.back() == expected),
+        "global peer counts and empty ranges");
+
   // Interleave full-case integrals with context-local diagnostics. Include
   // a contribution from the last global rank only, even when groups differ.
   Real const ranks = pd::NProcs();
@@ -79,6 +93,24 @@ template <class Test> bool Rejected(Test test, std::string_view reason) {
     return true;
   }
   return false;
+}
+
+void PeerLimits() {
+  static_assert(!peer_layout::Fits(0, 1, 0));
+  std::vector<int> counts{INT_MAX / 4 - 1, 0, 1}, positions;
+  Check(peer_layout::ScaleCounts(counts, positions, 4) == INT_MAX / 4 * 4 &&
+            positions[1] == counts[0] && positions[2] == counts[0] &&
+            counts[1] == 0 && counts[2] == 4,
+        "last valid peer displacement");
+  for (auto values :
+       {std::vector<int>{INT_MAX / 4, 1}, std::vector<int>{0, -1}})
+    Check(Rejected([&] { peer_layout::ScaleCounts(values, positions, 4); },
+                   "MPI count or displacement"),
+          "invalid peer count");
+  std::vector<int> ranks(ParallelDescriptor::NProcs());
+  Check(Rejected([&] { peer_layout::ExchangeCounts(ranks, {}); },
+                 "one slot per rank"),
+        "missing receive slots");
 }
 
 void GhostWidths() {
@@ -243,6 +275,7 @@ int main(int argc, char** argv) {
   amrex::SetErrorHandler(
       [](char const* error) { throw std::runtime_error(error); });
   SubgroupMetrics();
+  PeerLimits();
   GhostWidths();
   Scales();
   Diagnose(2);
