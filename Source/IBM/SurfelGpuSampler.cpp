@@ -30,7 +30,7 @@ SurfelGpuSampler::SurfelGpuSampler(DistributionFab const& distribution,
                                    std::span<double const> weights)
     : m_distribution(distribution) {
   static_assert(std::is_trivially_copyable_v<LocalSurfelCell> &&
-                std::is_trivially_copyable_v<SurfelSample>);
+                std::is_trivially_copyable_v<WeightedSurfelSample>);
   AMREX_ALWAYS_ASSERT(weights.size() == cells.size());
   m_cells.Upload(cells);
   if (!weights.empty()) {
@@ -60,8 +60,8 @@ double SurfelGpuSampler::WeightedDensity(
   return amrex::get<0>(data.value());
 }
 
-std::vector<SurfelSample> const&
-SurfelGpuSampler::SampleMoments(PhysicalPopulationReader const& physical) {
+std::vector<WeightedSurfelSample> const&
+SurfelGpuSampler::SampleMassVelocity(PhysicalPopulationReader const& physical) {
   if (m_cells.empty()) {
     return m_samples;
   }
@@ -69,12 +69,14 @@ SurfelGpuSampler::SampleMoments(PhysicalPopulationReader const& physical) {
   m_device_samples.resize(m_cells.size());
   auto const fields = m_distribution.const_arrays();
   auto const values = m_device_samples.data();
+  auto const weights = m_weights.data();
   m_cells.Submit(
       [=] AMREX_GPU_DEVICE(LocalSurfelCell const& item, int i) noexcept {
         auto const& cell = item.cell;
         auto const moments = physical.ReadMoments(fields[item.box], item.box,
                                                   cell[0], cell[1], cell[2]);
-        values[i] = {moments.rho, {moments.ux, moments.uy, moments.uz}};
+        values[i] = {weights[i] * moments.rho,
+                     {moments.ux, moments.uy, moments.uz}};
       });
   amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_device_samples.begin(),
                    m_device_samples.end(), m_samples.begin());

@@ -37,12 +37,7 @@ public:
   MissingFluidMomentum(std::vector<PhysicalPopulationReader> const& readers);
 
 private:
-  struct Level {
-    std::unique_ptr<SurfelGpuSampler> sampler;
-    std::vector<double> missing_volumes;
-  };
-
-  std::vector<Level> m_levels;
+  std::vector<std::unique_ptr<SurfelGpuSampler>> m_levels;
   double m_missing_volume = 0.0;
 };
 
