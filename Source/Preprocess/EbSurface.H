@@ -39,18 +39,28 @@ struct EbSurface {
 
 // One cursor per traversal of an immutable surface. Adjacent AMReX cells
 // in x share a line. The next query may also jump to another box or row.
+class EbXLineCursor {
+public:
+  explicit EbXLineCursor(EbSurface const& surface) : surface_(surface) {}
+  int XSign(amrex::IntVect const& node);
+
+private:
+  EbSurface const& surface_;
+  EbSurface::Key line_{-1, 0, 0};
+  std::span<EbSpan const> remaining_;
+  int last_x_ = 0;
+};
+
 class EbSolidCenters {
 public:
   EbSolidCenters(EbSurface const& surface, int ratio)
-      : surface_(surface), ratio_(ratio) {}
+      : cursor_(surface), ratio_(ratio) {}
   bool Contains(amrex::IntVect const& cell);
   std::optional<amrex::IntVect> FirstNonSolid(amrex::Box const& region);
 
 private:
-  EbSurface const& surface_;
+  EbXLineCursor cursor_;
   int ratio_;
-  EbSurface::Key line_{-1, 0, 0};
-  std::span<EbSpan const> spans_;
 };
 
 // Facet IDs address the entire EB2 lattice, including unallocated regions.

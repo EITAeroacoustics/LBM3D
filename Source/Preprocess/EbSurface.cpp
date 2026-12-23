@@ -55,20 +55,20 @@ std::span<EbSpan const> FindLine(EbSurface const& surface, Key const& key) {
 
 // Winding produces disjoint spans, including point contacts. Joined
 // bodies have disjoint supports, so both endpoints remain ordered.
-std::span<EbSpan const> Overlaps(std::span<EbSpan const> spans, int lo,
-                                 int hi) {
+std::span<EbSpan const> SpansFrom(std::span<EbSpan const> spans, int lo) {
   auto first =
       std::lower_bound(spans.begin(), spans.end(), lo,
                        [](EbSpan const& s, int x) { return s.upper < x; });
-  auto last = first;
-  while (last != spans.end() && last->lower <= hi)
-    ++last;
-  return {first, last};
+  return {first, spans.end()};
 }
 
 std::span<EbSpan const> Overlaps(EbSurface const& surface, Key const& key,
                                  int lo, int hi) {
-  return Overlaps(FindLine(surface, key), lo, hi);
+  auto const spans = SpansFrom(FindLine(surface, key), lo);
+  auto last = spans.begin();
+  while (last != spans.end() && last->lower <= hi)
+    ++last;
+  return {spans.begin(), last};
 }
 
 // The coordinate is inside this closed span. A contact on any axis
@@ -77,6 +77,26 @@ int SpanSign(EbSpan const& span, int axis, int coordinate) {
   if (coordinate == span.lower || coordinate == span.upper)
     return 0;
   return axis == 0 ? 1 : -1;
+}
+
+// The caller clips the node to the surface bounds. Only the first EB2
+// classification reuses x spans. An x miss still needs both contact tests.
+int NodeSign(EbSurface const& surface, IntVect const& node,
+             EbXLineCursor* cursor = nullptr) {
+  if (cursor) {
+    int const sign = cursor->XSign(node);
+    if (sign >= 0)
+      return sign;
+  }
+  for (int axis = cursor ? 1 : 0; axis < 3; ++axis) {
+    for (auto const& span :
+         Overlaps(surface, Line(node, axis), node[axis], node[axis])) {
+      int const sign = SpanSign(span, axis, node[axis]);
+      if (sign >= 0)
+        return sign;
+    }
+  }
+  return -1;
 }
 
 [[noreturn]] void Unresolved(Key const& key, double position,
@@ -440,19 +460,28 @@ EbSurface PrepareEbSurface(std::span<EbSurfaceInput const> inputs,
   return joined;
 }
 
+int EbXLineCursor::XSign(IntVect const& node) {
+  if (!surface_.bounds.contains(node))
+    return -1;
+  auto const key = Line(node, 0);
+  int const x = node[0];
+  if (key != line_ || x < last_x_) {
+    line_ = key;
+    remaining_ = FindLine(surface_, key);
+  }
+  last_x_ = x;
+  // Keep the first span ending at or beyond x, including point contacts.
+  if (!remaining_.empty() && remaining_.front().upper < x)
+    remaining_ = SpansFrom(remaining_, x);
+  if (remaining_.empty() || remaining_.front().lower > x)
+    return -1;
+  return SpanSign(remaining_.front(), 0, x);
+}
+
 bool EbSolidCenters::Contains(IntVect const& cell) {
   auto const node = cell * ratio_ + IntVect(ratio_ / 2);
-  if (!surface_.bounds.contains(node))
-    return false;
-  // Sign tests x first. Only its strict interior can return a positive
-  // sign. Contacts on any axis and missing lines are both non-solid.
-  auto const key = Line(node, 0);
-  if (line_ != key) {
-    line_ = key;
-    spans_ = FindLine(surface_, line_);
-  }
-  auto const hits = Overlaps(spans_, node[0], node[0]);
-  return !hits.empty() && SpanSign(hits.front(), 0, node[0]) > 0;
+  // Only strict x-interior is solid. A transverse contact never is.
+  return cursor_.XSign(node) > 0;
 }
 
 std::optional<IntVect> EbSolidCenters::FirstNonSolid(Box const& region) {
@@ -463,17 +492,7 @@ std::optional<IntVect> EbSolidCenters::FirstNonSolid(Box const& region) {
 }
 
 int EbSurface::Sign(IntVect const& node) const {
-  if (!bounds.contains(node))
-    return -1;
-  for (int axis = 0; axis < 3; ++axis) {
-    for (auto const& span :
-         Overlaps(*this, Line(node, axis), node[axis], node[axis])) {
-      int const sign = SpanSign(span, axis, node[axis]);
-      if (sign >= 0)
-        return sign;
-    }
-  }
-  return -1;
+  return bounds.contains(node) ? NodeSign(*this, node) : -1;
 }
 
 BaseFab<signed char> EbSurface::NodeSigns(Box const& domain) const {
@@ -528,8 +547,9 @@ int EbShop::getBoxType(Box const& box, Geometry const&, RunOn,
   if (!inside.ok())
     return allregular;
   bool fluid = !surface->bounds.contains(nodes), solid = false;
+  EbXLineCursor cursor(*surface);
   for (BoxIterator it(inside); it.ok(); ++it) {
-    int const sign = Sign(it());
+    int const sign = signs ? Sign(it()) : NodeSign(*surface, it(), &cursor);
     fluid |= sign < 0;
     solid |= sign >= 0;
     if (fluid && solid)
