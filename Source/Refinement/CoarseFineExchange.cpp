@@ -1,4 +1,5 @@
 #include "CoarseFineExchange.H"
+#include <DeviceTable.H>
 #include <LBM3D.H>
 #include <MpiProfile.H>
 #include <AMReX_GpuLaunch.H>
@@ -197,10 +198,7 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
       if (rank != ParallelDescriptor::MyProc())
         batch.peers.Add(rank, start, batch.size - start);
     }
-    batch.tiles.resize(tiles.size());
-    if (!tiles.empty())
-      Gpu::copy(Gpu::hostToDevice, tiles.begin(), tiles.end(),
-                batch.tiles.begin());
+    CopyToDevice(tiles, batch.tiles);
     groups.clear();
   };
   auto build = [&](Builder& builder, Plan& plan) {

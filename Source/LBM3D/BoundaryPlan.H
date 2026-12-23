@@ -1,8 +1,8 @@
 #ifndef LBM3D_BOUNDARY_PLAN_H_
 #define LBM3D_BOUNDARY_PLAN_H_
 
+#include "DeviceTable.H"
 #include <AMReX_Box.H>
-#include <AMReX_GpuContainers.H>
 #include <AMReX_GpuLaunch.H>
 
 #include <cstddef>
@@ -24,12 +24,7 @@ void SubmitBoundaryJobs(Job const* jobs, int count, F const& work) {
 // boundary retains responsibility for AA parity, dependencies and MPI fences.
 template <class Job> class BoundaryPlan {
 public:
-  void Upload(std::vector<Job> const& jobs) {
-    m_jobs.resize(jobs.size());
-    if (!jobs.empty())
-      amrex::Gpu::copy(amrex::Gpu::hostToDevice, jobs.begin(), jobs.end(),
-                       m_jobs.begin());
-  }
+  void Upload(std::vector<Job> const& jobs) { CopyToDevice(jobs, m_jobs); }
 
   bool empty() const { return m_jobs.empty(); }
   std::size_t size() const { return m_jobs.size(); }

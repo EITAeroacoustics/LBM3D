@@ -1,4 +1,5 @@
 #include "HaloExchange.H"
+#include "DeviceTable.H"
 
 #include <AMReX_Gpu.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -224,9 +225,7 @@ void HaloExchange::PrepareTags(
   device_tags.resize(segments.size());
   Gpu::copy(Gpu::hostToDevice, host_tags.begin(), host_tags.end(),
             device_tags.begin());
-  device_groups.resize(host_groups.size());
-  Gpu::copy(Gpu::hostToDevice, host_groups.begin(), host_groups.end(),
-            device_groups.begin());
+  detail::CopyToDevice(host_groups, device_groups);
 }
 
 } // namespace lbm3d

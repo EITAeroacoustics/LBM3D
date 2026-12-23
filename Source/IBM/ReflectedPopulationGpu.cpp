@@ -3,6 +3,7 @@
 
 #include <BodyLookup.H>
 #include <D3Q19.H>
+#include <DeviceTable.H>
 
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuAtomic.H>
@@ -24,18 +25,9 @@ namespace lbm3d::ibm {
 namespace {
 
 using CellIndex = case_io::CellIndex;
+using lbm3d::detail::CopyToDevice;
 constexpr int load_chunk_size = 32;
 constexpr double route_closure_roundoff_ulps = 64.0;
-
-template <typename T>
-void CopyToDevice(std::vector<T> const& host,
-                  amrex::Gpu::DeviceVector<T>& device) {
-  device.resize(host.size());
-  if (!host.empty()) {
-    amrex::Gpu::copy(amrex::Gpu::hostToDevice, host.begin(), host.end(),
-                     device.begin());
-  }
-}
 
 int CheckedCount(std::size_t size) {
   if (size > std::size_t(std::numeric_limits<int>::max())) {

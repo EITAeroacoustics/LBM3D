@@ -257,6 +257,10 @@ SOURCE = {
         "PhysicalPopulations": "aa 08 11 14 17 22 27 34 78 82",
         "Forcing": "aa 08 14 sponge_force_exclusion-1 24",
         "BoundaryPlan": f"{REFLECTING_FACES} {OPEN_FACES} {REFLECTION} bodies 74 T76",
+        "DeviceTable": (
+            f"{CORE} {COARSE_FINE} {REFLECTING_FACES} {OPEN_FACES} {REFLECTION} "
+            "bodies 22 82@segments user@probes"
+        ),
         "ReflectingBoundary SpecularSource": REFLECTING_FACES,
         "OddBoundaryLinks": f"{REFLECTING_FACES} {CHECKPOINT_IO}",
         "OpenBoundary": OPEN_FACES,

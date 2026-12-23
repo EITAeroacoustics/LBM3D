@@ -1,5 +1,6 @@
 #include "LBM3D.H"
 #include "AAWorkPlan.H"
+#include "DeviceTable.H"
 #include "HaloExchange.H"
 
 #include <SpongeLayout.H>
@@ -75,14 +76,6 @@ void AppendSplitGroups(std::vector<detail::AACellGroup>& regular,
   }
 }
 
-void UploadAACellGroups(std::vector<detail::AACellGroup> const& host,
-                        Gpu::DeviceVector<detail::AACellGroup>& device) {
-  device.resize(host.size());
-  if (!host.empty()) {
-    Gpu::copy(Gpu::hostToDevice, host.begin(), host.end(), device.begin());
-  }
-}
-
 } // namespace
 
 void LBM3D::BuildSpongePatchPlan() {
@@ -124,8 +117,8 @@ void LBM3D::BuildAACellGroups() {
     AppendSplitGroups(groups, absorbed, boxes[local_indices[local_box]],
                       local_box, patches[local_box]);
   }
-  UploadAACellGroups(groups, m_aa_plan->all_cells.regular);
-  UploadAACellGroups(absorbed, m_aa_plan->all_cells.absorbed);
+  detail::CopyToDevice(groups, m_aa_plan->all_cells.regular);
+  detail::CopyToDevice(absorbed, m_aa_plan->all_cells.absorbed);
   m_aa_plan->all_cells_built = true;
 }
 
@@ -163,11 +156,11 @@ void LBM3D::BuildAARegionGroups(int parity, int interior_stream_count) {
       }
     }
   }
-  UploadAACellGroups(remote, m_aa_plan->remote[parity].regular);
-  UploadAACellGroups(remote_absorbed, m_aa_plan->remote[parity].absorbed);
+  detail::CopyToDevice(remote, m_aa_plan->remote[parity].regular);
+  detail::CopyToDevice(remote_absorbed, m_aa_plan->remote[parity].absorbed);
   for (int stream = 0; stream < interior_stream_count; ++stream) {
-    UploadAACellGroups(after[stream], interior[stream].regular);
-    UploadAACellGroups(after_absorbed[stream], interior[stream].absorbed);
+    detail::CopyToDevice(after[stream], interior[stream].regular);
+    detail::CopyToDevice(after_absorbed[stream], interior[stream].absorbed);
   }
 }
 
