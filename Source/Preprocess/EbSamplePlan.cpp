@@ -118,11 +118,18 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
                   .sample;
     RecordExchangeWorkspace exchange(std::move(peers));
     RecordBuffers send(exchange.Slots());
-    // The map orders consumers of the same cell together. Only implicit
-    // predecessors can fall in a hole of the sparse layout.
+    int const rank = pd::MyProc();
+    // Keep local masks in place. Remote masks for the same key merge by OR.
+    // Copy the cell before erasing any of its consumers.
     for (auto it = requests.begin(); it != requests.end();) {
-      auto const& cell = it->first.first;
+      auto const cell = it->first.first;
       int const peer = lookup.FindOwner(cell, mapping);
+      if (peer == rank) {
+        while (it != requests.end() && it->first.first == cell)
+          ++it;
+        continue;
+      }
+      // Only implicit predecessors can fall in a sparse layout hole.
       int const slot = peer < 0 ? -1 : exchange.Slot(peer);
       do {
         auto const& [key, m] = *it;
@@ -130,10 +137,9 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
           AppendRecord(send[slot], Request{cell, key.second, m[0], m[1]});
         else
           AMREX_ALWAYS_ASSERT(m[0] == 0);
-        ++it;
+        it = requests.erase(it);
       } while (it != requests.end() && it->first.first == cell);
     }
-    requests.clear();
     auto merge = [&](Request const& r, int) {
       auto& m = requests[{r.cell, r.box}];
       m[0] |= r.gradient;

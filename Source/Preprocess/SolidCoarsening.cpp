@@ -98,8 +98,11 @@ amrex::Long MarkSolidGuards(EbSurface const& surface,
       else
         candidate = true;
     }
-    if (candidate)
-      ProtectFinest(surface, mesh, guards);
+    // Global bounds and the replicated layout give every rank the same
+    // decision. With no candidate every guard is already set on every rank.
+    if (!candidate)
+      return 0;
+    ProtectFinest(surface, mesh, guards);
   } else {
     guards.assign(boxes.size(), 0);
     auto const child = coarsen(mesh.boxArray(level + 1), 2);

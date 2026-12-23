@@ -4,9 +4,9 @@
 #include <vector>
 
 #include <AMReX_BoxIterator.H>
+#include <AMReX_EBData.H>
 #include <AMReX_LUSolver.H>
 #include <AMReX_MultiFab.H>
-#include <AMReX_MultiCutFab.H>
 
 #include <algorithm>
 #include <cmath>
@@ -216,9 +216,7 @@ void CheckEbRow(TransportMoment const& sum, TransportMoment const& fluid,
 EbTransportView::EbTransportView(amrex::EBFArrayBoxFactory const& factory,
                                  amrex::MFIter const& tile, int subdivisions,
                                  double length_unit)
-    : m_flags(factory.getMultiEBCellFlagFab().const_array(tile)),
-      m_fraction(factory.getVolFrac().const_array(tile)),
-      m_valid(tile.validbox()),
+    : m_valid(tile.validbox()),
       m_width{factory.Geom().CellSize(0), factory.Geom().CellSize(1),
               factory.Geom().CellSize(2)},
       m_subdivisions(subdivisions) {
@@ -238,9 +236,10 @@ EbTransportView::EbTransportView(amrex::EBFArrayBoxFactory const& factory,
     throw std::invalid_argument("EB2 transport requires 1, 2, 4 or 8 aligned "
                                 "subdivisions and a full cell halo.");
   }
-  if (factory.getCentroid().ok(tile)) {
-    m_centroid = factory.getCentroid().const_array(tile);
-  }
+  auto const data = factory.getEBData(tile);
+  m_flags = data.get<amrex::EBData_t::cellflag>();
+  m_fraction = data.get<amrex::EBData_t::volfrac>();
+  m_centroid = data.get<amrex::EBData_t::centroid>();
   auto const halo = EbTransportRegion(m_valid, subdivisions);
   // Validate the entire halo. Only cut cells ever look up a weight slot.
   amrex::Box cut_bounds;
