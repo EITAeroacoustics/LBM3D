@@ -52,6 +52,11 @@ int main(int argc, char** argv) {
                    if (owner)
                      emit(step + 0.25);
                  });
+      double const sample = step + 0.75;
+      file.ScalarField(
+          FieldDescriptor{"borrowed", H5T_NATIVE_DOUBLE, 1,
+                          FieldLifetime::PerFrame},
+          cells, owner ? std::span(&sample, 1) : std::span<double const>{});
       // Only the owner supplies a batch. Empty ranks still participate
       // in both collective writes, including on the appended frame.
       struct Sample {

@@ -349,8 +349,7 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
 void WriteSurfaceXdmf(std::string const& path, SurfaceMeshView mesh,
                       std::vector<SurfelBoxData> const& boxes,
                       std::span<double const> densities,
-                      MeshLayout& layout_plan, int first_step,
-                      FieldBuffer<double>& encoding) {
+                      MeshLayout& layout_plan, int first_step) {
   BL_PROFILE("LBM.WriteSurfaceXdmf");
   auto const& layout = mesh.layout;
   auto const& mapping = mesh.mapping;
@@ -387,8 +386,7 @@ void WriteSurfaceXdmf(std::string const& path, SurfaceMeshView mesh,
     unique.Number(layout_plan, length, polygons, identity, identity);
   }
   AMREX_ALWAYS_ASSERT(densities.size() == std::size_t(faces.local));
-  MeshFile file(path, mesh.time, mesh.coarse_step, "Surface", first_step,
-                encoding);
+  MeshFile file(path, mesh.time, mesh.coarse_step, "Surface", first_step);
   file.Topology(mixed, faces.total, [&](auto emit) {
     for (auto const& box : boxes)
       for (auto const& face : box.facets) {
@@ -402,12 +400,9 @@ void WriteSurfaceXdmf(std::string const& path, SurfaceMeshView mesh,
     unique.Owned([&](Key const& key) { emit(key[0], key[1], key[2]); });
   });
   unique = {};
-  file.Field(
+  file.ScalarField(
       FieldDescriptor{"rho", H5T_NATIVE_DOUBLE, 1, FieldLifetime::PerFrame},
-      faces, [&](auto emit) {
-        for (double rho : densities)
-          emit(rho);
-      });
+      faces, densities);
   file.Publish();
   amrex::Print() << "LBM_SURFEL_DENSITY path=" << path
                  << " sampling=fluid_side_affine_centroid\n";

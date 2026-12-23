@@ -77,7 +77,6 @@ struct SurfaceMeshView {
 void WriteSurfaceXdmf(std::string const& path, SurfaceMeshView mesh,
                       std::vector<SurfelBoxData> const& boxes,
                       std::span<double const> densities,
-                      MeshLayout& layout_plan, int first_step,
-                      FieldBuffer<double>& encoding);
+                      MeshLayout& layout_plan, int first_step);
 } // namespace lbm3d
 #endif
