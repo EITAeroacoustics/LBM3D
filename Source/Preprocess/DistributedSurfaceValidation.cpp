@@ -13,7 +13,6 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
-#include <set>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -214,10 +213,7 @@ void CheckConnected(RecordBuffers outgoing, RecordCounts reply_bytes,
   amrex::PODVector<unsigned char> reached;
   std::vector<int> peers;
   {
-    // RouteNeighbors emits both directions of every edge. The facet owners
-    // form a symmetric graph even when only one side has work this round.
-    // Keep self on empty ranks so all ranks advance the same exchange tags.
-    std::set<int> owners{rank};
+    int const ranks = amrex::ParallelDescriptor::NProcs();
     amrex::PODVector<unsigned char> degree;
     degree.resize(local_facets, 0, exact);
     int local_error = !UniqueFacetIds(shard.triangles);
@@ -226,12 +222,11 @@ void CheckConnected(RecordBuffers outgoing, RecordCounts reply_bytes,
           std::move(outgoing),
           [&](NeighborRecord const& record, int) {
             auto const slot = record.slot;
-            if (slot >= degree.size() || degree[slot] == 3) {
+            if (slot >= degree.size() || degree[slot] == 3 ||
+                record.neighbor.rank < 0 || record.neighbor.rank >= ranks) {
               local_error = 1;
             } else {
               neighbors[slot][degree[slot]++] = record.neighbor;
-              if (record.neighbor.rank != rank)
-                owners.insert(record.neighbor.rank);
             }
           },
           reply_bytes);
@@ -247,11 +242,20 @@ void CheckConnected(RecordBuffers outgoing, RecordCounts reply_bytes,
       throw std::invalid_argument(
           "Distributed STL facet adjacency is incomplete or duplicated.");
     }
-    peers.assign(owners.begin(), owners.end());
+    // The completed reply counts indexed edge owners. Reuse their storage
+    // for the symmetric facet graph, keeping self even on empty ranks.
+    auto owners = std::move(reply_bytes);
+    std::fill(owners.begin(), owners.end(), 0);
+    owners[rank] = 1;
+    for (auto const& adjacent : neighbors)
+      for (auto const& neighbor : adjacent)
+        owners[neighbor.rank] = 1;
+    peers.reserve(std::count(owners.begin(), owners.end(), 1));
+    for (int peer = 0; peer < ranks; ++peer)
+      if (owners[peer])
+        peers.push_back(peer);
     reached = std::move(degree);
   }
-  // Only the symmetric peer list is needed for the traversal.
-  reply_bytes = RecordCounts{};
   RecordBuffers{}.swap(outgoing);
   std::fill(reached.begin(), reached.end(), 0);
   amrex::PODVector<FacetSlot> queue;
