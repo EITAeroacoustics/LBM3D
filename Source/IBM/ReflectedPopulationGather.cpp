@@ -177,20 +177,14 @@ ReflectedPopulationGather::Gather(PhysicalPopulationReader const& physical,
   }
   auto* values = m_values.data();
   auto const& exports = m_sampler->Sample(physical, tau, &m_values);
-  if (!plan.pack.empty()) {
-    auto const* source = exports.data();
-    auto* packed = buffers.device.data();
-    plan.pack.Submit(
-        [=] AMREX_GPU_DEVICE(DirectionSlot const& job, int i) noexcept {
-          int const slot = job.cell;
-          auto const& row = slot < 0 ? values[-1 - slot] : source[slot];
-          packed[i] = row.populations[job.direction];
-        });
-    amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, buffers.device.begin(),
-                          buffers.device.begin() + plan.pack.size(),
-                          buffers.send.begin());
-    amrex::Gpu::streamSynchronize();
-  }
+  auto const* source = exports.data();
+  detail::ReflectedExchange::Pack(
+      plan.pack, buffers,
+      [=] AMREX_GPU_DEVICE(DirectionSlot const& job) noexcept -> double {
+        int const slot = job.cell;
+        auto const& row = slot < 0 ? values[-1 - slot] : source[slot];
+        return row.populations[job.direction];
+      });
   if (auto* stats = profile::current) {
     ++stats->sample_calls;
     stats->sample_send_peers =
