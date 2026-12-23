@@ -350,44 +350,63 @@ class VolumeFile : public ScientificFile {
     hid_t dataset = -1;
   };
 
-  template <class T, class Generate>
-  void Write(Field const& field, Box const& region, Selection const& batch,
-             FieldBuffer<T>& encoding, Generate generate) {
-    if (!Writes(field.lifetime))
-      return;
-    auto space = H5Dget_space(field.dataset);
-    Check(space >= 0 && H5Sselect_none(space) >= 0);
-    for (auto const& tile : batch.tiles) {
-      auto start = tile.box.smallEnd() - region.smallEnd();
-      auto length = tile.box.length();
-      hsize_t offset[] = {hsize_t(start[2]), hsize_t(start[1]),
-                          hsize_t(start[0]), 0};
-      hsize_t count[] = {hsize_t(length[2]), hsize_t(length[1]),
-                         hsize_t(length[0]), hsize_t(field.components)};
-      Check(H5Sselect_hyperslab(space, H5S_SELECT_OR, offset, nullptr, count,
-                                nullptr) >= 0);
-    }
-    hsize_t size = hsize_t(batch.count) * field.components;
-    Check(H5Sget_select_npoints(space) == hssize_t(size));
-    hsize_t capacity = std::max<hsize_t>(1, size);
-    auto memory = H5Screate_simple(1, &capacity, nullptr);
-    Check(memory >= 0);
-    if (!size)
-      Check(H5Sselect_none(memory) >= 0);
-    auto* buffer = encoding.ForWrite(capacity);
-    auto* dest = buffer;
-    for (auto const& run : batch.runs)
-      for (int i = run.offset; i < run.offset + run.length; ++i) {
-        generate(i, [&](auto... components) {
-          AMREX_ALWAYS_ASSERT(int(sizeof...(components)) == field.components);
-          ((*dest++ = static_cast<T>(components)), ...);
-        });
+  // HDF5 selections describe positions, not the element type. The five
+  // static scalar fields share one local selection even on routed batches.
+  class SelectedRows {
+    VolumeFile& file;
+    Selection const& batch;
+    int components;
+    hid_t space, memory;
+    hsize_t size;
+
+  public:
+    SelectedRows(VolumeFile& owner, Field const& field, Box const& region,
+                 Selection const& rows)
+        : file(owner), batch(rows), components(field.components),
+          space(H5Dget_space(field.dataset)),
+          size(hsize_t(rows.count) * components) {
+      file.Check(space >= 0 && H5Sselect_none(space) >= 0);
+      for (auto const& tile : batch.tiles) {
+        auto start = tile.box.smallEnd() - region.smallEnd();
+        auto length = tile.box.length();
+        hsize_t offset[] = {hsize_t(start[2]), hsize_t(start[1]),
+                            hsize_t(start[0]), 0};
+        hsize_t count[] = {hsize_t(length[2]), hsize_t(length[1]),
+                           hsize_t(length[0]), hsize_t(components)};
+        file.Check(H5Sselect_hyperslab(space, H5S_SELECT_OR, offset, nullptr,
+                                       count, nullptr) >= 0);
       }
-    Check(dest == buffer + size);
-    Check(H5Dwrite(field.dataset, field.type, memory, space,
-                   m_archive.Transfer(), buffer) >= 0);
-    Check(H5Sclose(memory) >= 0 && H5Sclose(space) >= 0);
-  }
+      file.Check(H5Sget_select_npoints(space) == hssize_t(size));
+      hsize_t capacity = std::max<hsize_t>(1, size);
+      memory = H5Screate_simple(1, &capacity, nullptr);
+      file.Check(memory >= 0);
+      if (!size)
+        file.Check(H5Sselect_none(memory) >= 0);
+    }
+    SelectedRows(SelectedRows const&) = delete;
+    SelectedRows& operator=(SelectedRows const&) = delete;
+    ~SelectedRows() {
+      file.Check(H5Sclose(memory) >= 0 && H5Sclose(space) >= 0);
+    }
+
+    template <class T, class Generate>
+    void Write(Field const& field, FieldBuffer<T>& encoding,
+               Generate generate) const {
+      file.Check(field.components == components && field.dataset >= 0);
+      auto* buffer = encoding.ForWrite(std::max<hsize_t>(1, size));
+      auto* dest = buffer;
+      for (auto const& run : batch.runs)
+        for (int i = run.offset; i < run.offset + run.length; ++i) {
+          generate(i, [&](auto... values) {
+            AMREX_ALWAYS_ASSERT(int(sizeof...(values)) == field.components);
+            ((*dest++ = static_cast<T>(values)), ...);
+          });
+        }
+      file.Check(dest == buffer + size);
+      file.Check(H5Dwrite(field.dataset, field.type, memory, space,
+                          file.m_archive.Transfer(), buffer) >= 0);
+    }
+  };
 
 public:
   VolumeFile(std::string const& path, LBM3D const& coarse, int first_step,
@@ -469,26 +488,33 @@ public:
       auto const& output = batch.strip ? batch.strip->output
                                        : static_cast<Selection const&>(batch);
       auto moments = [&](Field const& field, auto encode) {
-        Write(field, region, output, values, [&](int index, auto emit) {
+        SelectedRows rows(*this, field, region, output);
+        rows.Write(field, values, [&](int index, auto emit) {
           encode(m_readback.host[index], emit);
-        });
-      };
-      auto cell_mask = [&](Field const& field, auto& buffer, auto encode) {
-        Write(field, region, batch, buffer, [&](int index, auto emit) {
-          encode(batch.regular ? CellMask{}
-                               : CellMask{fractions[index], work.flags[index]},
-                 emit);
         });
       };
       moments(density, GridFields::Density);
       moments(velocity, GridFields::Velocity);
-      cell_mask(fraction, values, GridFields::Fraction);
-      cell_mask(kind, m_flags, GridFields::Kind);
-      cell_mask(valid, m_flags, GridFields::Valid);
-      Write(refinement, region, batch, m_levels,
-            [&](int, auto emit) { GridFields::Level(level, geom, emit); });
-      Write(width, region, batch, values,
-            [&](int, auto emit) { GridFields::Width(level, geom, emit); });
+      if (Writes(fraction.lifetime)) {
+        SelectedRows rows(*this, fraction, region, batch);
+        auto cell_mask = [&](Field const& field, auto& buffer, auto encode) {
+          rows.Write(field, buffer, [&](int index, auto emit) {
+            encode(batch.regular
+                       ? CellMask{}
+                       : CellMask{fractions[index], work.flags[index]},
+                   emit);
+          });
+        };
+        cell_mask(fraction, values, GridFields::Fraction);
+        cell_mask(kind, m_flags, GridFields::Kind);
+        cell_mask(valid, m_flags, GridFields::Valid);
+        rows.Write(refinement, m_levels, [&](int, auto emit) {
+          GridFields::Level(level, geom, emit);
+        });
+        rows.Write(width, values, [&](int, auto emit) {
+          GridFields::Width(level, geom, emit);
+        });
+      }
       if (m_series && !m_append) {
         if (!batch.regular)
           batch.PlanExclusions({work.flags.data(), std::size_t(batch.count)});
