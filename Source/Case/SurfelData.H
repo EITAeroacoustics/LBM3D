@@ -21,7 +21,7 @@ struct SurfelFacetData {
 };
 
 struct SurfelBoxData {
-  int box_id;
+  int box_id = 0;
   std::vector<SurfelFluidCellData> fluid_cells;
   std::vector<SurfelFacetData> facets;
 };

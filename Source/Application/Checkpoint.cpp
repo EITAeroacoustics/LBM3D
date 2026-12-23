@@ -416,10 +416,19 @@ void CheckpointPlan::Configure(CaseDefinition& definition, int level) const {
 bool CheckpointWriter::Save(std::vector<LBM3D const*> const& levels,
                             RunDiagnostics& diagnostics, bool final) {
   int const step = levels.front()->Step();
-  if (!Due(step, final))
-    return false;
   // Only a due write or run completion consumes the previous slot.
+  if (!final && !Due(step, false))
+    return false;
   Drain();
+  // Drain can publish the last periodic step. Release its scratch on either
+  // final path, reusing the allocation if the last state still needs writing.
+  std::vector<char> final_buffer;
+  if (final) {
+    final_buffer.swap(m_archive_buffer);
+    if (!Due(step, true))
+      return false;
+  }
+  auto& buffer = final ? final_buffer : m_archive_buffer;
   BL_PROFILE("LBM.CheckpointWrite");
   double start = amrex::second();
   for (auto const* level : levels)
@@ -458,12 +467,10 @@ bool CheckpointWriter::Save(std::vector<LBM3D const*> const& levels,
     auto const& state = levels[i]->DistributionState();
     bytes += state.boxArray().numPts() * d3q19::ndir * sizeof(Population);
     identities[i] =
-        Write(*levels[i], LevelPath(path, i), extra_bytes, m_archive_buffer,
+        Write(*levels[i], LevelPath(path, i), extra_bytes, buffer,
               m_plan.m_report_storage ? std::optional{i} : std::nullopt,
               overlap ? &pending.persistence : nullptr, writeback);
   }
-  if (final)
-    std::vector<char>().swap(m_archive_buffer);
   mpi::ReduceLongSum(extra_bytes);
   bytes += extra_bytes;
   if (mpi::IOProcessor())

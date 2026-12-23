@@ -10,7 +10,6 @@
 #include <AMReX_ParallelDescriptor.H>
 
 #include <algorithm>
-#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -23,8 +22,6 @@ namespace lbm3d {
 namespace {
 constexpr int maximum_probe_buffer_steps = 64;
 } // namespace
-
-using namespace sample_point_detail;
 
 struct ProbeSeries::Impl {
   struct SampleEvent {
@@ -58,22 +55,15 @@ struct ProbeSeries::Impl {
                         PointBuffers::target_bytes /
                         (field_count * sizeof(amrex::Real) * point_count))));
 
-    std::vector<DeviceCell> local_cells;
-    batches = gather.Bind(levels, distributed, local_cells);
+    gather.Bind(levels, distributed);
     all_points = std::move(distributed.all);
     sample_events.reserve(buffer_steps);
-    local_point_count = static_cast<int>(local_cells.size());
-    device_cells.resize(local_cells.size());
-    device_values.resize(field_count * local_cells.size() * buffer_steps);
+    device_values.resize(field_count * gather.LocalCount() * buffer_steps);
     if (amrex::ParallelDescriptor::NProcs() > 1)
       buffers.local.reserve(device_values.size(), amrex::GrowthStrategy::Exact);
     if (rank == root)
       buffers.received.reserve(field_count * point_count * buffer_steps,
                                amrex::GrowthStrategy::Exact);
-    if (!local_cells.empty()) {
-      amrex::Gpu::copy(amrex::Gpu::hostToDevice, local_cells.begin(),
-                       local_cells.end(), device_cells.begin());
-    }
     if (rank == root) {
       auto const partial = ProbeSeries::PartialOutputPath(final_output_path);
       if (exclusive) {
@@ -159,9 +149,7 @@ struct ProbeSeries::Impl {
   std::vector<LBM3D const*> levels;
   std::vector<PointLocation> all_points;
   PointBuffers& buffers;
-  PointGather gather;
-  std::vector<std::vector<BoxBatch>> batches;
-  amrex::Gpu::DeviceVector<DeviceCell> device_cells;
+  sample_point_detail::PointGather gather;
   amrex::Gpu::DeviceVector<amrex::Real> device_values;
   amrex::GpuArray<int, 4> field_indices{};
   int interval_steps = 1;
@@ -174,7 +162,6 @@ struct ProbeSeries::Impl {
   std::string final_output_path;
   int buffer_steps = 1;
   int last_written_step = 0;
-  int local_point_count = 0;
 };
 
 std::string ProbeSeries::PartialOutputPath(std::string const& output_path) {
@@ -194,10 +181,9 @@ ProbeSeries::~ProbeSeries() = default;
 
 void ProbeSeries::AddStorage(SampleStorage& bytes) const {
   auto const& p = *m_impl;
-  bytes.device += CapacityBytes(p.device_cells, p.device_values);
-  bytes.host += CapacityBytes(p.all_points, p.sample_events, p.batches);
-  for (auto const& level : p.batches)
-    bytes.host += CapacityBytes(level);
+  bytes.device += CapacityBytes(p.device_values);
+  p.gather.AddStorage(bytes);
+  bytes.host += CapacityBytes(p.levels, p.all_points, p.sample_events);
 }
 
 void ProbeSeries::RecordCoarseStep(
@@ -213,16 +199,14 @@ void ProbeSeries::RecordCoarseStep(
       continue;
     int const slot = static_cast<int>(p.sample_events.size());
     p.sample_events.push_back({coarse_step, coarse_step * coarse_dt});
-    if (!p.local_point_count)
+    if (!p.gather.LocalCount())
       continue;
     // Wait for all AA producers once. All batches then read on this stream.
     if (!launched)
       amrex::Gpu::streamSynchronizeAll();
     launched = true;
-    for (int level = 0; level < p.levels.size(); ++level)
-      LaunchPointSampling(*p.levels[level], p.batches[level],
-                          p.device_cells.data(), p.device_values.data(), slot,
-                          p.local_point_count, p.field_count, p.field_indices);
+    p.gather.Launch(p.levels, p.device_values, slot, p.field_count,
+                    p.field_indices);
   }
   // Complete reads before the next in-place step. Empty owners still enter
   // the same gather sequence when a group's bounded buffer fills.

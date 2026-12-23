@@ -34,7 +34,7 @@ struct LocalSpongePatch {
 };
 
 struct AABoxRegion {
-  int global_box;
+  int local_box;
   amrex::Box cells;
 };
 

@@ -51,21 +51,12 @@ void WriteSamplePointBatch(std::vector<LBM3D const*> const& levels,
                                       "Sample", point_offset);
   auto const& points = distributed.all;
 
-  std::vector<DeviceCell> local_cells;
   PointGather gather;
-  auto const batches = gather.Bind(levels, distributed, local_cells);
-  amrex::Gpu::DeviceVector<DeviceCell> device_cells(local_cells.size());
-  amrex::Gpu::DeviceVector<amrex::Real> device_values(4 * local_cells.size());
-  if (!local_cells.empty()) {
-    amrex::Gpu::copy(amrex::Gpu::hostToDevice, local_cells.begin(),
-                     local_cells.end(), device_cells.begin());
+  gather.Bind(levels, distributed);
+  amrex::Gpu::DeviceVector<amrex::Real> device_values(4 * gather.LocalCount());
+  if (gather.LocalCount()) {
     amrex::Gpu::streamSynchronizeAll();
-    for (int level = 0; level < levels.size(); ++level) {
-      LaunchPointSampling(*levels[level], batches[level], device_cells.data(),
-                          device_values.data(), 0,
-                          static_cast<int>(local_cells.size()), 4,
-                          {0, 1, 2, 3});
-    }
+    gather.Launch(levels, device_values, 0, 4, {0, 1, 2, 3});
     amrex::Gpu::streamSynchronize();
   }
   gather.Collect(buffers, device_values, 1, 4);

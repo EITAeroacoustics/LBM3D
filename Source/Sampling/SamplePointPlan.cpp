@@ -1,7 +1,9 @@
 #include "PointGather.H"
 #include "OutputMask.H"
 
+#include <DeviceTable.H>
 #include <LBM3D.H>
+#include <PeerLayout.H>
 #include <PhysicalPopulations.H>
 
 #include <AMReX.H>
@@ -147,47 +149,52 @@ DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
                                    OutputMask& mask, std::string const& label,
                                    std::size_t point_offset) {
   static_assert(std::is_trivially_copyable_v<OwnedPoint>);
+  constexpr int record_bytes = sizeof(OwnedPoint);
   int const rank = amrex::ParallelDescriptor::MyProc();
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const root = amrex::ParallelDescriptor::IOProcessorNumber();
-  MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
   DistributedPoints points;
   auto& counts = points.owner_counts;
-  std::vector<int> byte_counts, byte_offsets;
   std::vector<OwnedPoint> outgoing;
   if (rank == root) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        root_points.size() <= std::numeric_limits<int>::max() / record_bytes,
+        "Sample point batch exceeds the MPI byte count range.");
     counts.resize(ranks);
-    std::vector<int> offsets(ranks);
-    byte_counts.resize(ranks);
-    byte_offsets.resize(ranks);
     points.all = std::move(root_points);
     LocatePoints(points.all, levels);
     for (auto const& point : points.all) {
       int const owner = levels[point.level].mapping[point.box];
       ++counts[owner];
     }
-    for (int owner = 1; owner < ranks; ++owner) {
-      offsets[owner] = offsets[owner - 1] + counts[owner - 1];
-    }
-    auto next = offsets;
+    // Keep owner counts in points for the CSV permutation. Only the
+    // Scatterv payload uses bytes.
+    std::vector<int> next;
+    peer_layout::ScaleCounts(counts, next, 1);
     outgoing.resize(points.all.size());
     for (int position = 0; position < points.all.size(); ++position) {
       auto const& point = points.all[position];
       int const owner = levels[point.level].mapping[point.box];
       outgoing[next[owner]++] = {point.cell, point.level, point.box, position};
     }
-    for (int owner = 0; owner < ranks; ++owner) {
-      byte_counts[owner] = counts[owner] * sizeof(OwnedPoint);
-      byte_offsets[owner] = offsets[owner] * sizeof(OwnedPoint);
-    }
   }
-  int local_count = 0;
-  amrex::ParallelDescriptor::Scatter(&local_count, 1, counts.data(), 1, root);
-  points.local.resize(local_count);
-  BL_MPI_REQUIRE(
-      MPI_Scatterv(outgoing.data(), byte_counts.data(), byte_offsets.data(),
-                   MPI_BYTE, points.local.data(),
-                   local_count * sizeof(OwnedPoint), MPI_BYTE, root, comm));
+  if (ranks == 1) {
+    // The only owner already has the complete batch in CSV order.
+    points.local = std::move(outgoing);
+  } else {
+    std::vector<int> byte_counts, byte_offsets;
+    if (rank == root) {
+      byte_counts = counts;
+      peer_layout::ScaleCounts(byte_counts, byte_offsets, record_bytes);
+    }
+    int local_count = 0;
+    amrex::ParallelDescriptor::Scatter(&local_count, 1, counts.data(), 1, root);
+    points.local.resize(local_count);
+    BL_MPI_REQUIRE(MPI_Scatterv(
+        outgoing.data(), byte_counts.data(), byte_offsets.data(), MPI_BYTE,
+        points.local.data(), local_count * record_bytes, MPI_BYTE, root,
+        amrex::ParallelDescriptor::Communicator()));
+  }
   if (mask.Enabled()) {
     // Only the owning rank looks up geometry. Reduce a single index once
     // so the root can report the original coordinates without another CSV read.
@@ -258,25 +265,22 @@ DistributedPoints ReadProbeGroup(std::string const& path,
 } // namespace lbm3d
 
 namespace lbm3d::sample_point_detail {
-std::vector<std::vector<BoxBatch>>
-PointGather::Bind(std::vector<LBM3D const*> const& levels,
-                  DistributedPoints& points, std::vector<DeviceCell>& cells) {
+void PointGather::Bind(std::vector<LBM3D const*> const& levels,
+                       DistributedPoints& points) {
   std::vector<int> positions;
-  auto batches =
-      BuildPointBatches(levels, std::move(points.local), cells, positions);
+  {
+    std::vector<DeviceCell> cells;
+    m_batches =
+        BuildPointBatches(levels, std::move(points.local), cells, positions);
+    detail::CopyToDevice(cells, m_cells);
+  }
   auto const total = points.all.size();
   namespace pd = amrex::ParallelDescriptor;
-  m_local = static_cast<int>(positions.size());
   m_points = std::move(points.owner_counts);
   std::vector<int> order;
   if (pd::IOProcessor()) {
     m_counts.resize(m_points.size());
-    m_offsets.resize(m_points.size());
-    int end = 0;
-    for (int rank = 0; rank < m_points.size(); ++rank) {
-      m_offsets[rank] = end;
-      end += m_points[rank];
-    }
+    int const end = peer_layout::ScaleCounts(m_points, m_offsets, 1);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         end == total, "Point owners must cover every requested coordinate.");
   }
@@ -284,9 +288,10 @@ PointGather::Bind(std::vector<LBM3D const*> const& levels,
   // permutation once. Counts already belong to the root, including zeros.
   if (pd::NProcs() > 1) {
     order.resize(total);
-    BL_MPI_REQUIRE(MPI_Gatherv(positions.data(), m_local, MPI_INT, order.data(),
-                               m_points.data(), m_offsets.data(), MPI_INT,
-                               pd::IOProcessorNumber(), pd::Communicator()));
+    BL_MPI_REQUIRE(MPI_Gatherv(positions.data(), LocalCount(), MPI_INT,
+                               order.data(), m_points.data(), m_offsets.data(),
+                               MPI_INT, pd::IOProcessorNumber(),
+                               pd::Communicator()));
   }
   auto const& csv_order = pd::NProcs() == 1 ? positions : order;
   m_rows.assign(total, Row{});
@@ -299,7 +304,16 @@ PointGather::Bind(std::vector<LBM3D const*> const& levels,
       m_rows[point] = {rank, local};
     }
   }
-  return batches;
+}
+
+void PointGather::Launch(std::vector<LBM3D const*> const& levels,
+                         amrex::Gpu::DeviceVector<amrex::Real>& device,
+                         int slot, int field_count,
+                         amrex::GpuArray<int, 4> fields) const {
+  AMREX_ASSERT(levels.size() == m_batches.size());
+  for (std::size_t level = 0; level < levels.size(); ++level)
+    LaunchPointSampling(*levels[level], m_batches[level], m_cells.data(),
+                        device.data(), slot, LocalCount(), field_count, fields);
 }
 
 void PointGather::Collect(PointBuffers& buffers,
@@ -307,8 +321,10 @@ void PointGather::Collect(PointBuffers& buffers,
                           int slots, int fields) {
   namespace pd = amrex::ParallelDescriptor;
   m_fields = fields;
+  AMREX_ALWAYS_ASSERT(slots > 0 && peer_layout::Fits(0, slots, fields));
   int const width = slots * fields;
-  int const local = width * m_local;
+  AMREX_ALWAYS_ASSERT(peer_layout::Fits(0, LocalCount(), width));
+  int const local = width * LocalCount();
   AMREX_ALWAYS_ASSERT(local <= device.size());
   bool const serial = pd::NProcs() == 1;
   auto& host = serial ? buffers.received : buffers.local;
@@ -319,12 +335,9 @@ void PointGather::Collect(PointBuffers& buffers,
                      device.begin() + local, host.begin());
   if (serial)
     return;
-  int end = 0;
-  for (int rank = 0; rank < m_points.size(); ++rank) {
-    m_offsets[rank] = end;
-    m_counts[rank] = m_points[rank] * width;
-    end += m_counts[rank];
-  }
+  // The last drain can have fewer time slots than earlier ones.
+  m_counts = m_points;
+  int const end = peer_layout::ScaleCounts(m_counts, m_offsets, width);
   if (end > buffers.received.size())
     buffers.received.resize(end, amrex::GrowthStrategy::Exact);
   auto const type = pd::Mpi_typemap<amrex::Real>::type();

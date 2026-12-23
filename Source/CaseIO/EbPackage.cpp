@@ -2,12 +2,14 @@
 #include "BlockArchive.H"
 #include "CasePackagePrivate.H"
 #include "EbBlockCodec.H"
+#include "MemoryInputBuffer.H"
 #include <AMReX_BLProfiler.H>
 
 #include <algorithm>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 
 namespace lbm3d {
 
@@ -135,15 +137,18 @@ ReadEbBlocks(std::string const& directory, LoadedCasePackage const& package,
     throw std::invalid_argument("EB2 mapping length mismatch.");
   std::vector<case_io::EbBlock> plans;
   try {
-    case_io::ReadArchive(directory + "/EB2", mapping,
-                         [&](int id, std::string const& data) {
-                           auto& block = plans.emplace_back();
-                           block.box_id = id;
-                           std::istringstream stream(data);
-                           case_io::detail::EbBlockCodec codec(stream);
-                           codec.Transfer(block, level, package.eb_subdivisions,
-                                          geometry, boxes);
-                         });
+    case_io::ReadRecordViews(
+        directory + "/EB2", mapping,
+        [&](int id, std::string_view data) {
+          auto& block = plans.emplace_back();
+          block.box_id = id;
+          case_io::MemoryInputBuffer buffer(data);
+          std::istream stream(&buffer);
+          case_io::detail::EbBlockCodec codec(stream);
+          codec.Transfer(block, level, package.eb_subdivisions, geometry,
+                         boxes);
+        },
+        case_io::RecordBatch::Standard);
   } catch (std::exception const& error) {
     throw std::runtime_error(
         std::string("V24 EB2 read failed. Regenerate the package. ") +

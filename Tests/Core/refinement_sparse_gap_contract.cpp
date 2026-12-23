@@ -35,22 +35,24 @@ static_assert(lbm3d::d3q19::cx[diagonal_direction] == 1 &&
               lbm3d::d3q19::cy[diagonal_direction] == 1 &&
               lbm3d::d3q19::cz[diagonal_direction] == 0);
 
-lbm3d::CaseDefinition MakeCase(bool marked) {
+lbm3d::CaseDefinition MakeCase(bool marked, int fine_shift = 0) {
   lbm3d::CaseDefinition definition;
-  definition.initial_condition = [marked](lbm3d::InitialStateWriter& writer) {
-    writer.Fill([marked] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-      amrex::Real const rho =
-          background_density +
-          (marked && i == source_x && j == source_y && k == source_z
-               ? marked_density_increase
-               : 0.0);
-      return lbm3d::MacroscopicState{rho, 0.0, 0.0, 0.0};
-    });
-  };
+  definition.initial_condition =
+      [marked, fine_shift](lbm3d::InitialStateWriter& writer) {
+        writer.Fill([marked, fine_shift] AMREX_GPU_DEVICE(int i, int j,
+                                                          int k) noexcept {
+          amrex::Real const rho =
+              background_density + (marked && i == source_x + fine_shift &&
+                                            j == source_y && k == source_z
+                                        ? marked_density_increase
+                                        : 0.0);
+          return lbm3d::MacroscopicState{rho, 0.0, 0.0, 0.0};
+        });
+      };
   return definition;
 }
 
-amrex::Real TargetPopulation(lbm3d::LBM3D const& fine) {
+amrex::Real TargetPopulation(lbm3d::LBM3D const& fine, int fine_shift) {
   auto const& distribution = fine.DistributionState();
   auto const arrays = distribution.const_arrays();
   auto const reader = fine.MakePhysicalPopulationReader();
@@ -59,7 +61,7 @@ amrex::Real TargetPopulation(lbm3d::LBM3D const& fine) {
       distribution, amrex::IntVect(0),
       [=] AMREX_GPU_DEVICE(int box, int i, int j,
                            int k) noexcept -> amrex::GpuTuple<amrex::Real> {
-        if (i == target_x && j == target_y && k == target_z) {
+        if (i == target_x + fine_shift && j == target_y && k == target_z) {
           return {reader.Read(arrays[box], i, j, k, diagonal_direction)};
         }
         return {0.0};
@@ -75,8 +77,10 @@ struct Observation {
   amrex::Real mass_final;
 };
 
-Observation RunScenario(bool marked) {
-  amrex::Box const coarse_domain(amrex::IntVect(0), amrex::IntVect(15));
+Observation RunScenario(bool marked, int coarse_shift = 0) {
+  int const fine_shift = 2 * coarse_shift;
+  amrex::Box coarse_domain(amrex::IntVect(0), amrex::IntVect(15));
+  coarse_domain.shift(0, coarse_shift);
   amrex::Box fine_domain = coarse_domain;
   fine_domain.refine(2);
   amrex::RealBox const physical_domain({0.0, 0.0, 0.0}, {16.0, 16.0, 16.0});
@@ -93,10 +97,11 @@ Observation RunScenario(bool marked) {
       amrex::Box(amrex::IntVect(4, 4, 4), amrex::IntVect(4, 4, 4)));
   covered_cells.push_back(
       amrex::Box(amrex::IntVect(5, 5, 4), amrex::IntVect(5, 5, 4)));
-  amrex::BoxArray const coarse_covered(covered_cells);
+  amrex::BoxArray coarse_covered(covered_cells);
+  coarse_covered.shift(0, coarse_shift);
   amrex::BoxArray fine_boxes = coarse_covered;
   fine_boxes.refine(2);
-  amrex::IntVect const gap(10, 9, 8);
+  amrex::IntVect const gap(10 + fine_shift, 9, 8);
   AMREX_ALWAYS_ASSERT(fine_boxes.numPts() == 16 &&
                       !fine_boxes[0].contains(gap) &&
                       !fine_boxes[1].contains(gap));
@@ -107,7 +112,8 @@ Observation RunScenario(bool marked) {
                                 amrex::DistributionMapping(fine_boxes), false};
   lbm3d::LBM3D coarse(0.06, {}, MakeCase(false), coarse_geometry,
                       coarse_layout);
-  lbm3d::LBM3D fine(0.06, {}, MakeCase(marked), fine_geometry, fine_layout);
+  lbm3d::LBM3D fine(0.06, {}, MakeCase(marked, fine_shift), fine_geometry,
+                    fine_layout);
   coarse.InitData();
   fine.InitData();
   std::vector<lbm3d::LBM3D const*> const levels{&coarse, &fine};
@@ -121,14 +127,15 @@ Observation RunScenario(bool marked) {
   interface.SaveCoarseNew();
   fine.AdvanceOneStep();
   interface.FillFineHalfStep();
-  amrex::Real const half_step_target = TargetPopulation(fine);
+  amrex::Real const half_step_target = TargetPopulation(fine, fine_shift);
   fine.AdvanceOneStep();
   interface.FillFineFullStep();
-  amrex::Real const full_step_target = TargetPopulation(fine);
+  amrex::Real const full_step_target = TargetPopulation(fine, fine_shift);
   interface.RestrictFineToCoarse();
   amrex::Real const final =
       lbm3d::ComputeCompositeMoments(levels, coverage).mass;
-  if (marked && std::getenv("LBM_REFINEMENT_FIELD_FIFO") != nullptr) {
+  if (marked && coarse_shift == 0 &&
+      std::getenv("LBM_REFINEMENT_FIELD_FIFO") != nullptr) {
     lbm3d::test::StreamCompositeField(coarse, fine);
   }
   return {half_step_target, full_step_target, initial, final};
@@ -141,6 +148,17 @@ int main(int argc, char* argv[]) {
   {
     auto const baseline = RunScenario(false);
     auto const marked = RunScenario(true);
+    // Translate the marked fine source to x=-1 and the gap to x=0. The
+    // parent of the source must be -1, including for half-time coverage.
+    auto const shifted = RunScenario(true, -5);
+    auto const shifted_drift =
+        std::abs(shifted.mass_final - shifted.mass_initial) /
+        shifted.mass_initial;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        shifted.half_step_target == marked.half_step_target &&
+            shifted.full_step_target == marked.full_step_target &&
+            shifted_drift < 1.e-6,
+        "Translating a sparse gap across zero changed the transfer.");
     amrex::Real const half_difference =
         std::abs(marked.half_step_target - baseline.half_step_target);
     amrex::Real const full_difference =

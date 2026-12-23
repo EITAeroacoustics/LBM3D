@@ -3,6 +3,9 @@
 
 #include <ReflectedTransportData.H>
 
+#include <map>
+#include <set>
+#include <utility>
 #include <vector>
 
 namespace amrex {
@@ -18,6 +21,20 @@ struct SurfelBoxData;
 namespace lbm3d::ibm {
 
 class ReflectedTargetRoutes;
+
+// Host setup shared by AA phases with the same layout and canonical source
+// order. Destroy once both row plans have completed their volume audits.
+struct ReflectedRowInputs {
+  ReflectedRowInputs(
+      std::vector<case_io::TransportSourceData> const& local_sources,
+      std::vector<SurfelBoxData> const& local_surfel_boxes,
+      ReflectedTargetRoutes const& routes, amrex::BoxArray const& boxes,
+      amrex::DistributionMapping const& mapping);
+
+  std::map<case_io::CellIndex, double> local_fluid_volumes;
+  std::set<std::pair<case_io::CellIndex, int>> local_source_keys;
+  std::vector<double> source_route_volumes;
+};
 
 struct ReflectedTargetRow {
   case_io::CellIndex target_cell{};
@@ -48,6 +65,12 @@ public:
       ReflectedTargetRoutes& target_routes, amrex::BoxArray const& boxes,
       amrex::DistributionMapping const& mapping,
       amrex::Geometry const& geometry, bool old_step_even);
+
+  ReflectedTargetRows(ReflectedRowInputs const& inputs,
+                      ReflectedTargetRoutes& target_routes,
+                      amrex::BoxArray const& boxes,
+                      amrex::DistributionMapping const& mapping,
+                      amrex::Geometry const& geometry, bool old_step_even);
 
   std::vector<ReflectedTargetRow> const& Rows() const noexcept {
     return m_rows;

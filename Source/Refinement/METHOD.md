@@ -189,9 +189,12 @@ memory per rank, so performance must be checked for each new layout.
 
 All eight initial sources of a restriction at T for direction q have the
 same coarse index T-e_q. The layout check requires complete 2:1 coverage,
-so a single mask read at 2(T-e_q) covers all eight initial sources.
-The two-cell mask margin includes this offset. Half-time coverage still
-depends on the individual child and takes precedence. A static device list
+so one bit in the parent shell mask at T-e_q covers all eight initial
+sources. The other bits select centered gradient axes. Refining the shell
+with one parent ghost cell gives the same extent as adding two fine ghost
+cells to its refinement. Half-time coverage still takes precedence and
+uses each child's own source parent, with floor division for negative
+indices. A static device list
 stores a local FAB index and three coordinates per local coarse shell cell.
 Each warp handles one direction for up to 32 consecutive entries in
 FAB traversal order. For each axis choose child offset 1 if the velocity

@@ -169,7 +169,11 @@ void CheckGather(TestMesh const& mesh, bool forced) {
   if (!sparse.empty()) {
     sparse.front().odd_only = true;
     sparse.push_back({sparse.front().cell, 0, true});
-    sparse.push_back({sparse.front().cell, 0});
+    lbm3d::ibm::ReflectedPopulationGather::DirectionMask gradient;
+    gradient.Add(0);
+    gradient.Add(2);
+    gradient.Add(2);
+    sparse.push_back({sparse.front().cell, gradient});
   }
   lbm3d::ibm::ReflectedPopulationGather phased(state, sparse);
   phased.ReleaseCellMetadata();
@@ -203,6 +207,7 @@ void CheckGather(TestMesh const& mesh, bool forced) {
       amrex::Gpu::copy(amrex::Gpu::deviceToHost, active.begin(), active.end(),
                        &phase);
       AMREX_ALWAYS_ASSERT(phase.populations[0] == actual[pos].populations[0]);
+      AMREX_ALWAYS_ASSERT(phase.populations[2] == actual[pos].populations[2]);
       if (step % 2 != 0)
         AMREX_ALWAYS_ASSERT(phase.populations[18] ==
                             actual[pos].populations[18]);

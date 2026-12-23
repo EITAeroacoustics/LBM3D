@@ -54,6 +54,13 @@ public:
       amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
       amrex::Geometry const& geometry, bool old_step_even);
 
+  // Same layout and canonical source order, opposite AA phase. Build before
+  // the first plan releases its records. Slot ownership can change by phase.
+  ReflectedTargetRoutes(ReflectedTargetRoutes const& first,
+                        amrex::BoxArray const& boxes,
+                        amrex::DistributionMapping const& mapping,
+                        amrex::Geometry const& geometry);
+
   std::vector<ReflectedTargetRoute> const& SourceRoutes() const noexcept {
     return m_source_routes;
   }
@@ -62,9 +69,17 @@ public:
     return m_target_routes;
   }
 
-  // Route records are needed to build and verify the target rows. The
-  // per-step exchange only needs the indices and offsets derived from them.
+  std::size_t TargetCount() const noexcept {
+    return m_device_target_sources.size();
+  }
+
+  // Drop source and target records without changing routing availability.
+  // Route remains usable until ReleaseHostTargets. RouteDevice stays valid.
   void ReleaseRouteRecords();
+
+  // Disable Route after this phase's volume audit. Keep SourceRoutes for
+  // the GPU order check until ReleaseRouteRecords.
+  void ReleaseHostTargets();
 
   // Static volume audit and host reference. Runtime masses use RouteDevice.
   std::vector<double> const& Route(double const* source_masses,
@@ -87,16 +102,20 @@ public:
   }
 
 private:
+  void BindSlots(amrex::BoxArray const& boxes,
+                 amrex::DistributionMapping const& mapping,
+                 amrex::Geometry const& geometry);
   void ExchangeMasses();
   bool const m_even;
+  bool m_host_released = false;
   detail::ReflectedExchange m_exchange;
   amrex::Gpu::DeviceVector<int> m_device_send_indices;
   amrex::Gpu::DeviceVector<int> m_device_target_sources;
   lbm3d::detail::ExchangeStaging<double> m_staging;
   std::vector<ReflectedTargetRoute> m_source_routes;
   std::vector<ReflectedTargetRoute> m_target_routes;
-  // Still needed after the route records are released.
   std::size_t m_source_count{};
+  // Host reference only after the device index copies complete.
   std::vector<int> m_send_indices;
   std::vector<int> m_target_sources;
   std::vector<double> m_target_masses;

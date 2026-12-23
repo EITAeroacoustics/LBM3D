@@ -315,7 +315,19 @@ class SelectionTest(unittest.TestCase):
                 "71",
             },
             "Source/IBM/ReflectedStorage.H": {"81", "34"},
-            "Source/Case/BlockCellLookup.H": {"34", "58", "69", "70", "72", "T76"},
+            "Source/Case/BlockCellLookup.H": {
+                "27",
+                "31",
+                "34",
+                "58",
+                "69",
+                "70",
+                "72",
+                "82",
+                "routes4",
+                "61-base",
+                "T76",
+            },
             "Source/Case/OwnedBoxes.H": {
                 "regions",
                 "34",
@@ -333,7 +345,22 @@ class SelectionTest(unittest.TestCase):
                 "fwh-p5",
                 "field-io",
             },
+            "Source/LBM3D/DeviceTable.H": {
+                "11",
+                "18",
+                "22",
+                "31",
+                "34",
+                "82",
+                "routes2",
+                "61-mixed-sponge",
+            },
             "Source/Solver/PhysicalStateDiagnostics.cpp": {"layout-limits", "fwh-p5"},
+            "Source/Solver/CompositeMetrics.cpp": {"composite-force"},
+            "Source/Solver/MetricReduction.H": {"composite-force"},
+            "Tests/Core/composite_force_contract.cpp": {"composite-force"},
+            "Source/Solver/FixedHierarchyDriver.cpp": {"sponge-guard"},
+            "Tests/Core/interface_diagnostics.cpp": {"diag", "sponge-guard"},
             "Source/Input/StagedTextFile.H": {"T77", "75", "probe-fault"},
             "Tests/Preprocess/compare_spatial.py": {"67", "70", "stl-contract"},
         }.items():
@@ -647,6 +674,7 @@ class SelectionTest(unittest.TestCase):
         consumers = regression.plan(
             [
                 "Source/IBM/MpiOffsets.H",
+                "Source/Sampling/SamplePointPlan.cpp",
                 "Source/Sampling/IntegrationSurfaceObserver.H",
                 "Source/Sampling/SolidSurface.H",
                 "Tests/Core/layout_limits.cpp",
@@ -1156,6 +1184,14 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(set(grid["additional"]), {"sphere-layout-unit"})
 
     def test_archive_change_selects_checkpoint_and_field_checks(self):
+        view = regression.plan(["Source/CaseIO/RecordView.H"])
+        self.assertLessEqual(
+            {"15", "34", "61-mixed-sponge", "75", "82", "fault"}, view["jobs"].keys()
+        )
+        stream = regression.plan(["Source/CaseIO/MemoryInputBuffer.H"])
+        self.assertLessEqual({"34", "67"}, stream["jobs"].keys())
+        self.assertIn("fwh-p4", stream["additional"])
+        self.assertIn("T77", view["additional"])
         for unit in ("BlockArchive", "Hdf5Archive", "Subfiles", "Subfiling"):
             with self.subTest(unit=unit):
                 plan = regression.plan([f"Source/CaseIO/{unit}.cpp"])
@@ -1197,9 +1233,15 @@ class SelectionTest(unittest.TestCase):
         single = regression.plan(["Source/Solver/SingleLevelDriver.H"])
         self.assertTrue({"consumer", "10", "75"} <= single["jobs"].keys())
         self.assertEqual(single["arguments"]["75"], ["--only", "single"])
-        for name in ("CoarseFineInterface", "CoarseFineExchange"):
+        for name in (
+            "CoarseFineInterface",
+            "CoarseFineInterfacePlan",
+            "CoarseFineExchange",
+        ):
             selected = regression.plan([f"Source/Refinement/{name}.cpp"])
-            self.assertTrue({"diag", "shear", "27", "31"} <= selected["jobs"].keys())
+            self.assertTrue(
+                {"diag", "shear", "27", "31", "81"} <= selected["jobs"].keys()
+            )
 
     def test_correction_contract_and_mesh(self):
         mesh = regression.plan(["Tests/Core/inputs_contract_16"])
@@ -1422,7 +1464,8 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(combined["jobs"]["22"], sorted([probe, writer]))
         self.assertEqual(len(combined["jobs"]["78write"]), 3)
         self.assertEqual(
-            set(combined["additional"]), {"probe-fault", "pv", "T84", "T77", "fwh-p5"}
+            set(combined["additional"]),
+            {"probe-fault", "pv", "T84", "T77", "fwh-p5", "mesh-contract"},
         )
         self.assertIn("fields", combined["arguments"]["user"])
         self.assertIn("plane", combined["arguments"]["17"])

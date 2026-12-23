@@ -4,6 +4,7 @@
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Geometry.H>
+#include <functional>
 #include <map>
 #include <set>
 #include <cmath>
@@ -13,6 +14,7 @@
 #include <AMReX_BLProfiler.H>
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdint>
 #include "MeshFile.H"
 
@@ -97,21 +99,34 @@ void Exchange(std::map<int, std::vector<T>> const& outgoing,
 
 class SharedPoints {
   struct Entry {
-    Count block, id = -1;
+    // Minimum local block until ownership is settled, then the file ID.
+    // Corner references bind to this same slot throughout both phases.
+    Count slot;
     bool owned = true;
   };
   std::map<Key, Entry> m_entries;
   std::map<int, std::set<Key>> m_peers;
 
+  void AssignIds(Count next) {
+    // No block comparisons remain. Remote IDs stay unresolved until the
+    // reverse exchange, so only the owner can return a nonnegative ID.
+    for (auto& [key, entry] : m_entries)
+      entry.slot = entry.owned ? next++ : -1;
+  }
+
 public:
-  void Add(Key key, Count block) {
+  // Map insertions preserve references. Number fills the slots in place,
+  // including remote IDs, before topology emission releases the corners.
+  using Corner = std::reference_wrapper<Count const>;
+  Corner Add(Key key, Count block) {
     for (auto& x : key) {
       AMREX_ALWAYS_ASSERT(std::isfinite(x));
       if (x == 0)
         x = 0.;
     }
     auto& entry = m_entries.try_emplace(key, Entry{block}).first->second;
-    entry.block = std::min(entry.block, block);
+    entry.slot = std::min(entry.slot, block);
+    return std::cref(entry.slot);
   }
   void Share(Key const& key, int peer) {
     if (peer != mpi::MyProc())
@@ -122,9 +137,7 @@ public:
               Unpack unpack) {
     if (mpi::NProcs() == 1) {
       NumberRows(layout, m_entries.size(), indices, cells);
-      Count next = 0;
-      for (auto& item : m_entries)
-        item.second.id = next++;
+      AssignIds(layout.points.offset);
       return;
     }
     using Query = Vertex<decltype(pack(Key{}))>;
@@ -136,7 +149,7 @@ public:
       queries[peer].reserve(keys.size());
       for (auto const& key : keys) {
         auto const& entry = m_entries.at(key);
-        queries[peer].push_back({pack(key), entry.block});
+        queries[peer].push_back({pack(key), entry.slot});
       }
     }
     m_peers.clear();
@@ -152,23 +165,20 @@ public:
         if (it == m_entries.end())
           continue;
         auto& entry = it->second;
-        if (v.block < entry.block)
+        if (v.block < entry.slot)
           entry.owned = false;
       }
     Count count = 0;
     for (auto const& item : m_entries)
       count += item.second.owned;
     NumberRows(layout, count, indices, cells);
-    Count next = layout.points.offset;
-    for (auto& item : m_entries)
-      if (item.second.owned)
-        item.second.id = next++;
+    AssignIds(layout.points.offset);
     for (auto const& [peer, values] : incoming) {
       auto& reply = answers[peer];
       reply.reserve(values.size());
       for (auto const& v : values) {
         auto it = m_entries.find(unpack(v.key));
-        reply.push_back(it == m_entries.end() ? -1 : it->second.id);
+        reply.push_back(it == m_entries.end() ? -1 : it->second.slot);
       }
     }
     incoming.clear();
@@ -179,14 +189,17 @@ public:
       for (std::size_t i = 0; i < values.size(); ++i)
         if (values[i] >= 0) {
           auto& entry = m_entries.at(unpack(queries.at(peer)[i].key));
-          AMREX_ALWAYS_ASSERT(entry.id < 0);
-          entry.id = values[i];
+          AMREX_ALWAYS_ASSERT(!entry.owned && entry.slot == -1);
+          entry.slot = values[i];
         }
   }
-  Count Id(Key const& key) const {
-    Count id = m_entries.at(key).id;
+  static Count Id(Corner corner) {
+    Count id = corner.get();
     AMREX_ALWAYS_ASSERT(id >= 0);
     return id;
+  }
+  Count Id(Key const& key) const {
+    return Id(std::cref(m_entries.at(key).slot));
   }
   template <class F> void Owned(F f) const {
     for (auto const& [key, entry] : m_entries)
@@ -228,8 +241,8 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
   auto const& [levels, covered, cells, axis, index, time, step] = mesh;
   BL_PROFILE("LBM.WritePlaneXdmf");
   SharedPoints unique;
-  std::vector<Key> corners;
-  std::vector<Count> ends;
+  std::vector<SharedPoints::Corner> corners;
+  std::vector<std::uint8_t> split_edges;
   auto& [points, mixed, faces] = layout_plan;
   if (!faces.total) {
     BL_PROFILE("LBM.BuildPlaneTopology");
@@ -237,9 +250,29 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
     auto const& fine = levels.back().geometry;
     int const offset = index - fine.Domain().smallEnd(axis);
     int const u = (axis + 1) % 3, v = (axis + 2) % 3;
-    corners.reserve(4 * cells.size());
-    ends.reserve(cells.size());
-    for (auto const& cell : cells) {
+    // Each coarse edge can have one 2:1 midpoint. Keep a byte per
+    // face on refined meshes without requiring any particular cell order.
+    std::size_t corner_count = 4 * cells.size();
+    if (!covered.empty()) {
+      split_edges.resize(cells.size());
+      for (std::size_t i = 0; i < cells.size(); ++i) {
+        auto const& cell = cells[i];
+        if (cell.level >= int(covered.size()))
+          continue;
+        for (int edge = 0; edge < 4; ++edge) {
+          auto adjacent = amrex::IntVect(cell.iv);
+          adjacent[edge % 2 ? u : v] += (edge == 1 || edge == 2) ? 1 : -1;
+          if (covered[cell.level].contains(adjacent)) {
+            split_edges[i] |= 1u << edge;
+            ++corner_count;
+          }
+        }
+      }
+    }
+    corners.reserve(corner_count);
+    for (std::size_t i = 0; i < cells.size(); ++i) {
+      auto const& cell = cells[i];
+      auto const split = split_edges.empty() ? 0 : split_edges[i];
       int lev = cell.level;
       auto const& domain = levels[lev].geometry.Domain();
       int const stride = 1 << (levels.size() - 1 - lev);
@@ -250,8 +283,7 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
       // are exact integer indices within the finest IntVect domain.
       lo[axis] = offset;
       auto add = [&](Key const& key) {
-        unique.Add(key, (Count(lev) << 32) + cell.block);
-        corners.push_back(key);
+        corners.push_back(unique.Add(key, (Count(lev) << 32) + cell.block));
       };
       int edge = 0;
       for (int corner : {0, 1, 3, 2}) {
@@ -261,20 +293,14 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
         if (corner & 2)
           key[v] += stride;
         add(key);
-        if (lev < int(covered.size())) {
-          auto adjacent = amrex::IntVect(cell.iv);
-          adjacent[edge % 2 ? u : v] += (edge == 1 || edge == 2) ? 1 : -1;
-          // With nested 2:1 patches a coarse edge abuts at most two
-          // children. EB2 cut cells are strictly inside the finest patch.
-          if (covered[lev].contains(adjacent)) {
-            key[edge % 2 ? v : u] += edge < 2 ? stride / 2 : -stride / 2;
-            add(key);
-          }
+        if (split & (1u << edge)) {
+          key[edge % 2 ? v : u] += edge < 2 ? stride / 2 : -stride / 2;
+          add(key);
         }
         ++edge;
       }
-      ends.push_back(corners.size());
     }
+    AMREX_ALWAYS_ASSERT(corners.size() == corner_count);
     // Query only the leaf cells touching a vertex, including diagonals.
     if (mpi::NProcs() > 1) {
       std::vector<std::pair<int, amrex::Box>> hits;
@@ -302,7 +328,7 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
     // IntVect, as required by the leaf lookup above (including 2:1 edges).
     using Index = std::array<int, 2>;
     unique.Number(
-        layout_plan, corners.size() + 2 * ends.size(), cells.size(),
+        layout_plan, corners.size() + 2 * cells.size(), cells.size(),
         [=](Key const& key) { return Index{int(key[u]), int(key[v])}; },
         [=](Index ij) {
           Key key{};
@@ -315,15 +341,18 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
   MeshFile file(path, time, step, "Plane", first_step, encoding);
   file.Topology(mixed, faces.total, [&](auto emit) {
     Count start = 0;
-    for (auto end : ends) {
+    for (std::size_t face = 0; face < cells.size(); ++face) {
+      Count n = 4;
+      if (!split_edges.empty())
+        n += std::popcount(split_edges[face]);
       emit(3);
-      emit(end - start);
-      while (start < end)
+      emit(n);
+      for (Count i = 0; i < n; ++i)
         emit(unique.Id(corners[start++]));
     }
   });
-  std::vector<Key>().swap(corners);
-  std::vector<Count>().swap(ends);
+  decltype(corners){}.swap(corners);
+  decltype(split_edges){}.swap(split_edges);
   file.Points(points, [&](auto emit) {
     auto const& fine = levels.back().geometry;
     unique.Owned([&](Key const& key) {
@@ -344,8 +373,7 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
 void WriteSurfaceXdmf(std::string const& path, SurfaceMeshView mesh,
                       std::vector<SurfelBoxData> const& boxes,
                       std::span<double const> densities,
-                      MeshLayout& layout_plan, int first_step,
-                      FieldBuffer<double>& encoding) {
+                      MeshLayout& layout_plan, int first_step) {
   BL_PROFILE("LBM.WriteSurfaceXdmf");
   auto const& layout = mesh.layout;
   auto const& mapping = mesh.mapping;
@@ -382,8 +410,7 @@ void WriteSurfaceXdmf(std::string const& path, SurfaceMeshView mesh,
     unique.Number(layout_plan, length, polygons, identity, identity);
   }
   AMREX_ALWAYS_ASSERT(densities.size() == std::size_t(faces.local));
-  MeshFile file(path, mesh.time, mesh.coarse_step, "Surface", first_step,
-                encoding);
+  MeshFile file(path, mesh.time, mesh.coarse_step, "Surface", first_step);
   file.Topology(mixed, faces.total, [&](auto emit) {
     for (auto const& box : boxes)
       for (auto const& face : box.facets) {
@@ -397,12 +424,9 @@ void WriteSurfaceXdmf(std::string const& path, SurfaceMeshView mesh,
     unique.Owned([&](Key const& key) { emit(key[0], key[1], key[2]); });
   });
   unique = {};
-  file.Field(
+  file.ScalarField(
       FieldDescriptor{"rho", H5T_NATIVE_DOUBLE, 1, FieldLifetime::PerFrame},
-      faces, [&](auto emit) {
-        for (double rho : densities)
-          emit(rho);
-      });
+      faces, densities);
   file.Publish();
   amrex::Print() << "LBM_SURFEL_DENSITY path=" << path
                  << " sampling=fluid_side_affine_centroid\n";

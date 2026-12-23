@@ -1,4 +1,5 @@
 #include "HaloExchange.H"
+#include "DeviceTable.H"
 
 #include <AMReX_Gpu.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -18,7 +19,6 @@ namespace lbm3d {
 void HaloExchange::BuildPlan(Plan& plan, DistributionFab& f,
                              Periodicity const& periodicity) {
   auto const& fb = f.getFB(IntVect(1), periodicity);
-  auto const& boxes = f.boxArray();
   Long local_count = 0;
   Long send_count = 0;
   Long recv_count = 0;
@@ -29,13 +29,13 @@ void HaloExchange::BuildPlan(Plan& plan, DistributionFab& f,
   Long generic_recv_count = 0;
   for (auto const& tag : *fb.m_LocTags) {
     generic_local_count += tag.dbox.numPts() * f.nComp();
-    AddTag(plan.local, tag, boxes[tag.dstIndex], local_count);
+    AddTag(plan.local, tag, f, TagUsage::Local, local_count);
   }
   for (auto const& [rank, tags] : *fb.m_SndTags) {
     Long const start = send_count;
     for (auto const& tag : tags) {
       generic_send_count += tag.dbox.numPts() * f.nComp();
-      AddTag(plan.send, tag, boxes[tag.dstIndex], send_count);
+      AddTag(plan.send, tag, f, TagUsage::Send, send_count);
     }
     plan.send_peers.Add(rank, start, send_count - start);
   }
@@ -43,7 +43,7 @@ void HaloExchange::BuildPlan(Plan& plan, DistributionFab& f,
     Long const start = recv_count;
     for (auto const& tag : tags) {
       generic_recv_count += tag.dbox.numPts() * f.nComp();
-      AddTag(plan.recv, tag, boxes[tag.dstIndex], recv_count);
+      AddTag(plan.recv, tag, f, TagUsage::Receive, recv_count);
     }
     plan.recv_peers.Add(rank, start, recv_count - start);
   }
@@ -51,11 +51,9 @@ void HaloExchange::BuildPlan(Plan& plan, DistributionFab& f,
   plan.forward_targets_disjoint = ForwardTargetsDisjoint(plan);
   CheckReverseTargets(plan, f);
 
-  PrepareTags(f, plan.local, plan.local_tags, plan.local_groups,
-              TagUsage::Local);
-  PrepareTags(f, plan.send, plan.send_tags, plan.send_groups, TagUsage::Send);
-  PrepareTags(f, plan.recv, plan.recv_tags, plan.recv_groups,
-              TagUsage::Receive);
+  PrepareTags(plan.local, plan.local_tags, plan.local_groups);
+  PrepareTags(plan.send, plan.send_tags, plan.send_groups);
+  PrepareTags(plan.recv, plan.recv_tags, plan.recv_groups);
   plan.send_count = send_count;
   plan.recv_count = recv_count;
   Print() << "LBM_HALO_EXCHANGE active=1 pattern=aa"
@@ -73,10 +71,10 @@ bool HaloExchange::ForwardTargetsDisjoint(Plan const& plan) {
   }
   std::unordered_map<int, std::array<std::vector<Box>, d3q19::ndir>> incoming;
   for (auto const& segment : plan.recv) {
-    incoming[segment.tag.dstIndex][segment.q].push_back(segment.box);
+    incoming[segment.dst][segment.q].push_back(segment.box);
   }
   for (auto const& segment : plan.local) {
-    auto const it = incoming.find(segment.tag.dstIndex);
+    auto const it = incoming.find(segment.dst);
     if (it != incoming.end()) {
       for (auto const& target : it->second[segment.q]) {
         if (target.intersects(segment.box)) {
@@ -99,15 +97,12 @@ void HaloExchange::CheckReverseTargets(Plan const& plan,
   targets.reserve(f.IndexArray().size());
   auto check = [&](std::vector<Segment> const& segments) {
     for (auto const& segment : segments) {
-      int const source = segment.tag.srcIndex;
+      int const source = f.IndexArray()[segment.src];
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           distribution[source] == ParallelDescriptor::MyProc(),
           "AA reverse halo target must belong to the writing rank.");
       Box target = segment.box;
-      for (int d = 0; d < 3; ++d) {
-        target.shift(d, segment.tag.sbox.smallEnd(d) -
-                            segment.tag.dbox.smallEnd(d));
-      }
+      target.shift(segment.shift);
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           boxes[source].contains(target),
           "AA reverse halo target must be in a valid FAB.");
@@ -126,7 +121,16 @@ void HaloExchange::CheckReverseTargets(Plan const& plan,
 
 void HaloExchange::AddTag(std::vector<Segment>& segments,
                           FabArrayBase::CopyComTag const& tag,
-                          Box const& dst_valid, Long& count) {
+                          DistributionFab const& f, TagUsage usage,
+                          Long& count) {
+  int const src = usage == TagUsage::Receive ? -1 : f.localindex(tag.srcIndex);
+  int const dst = usage == TagUsage::Send ? -1 : f.localindex(tag.dstIndex);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      (usage == TagUsage::Receive || src >= 0) &&
+          (usage == TagUsage::Send || dst >= 0),
+      "AA halo tag is missing a required local FAB.");
+  IntVect const shift = tag.sbox.smallEnd() - tag.dbox.smallEnd();
+  Box const& dst_valid = f.boxArray()[tag.dstIndex];
   // For stored component q, both exchanges touch x+c[q] for a valid cell x.
   // The next odd gather reads q there as physical opposite(q); odd scatter
   // writes q there before reverse exchange. Exclude tangential ghost strips.
@@ -142,13 +146,8 @@ void HaloExchange::AddTag(std::vector<Segment>& segments,
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !bx.intersects(dst_valid),
         "AA forward targets and reverse sources must be ghost cells.");
-    Segment segment;
-    segment.tag = tag;
-    segment.box = bx;
-    segment.offset = count;
-    segment.q = q;
+    segments.push_back({src, dst, shift, bx, q, count});
     count += bx.numPts();
-    segments.push_back(segment);
   }
 }
 
@@ -162,23 +161,19 @@ void HaloExchange::BuildDependencies(AADependencyPlan& dependencies,
 
   auto const& outgoing = even ? plan.send : plan.recv;
   for (auto const& segment : outgoing) {
-    int const box_index = even ? segment.tag.srcIndex : segment.tag.dstIndex;
-    int const local_box = f.localindex(box_index);
+    int const local_box = even ? segment.src : segment.dst;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         local_box >= 0, "AA halo producer must belong to the local rank.");
     Box cells = segment.box;
     if (even) {
-      for (int d = 0; d < 3; ++d) {
-        cells.shift(d, segment.tag.sbox.smallEnd(d) -
-                           segment.tag.dbox.smallEnd(d));
-      }
+      cells.shift(segment.shift);
     } else {
       cells.shift(0, -lbm3d::d3q19::cx[segment.q]);
       cells.shift(1, -lbm3d::d3q19::cy[segment.q]);
       cells.shift(2, -lbm3d::d3q19::cz[segment.q]);
     }
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        boxes[box_index].contains(cells),
+        boxes[local_indices[local_box]].contains(cells),
         "AA halo producer must lie in its valid FAB.");
     remote_producers[local_box].push_back(cells);
   }
@@ -195,10 +190,9 @@ void HaloExchange::BuildDependencies(AADependencyPlan& dependencies,
 }
 
 void HaloExchange::PrepareTags(
-    DistributionFab& f, std::vector<Segment> const& segments,
+    std::vector<Segment> const& segments,
     Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag>& device_tags,
-    Gpu::DeviceVector<lbm3d::detail::HaloExchangeGroup>& device_groups,
-    TagUsage usage) {
+    Gpu::DeviceVector<lbm3d::detail::HaloExchangeGroup>& device_groups) {
   if (segments.empty()) {
     return;
   }
@@ -212,19 +206,13 @@ void HaloExchange::PrepareTags(
   for (std::size_t t = 0; t < segments.size(); ++t) {
     auto const& segment = segments[t];
     auto& tag = host_tags[t];
-    // Remote FABs are not available on this rank. Local tags need both ends.
-    if (usage != TagUsage::Receive) {
-      tag.src = f.localindex(segment.tag.srcIndex);
-    }
-    if (usage != TagUsage::Send) {
-      tag.dst = f.localindex(segment.tag.dstIndex);
-    }
+    tag.src = segment.src;
+    tag.dst = segment.dst;
     tag.offset = segment.offset;
     for (int d = 0; d < 3; ++d) {
       tag.lo[d] = segment.box.smallEnd(d);
       tag.len[d] = segment.box.length(d);
-      tag.shift[d] =
-          segment.tag.sbox.smallEnd(d) - segment.tag.dbox.smallEnd(d);
+      tag.shift[d] = segment.shift[d];
     }
     tag.q = segment.q;
     Long const cells = segment.box.numPts();
@@ -237,9 +225,7 @@ void HaloExchange::PrepareTags(
   device_tags.resize(segments.size());
   Gpu::copy(Gpu::hostToDevice, host_tags.begin(), host_tags.end(),
             device_tags.begin());
-  device_groups.resize(host_groups.size());
-  Gpu::copy(Gpu::hostToDevice, host_groups.begin(), host_groups.end(),
-            device_groups.begin());
+  detail::CopyToDevice(host_groups, device_groups);
 }
 
 } // namespace lbm3d

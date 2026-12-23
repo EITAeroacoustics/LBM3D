@@ -314,8 +314,21 @@ int main(int argc, char** argv) {
       local.front().fluid_cells.push_back({{6, 4, 4}, 0., {}});
     mask.AddLevel(0, geom, boxes, local);
     surface::SolidSurface wall("solid", 0, local);
-    wall.Describe("body", domain);
+    auto archive = wall.Describe("body", domain);
     wall.Prepare(geom, boxes, mapping, mask, "body", local);
+    if (amrex::ParallelDescriptor::MyProc() ==
+        amrex::ParallelDescriptor::NProcs() - 1) {
+      auto const& facet = box.facets.front();
+      assert(archive.polygons->points == facet.vertices);
+      auto const panel = archive.panel(0);
+      assert(panel.row == 0 && panel.area == 1.);
+      assert(panel.center == FacetCentroid(facet));
+      assert(panel.normal == facet.normal);
+      assert(panel.vertices == surface::Panel{}.vertices);
+      assert(panel.nodes == surface::Panel{}.nodes);
+    } else {
+      assert(archive.polygons->points.empty());
+    }
     surface::WallTransfer transfer;
     MomentCost moments;
     MomentFrame frame;

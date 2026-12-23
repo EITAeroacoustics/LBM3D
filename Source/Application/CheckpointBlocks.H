@@ -8,6 +8,7 @@
 #include <AMReX_BLProfiler.H>
 #include <cmath>
 #include <cstring>
+#include <string_view>
 
 namespace lbm3d::checkpoint_blocks {
 namespace {
@@ -117,13 +118,13 @@ std::function<void()> Restore(std::uint64_t identity, DistributionFab& state,
   double start = amrex::second();
   std::vector<BoundaryLinks> pending;
   Workspace work(Workspace::Operation::Read);
-  case_io::ReadStateArchive(
+  case_io::ReadStateViews(
       Storage(), identity, path, state, work.Sizes(state, geom, step),
-      [&](int id, std::string const& data) {
+      [&](int id, std::string_view data) {
         auto box = state.boxArray()[id];
         BoundaryLinks links(id, box, geom, step);
         auto count = box.numPts() * d3q19::ndir;
-        CheckRaw(data);
+        CheckRaw({data.data(), data.size()});
         auto* packed = work.Borrow(count);
         amrex::Gpu::htod_memcpy(packed, data.data(),
                                 count * sizeof(Population));
@@ -131,6 +132,7 @@ std::function<void()> Restore(std::uint64_t identity, DistributionFab& state,
                                                     packed);
         amrex::Gpu::streamSynchronize();
         if (links.count) {
+          // The odd boundary tail alone survives this borrowed batch.
           links.data = data.substr(count * sizeof(Population));
           pending.push_back(std::move(links));
         }

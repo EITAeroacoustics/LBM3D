@@ -2,6 +2,7 @@
 
 #include "MpiOffsets.H"
 #include "ReflectedTargetRoutes.H"
+#include <BlockCellLookup.H>
 #include <GridQuery.H>
 #include <LatticeShift.H>
 
@@ -31,7 +32,6 @@ namespace lbm3d::ibm {
 namespace {
 
 using CellIndex = case_io::CellIndex;
-using SourceKey = std::pair<CellIndex, int>;
 using RouteKey = std::tuple<CellIndex, int, CellIndex, int>;
 using SlotKey = std::pair<CellIndex, int>;
 
@@ -117,40 +117,64 @@ std::vector<double> SourceRouteVolumes(
 
 } // namespace
 
-ReflectedTargetRows::ReflectedTargetRows(
+ReflectedRowInputs::ReflectedRowInputs(
     std::vector<case_io::TransportSourceData> const& local_sources,
     std::vector<SurfelBoxData> const& local_surfel_boxes,
-    ReflectedTargetRoutes& target_routes, amrex::BoxArray const& boxes,
-    amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
-    bool old_step_even) {
-  int const ranks = amrex::ParallelDescriptor::NProcs();
+    ReflectedTargetRoutes const& routes, amrex::BoxArray const& boxes,
+    amrex::DistributionMapping const& mapping) {
   int const my_rank = amrex::ParallelDescriptor::MyProc();
-  double const cell_volume =
-      geometry.CellSize(0) * geometry.CellSize(1) * geometry.CellSize(2);
-  grid::CellLookup lookup(boxes);
-  std::map<CellIndex, double> local_fluid_volumes;
+  grid::BlockCellLookup fluid_lookup(boxes);
   for (auto const& box : local_surfel_boxes) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         box.box_id >= 0 && std::size_t(box.box_id) < boxes.size() &&
             mapping[box.box_id] == my_rank,
         "Reflected row fluid box must belong to this rank.");
+    fluid_lookup.Bind(box.box_id);
     for (auto const& fluid : box.fluid_cells) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          lookup.Owner(fluid.cell, mapping) == my_rank &&
+          fluid_lookup.FindOwner(fluid.cell, mapping) == my_rank &&
               local_fluid_volumes.emplace(fluid.cell, fluid.volume).second,
           "Reflected fluid volume must have one valid-cell owner.");
     }
   }
-  std::set<SourceKey> local_source_keys;
-  std::set<RowKey> candidate_rows;
+  grid::CellLookup lookup(boxes);
   for (auto const& source : local_sources) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         lookup.Owner(source.source_cell, mapping) == my_rank,
         "Reflected source must belong to this rank.");
-    int const q = source.incoming_direction;
-    local_source_keys.emplace(source.source_cell, q);
+    local_source_keys.emplace(source.source_cell, source.incoming_direction);
+  }
+  source_route_volumes =
+      SourceRouteVolumes(local_sources, routes.SourceRoutes());
+}
+
+ReflectedTargetRows::ReflectedTargetRows(
+    std::vector<case_io::TransportSourceData> const& local_sources,
+    std::vector<SurfelBoxData> const& local_surfel_boxes,
+    ReflectedTargetRoutes& target_routes, amrex::BoxArray const& boxes,
+    amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
+    bool old_step_even)
+    : ReflectedTargetRows(ReflectedRowInputs(local_sources, local_surfel_boxes,
+                                             target_routes, boxes, mapping),
+                          target_routes, boxes, mapping, geometry,
+                          old_step_even) {}
+
+ReflectedTargetRows::ReflectedTargetRows(
+    ReflectedRowInputs const& inputs, ReflectedTargetRoutes& target_routes,
+    amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
+    amrex::Geometry const& geometry, bool old_step_even) {
+  auto const& local_fluid_volumes = inputs.local_fluid_volumes;
+  auto const& local_source_keys = inputs.local_source_keys;
+  auto const& source_route_volumes = inputs.source_route_volumes;
+  int const ranks = amrex::ParallelDescriptor::NProcs();
+  int const my_rank = amrex::ParallelDescriptor::MyProc();
+  double const cell_volume =
+      geometry.CellSize(0) * geometry.CellSize(1) * geometry.CellSize(2);
+  grid::CellLookup lookup(boxes);
+  std::set<RowKey> candidate_rows;
+  for (auto const& [cell, q] : local_source_keys) {
     CellIndex successor{};
-    if (ShiftCell(source.source_cell, q, 1, geometry, successor)) {
+    if (ShiftCell(cell, q, 1, geometry, successor)) {
       candidate_rows.insert({successor, q});
     }
   }
@@ -191,20 +215,37 @@ ReflectedTargetRows::ReflectedTargetRows(
     row_messages.emplace_back(owner, key);
   }
   candidate_rows.clear();
-  auto const received_rows = ExchangeRecords(std::move(row_messages)).values;
-  std::map<SlotKey, RowKey> row_keys;
-  for (RowKey const& key : received_rows) {
-    SlotKey slot;
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        MakeSlot(key, geometry, old_step_even, slot) &&
-            lookup.Owner(slot.first, mapping) == my_rank,
-        "Reflected target row reached the wrong AA slot owner.");
-    auto const [entry, inserted] = row_keys.emplace(slot, key);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        inserted || (entry->second.target == key.target &&
-                     entry->second.direction == key.direction),
-        "Two reflected target rows address the same AA slot.");
+  using SlotRow = std::pair<SlotKey, RowKey>;
+  std::vector<SlotRow> row_keys;
+  {
+    auto const received_rows = ExchangeRecords(std::move(row_messages)).values;
+    row_keys.reserve(received_rows.size());
+    for (RowKey const& key : received_rows) {
+      SlotKey slot;
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          MakeSlot(key, geometry, old_step_even, slot) &&
+              lookup.Owner(slot.first, mapping) == my_rank,
+          "Reflected target row reached the wrong AA slot owner.");
+      row_keys.emplace_back(slot, key);
+    }
   }
+  // The target and its predecessor can propose the same row from different
+  // ranks. Merge only identical rows, in the slot order used by the routes.
+  std::sort(row_keys.begin(), row_keys.end(),
+            [](SlotRow const& left, SlotRow const& right) {
+              return left.first < right.first;
+            });
+  auto const same_slot = [](SlotRow const& left, SlotRow const& right) {
+    if (left.first != right.first)
+      return false;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        left.second.target == right.second.target &&
+            left.second.direction == right.second.direction,
+        "Two reflected target rows address the same AA slot.");
+    return true;
+  };
+  row_keys.erase(std::unique(row_keys.begin(), row_keys.end(), same_slot),
+                 row_keys.end());
 
   std::size_t route_index = 0;
   m_rows.reserve(row_keys.size());
@@ -231,9 +272,8 @@ ReflectedTargetRows::ReflectedTargetRows(
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       route_index == explicit_routes.size(),
       "Reflected target route lacks a target row.");
+  decltype(row_keys)().swap(row_keys);
 
-  auto const source_route_volumes =
-      SourceRouteVolumes(local_sources, target_routes.SourceRoutes());
   // Route() reuses its per-step buffer, so consume these static volumes now.
   auto const& routed_volumes = target_routes.Route(source_route_volumes.data(),
                                                    source_route_volumes.size());
@@ -246,8 +286,12 @@ ReflectedTargetRows::ReflectedTargetRows(
   detail::RankedRecords<VolumeQuery> queries;
   AMREX_ALWAYS_ASSERT(m_rows.size() <=
                       std::size_t(std::numeric_limits<int>::max()));
-  std::vector<int> expected_replies(m_rows.size());
-  std::vector<int> seen_replies(m_rows.size());
+  // Each mask needs one bit per query kind (target and predecessor).
+  struct ReplyMasks {
+    unsigned char expected{};
+    unsigned char seen{};
+  };
+  std::vector<ReplyMasks> masks(m_rows.size());
   auto const lookup_volume = [&](VolumeQuery const& query) {
     auto const found = local_fluid_volumes.find(query.cell);
     double const volume =
@@ -264,10 +308,10 @@ ReflectedTargetRows::ReflectedTargetRows(
         "Invalid reflected target volume reply.");
     auto& row = m_rows[reply.row_index];
     int const bit = reply.kind == 0 ? 1 : 2;
+    auto& seen = masks[reply.row_index].seen;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        (seen_replies[reply.row_index] & bit) == 0,
-        "Duplicate reflected target volume reply.");
-    seen_replies[reply.row_index] |= bit;
+        (seen & bit) == 0, "Duplicate reflected target volume reply.");
+    seen |= bit;
     if (reply.kind == 0) {
       row.target_volume = reply.volume;
     } else if (!reply.explicit_source && reply.volume > 0.0) {
@@ -278,7 +322,7 @@ ReflectedTargetRows::ReflectedTargetRows(
   // Resolve rank-local volume queries immediately. Remote and local rows
   // share the exact same reply validation and closure audit.
   auto const request_volume = [&](int owner, VolumeQuery const& query) {
-    expected_replies[query.row_index] |= 1 << query.kind;
+    masks[query.row_index].expected |= 1 << query.kind;
     if (owner == my_rank)
       apply_reply(lookup_volume(query));
     else
@@ -320,7 +364,7 @@ ReflectedTargetRows::ReflectedTargetRows(
   for (std::size_t index = 0; index < m_rows.size(); ++index) {
     auto const& row = m_rows[index];
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        seen_replies[index] == expected_replies[index],
+        masks[index].seen == masks[index].expected,
         "Reflected target row lacks a volume or predecessor reply.");
     double const total = row.explicit_volume + row.implicit_volume;
     if (!std::isfinite(row.target_volume) || row.target_volume < 0.0 ||

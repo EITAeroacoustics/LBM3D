@@ -242,8 +242,8 @@ public:
         std::copy(reads.begin(), reads.end(), send_index.begin() + first);
       }
     }
-    // Allocate steady-state payloads only after the temporary routes expire.
-    rows.resize(terms.size());
+    // Compaction moves some stencils to peers but preserves all output rows.
+    auto const row_count = terms.size();
     if (pd::NProcs() > 1 && frames > 0)
       Compact(incoming_values, outgoing_values, frames);
     // The prefix receives remote values. Reuse the device download in
@@ -255,6 +255,7 @@ public:
                  send_index[outgoing_values / 4 + slot - local_offset / 4];
     send_index.resize(outgoing_values / 4);
     send_index.shrink_to_fit();
+    rows.resize(row_count);
     // Keep a single receive prefix and download tail. Pin the whole range
     // only when the tail is at least half and the batch fits the shared cap.
     auto const download = 4 * owned.size();
@@ -369,26 +370,34 @@ private:
           error = describe(row) + "invalid interpolation moments";
     }
     Check(error);
-    auto comm = pd::Communicator();
+    // Only merged faces reuse the hash buckets for per-face read counts.
+    bool const merge = !routing.supplies.peers.empty();
+    if (merge)
+      unique.clear();
+    else
+      CellIndex{}.swap(unique);
     peer_layout::ExchangeCounts(requests_per_rank, supplies_per_rank);
     int const ni =
         peer_layout::ScaleCounts(requests_per_rank, request_offsets, 4);
     int const no =
         peer_layout::ScaleCounts(supplies_per_rank, supply_offsets, 4);
-    std::vector<int> request(ni), supply(no), cursor = request_offsets;
-    for (auto const& key : cells) {
-      auto& offset = cursor[layer.mapping[key[0]]];
-      std::copy(key.begin(), key.end(), request.begin() + offset);
-      offset += 4;
+    std::vector<int> supply;
+    {
+      std::vector<int> request(ni), cursor = request_offsets;
+      for (auto const& key : cells) {
+        auto& offset = cursor[layer.mapping[key[0]]];
+        std::copy(key.begin(), key.end(), request.begin() + offset);
+        offset += 4;
+      }
+      std::vector<Cell>().swap(cells);
+      supply.resize(no);
+      BL_MPI_REQUIRE(MPI_Alltoallv(
+          request.data(), requests_per_rank.data(), request_offsets.data(),
+          MPI_INT, supply.data(), supplies_per_rank.data(),
+          supply_offsets.data(), MPI_INT, pd::Communicator()));
     }
-    std::vector<Cell>().swap(cells);
-    BL_MPI_REQUIRE(MPI_Alltoallv(request.data(), requests_per_rank.data(),
-                                 request_offsets.data(), MPI_INT, supply.data(),
-                                 supplies_per_rank.data(),
-                                 supply_offsets.data(), MPI_INT, comm));
     // Different output ranks can request the same cell. Read it once on
     // its owner, then fan out in the original MPI request order.
-    unique.clear();
     for (int r = 0; r < nr && error.empty(); ++r) {
       for (int i = supply_offsets[r];
            i < supply_offsets[r] + supplies_per_rank[r]; i += 4) {
@@ -407,7 +416,7 @@ private:
           }
           owned.push_back({{iv[0], iv[1], iv[2]}, level, id, entry->second});
         }
-        if (!routing.supplies.peers.empty())
+        if (merge)
           unique.try_emplace(iv, 0);
         int slot = routing.supplies.Slot(r, iv);
         if (slot == int(routing.reads[r].size()))
@@ -415,40 +424,51 @@ private:
       }
     }
     Check(error);
-    int const reads =
-        int(routing.supplies.peers.empty() ? owned.size() : unique.size());
+    int const reads = int(merge ? unique.size() : owned.size());
     return {ni / 4, (ni - requests_per_rank[rank]) / 4, reads};
   }
 
-  // Assign a whole row to one remote owner only when doing so reduces
-  // its payload after retaining all raw slots needed by split rows.
   void Compact(int& in_size, int& out_size, std::int64_t frames) {
     // All ranks advance the same tag, including those with no routes.
     int const tag = pd::SeqNum();
     if (peers.sends.empty() && peers.receives.empty())
       return;
-    int const ranks = pd::NProcs();
-    std::vector<int> owner(in_size / 4, pd::MyProc()), remap(in_size / 4, -1);
-    std::vector<std::vector<int>> candidates(ranks);
-    for (auto peer : peers.receives)
-      std::fill_n(owner.begin() + peer.offset / 4, peer.count / 4, peer.rank);
+    // Release the receive-side maps before resizing and building peer sends.
+    int const local = int(send_index.size()) - out_size / 4;
+    std::vector<int> offsets;
+    auto plan = PrepareReceives(in_size, local, frames, offsets);
+    terms.shrink_to_fit();
+    PrepareSends(plan, offsets, tag, local, out_size);
+  }
+
+  // Assign a whole row to one remote owner only when doing so reduces
+  // its payload after retaining all raw slots needed by split rows.
+  std::vector<double> PrepareReceives(int& in_size, int local,
+                                      std::int64_t frames,
+                                      std::vector<int>& offsets) {
+    std::vector<int> remap(in_size / 4, -1);
+    std::vector<std::vector<int>> candidates(pd::NProcs());
     row_index.resize(terms.size());
-    for (int i = 0; i < int(terms.size()); ++i) {
-      auto const& slots = terms[i].slots;
-      int rank = owner[slots.front()];
-      if (rank != pd::MyProc() &&
-          std::all_of(slots.begin(), slots.end(),
-                      [&](int slot) { return owner[slot] == rank; }))
-        candidates[rank].push_back(i);
-      else
-        for (int slot : slots)
-          remap[slot] = 0;
+    {
+      std::vector<int> owner(in_size / 4, pd::MyProc());
+      for (auto peer : peers.receives)
+        std::fill_n(owner.begin() + peer.offset / 4, peer.count / 4, peer.rank);
+      for (int i = 0; i < int(terms.size()); ++i) {
+        auto const& slots = terms[i].slots;
+        int rank = owner[slots.front()];
+        if (rank != pd::MyProc() &&
+            std::all_of(slots.begin(), slots.end(),
+                        [&](int slot) { return owner[slot] == rank; }))
+          candidates[rank].push_back(i);
+        else
+          for (int slot : slots)
+            remap[slot] = 0;
+      }
     }
     // Startup only. One FP64 stream per changed peer: raw count, raw
     // indices, then eight indices and eight weights per row. All indices
     // are bounded by BatchSize and exactly representable in double.
     std::vector<double> plan;
-    std::vector<int> offsets;
     offsets.reserve(peers.receives.size() + 1);
     int cursor = 0;
     for (auto& peer : peers.receives) {
@@ -485,7 +505,6 @@ private:
 
       peer.count = 4 * cursor - peer.offset;
     }
-    int const local = int(send_index.size()) - out_size / 4;
     for (int i = 0; i < local; ++i)
       remap[local_offset / 4 + i] = cursor + i;
     local_offset = 4 * cursor;
@@ -500,11 +519,10 @@ private:
         ++retained;
       }
     terms.resize(retained);
-    terms.shrink_to_fit();
     if (retained == int(row_index.size()))
       std::vector<int>().swap(row_index);
     offsets.push_back(int(plan.size()));
-    PrepareSends(plan, offsets, tag, local, out_size);
+    return plan;
   }
 
   // Only existing peers participate. Post all descriptions first, then

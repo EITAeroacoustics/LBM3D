@@ -7,6 +7,7 @@
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Geometry.H>
+#include <AMReX_ParallelContext.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
 
@@ -79,11 +80,65 @@ void CheckNear(amrex::Real actual, amrex::Real expected, char const* quantity) {
                                    quantity);
 }
 
+void CheckEmptyContext(bool covered_only) {
+  namespace pd = amrex::ParallelDescriptor;
+  amrex::Box const domain(amrex::IntVect(0), amrex::IntVect(5));
+  amrex::Box const patch(amrex::IntVect(2), amrex::IntVect(3));
+  amrex::RealBox const physical({0., 0., 0.}, {6., 6., 6.});
+  amrex::Geometry const parent(domain, physical, 0, {1, 1, 1});
+  amrex::Geometry const child(amrex::refine(domain, 2), physical, 0, {1, 1, 1});
+  amrex::BoxArray boxes(domain);
+  boxes.maxSize(2);
+  // Rank zero owns all samples. The last rank either has no FABs or owns
+  // only the coarse cells covered by the fine patch.
+  amrex::Vector<int> owners(boxes.size(), 0);
+  if (covered_only)
+    for (int i = 0; i < boxes.size(); ++i)
+      if (patch.contains(boxes[i]))
+        owners[i] = pd::NProcs() - 1;
+  lbm3d::CaseDefinition rest;
+  rest.initial_condition = [](lbm3d::InitialStateWriter& writer) {
+    writer.Fill([] AMREX_GPU_DEVICE(int, int, int) noexcept {
+      return lbm3d::MacroscopicState{1., 0., 0., 0.};
+    });
+  };
+  lbm3d::LBM3D coarse(.06, {}, rest, parent,
+                      {boxes, amrex::DistributionMapping(owners), true});
+  lbm3d::LBM3D fine(.06, {}, rest, child,
+                    {amrex::BoxArray(amrex::refine(patch, 2)),
+                     amrex::DistributionMapping(amrex::Vector<int>{0}), false});
+  coarse.InitData();
+  fine.InitData();
+  if (covered_only && pd::MyProc() == pd::NProcs() - 1)
+    AMREX_ALWAYS_ASSERT(coarse.DistributionState().local_size() == 1);
+  lbm3d::CompositeStateSampler sampler({&coarse, &fine},
+                                       {amrex::BoxArray(patch)});
+  auto const full = sampler.Moments();
+  AMREX_ALWAYS_ASSERT(full.Valid());
+  CheckNear(full.mass, domain.numPts(), "Global stationary mass");
+  CheckNear(full.max_ma, 0., "Global stationary Mach number");
+  amrex::ParallelContext::push(MPI_COMM_SELF);
+  auto const local = sampler.Moments();
+  amrex::ParallelContext::pop();
+  if (pd::MyProc() == 0) {
+    AMREX_ALWAYS_ASSERT(local.Valid());
+    CheckNear(local.mass, full.mass, "Owner stationary mass");
+  } else {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !local.Valid() && local.mass == 0. && local.min_rho == 0. &&
+            local.min_f == 0. && local.max_ma == 0.,
+        "Empty composite context must return default invalid metrics");
+  }
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   {
+    CheckEmptyContext(false);
+    if (amrex::ParallelDescriptor::NProcs() > 1)
+      CheckEmptyContext(true);
     auto const unforced = RunCase({});
     auto const forced = RunCase({0.002, -0.001, 0.0005});
     amrex::Real const expected_mass = density * physical_volume;

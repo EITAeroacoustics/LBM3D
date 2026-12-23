@@ -24,14 +24,19 @@ namespace lbm3d {
 using OpenGroup = detail::BoundaryGroup<int>;
 
 struct OpenBoundary::MassWindow {
-  struct Totals {
+  // Each ReduceData allocates GPU scratch and refers to its own ReduceOps.
+  // Construct the pair only on ranks that sample this term in this window.
+  struct FaceTotals {
     ReduceOps<ReduceOpSum, ReduceOpSum, ReduceOpSum> boundary;
     ReduceData<double, double, double> links{boundary};
+  };
+  struct SpongeTotals {
     ReduceOps<ReduceOpSum> source;
     ReduceData<double> absorption{source};
   };
   detail::BoundaryPlan<OpenGroup> patches;
-  std::optional<Totals> sums;
+  std::optional<FaceTotals> faces;
+  std::optional<SpongeTotals> sponge;
 };
 
 OpenBoundary::~OpenBoundary() = default;
@@ -53,9 +58,9 @@ void OpenBoundary::BeginMass(detail::AAWorkPlan const& plan) {
 void OpenBoundary::SampleMass(PhysicalPopulationReader reader, bool before) {
   if (m_faces.empty())
     return;
-  if (!m_mass->sums)
-    m_mass->sums.emplace();
-  auto& sums = *m_mass->sums;
+  if (!m_mass->faces)
+    m_mass->faces.emplace();
+  auto& sums = *m_mass->faces;
   auto const groups = m_faces.data();
   auto const states = m_distribution.const_arrays();
   auto const lo = m_domain_lo, hi = m_domain_hi;
@@ -107,9 +112,9 @@ void OpenBoundary::SampleSponge(PhysicalPopulationReader reader,
                                 EquilibriumSponge const& sponge, double tau) {
   if (m_mass->patches.empty())
     return;
-  if (!m_mass->sums)
-    m_mass->sums.emplace();
-  auto& sums = *m_mass->sums;
+  if (!m_mass->sponge)
+    m_mass->sponge.emplace();
+  auto& sums = *m_mass->sponge;
   auto const groups = m_mass->patches.data();
   auto const states = m_distribution.const_arrays();
   auto const coefficients = strength.const_arrays();
@@ -140,18 +145,16 @@ void OpenBoundary::SampleSponge(PhysicalPopulationReader reader,
 OpenMassTotals OpenBoundary::TakeMass(double volume) {
   AMREX_ALWAYS_ASSERT(m_mass);
   std::array<double, 4> sums{};
-  if (m_mass->sums) {
-    auto& totals = *m_mass->sums;
-    if (!m_faces.empty()) {
-      auto const v = totals.links.value();
-      sums[0] = amrex::get<0>(v);
-      sums[1] = amrex::get<1>(v);
-      sums[2] = amrex::get<2>(v);
-    }
-    if (!m_mass->patches.empty())
-      sums[3] = amrex::get<0>(totals.absorption.value());
-    m_mass->sums.reset();
+  if (m_mass->faces) {
+    auto const v = m_mass->faces->links.value();
+    sums[0] = amrex::get<0>(v);
+    sums[1] = amrex::get<1>(v);
+    sums[2] = amrex::get<2>(v);
   }
+  if (m_mass->sponge)
+    sums[3] = amrex::get<0>(m_mass->sponge->absorption.value());
+  m_mass->sponge.reset();
+  m_mass->faces.reset();
   detail::SumCaseIntegral(sums);
   return {volume * sums[0], volume * sums[1], volume * sums[2],
           volume * sums[3]};

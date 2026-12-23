@@ -291,24 +291,30 @@ U GeometryRows(File const& f, QuadSurface const& b, bool read, U context) {
     int start = offset < 0 ? Start(total) : offset,
         n = length < 0 ? Count(total) : length;
     std::vector<T> values(n * width * scale);
-    for (int i = 0; i < n; ++i)
-      for (int c = 0; c < width * scale; ++c)
-        values[i * width * scale + c] = generate(i + start, c);
-    auto ref = read ? values : std::vector<T>{};
+    if (!read)
+      for (int i = 0; i < n; ++i)
+        for (int c = 0; c < width * scale; ++c)
+          values[i * width * scale + c] = generate(i + start, c);
     f.Rows(base + field, total * scale, start * scale, n * scale, width,
            values.data(), read);
-    if (read)
-      Check(ref == values, base + field + " parent geometry mismatch");
+    // Regenerate in row order on restore. Compare numerically, but hash
+    // the stored bits, including the sign of zero.
+    bool matches = true;
     U seed = Digest(base + field);
     for (int i = 0; i < n; ++i) {
       U hash = seed + start + i;
       for (int c = 0; c < width * scale; ++c) {
+        auto const& value = values[i * width * scale + c];
+        if (read && generate(i + start, c) != value)
+          matches = false;
         U word;
-        std::memcpy(&word, &values[i * width * scale + c], sizeof(word));
+        std::memcpy(&word, &value, sizeof(word));
         hash = Append(hash, word);
       }
       sum ^= Mix(hash);
     }
+    if (read)
+      Check(matches, base + field + " parent geometry mismatch");
   };
   if (b.polygons) {
     auto const& p = *b.polygons;
@@ -810,6 +816,20 @@ class Series final : public Receiver {
       solid |= bool(b.polygons);
       seed = Append(seed, GeometryRows(file, b, read, Context()));
     }
+    // A restored parent still needs all generators for the child. Only
+    // release them once every surface has written its geometry.
+    if (!read) {
+      for (auto& b : boxes) {
+        b.node = {};
+        b.panel = {};
+        if (b.polygons) {
+          // Keep only the body ID for XDMF. Never clear shared rows.
+          auto header = std::make_shared<PolygonRows>();
+          header->body = b.polygons->body;
+          b.polygons = std::move(header);
+        }
+      }
+    }
     return solid && pd::IOProcessor() ? seed : 0;
   }
   void Restore(bool copy) {
@@ -825,8 +845,7 @@ class Series final : public Receiver {
       Schema(temp, boxes, window, 0, false, signature, dt);
       stage.Claim();
       out.Append(temp);
-      for (auto const& b : boxes)
-        GeometryRows(out, b, false, Context());
+      Geometry(out, false);
       write += pd::second() - start;
     }
     std::array<I, block> boundaries, steps;

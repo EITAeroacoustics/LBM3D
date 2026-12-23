@@ -52,7 +52,6 @@ public:
     int implicit_sample_index = -1;
     double implicit_volume = 0.0;
     double target_volume = 0.0;
-    double rest_weight = 0.0;
   };
 
   struct ImplicitRequest {

@@ -61,6 +61,8 @@ P3_COMMANDS = {
     "history": "python3 -B Tests/FWH/check_p3_history.py --preprocess <preprocess> --build <cuda-build> --hdf5 <parallel-hdf5-prefix>",
 }
 EXTRA = {
+    "sponge-guard": "运行 1、2 秩 lbm3d_interface_diagnostics test.study=sponge_guard，核对稠密海绵守护区及空秩",
+    "composite-force": "运行 1、2 秩 lbm3d_composite_force_contract，核对体积力、全空子域和全覆盖粗格",
     "layout-limits": "CPU_AMREX=<CPU前缀> bash Tests/Core/layout_limits.sh",
     "callback-mpi": "CPU_AMREX=<CPU前缀> bash Tests/Core/collective_callback_contract.sh",
     "tgv-unit": "python3 -B -m unittest discover -s Benchmarks/TGV3D -p T08_gpu_smoke_unit.py",
@@ -137,7 +139,7 @@ PROBE_RESTART = f"{PROBE} 82@restart"
 PROBE_SERIES = f"{PROBE} 82@segments"
 FIELDS = "78 79 80"
 DIAGNOSTIC_FILES = f"{PROBE_RESTART} 17@plane user@input,fields 82@paths 67 {FIELDS}"
-STAGED_TEXT = f"{PROBE_RESTART} 14 17@plane user@fields {FIELDS} regions 75 T77"
+STAGED_TEXT = f"{PROBE_RESTART} 14 17@plane user@fields {FIELDS} regions 75 T77 mesh-contract"
 RESTART = "75 82@paths,restart fault T77"
 CHECKPOINT_IO = (
     RESTART + " user@restart T84 verify@sphere fwh-p3 fwh-p4 fwh-p5 fwh-planar"
@@ -225,9 +227,9 @@ SOURCE = {
         "MultiRegionDriver": "consumer callback-mpi T16",
         "RunControl": "08 10 17@state 22 75 82@control,paths,restart 83@control user@control callback-mpi T16",
         "SingleLevelDriver": "08 10 17@state 22 75@single 82@control callback-mpi T16",
-        "FixedHierarchyDriver": f"10 17@state 22 {REFINEMENT} 34 75@refined 82@restart T76 callback-mpi T16",
-        "MetricReduction": "08 11 17 27 structure 31 34 78 82@probes layout-limits fwh-p5",
-        "CompositeMetrics CompositeMetricsPlan CoveredCellPlan": "17@state 27 structure 31 34 78 82@probes",
+        "FixedHierarchyDriver": f"sponge-guard 10 17@state 22 {REFINEMENT} 34 75@refined 82@restart T76 callback-mpi T16",
+        "MetricReduction": "composite-force 08 11 17 27 structure 31 34 78 82@probes layout-limits fwh-p5",
+        "CompositeMetrics CompositeMetricsPlan CoveredCellPlan": "composite-force 17@state 27 structure 31 34 78 82@probes",
         "PhysicalStateDiagnostics PhysicalStateDiagnosticsPlan": "08 17 27 34 layout-limits fwh-p5",
         "SolverParameters": CORE + " 10 smaginput",
     },
@@ -255,6 +257,10 @@ SOURCE = {
         "PhysicalPopulations": "aa 08 11 14 17 22 27 34 78 82",
         "Forcing": "aa 08 14 sponge_force_exclusion-1 24",
         "BoundaryPlan": f"{REFLECTING_FACES} {OPEN_FACES} {REFLECTION} bodies 74 T76",
+        "DeviceTable": (
+            f"{CORE} {COARSE_FINE} {REFLECTING_FACES} {OPEN_FACES} {REFLECTION} "
+            "bodies 22 82@segments user@probes"
+        ),
         "ReflectingBoundary SpecularSource": REFLECTING_FACES,
         "OddBoundaryLinks": f"{REFLECTING_FACES} {CHECKPOINT_IO}",
         "OpenBoundary": OPEN_FACES,
@@ -267,7 +273,8 @@ SOURCE = {
         "MpiProfile": "74 T76",
     },
     "Refinement": {
-        "CoarseFineInterface CoarseFineInterfacePlan CoarseFineStateAccess VolumetricTransfer CoarseFineExchange": COARSE_FINE,
+        "CoarseFineInterface CoarseFineInterfacePlan CoarseFineExchange": f"{COARSE_FINE} 81",
+        "CoarseFineStateAccess VolumetricTransfer": COARSE_FINE,
     },
     "IBM": {
         "ReflectedStorage": "81 34",
@@ -278,19 +285,20 @@ SOURCE = {
         "SurfelGpuSampler": "34 67 71 78 80",
     },
     "CaseIO": {
-        "SurfaceSupportArchive RecordView": "67 70 78 80 fwh-p4@native",
+        "SurfaceSupportArchive": "67 70 78 80 fwh-p4@native",
+        "RecordView": f"15 33 34 61-mixed-sponge 67 70 78 80 fwh-p4@native {RESTART}",
         "CasePackage CasePackagePrivate CasePackageWriter PackageManifest": f"bodies 15 19 23 24 {REFINEMENT} 33 34 62 70 83 user@boundary",
         "SpongePackage SpongePackageWriter": "15 24 62 61-sparse-sponge 61-mixed-sponge 83",
         "OwnedRecordIndex": "33 34 58 67 70 71 78 80 83@manifest T76 fwh-p4@native",
         "EbPackage EbPackageWriter": "33 34 58 70 71 83@manifest T76",
         "EbBlockCodec SurfelBoxWriter SurfelPackage SurfelPackagePrivate": "33 34 58 70 71 83@manifest",
-        "MemoryInputBuffer": "15 33 34 70 83",
+        "MemoryInputBuffer": "15 33 34 67 70 83 fwh-p4@native",
         "BlockArchive Hdf5Archive Subfiles Subfiling": f"15 33 34 62 70 83 {RESTART} {FIELDS}",
     },
     "Case": {
         # SurfaceSupport also builds geometry for the CPU package writer.
         "PeerExchange": f"{REFLECTED_EXCHANGE} {SURFACE_EXCHANGE} 78 80",
-        "PeerLayout": f"{REFLECTED_EXCHANGE} {SURFACE_EXCHANGE} layout-limits fwh-p5",
+        "PeerLayout": f"{REFLECTED_EXCHANGE} {SURFACE_EXCHANGE} layout-limits fwh-p5 17@probes 22 82@segments user@probes",
         "PeerCounts": (
             "stl-contract 33 34 58 67 69 70 71 72 73 78 80 "
             "fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4 fwh-p5"
@@ -301,7 +309,7 @@ SOURCE = {
         ),
         "SurfaceStencil": "67 70 73 78 80 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
         "BodyRegion": "bodies 70 71",
-        "BlockCellLookup": "bodies 33 34 58 67 69 70 71 72 73 83@manifest T76 fwh-p4-r3",
+        "BlockCellLookup": f"bodies {REFLECTION} {SPHERE} 27 31 58 67 69 70 72 82 83@manifest T76 fwh-p4-r3",
         "OwnedBoxes": "regions 15 27 31 bodies 33 34 58 67 69 70 71 72 73 78 80 T76 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4 fwh-p5",
         "BodyLookup": "bodies 33 34 71 fwh-p4 fwh-p4-r3 fwh-p5",
         "CaseData": "15 19 23 24 27 33 34 83 user@boundary",
@@ -462,7 +470,7 @@ SCRIPTS = {
     "Benchmarks/ChannelWMLES/ChannelProfile.H": "channel",
     "Benchmarks/ChannelWMLES/ChannelFlux.H": "channel",
     "Benchmarks/TGV3D/TaylorGreenVortex.H": "08 15 27 installed@TGV3D,RefinedTGV",
-    "Tests/Core/composite_force_contract.cpp": "build vol",
+    "Tests/Core/composite_force_contract.cpp": "composite-force",
     "Tests/Core/multiface_sponge_response.cpp": "build 65",
     "Tests/Core/oblique_sponge_response.cpp": "build 65",
     "Tests/IBM/population_gradient_plan.cpp": "gradient-contract",
@@ -546,7 +554,7 @@ SCRIPTS = {
     "Tests/Core/refinement_hierarchy_contract.cpp": "28 thin",
     "Tests/Core/refinement_package_contract.cpp": "33 34",
     "Tests/Core/volumetric_transfer_contract.cpp": "vol",
-    "Tests/Core/interface_diagnostics.cpp": "diag",
+    "Tests/Core/interface_diagnostics.cpp": "diag sponge-guard",
     "Tests/Core/interface_stress.cpp": "shear",
     "Tests/Core/spalding_contract.cpp": "spalding",
     "Tests/Core/far_field_response.cpp": FAR_FIELD,
@@ -1094,6 +1102,8 @@ def plan(
             "verify-state",
             "build",
             "probe-fault",
+            "sponge-guard",
+            "composite-force",
             "gradient-contract",
             "stl-contract",
             "mesh-contract",
@@ -1368,6 +1378,8 @@ _BUILD_TARGETS = {
         key: {"GPU": "lbm3d_reflected_target_routes_contract"} for key in ROUTES.split()
     },
     "75": _CONTRACT,
+    "sponge-guard": {"TEST": "lbm3d_interface_diagnostics"},
+    "composite-force": {"GPU": "lbm3d_composite_force_contract"},
     "T77": {"GPU": "lbm3d_solver_contract"},
     "78write": _CONTRACT,
     "78": {"GPU": "exaflow"},

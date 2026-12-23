@@ -242,7 +242,6 @@ void SurfelRunAdapter::WriteFrame(LBM3D const& finest, int first_step,
     if (report) {
       SampleStorage bytes;
       m_surface->frame.AddStorage(bytes, m_surface->sampling);
-      bytes.host += m_surface->encoding.CapacityBytes();
       bytes.Report("surface");
     }
   }

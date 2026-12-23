@@ -106,6 +106,7 @@ void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
   auto const received = routes.Route(masses.data(), masses.size());
   AMREX_ALWAYS_ASSERT(received.size() == routes.TargetRoutes().size());
   int local_count = 0;
+  std::size_t sent = masses.size();
   for (std::size_t index = 0; index < received.size(); ++index) {
     auto const& address = routes.TargetRoutes()[index];
     AMREX_ALWAYS_ASSERT(received[index] == 1000.0 +
@@ -126,6 +127,8 @@ void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
     auto const hits = state.boxArray().intersections(amrex::Box(iv, iv));
     AMREX_ALWAYS_ASSERT(hits.size() == 1 &&
                         state.DistributionMap()[hits.front().first] == rank);
+    if (address.source_rank == rank)
+      --sent;
     ++local_count;
   }
   int global_count = local_count;
@@ -137,22 +140,6 @@ void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
   AMREX_ALWAYS_ASSERT(routes.SourceRoutes().empty() &&
                       routes.TargetRoutes().empty());
   AMREX_ALWAYS_ASSERT(routes.Route(masses.data(), masses.size()) == expected);
-  amrex::Gpu::DeviceVector<double> source(masses.size()),
-      target_values(expected.size());
-  amrex::Gpu::copy(amrex::Gpu::hostToDevice, masses.begin(), masses.end(),
-                   source.begin());
-  auto const routed = routes.RouteDevice(source);
-  AMREX_ALWAYS_ASSERT(routed.size == expected.size());
-  auto* output = target_values.data();
-  amrex::ParallelFor(
-      static_cast<int>(routed.size),
-      [=] AMREX_GPU_DEVICE(int i) noexcept { output[i] = routed[i]; });
-  std::vector<double> actual(expected.size());
-  amrex::Gpu::streamSynchronize();
-  if (!actual.empty())
-    amrex::Gpu::copy(amrex::Gpu::deviceToHost, target_values.begin(),
-                     target_values.end(), actual.begin());
-  AMREX_ALWAYS_ASSERT(actual == expected);
 
   // Rank 0 sends to rank 1 only. Idle ranks must consume the same tag
   // before the next exchange involving every rank.
@@ -176,6 +163,33 @@ void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
     }
     AMREX_ALWAYS_ASSERT(routes.Route(masses.data(), masses.size()) == expected);
   }
+
+  lbm3d::ibm::detail::ReflectedStorage before, after;
+  routes.AddStorage(before);
+  routes.ReleaseHostTargets();
+  routes.AddStorage(after);
+  std::size_t const released =
+      (sent + expected.size()) * sizeof(int) + expected.size() * sizeof(double);
+  AMREX_ALWAYS_ASSERT(before.host == after.host + released &&
+                      before.device == after.device &&
+                      before.pinned == after.pinned);
+
+  amrex::Gpu::DeviceVector<double> source(masses.size()),
+      target_values(expected.size());
+  amrex::Gpu::copy(amrex::Gpu::hostToDevice, masses.begin(), masses.end(),
+                   source.begin());
+  auto const routed = routes.RouteDevice(source);
+  AMREX_ALWAYS_ASSERT(routed.size == expected.size());
+  auto* output = target_values.data();
+  amrex::ParallelFor(
+      static_cast<int>(routed.size),
+      [=] AMREX_GPU_DEVICE(int i) noexcept { output[i] = routed[i]; });
+  std::vector<double> actual(expected.size());
+  amrex::Gpu::streamSynchronize();
+  if (!actual.empty())
+    amrex::Gpu::copy(amrex::Gpu::deviceToHost, target_values.begin(),
+                     target_values.end(), actual.begin());
+  AMREX_ALWAYS_ASSERT(actual == expected);
 }
 
 void CheckOneWayVolumeQueries() {
@@ -195,21 +209,50 @@ void CheckOneWayVolumeQueries() {
   amrex::DistributionMapping const mapping(amrex::Vector<int>{left, 1 - left});
   std::vector<lbm3d::case_io::TransportSourceData> sources;
   if (pd::MyProc() == 0) {
-    for (int y : {1, 2}) {
+    for (int y : {2, 1}) {
       auto& source = sources.emplace_back();
       source.source_cell = {3, y, 1};
       source.incoming_direction = 1;
-      source.targets = {{{4, y, 1}, 1, {1., {0.5, 0.5, 0.5}}}};
+      // Distinct paths for one address contribute one routed volume.
+      source.targets = {{{4, y, 1}, 1, {0.25, {0.125, 0.125, 0.125}}},
+                        {{4, y, 1}, 1, {0.75, {0.375, 0.375, 0.375}}}};
     }
   }
+  lbm3d::ibm::ReflectedTargetRoutes even_routes(sources, boxes, mapping,
+                                                geometry, true);
+  lbm3d::ibm::ReflectedTargetRoutes odd_routes(even_routes, boxes, mapping,
+                                               geometry);
+  lbm3d::ibm::ReflectedRowInputs const inputs(sources, {}, even_routes, boxes,
+                                              mapping);
   for (bool even : {true, false}) {
-    lbm3d::ibm::ReflectedTargetRoutes routes(sources, boxes, mapping, geometry,
-                                             even);
-    lbm3d::ibm::ReflectedTargetRows rows(sources, {}, routes, boxes, mapping,
+    auto& routes = even ? even_routes : odd_routes;
+    lbm3d::ibm::ReflectedTargetRows rows(inputs, routes, boxes, mapping,
                                          geometry, even);
-    int const owner = even ? 0 : 1;
-    AMREX_ALWAYS_ASSERT(rows.Rows().size() ==
-                        (pd::MyProc() == owner ? 2u : 0u));
+    std::size_t const targets = pd::MyProc() == (even ? 0 : 1) ? 2u : 0u;
+    std::size_t const sent = even ? 0u : sources.size();
+    lbm3d::ibm::detail::ReflectedStorage before, after;
+    routes.AddStorage(before);
+    routes.ReleaseHostTargets();
+    routes.AddStorage(after);
+    std::size_t const released =
+        targets * (sizeof(lbm3d::ibm::ReflectedTargetRoute) + sizeof(double)) +
+        (targets + sent) * sizeof(int);
+    AMREX_ALWAYS_ASSERT(before.host == after.host + released &&
+                        before.device == after.device &&
+                        before.pinned == after.pinned);
+    AMREX_ALWAYS_ASSERT(routes.TargetRoutes().empty() &&
+                        routes.TargetCount() == targets);
+    AMREX_ALWAYS_ASSERT(routes.SourceRoutes().size() == sources.size());
+    for (int i = 0; i < static_cast<int>(sources.size()); ++i) {
+      auto const& route = routes.SourceRoutes()[i];
+      AMREX_ALWAYS_ASSERT(route.source_route_index == i &&
+                          route.source_cell[1] == i + 1 &&
+                          route.slot_cell[0] == (even ? 3 : 4));
+    }
+    routes.ReleaseRouteRecords();
+    AMREX_ALWAYS_ASSERT(routes.SourceRoutes().empty() &&
+                        routes.TargetCount() == targets);
+    AMREX_ALWAYS_ASSERT(rows.Rows().size() == targets);
     for (auto const& row : rows.Rows()) {
       AMREX_ALWAYS_ASSERT(row.target_volume == 1. &&
                           row.explicit_volume == 1. &&
@@ -268,6 +311,8 @@ void CheckImplicitPopulationRejected(TestMesh const& mesh, bool old_step_even) {
   lbm3d::case_io::CellIndex cell{box.smallEnd(0) + box.length(0) / 2,
                                  box.smallEnd(1) + box.length(1) / 2,
                                  box.smallEnd(2) + box.length(2) / 2};
+  if (mesh.geometry.isPeriodic(0))
+    cell[0] = mesh.geometry.Domain().smallEnd(0);
   std::array<double, 3> centroid{};
   double volume = 1.0;
   for (int axis = 0; axis < 3; ++axis) {
@@ -277,7 +322,9 @@ void CheckImplicitPopulationRejected(TestMesh const& mesh, bool old_step_even) {
             mesh.geometry.CellSize(axis);
     volume *= mesh.geometry.CellSize(axis);
   }
-  lbm3d::SurfelBoxData surfel_box{box_id, {{cell, volume, centroid}}, {}};
+  // A local record can group fluid cells from another valid box.
+  int const hint = old_step_even ? state.IndexArray().back() : box_id;
+  lbm3d::SurfelBoxData surfel_box{hint, {{cell, volume, centroid}}, {}};
   std::vector<lbm3d::case_io::TransportSourceData> const sources;
   lbm3d::ibm::ReflectedTargetRoutes routes(sources, state.boxArray(),
                                            state.DistributionMap(),
@@ -300,11 +347,15 @@ void CheckImplicitPopulationRejected(TestMesh const& mesh, bool old_step_even) {
   sample_cells.push_back(sample_cells.front());
   lbm3d::ibm::ReflectedTargetWriter writer(rows, sample_cells, state, 0);
   std::vector<lbm3d::ibm::PostCollisionCellValues> values(sample_cells.size());
-  for (auto& sample : values) {
-    for (double& population : sample.populations) {
-      population = 0.1;
-    }
-  }
+  auto fill = [&](double value) {
+    for (auto& sample : values)
+      for (double& population : sample.populations)
+        population = value;
+    // The duplicate sample at the end must never replace the first one.
+    for (double& population : values.back().populations)
+      population = -1.;
+  };
+  fill(0.1);
   amrex::Gpu::DeviceVector<lbm3d::ibm::PostCollisionCellValues> device(
       values.size());
   auto prepare = [&]() {
@@ -325,9 +376,7 @@ void CheckImplicitPopulationRejected(TestMesh const& mesh, bool old_step_even) {
         std::to_string(row.implicit_predecessor_cell[1]) + "," +
         std::to_string(row.implicit_predecessor_cell[2]) +
         ") q=" + std::to_string(row.outgoing_direction);
-    for (double invalid : {-0.01, std::numeric_limits<double>::quiet_NaN(),
-                           std::numeric_limits<double>::infinity()}) {
-      values[position].populations[row.outgoing_direction] = invalid;
+    auto expect_rejection = [&]() {
       bool rejected = false;
       try {
         prepare();
@@ -335,6 +384,17 @@ void CheckImplicitPopulationRejected(TestMesh const& mesh, bool old_step_even) {
         rejected = std::string(error.what()).find(address) != std::string::npos;
       }
       AMREX_ALWAYS_ASSERT(rejected);
+    };
+    if (!checked) {
+      // Simultaneous failures must report the first implicit row.
+      fill(-1.);
+      expect_rejection();
+      fill(0.1);
+    }
+    for (double invalid : {-0.01, std::numeric_limits<double>::quiet_NaN(),
+                           std::numeric_limits<double>::infinity()}) {
+      values[position].populations[row.outgoing_direction] = invalid;
+      expect_rejection();
     }
     values[position].populations[row.outgoing_direction] = 0.1;
     ++checked;

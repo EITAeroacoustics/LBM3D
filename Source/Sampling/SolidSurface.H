@@ -123,7 +123,14 @@ class SolidSurface {
   std::vector<size_t> send_order;
   std::vector<Values> rows;
   I first = 0;
-  std::shared_ptr<std::vector<Panel> const> reference;
+  // Solid vertices and connectivity belong to PolygonRows. Archive rows
+  // are contiguous, so only the reference frame data need to be stored.
+  struct ReferencePanel {
+    Point center, normal;
+    double area;
+  };
+  static_assert(sizeof(ReferencePanel) == 7 * sizeof(double));
+  std::shared_ptr<std::vector<ReferencePanel> const> reference;
 
 public:
   SolidSurface(std::string id, int lev, std::vector<SurfelBoxData> input)
@@ -137,15 +144,24 @@ public:
       size_t flat;
       SurfelFacetData const* facet;
     };
+    // Each record contains a fixed header and vertex triples. The MPI
+    // bound uses the 12-vertex limit checked by FacetGeometryError.
+    constexpr size_t header = 14;
+    constexpr auto words = [](size_t faces, size_t vertices) {
+      return header * faces + 3 * vertices;
+    };
+    size_t send_words = 0;
     std::vector<Ref> refs;
     for (auto const& box : local)
-      for (auto const& facet : box.facets)
+      for (auto const& facet : box.facets) {
         refs.push_back({domain.index(amrex::IntVect(facet.surfel_cell)),
                         refs.size(), &facet});
+        send_words += words(1, facet.vertices.size());
+      }
     static_assert(sizeof(amrex::Long) == sizeof(I));
     amrex::Long total = refs.size();
     pd::ReduceLongSum(total);
-    if (!total || total > INT_MAX / 50)
+    if (!total || total > INT_MAX / int(words(1, 12)))
       throw std::runtime_error(name + " empty solid or MPI count limit");
     std::sort(refs.begin(), refs.end(), [&](Ref a, Ref b) {
       return a.key == b.key ? a.facet->subcell_id < b.facet->subcell_id
@@ -166,6 +182,8 @@ public:
     send_order.reserve(refs.size());
     receive_order.reserve(rows.size());
     std::vector<double> wire;
+    AMREX_ALWAYS_ASSERT(send_words <= INT_MAX);
+    wire.reserve(send_words);
     size_t slot = 0;
     double area_sum = 0;
     for (auto ref : refs) {
@@ -178,7 +196,7 @@ public:
       double area = 0;
       auto c = FacetCentroid(facet, &area);
       area_sum += area;
-      sizes[owner] += 14 + 3 * facet.vertices.size();
+      sizes[owner] += words(1, facet.vertices.size());
       values[owner] += 4;
       wire.push_back(double(row));
       wire.push_back(double(facet.vertices.size()));
@@ -225,19 +243,20 @@ public:
     }
     auto poly = std::make_shared<PolygonRows>();
     poly->body = body;
-    auto panels = std::make_shared<std::vector<Panel>>(rows.size());
+    auto panels = std::make_shared<std::vector<ReferencePanel>>(rows.size());
     std::vector<size_t> location(rows.size(), SIZE_MAX);
+    I local_nodes = 0;
     for (size_t k = 0; k < input.size();) {
       auto slot = I(input[k]) - first;
       AMREX_ALWAYS_ASSERT(location.at(slot) == SIZE_MAX);
       location[slot] = k;
       receive_order.push_back(slot);
-      k += 14 + 3 * size_t(input[k + 1]);
+      auto const count = size_t(input[k + 1]);
+      local_nodes += count;
+      k += words(1, count);
     }
-    AMREX_ALWAYS_ASSERT(receive_order.size() == rows.size());
-    I local_nodes = 0;
-    for (auto k : location)
-      local_nodes += I(input[k + 1]);
+    AMREX_ALWAYS_ASSERT(receive_order.size() == rows.size() &&
+                        words(rows.size(), local_nodes) == input.size());
     I begin = 0;
     BL_MPI_REQUIRE(
         MPI_Exscan(&local_nodes, &begin, 1, MPI_INT64_T, MPI_SUM, comm));
@@ -246,10 +265,13 @@ public:
     poly->first_node = begin;
     amrex::Long nodes = local_nodes;
     pd::ReduceLongSum(nodes);
+    poly->cells.reserve(rows.size());
+    poly->subcells.reserve(rows.size());
+    poly->points.reserve(local_nodes);
+    poly->connectivity.reserve(local_nodes + 2 * rows.size());
     for (size_t i = 0; i < location.size(); ++i) {
       auto k = location[i];
       auto& p = (*panels)[i];
-      p.row = first + i;
       p.area = input[k + 2];
       std::copy_n(input.data() + k + 3, 3, p.center.begin());
       std::copy_n(input.data() + k + 6, 3, p.normal.begin());
@@ -262,18 +284,17 @@ public:
       poly->connectivity.push_back(count);
       for (int j = 0; j < count; ++j) {
         Point v;
-        std::copy_n(input.data() + k + 14 + 3 * j, 3, v.begin());
+        std::copy_n(input.data() + k + header + 3 * j, 3, v.begin());
         poly->connectivity.push_back(begin++);
         poly->points.push_back(v);
       }
     }
     reference = panels;
-    return {
-        name,  total,
-        nodes, {},
-        {},    {},
-        {},    [panels, start = first](I i) {return panels->at(i-start); },
-        poly};
+    auto panel = [panels, start = first](I i) {
+      auto const& p = panels->at(i - start);
+      return Panel{i, p.center, p.normal, p.area, {}, {}};
+    };
+    return {name, total, nodes, {}, {}, {}, {}, std::move(panel), poly};
   }
   void Prepare(amrex::Geometry const& geom, amrex::BoxArray const& boxes,
                amrex::DistributionMapping const& mapping,
@@ -283,6 +304,8 @@ public:
     plan = MakeSurfaceSamplingPlan(geom, boxes, mapping, mask, level,
                                    std::move(local), name + " body=" + body,
                                    &all, search);
+    // Describe has already copied the archive geometry into PolygonRows.
+    plan.ReleaseVertices();
   }
   static void
   ShareFixedGrid(std::vector<std::unique_ptr<SolidSurface>> const& walls,

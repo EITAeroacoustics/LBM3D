@@ -58,15 +58,7 @@ FixedHierarchyDriver::FixedHierarchyDriver(
                                         layouts[level].boxes, covered);
     m_covered_regions.push_back(std::move(covered));
   }
-  if (auto const& sponge = definitions.front().sponge_strength) {
-    // The sparse production layout usually has no intersection. Dense direct
-    // callers may store zeros inside the patch and its one-cell guard.
-    auto const guard = amrex::grow(m_covered_regions.front().minimalBox(), 1);
-    if (sponge->boxArray().intersects(guard))
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(sponge->max(guard, 0) <= 0,
-                                       "Active level-0 sponge must stay one "
-                                       "cell outside the first refined patch.");
-  }
+  auto const sponge = definitions.front().sponge_strength;
   m_levels.reserve(definitions.size());
   for (std::size_t level = 0; level < definitions.size(); ++level) {
     // The hierarchy determines whether a level covers its geometry domain.
@@ -81,6 +73,15 @@ FixedHierarchyDriver::FixedHierarchyDriver(
         m_levels[level]->TimeStep() * 2.0 == m_levels[level - 1]->TimeStep(),
         "FixedHierarchyDriver requires a 2:1 time step between adjacent "
         "levels.");
+  }
+  // LBM3D has now checked the field layout and device access. Check dense
+  // fields locally. InitData verifies field presence across all ranks.
+  if (sponge && sponge->local_size() > 0) {
+    auto const guard = amrex::grow(m_covered_regions.front().minimalBox(), 1);
+    if (sponge->boxArray().intersects(guard))
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(sponge->max(guard, 0, 0, true) <= 0,
+                                       "Active level-0 sponge must stay one "
+                                       "cell outside the first refined patch.");
   }
 }
 

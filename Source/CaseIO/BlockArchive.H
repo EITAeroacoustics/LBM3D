@@ -1,5 +1,6 @@
 #ifndef LBM3D_BLOCK_ARCHIVE_H_
 #define LBM3D_BLOCK_ARCHIVE_H_
+#include "RecordView.H"
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_MultiFab.H>
 #include <AMReX_FabArrayBase.H>
@@ -44,13 +45,15 @@ void ReadStateArchive(
     StateStorage storage, std::uint64_t identity, std::string const& path,
     amrex::FabArrayBase const& layout, BlockBytes const& bytes,
     std::function<void(int, std::string const&)> const& decode);
+// Borrow each complete, checksum-verified AA block until consume returns.
+// Copy only the portions needed after the synchronous callback.
+void ReadStateViews(StateStorage storage, std::uint64_t identity,
+                    std::string const& path, amrex::FabArrayBase const& layout,
+                    BlockBytes const& bytes, RecordView const& consume);
 // Borrow a host-accessible field with no ghost cells. Keep every FAB alive
 // and immutable until this blocking call returns.
 void WriteField(std::string const& path, amrex::MultiFab const& field);
 void ReadField(std::string const& path, amrex::MultiFab& field);
-void ReadArchive(std::string const& path,
-                 amrex::DistributionMapping const& mapping,
-                 std::function<void(int, std::string const&)> const& decode);
 void WriteArchive(std::string const& path,
                   amrex::DistributionMapping const& mapping,
                   std::function<std::string(int)> const& encode,
