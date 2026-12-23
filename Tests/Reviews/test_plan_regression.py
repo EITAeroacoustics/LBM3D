@@ -315,6 +315,7 @@ class SelectionTest(unittest.TestCase):
                 "71",
             },
             "Source/IBM/ReflectedStorage.H": {"81", "34"},
+            "Source/Case/BlockCellLookup.H": {"34", "58", "69", "70", "72", "T76"},
             "Source/Case/BodyLookup.H": {"bodies", "34", "71", "fwh-p4", "fwh-p5"},
             "Source/Case/GridQuery.H": {
                 "bodies",

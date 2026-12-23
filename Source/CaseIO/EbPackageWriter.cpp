@@ -1,4 +1,4 @@
-#include <GridQuery.H>
+#include <BlockCellLookup.H>
 #include <AMReX_BLProfiler.H>
 #include "EbPackageWriter.H"
 #include "EbBlockCodec.H"
@@ -22,15 +22,15 @@ void WritePairs(std::string const& directory, amrex::Geometry const& geometry,
   namespace pd = amrex::ParallelDescriptor;
   using Word = amrex::Long;
   std::map<std::pair<int, int>, std::array<Word, 2>> counts;
-  grid::CellLookup lookup(boxes);
+  grid::BlockCellLookup cells(boxes);
   std::vector<std::pair<case_io::CellIndex, int>> keys;
   for (auto const& block : plans) {
+    cells.Bind(block.box_id);
     auto add = [&](case_io::CellIndex const& cell, int phase) {
-      amrex::IntVect iv(cell);
-      if (boxes[block.box_id].contains(iv))
-        return;
-      int const id = lookup.Find(iv);
+      int const id = cells.Find(cell);
       AMREX_ALWAYS_ASSERT(id >= 0);
+      if (id == block.box_id)
+        return;
       ++counts[std::minmax(block.box_id, id)][phase];
     };
     for (auto const& source : block.sources)
@@ -106,14 +106,14 @@ static void WriteEbBlocks(std::string const& directory, int level,
   int failed = 0;
   // Store rank-independent counts, including arrivals owned by a different box.
   amrex::Vector<amrex::Long> counts(2 * boxes.size(), 0);
-  grid::CellLookup lookup(boxes);
+  grid::BlockCellLookup cells(boxes);
   for (auto const& block : plans) {
     counts.at(2 * block.box_id) = block.sources.size();
+    cells.Bind(block.box_id);
     for (auto const& source : block.sources)
       for (auto const& direction : source.directions)
         for (auto const& route : direction.routes) {
-          amrex::IntVect const iv(route.target);
-          int const id = lookup.Find(iv);
+          int const id = cells.Find(route.target);
           AMREX_ALWAYS_ASSERT(id >= 0);
           ++counts[2 * id + 1];
         }

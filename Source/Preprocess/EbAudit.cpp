@@ -2,6 +2,7 @@
 #include "EbTransport.H"
 #include "DistributedRecords.H"
 #include "GridOwners.H"
+#include <BlockCellLookup.H>
 #include <GridQuery.H>
 
 #include <AMReX_ParallelDescriptor.H>
@@ -124,8 +125,9 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
   };
   RecordBuffers faces(slots), stencils(slots);
   std::set<CellIndex> required;
+  grid::BlockCellLookup cells(boxes);
   for (auto const& block : plans) {
-    BlockCellLookup cells(boxes, block.box_id);
+    cells.Bind(block.box_id);
     for (auto const& boundary : block.boundaries) {
       auto const fluid_cell = moments.find(boundary.cell);
       if (fluid_cell == moments.end() || fluid_cell->second.volume <= 0.)
@@ -197,7 +199,7 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
   };
   std::size_t cut_cells = 0, sources = 0, paths = 0;
   for (auto const& block : plans) {
-    BlockCellLookup cells(boxes, block.box_id);
+    cells.Bind(block.box_id);
     auto send = [&](Arrival const& entry) {
       int const peer = owner(cells, entry.key.cell);
       if (peer == rank)

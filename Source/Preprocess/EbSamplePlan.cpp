@@ -1,3 +1,4 @@
+#include <BlockCellLookup.H>
 #include <GridQuery.H>
 #include "EbSamplePlan.H"
 #include "DistributedRecords.H"
@@ -90,8 +91,9 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
       }
     }
   }
+  grid::BlockCellLookup cells(boxes);
   for (auto const& block : plans) {
-    BlockCellLookup cells(boxes, block.box_id);
+    cells.Bind(block.box_id);
     for (auto const& source : block.sources)
       for (int q = 1; q < d3q19::ndir; ++q) {
         auto const& routes = source.directions[q].routes;
