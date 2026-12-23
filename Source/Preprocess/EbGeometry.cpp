@@ -18,6 +18,7 @@
 #include <AMReX_PODVector.H>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <sstream>
@@ -81,21 +82,59 @@ struct CellMeasure {
   int gradient_slot = -1;
 };
 
+// Borrow only for this MFIter entry. A full EB factory can still have
+// unallocated cut data on an individual grid.
+struct EbTileGeometry {
+  using Field = Array4<double const>;
+  Box domain;
+  Array4<EBCellFlag const> flags;
+  Field alpha, centroid, area, boundary_center, normal, phi;
+  std::array<Field, 3> edge, aperture, face_center;
+
+  EbTileGeometry(EBFArrayBoxFactory const& factory, MFIter const& it,
+                 Geometry const& geometry, int n)
+      : domain(refine(geometry.Domain(), n)),
+        flags(factory.getMultiEBCellFlagFab().const_array(it)),
+        alpha(factory.getVolFrac().const_array(it)) {
+    auto borrow = [&](MultiCutFab const& data) {
+      return data.ok(it) ? data.const_array(it) : Field{};
+    };
+    centroid = borrow(factory.getCentroid());
+    // EbTransportView has already required a centroid for every cut cell
+    // in the tile and its halo.
+    if (!centroid)
+      return;
+    area = borrow(factory.getBndryArea());
+    boundary_center = borrow(factory.getBndryCent());
+    normal = borrow(factory.getBndryNormal());
+    phi = factory.getLevelSet().const_array(it);
+    auto const& edges = factory.getEdgeCent();
+    auto const& fractions = factory.getAreaFrac();
+    auto const& centers = factory.getFaceCent();
+    for (int axis = 0; axis < 3; ++axis) {
+      edge[axis] = borrow(*edges[axis]);
+      aperture[axis] = borrow(*fractions[axis]);
+      face_center[axis] = borrow(*centers[axis]);
+    }
+  }
+};
+
 // EB2 stores the midpoint of the open part of each cut edge relative to
 // its centre. Invert that midpoint, using the EB2 level set for the open
 // endpoint. Shared edges use the same global lattice address on every rank.
-SurfelFacetData MakeFacet(EBFArrayBoxFactory const& factory, MFIter const& it,
-                          IntVect const& node, Geometry const& geometry,
-                          int n) {
-  auto const phi = factory.getLevelSet().const_array(it);
-  auto const domain = refine(geometry.Domain(), n);
+SurfelFacetData MakeFacet(EbTileGeometry const& eb, IntVect const& node,
+                          Geometry const& geometry, int n) {
+  auto const& domain = eb.domain;
+  auto const& phi = eb.phi;
   SurfelFacetData facet{};
   facet.subcell_id = domain.index(node);
   facet.surfel_cell = Index(coarsen(node, n));
   auto& points = facet.vertices;
   for (int axis = 0; axis < 3; ++axis) {
-    facet.normal[axis] = -factory.getBndryNormal()[it](node, axis);
-    auto const& edge = (*factory.getEdgeCent()[axis])[it];
+    facet.normal[axis] = -eb.normal(node, axis);
+    auto const& edge = eb.edge[axis];
+    if (!edge)
+      Reject(node, "missing EB2 edge centroid");
     for (int corner = 0; corner < 4; ++corner) {
       auto lo = node;
       lo[(axis + 1) % 3] += corner & 1;
@@ -139,28 +178,27 @@ SurfelFacetData MakeFacet(EBFArrayBoxFactory const& factory, MFIter const& it,
   return facet;
 }
 
-case_io::EbBoundary Boundary(EBFArrayBoxFactory const& factory,
-                             MFIter const& it, IntVect const& cell, int n,
-                             double h, Geometry const& geometry,
+case_io::EbBoundary Boundary(EbTileGeometry const& eb, IntVect const& cell,
+                             int n, double h, Geometry const& geometry,
                              SurfelBoxData& block) {
   case_io::EbBoundary data;
   data.cell = Index(cell);
   auto const origin = cell * n;
   Box const children = refine(Box(cell, cell), n);
-  auto const flags = factory.getMultiEBCellFlagFab().const_array(it);
   for (BoxIterator sub(children); sub.ok(); ++sub) {
     auto const& node = sub();
-    if (!flags(node).isSingleValued())
+    if (!eb.flags(node).isSingleValued())
       continue;
-    double const area = factory.getBndryArea()[it](node, 0) * h * h;
+    if (!eb.area || !eb.boundary_center || !eb.normal)
+      Reject(cell, "missing EB2 boundary data");
+    double const area = eb.area(node, 0) * h * h;
     if (area > 0.)
-      block.facets.push_back(MakeFacet(factory, it, node, geometry, n));
+      block.facets.push_back(MakeFacet(eb, node, geometry, n));
     data.area += area;
     for (int d = 0; d < 3; ++d) {
       data.centroid[d] +=
-          area *
-          (node[d] - origin[d] + 0.5 + factory.getBndryCent()[it](node, d)) * h;
-      data.normal[d] += area * factory.getBndryNormal()[it](node, d);
+          area * (node[d] - origin[d] + 0.5 + eb.boundary_center(node, d)) * h;
+      data.normal[d] += area * eb.normal(node, d);
     }
   }
   double const norm =
@@ -173,21 +211,24 @@ case_io::EbBoundary Boundary(EBFArrayBoxFactory const& factory,
     data.normal[d] /= norm;
   }
   for (int axis = 0; axis < 3; ++axis) {
+    if (!eb.aperture[axis])
+      Reject(cell, "missing EB2 face area fraction");
     for (int side = 0; side < 2; ++side) {
       int const face = 2 * axis + side;
       auto plane = children;
       plane.setRange(axis, origin[axis] + side * n);
       double weight = 0.;
       for (BoxIterator sub(plane); sub.ok(); ++sub) {
-        double const fraction = (*factory.getAreaFrac()[axis])[it](sub(), 0);
+        double const fraction = eb.aperture[axis](sub(), 0);
         if (fraction == 0.)
           continue;
         weight += fraction;
+        if (fraction != 1. && !eb.face_center[axis])
+          Reject(cell, "missing EB2 face centroid");
         for (int d = 0; d < 2; ++d) {
           int const tangent = d + (d >= axis);
           double const shift =
-              fraction == 1. ? 0.
-                             : (*factory.getFaceCent()[axis])[it](sub(), d);
+              fraction == 1. ? 0. : eb.face_center[axis](sub(), d);
           data.face_centroid[face][d] +=
               fraction * (sub()[tangent] - origin[tangent] + 0.5 + shift) * h;
         }
@@ -223,10 +264,9 @@ BuildTileSources(EBFArrayBoxFactory const& factory, MFIter const& it, int n,
   Box const tile = coarsen(it.validbox(), n);
   double const dx = geometry.CellSize(0);
   double const volume = dx * dx * dx;
-  auto const flags = factory.getMultiEBCellFlagFab().const_array(it);
-  auto const alpha = factory.getVolFrac().const_array(it);
   double const h = dx / n;
   EbTransportView view(factory, it, n, h);
+  EbTileGeometry const eb(factory, it, geometry, n);
   auto const& region = measures.box();
   auto const cells = measures.array();
   LoopOnCpu(region, [&](IntVect const& cell) noexcept {
@@ -234,15 +274,14 @@ BuildTileSources(EBFArrayBoxFactory const& factory, MFIter const& it, int n,
     Box const children = refine(Box(cell, cell), n);
     // Preserve the x-fastest order of the volume and moment sums.
     LoopOnCpu(children, [&](IntVect const& node) noexcept {
-      auto const flag = flags(node);
+      auto const flag = eb.flags(node);
       data.regular &= flag.isRegular();
       if (flag.isCovered())
         return;
-      double const fraction = alpha(node);
+      double const fraction = eb.alpha(node);
       data.fluid.volume += fraction;
       for (int d = 0; d < 3; ++d) {
-        double const shift =
-            flag.isRegular() ? 0. : factory.getCentroid()[it](node, d);
+        double const shift = flag.isRegular() ? 0. : eb.centroid(node, d);
         data.fluid.first_moment[d] +=
             fraction * (node[d] - children.smallEnd(d) + 0.5 + shift);
       }
@@ -277,9 +316,8 @@ BuildTileSources(EBFArrayBoxFactory const& factory, MFIter const& it, int n,
         continue;
       if (!guards.Covers(cell))
         Reject(cell, "boundary outside finest support");
-      CheckConnectivity(refine(Box(cell, cell), n), flags);
-      plan.boundaries.push_back(
-          Boundary(factory, it, cell, n, h, geometry, fluid));
+      CheckConnectivity(refine(Box(cell, cell), n), eb.flags);
+      plan.boundaries.push_back(Boundary(eb, cell, n, h, geometry, fluid));
     }
     if (measure(cell).candidate)
       candidates.push_back(cell);
