@@ -4,6 +4,7 @@
 #include "RecordView.H"
 #include <bit>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
@@ -74,6 +75,8 @@ std::string Encode(Word identity, SurfaceStencil const& table,
   Word rows = block.facets.size();
   data.append(reinterpret_cast<char const*>(&identity), sizeof(identity));
   data.append(reinterpret_cast<char const*>(&rows), sizeof(rows));
+  // Decode each shell offset once, before the row radius is known.
+  std::array<amrex::IntVect, max_support> cells;
   for (std::size_t i = 0; i < rows; ++i) {
     auto first = table.starts[i], last = table.starts[i + 1];
     Check(last >= first + 4 && last - first <= max_support &&
@@ -85,14 +88,16 @@ std::string Encode(Word identity, SurfaceStencil const& table,
       int offset = offsets[j];
       Check(offset >= 0 && offset < shell.numPts() &&
             (j == first || offset > offsets[j - 1]));
-      wide |= !cube.contains(shell.atOffset(offset));
+      auto& cell = cells[j - first];
+      cell = shell.atOffset(offset);
+      wide |= !cube.contains(cell);
     }
     if (wide)
       cube.grow(1);
     unsigned char mask[MaskBytes(surface_ghost_cells)]{};
     mask[0] = wide;
     for (auto j = first; j < last; ++j) {
-      auto iv = shell.atOffset(offsets[j]);
+      auto const& iv = cells[j - first];
       Check(cube.contains(iv));
       int bit = 1 + cube.index(iv);
       mask[bit / 8] |= 1u << (bit % 8);
