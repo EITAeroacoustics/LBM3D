@@ -143,29 +143,8 @@ ReflectedRowInputs::ReflectedRowInputs(
       SourceRouteVolumes(local_sources, routes.SourceRoutes());
 }
 
-ReflectedTargetRows::ReflectedTargetRows(
-    std::vector<case_io::TransportSourceData> const& local_sources,
-    std::vector<SurfelBoxData> const& local_surfel_boxes,
-    ReflectedTargetRoutes& target_routes, amrex::BoxArray const& boxes,
-    amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
-    bool old_step_even)
-    : ReflectedTargetRows(ReflectedRowInputs(local_sources, local_surfel_boxes,
-                                             target_routes, boxes, mapping),
-                          target_routes, boxes, mapping, geometry,
-                          old_step_even) {}
-
-ReflectedTargetRows::ReflectedTargetRows(
-    ReflectedRowInputs const& inputs, ReflectedTargetRoutes& target_routes,
-    amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
-    amrex::Geometry const& geometry, bool old_step_even) {
-  auto const& local_fluid_volumes = inputs.local_fluid_volumes;
-  auto const& source_masks = inputs.source_masks;
-  auto const& source_route_volumes = inputs.source_route_volumes;
-  int const ranks = amrex::ParallelDescriptor::NProcs();
-  int const my_rank = amrex::ParallelDescriptor::MyProc();
-  double const cell_volume =
-      geometry.CellSize(0) * geometry.CellSize(1) * geometry.CellSize(2);
-  grid::CellLookup lookup(boxes);
+ReflectedRowInputs::Candidates
+ReflectedRowInputs::BaseCandidates(amrex::Geometry const& geometry) const {
   std::map<CellIndex, ReflectedPopulationGather::DirectionMask> candidate_rows;
   for (auto const& [cell, mask] : source_masks) {
     // Fluid records below already contribute every moving successor.
@@ -189,21 +168,66 @@ ReflectedTargetRows::ReflectedTargetRows(
       }
     }
   }
+  return Candidates(candidate_rows.begin(), candidate_rows.end());
+}
+
+ReflectedTargetRows::ReflectedTargetRows(
+    std::vector<case_io::TransportSourceData> const& local_sources,
+    std::vector<SurfelBoxData> const& local_surfel_boxes,
+    ReflectedTargetRoutes& target_routes, amrex::BoxArray const& boxes,
+    amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
+    bool old_step_even)
+    : ReflectedTargetRows(ReflectedRowInputs(local_sources, local_surfel_boxes,
+                                             target_routes, boxes, mapping),
+                          target_routes, boxes, mapping, geometry,
+                          old_step_even) {}
+
+ReflectedTargetRows::ReflectedTargetRows(
+    ReflectedRowInputs const& inputs, ReflectedTargetRoutes& target_routes,
+    amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
+    amrex::Geometry const& geometry, bool old_step_even)
+    : ReflectedTargetRows(inputs, target_routes, boxes, mapping, geometry,
+                          old_step_even, inputs.BaseCandidates(geometry)) {}
+
+ReflectedTargetRows::ReflectedTargetRows(
+    ReflectedRowInputs const& inputs, ReflectedTargetRoutes& target_routes,
+    amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
+    amrex::Geometry const& geometry, bool old_step_even,
+    ReflectedRowInputs::Candidates const& candidates) {
+  auto const& local_fluid_volumes = inputs.local_fluid_volumes;
+  auto const& source_masks = inputs.source_masks;
+  auto const& source_route_volumes = inputs.source_route_volumes;
+  int const ranks = amrex::ParallelDescriptor::NProcs();
+  int const my_rank = amrex::ParallelDescriptor::MyProc();
+  double const cell_volume =
+      geometry.CellSize(0) * geometry.CellSize(1) * geometry.CellSize(2);
+  grid::CellLookup lookup(boxes);
   auto const& explicit_routes = target_routes.TargetRoutes();
+  // Keep the common table read-only. Only missing directions need an
+  // overlay, and only for this phase's local explicit routes.
+  std::map<CellIndex, int> extra;
   for (auto const& route : explicit_routes) {
-    candidate_rows[route.target_cell].Add(route.outgoing_direction);
+    auto const it = std::lower_bound(
+        candidates.begin(), candidates.end(), route.target_cell,
+        [](auto const& entry, CellIndex const& cell) {
+          return entry.first < cell;
+        });
+    ReflectedPopulationGather::DirectionMask direction;
+    direction.Add(route.outgoing_direction);
+    if (it == candidates.end() || it->first != route.target_cell ||
+        !(it->second.Bits() & direction.Bits()))
+      extra[route.target_cell] |= direction.Bits();
   }
 
   detail::RankedRecords<RowKey> row_messages;
   using SlotRow = std::pair<SlotKey, RowKey>;
   std::vector<SlotRow> row_keys;
-  for (auto const& [target, mask] : candidate_rows) {
+  auto propose = [&](CellIndex const& target, int bits) {
     int const target_owner = lookup.FindOwner(target, mapping);
-    if (target_owner < 0) {
-      continue;
-    }
+    if (target_owner < 0)
+      return;
     for (int q = 0; q < d3q19::ndir; ++q) {
-      if (!(mask.Bits() & (1 << q)))
+      if (!(bits & (1 << q)))
         continue;
       RowKey const key{target, q};
       SlotKey slot;
@@ -224,8 +248,12 @@ ReflectedTargetRows::ReflectedTargetRows(
       else
         row_messages.emplace_back(owner, key);
     }
-  }
-  candidate_rows.clear();
+  };
+  for (auto const& [target, mask] : candidates)
+    propose(target, mask.Bits());
+  for (auto const& [target, bits] : extra)
+    propose(target, bits);
+  extra.clear();
   {
     auto const received_rows = ExchangeRecords(std::move(row_messages)).values;
     row_keys.reserve(row_keys.size() + received_rows.size());

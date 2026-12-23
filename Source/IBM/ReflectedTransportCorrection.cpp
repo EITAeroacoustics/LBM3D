@@ -187,13 +187,14 @@ struct ReflectedTransportCorrection::Impl {
     {
       ReflectedRowInputs inputs(sources, surfel_boxes, *even_routes, boxes,
                                 mapping);
+      auto const candidates = inputs.BaseCandidates(geometry);
       even_rows = std::make_unique<ReflectedTargetRows>(
-          inputs, *even_routes, boxes, mapping, geometry, true);
+          inputs, *even_routes, boxes, mapping, geometry, true, candidates);
       even_routes->ReleaseHostTargets();
       odd_routes = std::make_unique<ReflectedTargetRoutes>(
           *even_routes, boxes, mapping, geometry, exchange_workspace);
       odd_rows = std::make_unique<ReflectedTargetRows>(
-          inputs, *odd_routes, boxes, mapping, geometry, false);
+          inputs, *odd_routes, boxes, mapping, geometry, false, candidates);
       odd_routes->ReleaseHostTargets();
       source_masks = std::move(inputs.source_masks);
     }

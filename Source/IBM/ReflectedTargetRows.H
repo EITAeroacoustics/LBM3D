@@ -31,6 +31,12 @@ struct ReflectedRowInputs {
       ReflectedTargetRoutes const& routes, amrex::BoxArray const& boxes,
       amrex::DistributionMapping const& mapping);
 
+  // Moving successors are phase independent. Explicit routes are owned by
+  // the phase-specific AA slot rank and must be overlaid separately.
+  using Candidates = std::vector<
+      std::pair<case_io::CellIndex, ReflectedPopulationGather::DirectionMask>>;
+  Candidates BaseCandidates(amrex::Geometry const& geometry) const;
+
   std::map<case_io::CellIndex, double> local_fluid_volumes;
   std::map<case_io::CellIndex, ReflectedPopulationGather::DirectionMask>
       source_masks;
@@ -72,6 +78,13 @@ public:
                       amrex::BoxArray const& boxes,
                       amrex::DistributionMapping const& mapping,
                       amrex::Geometry const& geometry, bool old_step_even);
+
+  ReflectedTargetRows(ReflectedRowInputs const& inputs,
+                      ReflectedTargetRoutes& target_routes,
+                      amrex::BoxArray const& boxes,
+                      amrex::DistributionMapping const& mapping,
+                      amrex::Geometry const& geometry, bool old_step_even,
+                      ReflectedRowInputs::Candidates const& candidates);
 
   std::vector<ReflectedTargetRow> const& Rows() const noexcept {
     return m_rows;
