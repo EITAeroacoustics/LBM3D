@@ -22,6 +22,8 @@ def check(path):
             for name, center, source, values in [
                 ("label", "Node", 0, [7, 8, 9]),
                 ("pressure_delta", "Cell", step, [step + 0.25]),
+                ("rho", "Cell", step, [step + 1.0]),
+                ("velocity", "Cell", step, [[2.0, -3.0, 4.0 + step]]),
             ]:
                 field = frame.find(f"Attribute[@Name='{name}']")
                 if field is None or field.get("Center") != center:
@@ -34,7 +36,7 @@ def check(path):
                     raise ValueError(f"Unexpected mesh reference for {key}")
                 if archive[key][:].tolist() != values:
                     raise ValueError(f"Incorrect mesh values at {key}")
-        if set(archive["Step_1"]) != {"pressure_delta"}:
+        if set(archive["Step_1"]) != {"pressure_delta", "rho", "velocity"}:
             raise ValueError("Unexpected fields in Step_1")
     print("MESH_FIELD_PASS")
 
