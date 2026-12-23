@@ -613,23 +613,12 @@ struct SupportCost {
   long long expanded = 0;
   double norm = 0.;
 };
-SurfaceStencil MakeTable(amrex::Geometry const& geom,
-                         amrex::BoxArray const& boxes, SurfelBoxData const& box,
-                         ObstacleIndex const& geometry,
-                         LayoutView const& layout, std::string const& name,
-                         std::string& error, SupportCost& cost,
-                         SupportSearch search) {
-  SurfaceStencil table;
-  if (box.facets.empty())
-    return table;
-  auto const& valid = boxes[box.box_id];
-  int const cells = SurfacePatchCells(valid);
-  if (!cells || box.facets.size() > max_patch_facets) {
-    error = name + " oversized surface patch box=" + std::to_string(box.box_id);
-    return table;
-  }
-  Patch patch(valid, cells, layout.patches.at(box.box_id), geometry);
-  auto& offsets = std::get<std::vector<int>>(table.offsets);
+template <class Offset>
+void FitRows(amrex::Geometry const& geom, amrex::Box const& valid,
+             SurfelBoxData const& box, Patch const& patch,
+             std::string const& name, std::string& error, SupportCost& cost,
+             SupportSearch search, SurfaceStencil& table,
+             std::vector<Offset>& offsets) {
   std::vector<Point> points;
   std::vector<double> weights;
   for (auto const& f : box.facets) {
@@ -645,7 +634,7 @@ SurfaceStencil MakeTable(amrex::Geometry const& geom,
           p[d] < f.surfel_cell[d] - tol || p[d] > f.surfel_cell[d] + 1 + tol ||
           !valid.contains(amrex::IntVect(f.surfel_cell))) {
         error = Location(name, box, f) + " invalid centroid";
-        return table;
+        return;
       }
       lo[d] = int(std::ceil(p[d] - tol)) - 1 - stencil_radius_cells;
       hi[d] = int(std::floor(p[d] + tol)) + stencil_radius_cells;
@@ -661,7 +650,7 @@ SurfaceStencil MakeTable(amrex::Geometry const& geom,
             !patch.Visible(p, delta, iv, f.subcell_id))
           continue;
         points.push_back(delta);
-        offsets.push_back(int(patch.extent.index(iv)));
+        offsets.push_back(static_cast<Offset>(patch.extent.index(iv)));
       }
       return AffineWeights(points, weights);
     };
@@ -684,11 +673,40 @@ SurfaceStencil MakeTable(amrex::Geometry const& geom,
       error = Location(name, box, f) +
               " insufficient visible affine support count=" +
               std::to_string(points.size());
-      return table;
+      return;
     }
     table.weights.insert(table.weights.end(), weights.begin(), weights.end());
     table.starts.push_back(table.weights.size());
   }
+}
+
+SurfaceStencil MakeTable(amrex::Geometry const& geom,
+                         amrex::BoxArray const& boxes, SurfelBoxData const& box,
+                         ObstacleIndex const& geometry,
+                         LayoutView const& layout, std::string const& name,
+                         std::string& error, SupportCost& cost,
+                         SupportSearch search) {
+  SurfaceStencil table;
+  if (box.facets.empty())
+    return table;
+  auto const& valid = boxes[box.box_id];
+  int const cells = SurfacePatchCells(valid);
+  if (!cells || box.facets.size() > max_patch_facets) {
+    error = name + " oversized surface patch box=" + std::to_string(box.box_id);
+    return table;
+  }
+  Patch patch(valid, cells, layout.patches.at(box.box_id), geometry);
+  if (layout.native) {
+    table.starts.reserve(box.facets.size() + 1);
+    if (NarrowSurfaceOffsets(cells))
+      table.offsets.emplace<std::vector<std::uint16_t>>();
+  }
+  std::visit(
+      [&](auto& offsets) {
+        FitRows(geom, valid, box, patch, name, error, cost, search, table,
+                offsets);
+      },
+      table.offsets);
   return table;
 }
 

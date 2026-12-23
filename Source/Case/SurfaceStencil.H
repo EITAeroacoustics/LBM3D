@@ -28,12 +28,17 @@ inline int SurfacePatchCells(amrex::Box const& box) {
   return cells;
 }
 
+// AMReX shell offsets start at zero, so 65,536 cells still fit.
+inline constexpr bool NarrowSurfaceOffsets(int cells) {
+  return cells > 0 && cells - 1 <= std::numeric_limits<std::uint16_t>::max();
+}
+
 // Rows follow facet order. Offsets are relative to the grown global box,
 // independent of the process owning that box.
 struct SurfaceStencil {
   std::vector<std::size_t> starts{0};
-  // Builders use int. Archive readers may narrow the entire block once,
-  // after proving that all indices in its grown shell fit.
+  // Native precomputation and decoding select once per block. Runtime
+  // reconstruction always uses int.
   std::variant<std::vector<int>, std::vector<std::uint16_t>> offsets;
   std::vector<double> weights;
 };

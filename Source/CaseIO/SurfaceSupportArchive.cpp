@@ -2,7 +2,6 @@
 #include "BlockArchive.H"
 #include "RecordView.H"
 #include <bit>
-#include <limits>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -196,7 +195,7 @@ ReadSurfaceSupport(std::string const& directory, int level,
     int const cells = SurfacePatchCells(box);
     Check(cells > 0);
     auto& table = tables[it - facets.begin()];
-    if (cells - 1 <= std::numeric_limits<std::uint16_t>::max())
+    if (NarrowSurfaceOffsets(cells))
       table = Decode<std::uint16_t>(data, key, *it, box);
     else
       table = Decode<int>(data, key, *it, box);

@@ -109,6 +109,48 @@ void CheckGeometryPeers() {
   assert(!prepared);
 }
 
+// Move the same physical facet near the upper z boundary. The 32x32x64
+// shell fits exactly. The deeper case actually selects offsets above 65535.
+void CheckStencilWidth(int depth, lbm3d::SurfelBoxData box) {
+  using namespace lbm3d;
+  static_assert(!NarrowSurfaceOffsets(0) && NarrowSurfaceOffsets(1) &&
+                NarrowSurfaceOffsets(65536) && !NarrowSurfaceOffsets(65537));
+  amrex::Box domain(amrex::IntVect(0), amrex::IntVect(25, 25, depth - 1));
+  amrex::RealBox physical({0., 0., 8. - depth}, {26., 26., 8.});
+  amrex::Geometry geom(domain, physical, 0, {0, 0, 0});
+  amrex::BoxArray boxes(domain);
+  amrex::DistributionMapping mapping(amrex::Vector<int>{0});
+  std::vector<SurfelBoxData> local;
+  if (!amrex::ParallelDescriptor::MyProc()) {
+    box.facets.front().surfel_cell[2] += depth - 8;
+    local.push_back(box);
+  }
+  std::vector<SurfaceStencil> native;
+  bool const ok = support::Precompute(geom, boxes, mapping, 0, local, native);
+  OutputMask mask;
+  mask.AddLevel(0, geom, boxes, local);
+  auto layout = support::NeededBoxes(boxes, local, true);
+  std::string error;
+  auto runtime =
+      support::Build(geom, boxes, mapping, mask, 0, local, "width", nullptr,
+                     SupportSearch::Standard, layout, error);
+  assert(ok && error.empty() && native.size() == local.size() &&
+         runtime.size() == local.size());
+  if (local.empty())
+    return;
+  auto const& a = native.front();
+  auto const& b = runtime.front();
+  auto const& wide = std::get<std::vector<int>>(b.offsets);
+  assert(!wide.empty() && (wide.back() > 65535) == (depth == 64));
+  assert(a.starts == b.starts && a.weights == b.weights);
+  if (depth == 58) {
+    auto const& small = std::get<std::vector<std::uint16_t>>(a.offsets);
+    assert(std::equal(small.begin(), small.end(), wide.begin(), wide.end()));
+  } else {
+    assert(a.offsets == b.offsets);
+  }
+}
+
 // Two small groups around an oversized box, in reverse box order. The
 // second rank owns no facets but must see the same first error and recover.
 void CheckReadback() {
@@ -258,6 +300,8 @@ int main(int argc, char** argv) {
           {4, 4, 4},
           {1, 0, 0},
           {{4.75, 4., 4.}, {4.75, 5., 4.}, {4.75, 5., 5.}, {4.75, 4., 5.}}}}};
+    CheckStencilWidth(58, box);
+    CheckStencilWidth(64, box);
     // One local box on rank zero. With two ranks the sole archive row
     // belongs to rank one, so both empty send and empty receive are tested.
     amrex::DistributionMapping mapping(amrex::Vector<int>{0});
