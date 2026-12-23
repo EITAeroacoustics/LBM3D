@@ -251,7 +251,7 @@ void SurfelRunAdapter::Finish(std::vector<LBM3D const*> const& levels,
                               double final_composite_mass) {
   // Only a time series has created a surface plan before Finish.
   if (m_surface)
-    PublishSeries(m_surface_density_path, m_surface->layout.index);
+    PublishSeries(m_surface_density_path);
   else
     WriteFrame(*levels.back(), -1);
   m_surface.reset();

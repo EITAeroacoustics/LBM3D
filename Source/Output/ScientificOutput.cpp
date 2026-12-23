@@ -20,9 +20,8 @@
 namespace lbm3d {
 namespace mpi = amrex::ParallelDescriptor;
 
-void PublishSeries(std::string const& path,
-                   StagedTextFile::Snapshot const& index) {
-  int failed = mpi::IOProcessor() && !ScientificFile::FinishSeries(path, index);
+void PublishSeries(std::string const& path) {
+  int failed = mpi::IOProcessor() && !ScientificFile::FinishSeries(path);
   mpi::ReduceIntMax(failed);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!failed,
                                    "Cannot publish XDMF time series: " + path);
@@ -237,7 +236,7 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
   SharedPoints unique;
   std::vector<SharedPoints::Corner> corners;
   std::vector<std::uint8_t> face_sizes;
-  auto& [points, mixed, faces, snapshot] = layout_plan;
+  auto& [points, mixed, faces] = layout_plan;
   if (!faces.total) {
     BL_PROFILE("LBM.BuildPlaneTopology");
     AMREX_ALWAYS_ASSERT(!levels.empty() && levels.size() <= 31);
@@ -323,7 +322,7 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
           return key;
         });
   }
-  MeshFile file(path, time, step, "Plane", first_step, snapshot, encoding);
+  MeshFile file(path, time, step, "Plane", first_step, encoding);
   file.Topology(mixed, faces.total, [&](auto emit) {
     Count start = 0;
     for (Count n : face_sizes) {
@@ -360,7 +359,7 @@ void WriteSurfaceXdmf(std::string const& path, SurfaceMeshView mesh,
   auto const& layout = mesh.layout;
   auto const& mapping = mesh.mapping;
   SharedPoints unique;
-  auto& [points, mixed, faces, snapshot] = layout_plan;
+  auto& [points, mixed, faces] = layout_plan;
   if (!faces.total) {
     BL_PROFILE("LBM.BuildSurfaceTopology");
     Count length = 0, polygons = 0;
@@ -392,8 +391,7 @@ void WriteSurfaceXdmf(std::string const& path, SurfaceMeshView mesh,
     unique.Number(layout_plan, length, polygons, identity, identity);
   }
   AMREX_ALWAYS_ASSERT(densities.size() == std::size_t(faces.local));
-  MeshFile file(path, mesh.time, mesh.coarse_step, "Surface", first_step,
-                snapshot);
+  MeshFile file(path, mesh.time, mesh.coarse_step, "Surface", first_step);
   file.Topology(mixed, faces.total, [&](auto emit) {
     for (auto const& box : boxes)
       for (auto const& face : box.facets) {

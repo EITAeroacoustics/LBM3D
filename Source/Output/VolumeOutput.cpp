@@ -410,9 +410,9 @@ class VolumeFile : public ScientificFile {
 
 public:
   VolumeFile(std::string const& path, LBM3D const& coarse, int first_step,
-             StagedTextFile::Snapshot& index, FieldReadback& readback)
-      : ScientificFile(path, coarse.Time(), coarse.Step(), "Volume", first_step,
-                       index),
+             FieldReadback& readback)
+      : ScientificFile(path, coarse.Time(), coarse.Step(), "Volume",
+                       first_step),
         m_readback(readback) {}
   void Region(LBM3D const& solver, VolumeRegion& plan, int id, Workspace& work,
               OutputMask const& mask) {
@@ -553,9 +553,6 @@ struct VolumePlan::Storage {
 };
 VolumePlan::VolumePlan() = default;
 VolumePlan::~VolumePlan() = default;
-void VolumePlan::Publish(std::string const& path) const {
-  PublishSeries(path, index);
-}
 
 void VolumePlan::AddStorage(SampleStorage& bytes) const {
   if (!storage)
@@ -583,7 +580,7 @@ void VolumePlan::Write(std::string const& path,
                        OutputMask const& mask, FieldReadback& readback,
                        int first_step) {
   BL_PROFILE("LBM.WriteVolumeXdmf");
-  VolumeFile file(path, *levels.front(), first_step, index, readback);
+  VolumeFile file(path, *levels.front(), first_step, readback);
   if (!storage) {
     storage = std::make_unique<Storage>();
     for (int lev = 0; lev < int(levels.size()); ++lev) {

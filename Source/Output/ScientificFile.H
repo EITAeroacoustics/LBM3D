@@ -68,13 +68,10 @@ class ScientificFile {
       "CollectionType=\"Temporal\">";
   static constexpr char frame_end[] = "</Grid>\n";
   static constexpr char xml_end[] = "</Domain></Xdmf>\n";
-  static bool ResumeSeries(StagedTextFile& text, std::string const& path,
-                           StagedTextFile::Snapshot const& index) {
-    return text.Resume(path, std::string(xml_header) + series_grid, frame_end,
-                       &index);
+  static bool ResumeSeries(StagedTextFile& text, std::string const& path) {
+    return text.Resume(path, std::string(xml_header) + series_grid, frame_end);
   }
   StagedTextFile m_text;
-  StagedTextFile::Snapshot& m_index;
 
 protected:
   std::filesystem::path m_xml, m_data;
@@ -131,20 +128,12 @@ protected:
 
 public:
   ScientificFile(std::string const& path, double time, int step,
-                 std::string const& grid, int first_step,
-                 StagedTextFile::Snapshot& index)
-      : m_index(index), m_xml(path + ".xdmf"), m_data(path + ".h5"),
-        m_series(first_step >= 0), m_append(m_series && step != first_step) {
-    if (m_append) {
-      // Reject a replaced or rolled-back index before extending the archive.
-      auto const tmp = m_xml.string() + ".tmp";
-      int failed = amrex::ParallelDescriptor::IOProcessor() &&
-                   !ResumeSeries(m_text, tmp, m_index);
-      amrex::ParallelDescriptor::ReduceIntMax(failed);
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          !failed, "Cannot resume XDMF staging file: " + tmp);
+                 std::string const& grid, int first_step)
+      : m_xml(path + ".xdmf"), m_data(path + ".h5"), m_series(first_step >= 0),
+        m_append(m_series && step != first_step) {
+    if (m_append)
       m_archive.Append(m_data.string());
-    } else
+    else
       m_archive.Create(m_data.string());
     auto m_file = m_archive.Id();
     if (!m_append)
@@ -161,11 +150,12 @@ public:
     Attribute(m_frame, "coarse_step", H5T_NATIVE_INT, step);
     Attribute(m_frame, "time", H5T_NATIVE_DOUBLE, time);
     if (amrex::ParallelDescriptor::IOProcessor()) {
+      auto tmp = m_xml.string() + ".tmp";
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_append ? ResumeSeries(m_text, tmp)
+                                                : m_text.Create(tmp),
+                                       "Cannot open XDMF staging file: " + tmp);
       m_grid << std::setprecision(17);
       if (!m_append) {
-        auto const tmp = m_xml.string() + ".tmp";
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            m_text.Create(tmp), "Cannot open XDMF staging file: " + tmp);
         m_grid << xml_header;
         if (m_series || grid == "Volume")
           m_grid << series_grid;
@@ -196,19 +186,17 @@ public:
       m_grid << frame_end;
       if (!m_series)
         m_grid << xml_end;
-      failed = m_series ? !m_text.Finish({}, &m_index)
-                        : !m_text.Finish(m_xml.string());
+      failed = !m_text.Finish(m_series ? std::string{} : m_xml.string());
     }
     amrex::ParallelDescriptor::ReduceIntMax(failed);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!failed, "Cannot publish XDMF output: " +
                                                   m_xml.string());
   }
 
-  static bool FinishSeries(std::string const& path,
-                           StagedTextFile::Snapshot const& index) {
+  static bool FinishSeries(std::string const& path) {
     auto const xml = path + ".xdmf";
     StagedTextFile text;
-    if (!ResumeSeries(text, xml + ".tmp", index))
+    if (!ResumeSeries(text, xml + ".tmp"))
       return false;
     text.Stream() << frame_end << xml_end;
     return text.Finish(xml);
