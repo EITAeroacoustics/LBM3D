@@ -91,8 +91,8 @@ struct VolumeRegion {
 };
 struct Sample {
   Moments const& value;
-  double const& fraction;
-  std::uint8_t const& kind;
+  double fraction = 1.;
+  std::uint8_t kind = 3;
 };
 
 std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
@@ -152,7 +152,7 @@ struct Workspace {
 
   void Prepare(std::vector<VolumeRegion>& regions, OutputMask const& mask,
                FieldReadback& readback) {
-    int cells = 0;
+    int cells = 0, masked_cells = 0;
     amrex::Long tile_size = 0;
     // The plan is reused only with the same hierarchy and EB2 mask.
     for (auto& region : regions)
@@ -164,10 +164,12 @@ struct Workspace {
               !mask.Entries(region.level, tile.block).empty())
             batch.regular = false;
         }
+        if (!batch.regular)
+          masked_cells = std::max(masked_cells, batch.count);
       }
-    readback.Prepare(tile_size, cells, cells);
-    fractions.resize(cells);
-    flags.resize(cells);
+    readback.Prepare(tile_size, cells, masked_cells);
+    fractions.resize(masked_cells);
+    flags.resize(masked_cells, amrex::GrowthStrategy::Exact);
   }
 
   bool PrepareMask(amrex::BoxArray const& boxes, int level, Batch const& batch,
@@ -194,15 +196,15 @@ struct Workspace {
   }
 
   void Gather(LBM3D const& solver, int level, Batch const& batch,
-              OutputMask const& mask, bool append, FieldReadback& readback) {
+              OutputMask const& mask, FieldReadback& readback) {
     if (!batch.count)
       return;
     auto const& state = solver.DistributionState();
     auto const reader = solver.MakePhysicalPopulationReader();
-    // Regular appended frames write only density and velocity. Never reuse
-    // validity flags left in the shared workspace by a different batch.
-    bool const masked = (!append || !batch.regular) &&
-                        PrepareMask(state.boxArray(), level, batch, mask);
+    // Regular batches use implicit full-fluid values even on the first
+    // frame. Their extent may exceed the shared mask capacity.
+    bool const masked =
+        !batch.regular && PrepareMask(state.boxArray(), level, batch, mask);
     auto const* kinds =
         masked ? readback.UploadAsync({flags.data(), std::size_t(batch.count)})
                : nullptr;
@@ -260,7 +262,10 @@ class VolumeFile : public ScientificFile {
     auto* dest = buffer;
     for (auto const& run : batch.runs)
       for (int i = run.offset; i < run.offset + run.length; ++i) {
-        generate(Sample{m_readback.host[i], work.fractions[i], work.flags[i]},
+        auto const& value = m_readback.host[i];
+        generate(batch.regular
+                     ? Sample{value}
+                     : Sample{value, work.fractions[i], work.flags[i]},
                  dest);
         dest += field.components;
       }
@@ -346,7 +351,7 @@ public:
     Batch empty;
     for (int i = 0; i < rounds; ++i) {
       auto const& batch = i < int(batches.size()) ? batches[i] : empty;
-      work.Gather(solver, level, batch, mask, m_append, m_readback);
+      work.Gather(solver, level, batch, mask, m_readback);
       Write(density, region, batch, work, values,
             [](Sample const& s, double* v) { *v = s.value.rho; });
       Write(velocity, region, batch, work, values,
