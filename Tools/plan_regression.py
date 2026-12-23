@@ -241,6 +241,7 @@ SOURCE = {
             f"08 10 11 15 17 22 {REFINEMENT} 34 T76 {RESTART} "
             "82@control 83@control user@control consumer fwh-p5 T16 callback-mpi"
         ),
+        "MassReduction": f"consumer layout-limits 13 27 31 33 34 71 82 {SPHERE}",
         "PopulationMessages": f"08 11 18 21 74 81 T76 T16 {REFINEMENT} diag shear density 34",
         "HaloExchange HaloExchangePlan": "08 11 18 21 31 74 81 T76 T16",
         "AAWorkPlan AdvanceAA Collision Distribution Equilibrium Moments": CORE,

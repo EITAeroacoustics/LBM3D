@@ -2,6 +2,7 @@
 
 #include "SurfelGpuSampler.H"
 #include <GridQuery.H>
+#include <MassReduction.H>
 #include <PhysicalPopulations.H>
 
 #include <AMReX.H>
@@ -90,7 +91,7 @@ CompositeFluidVolumeCorrection::CompositeFluidVolumeCorrection(
         std::make_unique<SurfelGpuSampler>(field, cells, data.missing_volumes);
     m_levels.push_back(std::move(data));
   }
-  amrex::ParallelDescriptor::ReduceRealSum(m_missing_volume);
+  lbm3d::detail::SumCaseIntegral(m_missing_volume);
 }
 
 CompositeFluidVolumeCorrection::~CompositeFluidVolumeCorrection() = default;
@@ -104,7 +105,7 @@ double CompositeFluidVolumeCorrection::MissingFluidMass(
   for (std::size_t level = 0; level < m_levels.size(); ++level) {
     mass += m_levels[level].sampler->WeightedDensity(readers[level]);
   }
-  amrex::ParallelDescriptor::ReduceRealSum(mass);
+  lbm3d::detail::SumCaseIntegral(mass);
   return mass;
 }
 
@@ -127,7 +128,7 @@ std::array<double, 3> CompositeFluidVolumeCorrection::MissingFluidMomentum(
       }
     }
   }
-  amrex::ParallelDescriptor::ReduceRealSum(momentum.data(), 3);
+  lbm3d::detail::SumCaseIntegral(momentum);
   return momentum;
 }
 

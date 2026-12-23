@@ -2,6 +2,7 @@
 #include <MpiProfile.H>
 #include "AAWorkPlan.H"
 #include "HaloExchange.H"
+#include "MassReduction.H"
 #include "OpenBoundary.H"
 #include "PhysicalPopulations.H"
 #include "PopulationStepCorrection.H"
@@ -287,7 +288,7 @@ Real LBM3D::TotalMass() const {
         return {mass};
       });
   Real mass = local;
-  ParallelDescriptor::ReduceRealSum(mass);
+  detail::SumCaseIntegral(mass);
   auto const cell_size = m_geometry.CellSizeArray();
   return mass * cell_size[0] * cell_size[1] * cell_size[2];
 }

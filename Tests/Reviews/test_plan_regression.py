@@ -305,6 +305,15 @@ class SelectionTest(unittest.TestCase):
         for path, tasks in {
             "Source/LBM3D/CheckedRefinement.H": {"layout-limits", "T76", "thin"},
             "Source/LBM3D/CollectiveCallback.H": {"callback-mpi", "T16", "fwh-p5"},
+            "Source/LBM3D/MassReduction.H": {
+                "consumer",
+                "layout-limits",
+                "13",
+                "27",
+                "34",
+                "61-mixed-sponge",
+                "71",
+            },
             "Source/IBM/ReflectedStorage.H": {"81", "34"},
             "Source/Case/BodyLookup.H": {"bodies", "34", "71", "fwh-p4", "fwh-p5"},
             "Source/Case/GridQuery.H": {
