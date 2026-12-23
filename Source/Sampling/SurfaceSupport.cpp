@@ -1,5 +1,5 @@
 #include "SurfaceSupport.H"
-#include "SurfaceExchange.H"
+#include <PeerExchange.H>
 #include "CentroidFit.H"
 #include "OutputMask.H"
 #include <PeerCounts.H>
@@ -295,7 +295,7 @@ amrex::PODVector<double> ExchangeGeometry(GeometryPeers& peers) {
                                 : "");
   // Each interval is filled by the self copy or a completed receive.
   amrex::PODVector<double> recv(incoming);
-  surface::SurfaceExchange exchange;
+  PeerExchange exchange;
   int offset = 0;
   // Preserve the original source-rank order, including local records.
   for (auto& [dest, peer] : peers) {

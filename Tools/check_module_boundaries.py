@@ -102,7 +102,6 @@ SPLIT_COMPONENTS = {
     "Source/Sampling/CentroidBudget": "lbm3d_fwh",
     "Source/Sampling/SurfelSampler": "lbm3d_fwh",
     "Source/Sampling/SampleStorage": "lbm3d_fwh",
-    "Source/Sampling/SurfaceExchange": "lbm3d_fwh",
     "Source/Sampling/SolidSurface": "lbm3d_fwh",
     "Source/Sampling/SurfaceData": "lbm3d_fwh",
     "Source/Solver/FixedHierarchyDriver": "lbm3d_hierarchy",

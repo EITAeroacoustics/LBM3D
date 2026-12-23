@@ -1,7 +1,7 @@
 #ifndef LBM3D_SOLID_SURFACE_H_
 #define LBM3D_SOLID_SURFACE_H_
 #include "SurfaceData.H"
-#include "SurfaceExchange.H"
+#include <PeerExchange.H>
 #include "SurfaceSupport.H"
 #include "SurfelSampler.H"
 #include <RefinementBoxLimits.H>
@@ -121,7 +121,7 @@ class SolidSurface {
   std::string name;
   std::vector<SurfelBoxData> local;
   SurfaceSamplingPlan plan;
-  SurfaceExchange route;
+  PeerExchange route;
   // Self spans in the original row permutations. Wire buffers omit both.
   std::size_t local_send = 0, local_recv = 0, local_count = 0;
   std::vector<int> receive_order;
