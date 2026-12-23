@@ -9,6 +9,7 @@
 #include <BoundaryGridValidation.H>
 #include <ParallelGeometry.H>
 #include "EbGeometry.H"
+#include "EbSurface.H"
 #include "EbAudit.H"
 #include "EbSamplePlan.H"
 #include "GridOwners.H"
@@ -138,8 +139,7 @@ struct PreprocessConfig {
   lbm3d::PreprocessCase definition;
   unsigned workers;
   int write_threads;
-  std::string stl;
-  bool has_stl;
+  std::vector<lbm3d::preprocess::EbSurfaceInput> surfaces;
   int subdivisions, levels;
   std::string layout;
   bool has_layout, coarsen;
@@ -247,11 +247,26 @@ PreprocessConfig ReadPreprocessConfig(std::string& directory) {
   refinement_pp.query("coarsen_solid_interior", coarsen);
   std::string layout_output;
   refinement_pp.query("layout_output", layout_output);
+  std::vector<lbm3d::preprocess::EbSurfaceInput> surfaces;
+  if (names.empty()) {
+    if (has_stl_surface)
+      surfaces.push_back({std::move(stl_file), std::nullopt});
+  } else {
+    surfaces.reserve(names.size());
+    for (auto const& name : names) {
+      amrex::ParmParse body("body." + name);
+      std::string path;
+      body.get("stl_file", path);
+      amrex::Vector<double> shift;
+      body.getarr("translation", shift, 0, 3);
+      surfaces.push_back(
+          {std::move(path), name, {shift[0], shift[1], shift[2]}});
+    }
+  }
   return {std::move(preprocess_case),
           geometry_workers,
           surfel_write_threads,
-          stl_file,
-          has_stl_surface,
+          std::move(surfaces),
           eb_subdivisions,
           has_layout && !explicit_levels ? 0 : n_levels,
           layout_file,
@@ -284,9 +299,9 @@ int main(int argc, char* argv[]) {
     auto const preprocess_start = resources.Start();
     auto const config = ReadPreprocessConfig(directory);
     auto const& preprocess_case = config.definition;
-    bool const sparse_layout = config.has_stl;
-    auto grid = lbm3d::preprocess::InitialGrid::Build(
-        config.levels, !config.has_stl, config.layout);
+    bool const has_stl = !config.surfaces.empty();
+    auto grid = lbm3d::preprocess::InitialGrid::Build(config.levels, !has_stl,
+                                                      config.layout);
     int const n_levels = grid.finestLevel() + 1;
     for (int d = 0; d < 3; ++d) {
       bool const periodic =
@@ -300,13 +315,12 @@ int main(int argc, char* argv[]) {
     auto const sponge =
         ReadSpongeDefinition(grid.Geom(0).Domain(), preprocess_case.boundary);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !config.coarsen || (!config.has_layout && config.has_stl),
+        !config.coarsen || (!config.has_layout && has_stl),
         "Solid coarsening requires fixed STL regions.");
     if ((session.Enabled() || !config.layout_output.empty()) &&
         amrex::ParallelDescriptor::IOProcessor()) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          config.layout_output.empty() ||
-              (!config.has_layout && config.has_stl),
+          config.layout_output.empty() || (!config.has_layout && has_stl),
           "refinement.layout_output requires fixed STL regions.");
       CheckPackageDestination(directory, config.layout_output);
     }
@@ -325,53 +339,17 @@ int main(int argc, char* argv[]) {
     auto validate = [&] {
       lbm3d::ValidateRefinedGrid(grid.Geom(0), grid.boxArray(0),
                                  grid.FineLevels(), preprocess_case.boundary,
-                                 preprocess_case.uniform_body_force,
-                                 sparse_layout, sponge);
+                                 preprocess_case.uniform_body_force, has_stl,
+                                 sponge);
     };
     if (n_levels > 1)
       validate();
-    if (config.has_stl) {
+    if (has_stl) {
       using lbm3d::preprocess::EbGuardFlags;
       auto prepare = [&](EbGuardFlags* guards) {
-        amrex::Vector<std::string> names;
-        amrex::ParmParse("surface").queryarr("body_names", names);
-        if (!names.empty()) {
-          // Each shard is validated and paired in its own file namespace.
-          // Merge only completed spans, before the common EB2 reconstruction.
-          bodies.clear();
-          lbm3d::preprocess::EbSurface joined;
-          joined.subdivisions = config.subdivisions;
-          for (auto const& name : names) {
-            amrex::ParmParse body("body." + name);
-            std::string path;
-            body.get("stl_file", path);
-            amrex::Vector<double> shift;
-            body.getarr("translation", shift, 0, 3);
-            auto part = lbm3d::preprocess::PrepareEbSurface(
-                path, std::nullopt, grid, config.subdivisions, guards,
-                {shift[0], shift[1], shift[2]});
-            auto support = amrex::coarsen(part.bounds, config.subdivisions);
-            support.grow(2);
-            bodies.push_back({name, support});
-            if (bodies.size() == 1)
-              joined.bounds = part.bounds;
-            else
-              joined.bounds.minBox(part.bounds);
-            for (auto& [key, spans] : part.lines) {
-              auto& dst = joined.lines[key];
-              dst.insert(dst.end(), spans.begin(), spans.end());
-            }
-          }
-          lbm3d::ValidateBodyRegions(bodies);
-          for (auto& [key, spans] : joined.lines)
-            std::sort(spans.begin(), spans.end(),
-                      [](auto a, auto b) { return a.lower < b.lower; });
-          return joined;
-        }
-        auto result = lbm3d::preprocess::PrepareEbSurface(
-            config.stl, preprocess_case.expected_stl_triangle_count, grid,
-            config.subdivisions, guards);
-        return result;
+        return lbm3d::preprocess::PrepareEbSurface(
+            config.surfaces, preprocess_case.expected_stl_triangle_count, grid,
+            config.subdivisions, guards, bodies);
       };
       EbGuardFlags guards;
       if (config.coarsen)
@@ -428,7 +406,7 @@ int main(int argc, char* argv[]) {
       std::string sample_plan;
       lbm3d::RefinedSurfelFill fill_surfels;
       lbm3d::RefinedTransportWrite write_transport;
-      if (config.has_stl) {
+      if (has_stl) {
         fill_surfels = [&](int level, amrex::BoxArray const& boxes,
                            amrex::DistributionMapping const& mapping,
                            amrex::Geometry const& level_geometry,
@@ -492,9 +470,8 @@ int main(int argc, char* argv[]) {
           },
           preprocess_case.boundary, preprocess_case.uniform_body_force,
           grid.blockingFactor(0), grid.effectiveMaxGridSize(0), fill_surfels,
-          sparse_layout, write_transport,
-          static_cast<unsigned>(config.write_threads), sponge,
-          surface ? config.subdivisions : 0, bodies);
+          has_stl, write_transport, static_cast<unsigned>(config.write_threads),
+          sponge, surface ? config.subdivisions : 0, bodies);
     } else {
       amrex::MultiFab macro_field(grid.boxArray(0), grid.DistributionMap(0), 4,
                                   0);

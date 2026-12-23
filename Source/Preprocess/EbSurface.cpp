@@ -7,6 +7,7 @@
 #include <GridQuery.H>
 #include <RefinementBoxLimits.H>
 
+#include <AMReX_BLassert.H>
 #include <AMReX_BoxIterator.H>
 #include <AMReX_Loop.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -18,6 +19,7 @@
 #include <span>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace lbm3d::preprocess {
 namespace {
@@ -187,11 +189,12 @@ int CheckedEbScale(amrex::Box const& domain, int levels_to_finest,
   return scale;
 }
 
-EbSurface PrepareEbSurface(std::string const& path,
-                           std::optional<std::uint64_t> expected,
-                           AmrMesh const& mesh, int subdivisions,
-                           EbGuardFlags* guards,
-                           std::array<double, 3> translation) {
+namespace {
+EbSurface PrepareFile(EbSurfaceInput const& input,
+                      std::optional<std::uint64_t> expected,
+                      AmrMesh const& mesh, int subdivisions,
+                      EbGuardFlags* guards,
+                      RecordExchangeWorkspace& all_ranks) {
   int const finest = mesh.finestLevel();
   if (finest < 1)
     throw std::invalid_argument("EB2 requires refinement.");
@@ -200,7 +203,8 @@ EbSurface PrepareEbSurface(std::string const& path,
   auto const& fine_boxes = mesh.boxArray(finest);
   auto const& fine_mapping = mesh.DistributionMap(finest);
   EbGuards protection(fine_boxes, guards);
-  auto shard = ReadBinaryStlShard(path, ParallelDescriptor::Communicator());
+  auto shard =
+      ReadBinaryStlShard(input.path, ParallelDescriptor::Communicator());
   if (expected && *expected != shard.triangle_count) {
     throw std::invalid_argument("STL triangle count differs from expected " +
                                 std::to_string(*expected));
@@ -208,10 +212,7 @@ EbSurface PrepareEbSurface(std::string const& path,
   for (auto& face : shard.triangles)
     for (auto& point : face.geometry.vertices)
       for (int d = 0; d < 3; ++d)
-        point[d] += translation[d];
-  // Edges, vertices, intersection candidates, crossings, spans and probes
-  // each discover fresh byte counts using the same all-rank storage.
-  RecordExchangeWorkspace all_ranks;
+        point[d] += input.translation[d];
   auto const bounds = ValidateDistributedClosedSurface(shard, all_ranks);
   EbSurface result;
   result.subdivisions = subdivisions;
@@ -385,6 +386,58 @@ EbSurface PrepareEbSurface(std::string const& path,
           Unresolved(Line(node, 0), node[0], "unresolved wall or gap");
       });
   return result;
+}
+
+} // namespace
+
+EbSurface PrepareEbSurface(std::span<EbSurfaceInput const> inputs,
+                           std::optional<std::uint64_t> expected,
+                           AmrMesh const& mesh, int subdivisions,
+                           EbGuardFlags* guards,
+                           std::vector<BodyRegion>& bodies) {
+  // Reuse only exchange storage. Each file has its own facet IDs, topology,
+  // ray pairing and freshly discovered byte counts.
+  RecordExchangeWorkspace all_ranks;
+  bodies.clear();
+  if (inputs.size() == 1 && !inputs.front().body)
+    return PrepareFile(inputs.front(), expected, mesh, subdivisions, guards,
+                       all_ranks);
+
+  AMREX_ALWAYS_ASSERT(!inputs.empty());
+  bodies.reserve(inputs.size());
+  EbSurface joined;
+  for (auto const& input : inputs) {
+    AMREX_ALWAYS_ASSERT(input.body.has_value());
+    auto part =
+        PrepareFile(input, std::nullopt, mesh, subdivisions, guards, all_ranks);
+    auto const support =
+        EbGuardRegion(amrex::coarsen(part.bounds, subdivisions));
+    bodies.push_back({*input.body, support});
+    if (bodies.size() == 1) {
+      joined = std::move(part);
+      continue;
+    }
+    joined.bounds.minBox(part.bounds);
+    // Transfer unique lines with their span storage. Only lines shared by
+    // several bodies remain in part, each already ordered by lower endpoint.
+    joined.lines.merge(part.lines);
+    for (auto const& [key, spans] : part.lines) {
+      auto& dst = joined.lines.at(key);
+      // Only emitted spans create a line. Disjoint supports normally place
+      // one whole range before the other, with no merge scratch needed.
+      if (spans.back().lower <= dst.front().lower) {
+        dst.insert(dst.begin(), spans.begin(), spans.end());
+      } else {
+        bool const interleaved = spans.front().lower < dst.back().lower;
+        auto const middle = dst.insert(dst.end(), spans.begin(), spans.end());
+        if (interleaved)
+          std::inplace_merge(dst.begin(), middle, dst.end(),
+                             [](auto a, auto b) { return a.lower < b.lower; });
+      }
+    }
+  }
+  ValidateBodyRegions(bodies);
+  return joined;
 }
 
 bool EbSolidCenters::Contains(IntVect const& cell) {

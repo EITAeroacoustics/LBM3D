@@ -3,15 +3,20 @@
 
 #include "EbGuards.H"
 #include "StlSurface.H"
+#include <BodyRegion.H>
 
 #include <AMReX_EB2.H>
 #include <AMReX_EB_STL_utils.H>
 #include <AMReX_AmrMesh.H>
 #include <AMReX_BaseFab.H>
 
+#include <array>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <span>
+#include <string>
+#include <vector>
 
 namespace lbm3d::preprocess {
 
@@ -52,11 +57,19 @@ private:
 int CheckedEbScale(amrex::Box const& domain, int levels_to_finest,
                    int subdivisions);
 
-EbSurface PrepareEbSurface(std::string const& path,
+struct EbSurfaceInput {
+  std::string path;
+  std::optional<std::string> body;
+  std::array<double, 3> translation{};
+};
+
+// A single anonymous STL or an ordered assembly. Only the input descriptors
+// survive a layout change. Revalidate and route every file on each call.
+EbSurface PrepareEbSurface(std::span<EbSurfaceInput const> inputs,
                            std::optional<std::uint64_t> expected,
                            amrex::AmrMesh const& mesh, int subdivisions,
-                           EbGuardFlags* guards = nullptr,
-                           std::array<double, 3> translation = {});
+                           EbGuardFlags* guards,
+                           std::vector<BodyRegion>& bodies);
 
 // Geometry shop protocol names are defined by AMReX.
 struct EbShop {
