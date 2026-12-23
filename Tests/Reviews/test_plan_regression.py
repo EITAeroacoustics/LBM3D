@@ -654,6 +654,7 @@ class SelectionTest(unittest.TestCase):
         consumers = regression.plan(
             [
                 "Source/IBM/MpiOffsets.H",
+                "Source/Sampling/SamplePointPlan.cpp",
                 "Source/Sampling/IntegrationSurfaceObserver.H",
                 "Source/Sampling/SolidSurface.H",
                 "Tests/Core/layout_limits.cpp",

@@ -289,7 +289,7 @@ SOURCE = {
     "Case": {
         # SurfaceSupport also builds geometry for the CPU package writer.
         "PeerExchange": f"{REFLECTED_EXCHANGE} {SURFACE_EXCHANGE} 78 80",
-        "PeerLayout": f"{REFLECTED_EXCHANGE} {SURFACE_EXCHANGE} layout-limits fwh-p5",
+        "PeerLayout": f"{REFLECTED_EXCHANGE} {SURFACE_EXCHANGE} layout-limits fwh-p5 17@probes 22 82@segments user@probes",
         "PeerCounts": (
             "stl-contract 33 34 58 67 69 70 71 72 73 78 80 "
             "fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4 fwh-p5"
