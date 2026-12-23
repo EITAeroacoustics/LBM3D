@@ -8,11 +8,13 @@
 
 #include <AMReX_BaseFab.H>
 #include <AMReX_BoxIterator.H>
+#include <AMReX_FabArrayBase.H>
 #include <AMReX_Loop.H>
 #include <AMReX_LUSolver.H>
 #include <AMReX_MultiCutFab.H>
 #include <AMReX_MultiFab.H>
 #include <AMReX_ParallelContext.H>
+#include <AMReX_ParallelDescriptor.H>
 #include <AMReX_PODVector.H>
 
 #include <algorithm>
@@ -369,7 +371,56 @@ void BuildTile(Box const& tile, EbSurface const& surface,
   }
 }
 
+struct EbBlockBuilder {
+  EbSurface const& surface;
+  BoxArray const& boxes;
+  Geometry const& geometry;
+  int ratio;
+  Box active;
+
+  EbBlockBuilder(EbSurface const& eb, BoxArray const& layout,
+                 Geometry const& geom, int levels_to_finest)
+      : surface(eb), boxes(layout), geometry(geom),
+        ratio(CheckedEbScale(geom.Domain(), levels_to_finest, eb.subdivisions)),
+        active(EbTransportRegion(amrex::coarsen(eb.bounds, ratio))) {}
+
+  void BuildFinest(int id, SurfelBoxData& block, case_io::EbBlock& plan) const {
+    // Empty boxes still participate in ownership, guard checks and writing.
+    block.box_id = id;
+    plan.box_id = id;
+    auto const region = boxes[id] & active;
+    if (!region.ok())
+      return;
+    LocalContext context;
+    BoxList tiles(region);
+    tiles.maxSize(64 / ratio);
+    for (auto const& tile : tiles.data())
+      BuildTile(tile, surface, geometry, boxes, block, plan);
+  }
+};
+
 } // namespace
+
+void VisitFinestEbBlocks(
+    EbSurface const& surface, AmrMesh const& mesh,
+    std::function<void(SurfelBoxData const&, case_io::EbBlock const&)> const&
+        visit) {
+  BL_PROFILE("LBM.VisitFinestEbBlocks");
+  int const level = mesh.finestLevel();
+  auto const& boxes = mesh.boxArray(level);
+  auto const& mapping = mesh.DistributionMap(level);
+  EbBlockBuilder const builder(surface, boxes, mesh.Geom(level), 0);
+  // Match LayoutData's local order without retaining the per-box payloads.
+  FabArrayBase const local(boxes, mapping, 1, 0);
+  for (int id : local.IndexArray()) {
+    if (mapping[id] != ParallelDescriptor::MyProc())
+      continue;
+    SurfelBoxData block;
+    case_io::EbBlock plan;
+    builder.BuildFinest(id, block, plan);
+    visit(block, plan);
+  }
+}
 
 amrex::LayoutData<SurfelBoxData>
 BuildEbGeometry(EbSurface const& surface, int levels_to_finest,
@@ -377,9 +428,7 @@ BuildEbGeometry(EbSurface const& surface, int levels_to_finest,
                 Geometry const& geometry, BoxArray const* covered,
                 LayoutData<case_io::EbBlock>& plans) {
   BL_PROFILE("LBM.BuildEbGeometry");
-  int const ratio =
-      CheckedEbScale(geometry.Domain(), levels_to_finest, surface.subdivisions);
-  auto const active = EbTransportRegion(amrex::coarsen(surface.bounds, ratio));
+  EbBlockBuilder const builder(surface, boxes, geometry, levels_to_finest);
   // BuildTile uses its own MFIter inside MPI_COMM_SELF. Traverse local
   // slots directly so the outer layout needs no nested iterator.
   LayoutData<SurfelBoxData> output(boxes, mapping);
@@ -391,41 +440,34 @@ BuildEbGeometry(EbSurface const& surface, int levels_to_finest,
     AMREX_ASSERT(plans.IndexArray() == ids);
     transport = detail::EbBlockSlots(plans);
   }
-  EbSolidCenters centers(surface, ratio);
+  EbSolidCenters centers(surface, builder.ratio);
   for (std::size_t slot = 0; slot < fluid.size(); ++slot) {
-    // Even inactive boxes must keep their global ID for the writer.
     int const id = ids[slot];
     auto& block = fluid[slot];
+    if (!covered) {
+      builder.BuildFinest(id, block, transport[slot]);
+      continue;
+    }
     block.box_id = id;
-    if (!covered)
-      transport[slot].box_id = id;
-    auto const region = boxes[id] & active;
+    auto const region = boxes[id] & builder.active;
     if (!region.ok())
       continue;
-    if (covered) {
-      // All boundary cells must be on the finest level. Uncovered parent
-      // cells can only be fully solid or fully fluid.
-      auto const visible = covered->complementIn(region);
-      for (auto const& part : visible.data()) {
-        for (BoxIterator it(part); it.ok(); ++it) {
-          if (centers.Contains(it()))
-            block.fluid_cells.push_back({Index(it()), 0., {}});
-        }
+    // All boundary cells must be on the finest level. Uncovered parent
+    // cells can only be fully solid or fully fluid.
+    auto const visible = covered->complementIn(region);
+    for (auto const& part : visible.data()) {
+      for (BoxIterator it(part); it.ok(); ++it) {
+        if (centers.Contains(it()))
+          block.fluid_cells.push_back({Index(it()), 0., {}});
       }
-      // A fragmented complement need not follow the original x-fastest order.
-      if (visible.size() > 1)
-        std::sort(block.fluid_cells.begin(), block.fluid_cells.end(),
-                  [&](auto const& a, auto const& b) {
-                    return region.index(IntVect(a.cell)) <
-                           region.index(IntVect(b.cell));
-                  });
-    } else {
-      LocalContext context;
-      BoxList tiles(region);
-      tiles.maxSize(64 / ratio);
-      for (auto const& tile : tiles.data())
-        BuildTile(tile, surface, geometry, boxes, block, transport[slot]);
     }
+    // A fragmented complement need not follow the original x-fastest order.
+    if (visible.size() > 1)
+      std::sort(block.fluid_cells.begin(), block.fluid_cells.end(),
+                [&](auto const& a, auto const& b) {
+                  return region.index(IntVect(a.cell)) <
+                         region.index(IntVect(b.cell));
+                });
   }
   return output;
 }

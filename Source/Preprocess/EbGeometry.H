@@ -6,6 +6,7 @@
 #include <SurfelData.H>
 #include <AMReX_LayoutData.H>
 #include <cstddef>
+#include <functional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -39,6 +40,13 @@ std::vector<Block> TakeEbBlocks(amrex::LayoutData<Block>&& blocks) {
     result.push_back(std::move(block));
   return result;
 }
+
+// Inspect each local finest block, including inactive ones. The references
+// are valid only for the duration of the synchronous callback.
+void VisitFinestEbBlocks(
+    EbSurface const& surface, amrex::AmrMesh const& mesh,
+    std::function<void(SurfelBoxData const&, case_io::EbBlock const&)> const&
+        visit);
 
 // Only the finest level defines transport plans. Their local slots
 // follow the geometry layout, including boxes outside the active region.

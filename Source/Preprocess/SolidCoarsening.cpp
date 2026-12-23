@@ -16,38 +16,24 @@ namespace lbm3d::preprocess {
 namespace {
 using namespace amrex;
 
-void InspectFinest(EbSurface const& surface, AmrMesh const& mesh,
-                   EbGuardFlags* keep) {
-  int const finest = mesh.finestLevel();
-  auto const& boxes = mesh.boxArray(finest);
-  auto const& mapping = mesh.DistributionMap(finest);
-  auto const& geometry = mesh.Geom(finest);
-  LayoutData<case_io::EbBlock> plan_layout;
-  auto const fluid_layout = BuildEbGeometry(surface, 0, boxes, mapping,
-                                            geometry, nullptr, plan_layout);
-  auto const fluid = LocalEbBlocks(fluid_layout);
-  auto const plans = LocalEbBlocks(plan_layout);
-  if (!keep) {
-    AuditEbTransport(boxes, mapping, geometry, fluid, plans,
-                     EbAuditRouting::GeneratedNeighbors);
-    return;
-  }
-  // Regular fluid cells are implicit. Only an explicit zero-volume record
-  // for every cell can qualify a whole block for removal.
-  for (auto const& block : fluid) {
-    if (static_cast<Long>(block.fluid_cells.size()) !=
-            boxes[block.box_id].numPts() ||
+void ProtectFinest(EbSurface const& surface, AmrMesh const& mesh,
+                   EbGuardFlags& keep) {
+  auto const& boxes = mesh.boxArray(mesh.finestLevel());
+  EbGuards protection(boxes, &keep);
+  // Marks are monotone. A later solid block cannot erase an earlier
+  // neighbor's guard, even if that block has no transport sources.
+  auto inspect = [&](SurfelBoxData const& block, case_io::EbBlock const& plan) {
+    auto const home = boxes[block.box_id];
+    // Regular fluid cells are implicit. Only an explicit zero-volume record
+    // for every cell can qualify a whole block for removal.
+    if (static_cast<Long>(block.fluid_cells.size()) != home.numPts() ||
         !block.facets.empty() ||
         std::any_of(block.fluid_cells.begin(), block.fluid_cells.end(),
                     [](auto const& cell) { return cell.volume != 0.; }))
-      (*keep)[block.box_id] = 1;
-  }
-  EbGuards protection(boxes, keep);
-  for (auto const& plan : plans) {
-    auto const home = boxes[plan.box_id];
+      keep[block.box_id] = 1;
     auto protect = [&](Box const& support) {
       if (home.contains(support)) {
-        (*keep)[plan.box_id] = 1;
+        keep[plan.box_id] = 1;
         return;
       }
       protection.Protect(support);
@@ -76,13 +62,24 @@ void InspectFinest(EbSurface const& surface, AmrMesh const& mesh,
           protect(Box(target, target));
       }
     }
-  }
+  };
+  VisitFinestEbBlocks(surface, mesh, inspect);
 }
 } // namespace
 
 void CheckFinestTransport(EbSurface const& surface,
                           amrex::AmrMesh const& mesh) {
-  InspectFinest(surface, mesh, nullptr);
+  int const finest = mesh.finestLevel();
+  auto const& boxes = mesh.boxArray(finest);
+  auto const& mapping = mesh.DistributionMap(finest);
+  auto const& geometry = mesh.Geom(finest);
+  LayoutData<case_io::EbBlock> plan_layout;
+  auto const fluid_layout = BuildEbGeometry(surface, 0, boxes, mapping,
+                                            geometry, nullptr, plan_layout);
+  auto const fluid = LocalEbBlocks(fluid_layout);
+  auto const plans = LocalEbBlocks(plan_layout);
+  AuditEbTransport(boxes, mapping, geometry, fluid, plans,
+                   EbAuditRouting::GeneratedNeighbors);
 }
 
 amrex::Long MarkSolidGuards(EbSurface const& surface,
@@ -101,7 +98,7 @@ amrex::Long MarkSolidGuards(EbSurface const& surface,
         candidate = true;
     }
     if (candidate)
-      InspectFinest(surface, mesh, &guards);
+      ProtectFinest(surface, mesh, guards);
   } else {
     guards.assign(boxes.size(), 0);
     auto const child = coarsen(mesh.boxArray(level + 1), 2);
