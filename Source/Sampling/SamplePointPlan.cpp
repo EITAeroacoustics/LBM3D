@@ -1,6 +1,7 @@
 #include "PointGather.H"
 #include "OutputMask.H"
 
+#include <DeviceTable.H>
 #include <LBM3D.H>
 #include <PeerLayout.H>
 #include <PhysicalPopulations.H>
@@ -264,15 +265,17 @@ DistributedPoints ReadProbeGroup(std::string const& path,
 } // namespace lbm3d
 
 namespace lbm3d::sample_point_detail {
-std::vector<std::vector<BoxBatch>>
-PointGather::Bind(std::vector<LBM3D const*> const& levels,
-                  DistributedPoints& points, std::vector<DeviceCell>& cells) {
+void PointGather::Bind(std::vector<LBM3D const*> const& levels,
+                       DistributedPoints& points) {
   std::vector<int> positions;
-  auto batches =
-      BuildPointBatches(levels, std::move(points.local), cells, positions);
+  {
+    std::vector<DeviceCell> cells;
+    m_batches =
+        BuildPointBatches(levels, std::move(points.local), cells, positions);
+    detail::CopyToDevice(cells, m_cells);
+  }
   auto const total = points.all.size();
   namespace pd = amrex::ParallelDescriptor;
-  m_local = static_cast<int>(positions.size());
   m_points = std::move(points.owner_counts);
   std::vector<int> order;
   if (pd::IOProcessor()) {
@@ -285,9 +288,10 @@ PointGather::Bind(std::vector<LBM3D const*> const& levels,
   // permutation once. Counts already belong to the root, including zeros.
   if (pd::NProcs() > 1) {
     order.resize(total);
-    BL_MPI_REQUIRE(MPI_Gatherv(positions.data(), m_local, MPI_INT, order.data(),
-                               m_points.data(), m_offsets.data(), MPI_INT,
-                               pd::IOProcessorNumber(), pd::Communicator()));
+    BL_MPI_REQUIRE(MPI_Gatherv(positions.data(), LocalCount(), MPI_INT,
+                               order.data(), m_points.data(), m_offsets.data(),
+                               MPI_INT, pd::IOProcessorNumber(),
+                               pd::Communicator()));
   }
   auto const& csv_order = pd::NProcs() == 1 ? positions : order;
   m_rows.assign(total, Row{});
@@ -300,7 +304,16 @@ PointGather::Bind(std::vector<LBM3D const*> const& levels,
       m_rows[point] = {rank, local};
     }
   }
-  return batches;
+}
+
+void PointGather::Launch(std::vector<LBM3D const*> const& levels,
+                         amrex::Gpu::DeviceVector<amrex::Real>& device,
+                         int slot, int field_count,
+                         amrex::GpuArray<int, 4> fields) const {
+  AMREX_ASSERT(levels.size() == m_batches.size());
+  for (std::size_t level = 0; level < levels.size(); ++level)
+    LaunchPointSampling(*levels[level], m_batches[level], m_cells.data(),
+                        device.data(), slot, LocalCount(), field_count, fields);
 }
 
 void PointGather::Collect(PointBuffers& buffers,
@@ -310,8 +323,8 @@ void PointGather::Collect(PointBuffers& buffers,
   m_fields = fields;
   AMREX_ALWAYS_ASSERT(slots > 0 && peer_layout::Fits(0, slots, fields));
   int const width = slots * fields;
-  AMREX_ALWAYS_ASSERT(peer_layout::Fits(0, m_local, width));
-  int const local = width * m_local;
+  AMREX_ALWAYS_ASSERT(peer_layout::Fits(0, LocalCount(), width));
+  int const local = width * LocalCount();
   AMREX_ALWAYS_ASSERT(local <= device.size());
   bool const serial = pd::NProcs() == 1;
   auto& host = serial ? buffers.received : buffers.local;
