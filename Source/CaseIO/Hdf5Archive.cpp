@@ -245,7 +245,7 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
                      StatePacking const* packing = nullptr,
                      RecordView const& view = {}) {
   BL_PROFILE("LBM.Hdf5Archive");
-  bool const write_field = field && !decode;
+  bool const write_field = field && !decode && !view;
   bool write = write_field || packing || static_cast<bool>(encode);
   bool state = kind == Payload::State;
   auto name = path + (state ? "/State.h5" : "/Blocks.h5");
@@ -340,7 +340,7 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
   // Bound the staging buffer even when a single FAB exceeds one batch.
   std::vector<std::pair<std::size_t, Word>> batches;
   // Package record views expand their input while it is still live.
-  // State views retain the original AA transfer schedule and size limit.
+  // Field and state views retain their original transfer schedules.
   Word const group_limit =
       view && kind == Payload::Records ? 1024 * 1024 : batch_bytes;
   Word staging_bytes = 0;
@@ -706,17 +706,17 @@ void WriteField(std::string const& path, amrex::MultiFab const& field) {
 }
 
 void ReadField(std::string const& path, amrex::MultiFab& field) {
-  TransferArchive(
-      path, Payload::Field, H5T_NATIVE_DOUBLE, field.DistributionMap(),
-      field.IndexArray(), FieldBytes(field), {},
-      [&](int id, std::string const& data) {
-        if (field.arena()->isHostAccessible())
-          std::memcpy(field[id].dataPtr(), data.data(), data.size());
-        else
-          amrex::Gpu::htod_memcpy(field[id].dataPtr(), data.data(),
-                                  data.size());
-      },
-      0, &field);
+  // Both copies finish while the verified batch is still borrowed.
+  auto copy = [&](int id, std::string_view data) {
+    auto* dst = field[id].dataPtr();
+    if (field.arena()->isHostAccessible())
+      std::memcpy(dst, data.data(), data.size());
+    else
+      amrex::Gpu::htod_memcpy(dst, data.data(), data.size());
+  };
+  TransferArchive(path, Payload::Field, H5T_NATIVE_DOUBLE,
+                  field.DistributionMap(), field.IndexArray(),
+                  FieldBytes(field), {}, {}, 0, &field, nullptr, copy);
 }
 
 void WriteArchive(std::string const& path,
