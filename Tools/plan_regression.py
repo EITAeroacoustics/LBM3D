@@ -301,6 +301,7 @@ SOURCE = {
         "SurfaceStencil": "67 70 73 78 80 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
         "BodyRegion": "bodies 70 71",
         "BlockCellLookup": "bodies 33 34 58 67 69 70 71 72 73 83@manifest T76 fwh-p4-r3",
+        "OwnedBoxes": "regions 15 27 31 bodies 33 34 58 67 69 70 71 72 73 78 80 T76 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4 fwh-p5",
         "BodyLookup": "bodies 33 34 71 fwh-p4 fwh-p4-r3 fwh-p5",
         "CaseData": "15 19 23 24 27 33 34 83 user@boundary",
         "EbTransportData ReflectedTransportData SurfelData": f"58 69 70 67 {REFLECTION}",

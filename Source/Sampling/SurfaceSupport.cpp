@@ -1,4 +1,5 @@
 #include "SurfaceSupport.H"
+#include <OwnedBoxes.H>
 #include <PeerExchange.H>
 #include "CentroidFit.H"
 #include "OutputMask.H"
@@ -339,14 +340,13 @@ GeometryRoutes BuildGeometryRoutes(amrex::BoxArray const& boxes,
                                    amrex::DistributionMapping const& mapping,
                                    LayoutView const& layout,
                                    GeometryPeers& peers) {
-  // IndexArray includes boxes without facets and can include team peers.
-  // Only the owner sends. Keep the ordered routes for deterministic packing.
+  // Include owned boxes without facets and keep routes ordered for packing.
   amrex::FabArrayBase const local(boxes, mapping, 1, 0);
   GeometryRoutes routes;
   grid::Hits scratch;
-  for (int i : local.IndexArray()) {
-    if (!layout.Needed(i) || mapping[i] != pd::MyProc())
-      continue;
+  grid::ForEachOwnedBox(local, [&](int i) {
+    if (!layout.Needed(i))
+      return;
     bool const receives = layout.Receives(i);
     auto& destinations = routes[i];
     auto const cached = layout.patches.find(i);
@@ -372,7 +372,7 @@ GeometryRoutes BuildGeometryRoutes(amrex::BoxArray const& boxes,
       destinations[dest].push_back(boxes[i] &
                                    amrex::grow(boxes[j], density_ghost_cells));
     }
-  }
+  });
   return routes;
 }
 } // namespace

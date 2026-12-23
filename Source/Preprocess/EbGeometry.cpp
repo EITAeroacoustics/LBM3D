@@ -3,7 +3,7 @@
 #include "EbGeometry.H"
 #include "EbGuards.H"
 #include "EbTransport.H"
-#include "GridOwners.H"
+#include <OwnedBoxes.H>
 #include "PopulationGradientPlan.H"
 #include "ParallelGeometry.H"
 
@@ -412,7 +412,7 @@ void VisitFinestEbBlocks(
   EbBlockBuilder const builder(surface, boxes, mesh.Geom(level), 0);
   // Match LayoutData's local order without retaining the per-box payloads.
   FabArrayBase const local(boxes, mapping, 1, 0);
-  ForEachOwnedBox(local, [&](int id) {
+  grid::ForEachOwnedBox(local, [&](int id) {
     SurfelBoxData block;
     case_io::EbBlock plan;
     builder.BuildFinest(id, block, plan);

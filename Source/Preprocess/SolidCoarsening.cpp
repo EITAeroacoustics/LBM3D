@@ -3,7 +3,7 @@
 #include "EbAudit.H"
 #include "EbGeometry.H"
 #include "EbGuards.H"
-#include "GridOwners.H"
+#include <OwnedBoxes.H>
 #include <algorithm>
 #include <sstream>
 #include <stdexcept>
@@ -136,7 +136,7 @@ amrex::Long MarkSolidGuards(EbSurface const& surface,
     // Probe the smaller set. Clipping to a refined parent before coarsening
     // gives the same parent cells as clipping the coarsened child.
     first = boxes.size();
-    ForEachOwnedBox(local, [&](int parent) {
+    grid::ForEachOwnedBox(local, [&](int parent) {
       grid::Intersections(boxes, refine(parent_boxes[parent], 2), hits);
       for (auto const& [id, part] : hits)
         if (id < first && !guards[id] &&
