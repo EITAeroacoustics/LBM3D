@@ -157,7 +157,6 @@ void HaloExchange::BuildDependencies(AADependencyPlan& dependencies,
   auto const& boxes = f.boxArray();
   auto const& local_indices = f.IndexArray();
   dependencies.resize(local_indices.size());
-  std::vector<BoxList> remote_producers(local_indices.size());
 
   auto const& outgoing = even ? plan.send : plan.recv;
   for (auto const& segment : outgoing) {
@@ -175,16 +174,21 @@ void HaloExchange::BuildDependencies(AADependencyPlan& dependencies,
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         boxes[local_indices[local_box]].contains(cells),
         "AA halo producer must lie in its valid FAB.");
-    remote_producers[local_box].push_back(cells);
+    dependencies[local_box].remote_send_producers.push_back(cells);
   }
 
   for (std::size_t local_box = 0; local_box < local_indices.size();
        ++local_box) {
     auto& regions = dependencies[local_box];
-    regions.remote_send_producers = removeOverlap(remote_producers[local_box]);
-    regions.remote_send_producers.simplify();
-    regions.after_remote_cells.complementIn(boxes[local_indices[local_box]],
-                                            regions.remote_send_producers);
+    auto& producers = regions.remote_send_producers;
+    Box const& valid = boxes[local_indices[local_box]];
+    if (producers.size() == 0) {
+      regions.after_remote_cells.push_back(valid);
+      continue;
+    }
+    producers = removeOverlap(producers);
+    producers.simplify();
+    regions.after_remote_cells.complementIn(valid, producers);
     regions.after_remote_cells.simplify();
   }
 }
