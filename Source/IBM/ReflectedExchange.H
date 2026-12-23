@@ -35,9 +35,7 @@ public:
     Bind(peers.receives, incoming);
     peers.Reserve();
     // Serialized plans may share capacity. Their message spans stay private.
-    buffers.Define(
-        std::max(buffers.send.size(), std::size_t(outgoing.back())),
-        std::max(buffers.receive.size(), std::size_t(incoming.back())));
+    buffers.Grow(outgoing.back(), incoming.back());
   }
 
   void AddStorage(ReflectedStorage& bytes) const {

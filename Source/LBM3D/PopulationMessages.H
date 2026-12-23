@@ -19,10 +19,18 @@ template <class T> struct ExchangeStaging {
   amrex::Gpu::DeviceVector<T> device;
   amrex::Gpu::PinnedVector<T> send, receive;
 
-  void Define(amrex::Long outgoing, amrex::Long incoming) {
-    device.resize(std::max(outgoing, incoming));
-    send.resize(outgoing);
-    receive.resize(incoming);
+  void Grow(amrex::Long outgoing, amrex::Long incoming) {
+    // Staging has no live contents between plans. Release an undersized
+    // allocation before growing, avoiding a copy and overlapping allocations.
+    auto grow = [](auto& buffer, std::size_t count) {
+      if (count > buffer.size()) {
+        std::decay_t<decltype(buffer)>{}.swap(buffer);
+        buffer.resize(count);
+      }
+    };
+    grow(device, std::max(outgoing, incoming));
+    grow(send, outgoing);
+    grow(receive, incoming);
   }
   std::size_t DeviceBytes() const { return device.size() * sizeof(T); }
   std::size_t PinnedBytes() const {
@@ -45,22 +53,12 @@ public:
   void Define(amrex::Long outgoing, amrex::Long incoming,
               PopulationStaging* owner) {
     if (!owner) {
-      owned.Define(outgoing, incoming);
+      owned.Grow(outgoing, incoming);
       return;
     }
     AMREX_ALWAYS_ASSERT(!borrowed && !owner->borrowed && owner != this);
     borrowed = &owner->owned;
-    // Staging has no live contents between plans. Release an undersized
-    // allocation before growing, avoiding a copy and overlapping allocations.
-    auto grow = [](auto& buffer, std::size_t count) {
-      if (count > buffer.size()) {
-        std::decay_t<decltype(buffer)>{}.swap(buffer);
-        buffer.resize(count);
-      }
-    };
-    grow(borrowed->device, std::max(outgoing, incoming));
-    grow(borrowed->send, outgoing);
-    grow(borrowed->receive, incoming);
+    borrowed->Grow(outgoing, incoming);
   }
   std::size_t DeviceBytes() const { return owned.DeviceBytes(); }
   std::size_t PinnedBytes() const { return owned.PinnedBytes(); }
