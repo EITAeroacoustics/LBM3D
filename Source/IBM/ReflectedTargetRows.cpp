@@ -215,22 +215,37 @@ ReflectedTargetRows::ReflectedTargetRows(
     row_messages.emplace_back(owner, key);
   }
   candidate_rows.clear();
-  std::map<SlotKey, RowKey> row_keys;
+  using SlotRow = std::pair<SlotKey, RowKey>;
+  std::vector<SlotRow> row_keys;
   {
     auto const received_rows = ExchangeRecords(std::move(row_messages)).values;
+    row_keys.reserve(received_rows.size());
     for (RowKey const& key : received_rows) {
       SlotKey slot;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           MakeSlot(key, geometry, old_step_even, slot) &&
               lookup.Owner(slot.first, mapping) == my_rank,
           "Reflected target row reached the wrong AA slot owner.");
-      auto const [entry, inserted] = row_keys.emplace(slot, key);
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          inserted || (entry->second.target == key.target &&
-                       entry->second.direction == key.direction),
-          "Two reflected target rows address the same AA slot.");
+      row_keys.emplace_back(slot, key);
     }
   }
+  // The target and its predecessor can propose the same row from different
+  // ranks. Merge only identical rows, in the slot order used by the routes.
+  std::sort(row_keys.begin(), row_keys.end(),
+            [](SlotRow const& left, SlotRow const& right) {
+              return left.first < right.first;
+            });
+  auto const same_slot = [](SlotRow const& left, SlotRow const& right) {
+    if (left.first != right.first)
+      return false;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        left.second.target == right.second.target &&
+            left.second.direction == right.second.direction,
+        "Two reflected target rows address the same AA slot.");
+    return true;
+  };
+  row_keys.erase(std::unique(row_keys.begin(), row_keys.end(), same_slot),
+                 row_keys.end());
 
   std::size_t route_index = 0;
   m_rows.reserve(row_keys.size());
@@ -257,7 +272,7 @@ ReflectedTargetRows::ReflectedTargetRows(
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       route_index == explicit_routes.size(),
       "Reflected target route lacks a target row.");
-  row_keys.clear();
+  decltype(row_keys)().swap(row_keys);
 
   // Route() reuses its per-step buffer, so consume these static volumes now.
   auto const& routed_volumes = target_routes.Route(source_route_volumes.data(),
