@@ -2,6 +2,7 @@
 
 #include "MpiOffsets.H"
 #include "ReflectedTargetRoutes.H"
+#include <ArchiveCollectives.H>
 #include <BlockCellLookup.H>
 #include <GridQuery.H>
 #include <LatticeShift.H>
@@ -427,16 +428,9 @@ ReflectedTargetRows::ReflectedTargetRows(
   }
   // Construction is collective. Report the first bad row on every rank so
   // callers can catch the failure without leaving peers in a later MPI call.
-  int failing_rank = mismatch.empty() ? ranks : my_rank;
-  namespace pd = amrex::ParallelDescriptor;
-  pd::ReduceIntMin(failing_rank);
-  if (failing_rank < ranks) {
-    int message_size = static_cast<int>(mismatch.size());
-    pd::Bcast(&message_size, 1, failing_rank);
-    mismatch.resize(message_size);
-    pd::Bcast(mismatch.data(), message_size, failing_rank);
-    throw std::runtime_error(mismatch);
-  }
+  int const failing_rank = case_io::FirstFailure(!mismatch.empty());
+  if (failing_rank < ranks)
+    throw std::runtime_error(case_io::FailureMessage(failing_rank, mismatch));
   // A validated zero-volume row carries no population and must not be written.
   m_rows.erase(std::remove_if(m_rows.begin(), m_rows.end(),
                               [](ReflectedTargetRow const& row) {

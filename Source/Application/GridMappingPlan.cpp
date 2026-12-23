@@ -2,6 +2,7 @@
 #include "GridMappingPlan.H"
 #include "SurfacePlan.H"
 #include <array>
+#include <ArchiveCollectives.H>
 #include <CasePackage.H>
 #include <EbPackage.H>
 #include <LBM3D.H>
@@ -473,13 +474,9 @@ DistributionMapping WeightedMapping(std::string const& directory,
       error = e.what();
     }
   }
-  int length = static_cast<int>(error.size());
-  mpi::Bcast(&length, 1, root);
-  if (length != 0) {
-    error.resize(length);
-    mpi::Bcast(error.data(), length, root);
-    throw std::runtime_error(error);
-  }
+  auto const message = case_io::FailureMessage(root, error);
+  if (!message.empty())
+    throw std::runtime_error(message);
   if (!mpi::IOProcessor())
     owners.resize(boxes.size());
   mpi::Bcast(owners.data(), owners.size(), root);
