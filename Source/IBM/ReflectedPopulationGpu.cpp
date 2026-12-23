@@ -10,7 +10,6 @@
 #include <AMReX_GpuAtomic.H>
 #include <AMReX_GpuLaunch.H>
 #include <AMReX_GpuReduce.H>
-#include <BoundaryPlan.H>
 #include <AMReX_Math.H>
 
 #include <algorithm>
@@ -255,7 +254,7 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
   }
   decltype(sources)().swap(sources);
   decltype(gradients)().swap(gradients);
-  CopyToDevice(jobs, m_jobs);
+  m_jobs.Upload(jobs);
   CopyToDevice(neighbors, m_neighbors);
   CopyToDevice(volumes, m_route_volumes);
   for (int axis = 0; axis < 3; ++axis)
@@ -329,7 +328,6 @@ void ReflectedPopulationGpu::Evaluate(
     m_loads_valid = true;
     return;
   }
-  auto const* jobs = m_jobs.data();
   auto const* neighbors = m_neighbors.data();
   auto const* volumes = m_route_volumes.data();
   amrex::GpuArray<double const*, 3> moments{};
@@ -464,7 +462,7 @@ void ReflectedPopulationGpu::Evaluate(
                               (Failure(source_index) << 8) | 5ULL);
     }
   };
-  lbm3d::detail::SubmitBoundaryJobs(jobs, source_count, eval);
+  m_jobs.Submit(eval);
   if (include_source_masses) {
     m_host_source_masses.resize(m_source_masses.size());
     amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, m_source_masses.begin(),
@@ -508,7 +506,7 @@ AddImpulse(Partial& partial, ReflectedPopulationGpu::LoadGeometry const& job,
            ReflectedPopulationGpu::LoadMoments const& mass,
            amrex::GpuArray<double, 3> const& prob_lo,
            amrex::GpuArray<double, 3> const& cell_size,
-           amrex::GpuArray<int, 3> const& domain_lower,
+           amrex::IntVect const& domain_lower,
            amrex::GpuArray<double, 3> const& center) noexcept {
 
   double radius_moment[3];
@@ -626,7 +624,7 @@ void ReflectedPopulationGpu::PlanBodyLoads(
                                               (c + 1) * load_chunk_size, count);
   if (!m_same_load_chunks) {
     CopyToDevice(indices, m_body_indices);
-    CopyToDevice(chunks, m_body_chunks);
+    m_body_chunks.Upload(chunks);
   }
   CopyToDevice(ranges, m_body_ranges);
   m_body_totals.resize(bodies.size());
@@ -644,13 +642,9 @@ ReflectedBodyLoad ReflectedPopulationGpu::ReduceBodyLoad(
   if (m_jobs.empty()) {
     return result;
   }
-  amrex::GpuArray<double, 3> const prob_lo{
-      geometry.ProbLo(0), geometry.ProbLo(1), geometry.ProbLo(2)};
-  amrex::GpuArray<double, 3> const cell_size{
-      geometry.CellSize(0), geometry.CellSize(1), geometry.CellSize(2)};
-  amrex::GpuArray<int, 3> const domain_lower{geometry.Domain().smallEnd(0),
-                                             geometry.Domain().smallEnd(1),
-                                             geometry.Domain().smallEnd(2)};
+  auto const prob_lo = geometry.ProbLoArray();
+  auto const cell_size = geometry.CellSizeArray();
+  auto const domain_lower = geometry.Domain().smallEnd();
   amrex::GpuArray<double, 3> const center{moment_center[0], moment_center[1],
                                           moment_center[2]};
   auto const* jobs = m_load_geometry.data();
@@ -662,20 +656,17 @@ ReflectedBodyLoad ReflectedPopulationGpu::ReduceBodyLoad(
   // For distinct source sequences reduce body chunks before reusing
   // their storage for the rank total. Identical chunks need one pass.
   if (bodies && !m_same_load_chunks) {
-    auto const* chunks = m_body_chunks.data();
     auto const* indices = m_body_indices.data();
-
-    amrex::ParallelFor(CheckedCount(m_body_chunks.size()),
-                       [=] AMREX_GPU_DEVICE(int chunk) noexcept {
-                         BodyLoadPartial part{};
-                         for (int j = chunks[chunk].first;
-                              j < chunks[chunk].end; ++j) {
-                           int const i = indices[j];
-                           AddImpulse(part, jobs[i], source_masses[i], prob_lo,
-                                      cell_size, domain_lower, center);
-                         }
-                         partials[chunk] = part;
-                       });
+    m_body_chunks.Submit(
+        [=] AMREX_GPU_DEVICE(LoadRange const& range, int chunk) noexcept {
+          BodyLoadPartial part{};
+          for (int j = range.first; j < range.end; ++j) {
+            int const i = indices[j];
+            AddImpulse(part, jobs[i], source_masses[i], prob_lo, cell_size,
+                       domain_lower, center);
+          }
+          partials[chunk] = part;
+        });
   }
   auto reduce_bodies = [&] {
     ReduceLoadChunks(partials, CheckedCount(m_load_partials.size()),
