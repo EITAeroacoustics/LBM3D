@@ -11,6 +11,7 @@
 
 #include <AMReX.H>
 #include <AMReX_Arena.H>
+#include <AMReX_Array4.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuLaunch.H>
 #include <AMReX_MFIter.H>
@@ -76,26 +77,19 @@ void InitialStateWriter::FillFromMacroField(
   for (amrex::MFIter mfi(m_distribution, false); mfi.isValid(); ++mfi) {
     auto const& host_fab = macro_field[mfi];
     amrex::Box const& box = mfi.validbox();
-    auto const points = box.numPts();
-    device_macro.resize(4 * points);
+    auto const count = host_fab.size();
+    device_macro.resize(count);
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, host_fab.dataPtr(),
-                     host_fab.dataPtr() + 4 * points, device_macro.begin());
-    auto const* values = device_macro.data();
+                     host_fab.dataPtr() + count, device_macro.begin());
+    amrex::Array4<amrex::Real const> const values(device_macro.data(), box,
+                                                  host_fab.nComp());
     auto const f = m_distribution[mfi].array();
-    auto const lo = box.smallEnd();
-    int const nx = box.length(0);
-    int const ny = box.length(1);
     auto const force_impulse = m_force_impulse;
     auto const force_mask = m_force_mask;
-    int const local_box = m_distribution.localindex(mfi.index());
+    int const local_box = mfi.LocalIndex();
     amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-      amrex::Long const index =
-          static_cast<amrex::Long>(i - lo[0]) +
-          static_cast<amrex::Long>(nx) *
-              ((j - lo[1]) + static_cast<amrex::Long>(ny) * (k - lo[2]));
-      Moments const macro{values[index], values[points + index],
-                          values[2 * points + index],
-                          values[3 * points + index]};
+      Moments const macro{values(i, j, k, 0), values(i, j, k, 1),
+                          values(i, j, k, 2), values(i, j, k, 3)};
       auto const impulse = force_mask.Active(local_box, i, j, k)
                                ? amrex::GpuArray<amrex::Real, 3>{0.0, 0.0, 0.0}
                                : force_impulse;

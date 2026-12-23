@@ -62,7 +62,7 @@ public:
       amrex::Box const& box = mfi.validbox();
       auto const force_impulse = m_force_impulse;
       auto const force_mask = m_force_mask;
-      int const local_box = m_distribution.localindex(mfi.index());
+      int const local_box = mfi.LocalIndex();
       amrex::ParallelFor(
           box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
             auto const macro = macro_at_cell(i, j, k);
