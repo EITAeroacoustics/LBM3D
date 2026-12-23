@@ -39,8 +39,6 @@ void WriteSurfelSurfaceDensity(LBM3D const& finest,
   // Appended frames reference the first frame's geometry. Keep the
   // facet order and diagnostic IDs, releasing only our native vertices.
   if (mesh.coarse_step == first_step)
-    for (auto& box : plan->sampling.facets)
-      for (auto& facet : box.facets)
-        decltype(facet.vertices){}.swap(facet.vertices);
+    plan->sampling.ReleaseVertices();
 }
 } // namespace lbm3d

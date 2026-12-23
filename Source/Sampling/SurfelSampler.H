@@ -35,6 +35,14 @@ struct SurfaceSamplingPlan {
   // One local FAB index per facet block. Rebind when walls join a grid.
   std::vector<int> local_patches;
   std::size_t local_facets = 0;
+
+  // Once geometry and stencils are materialized, sampling only needs
+  // facet order and diagnostic IDs.
+  void ReleaseVertices() {
+    for (auto& box : facets)
+      for (auto& facet : box.facets)
+        decltype(facet.vertices){}.swap(facet.vertices);
+  }
 };
 
 // The caller owns the plan for a fixed layout and partition. Each batch

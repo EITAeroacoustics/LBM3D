@@ -283,6 +283,8 @@ public:
     plan = MakeSurfaceSamplingPlan(geom, boxes, mapping, mask, level,
                                    std::move(local), name + " body=" + body,
                                    &all, search);
+    // Describe has already copied the archive geometry into PolygonRows.
+    plan.ReleaseVertices();
   }
   static void
   ShareFixedGrid(std::vector<std::unique_ptr<SolidSurface>> const& walls,
