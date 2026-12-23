@@ -14,7 +14,6 @@
 
 #include <algorithm>
 #include <limits>
-#include <tuple>
 #include <utility>
 
 namespace lbm3d::ibm {
@@ -32,6 +31,14 @@ void AppendDirections(std::vector<DirectionSlot>& slots, int cell, int mask) {
 
 } // namespace
 
+void ReflectedPopulationGather::DirectionMask::Add(int direction) {
+  static_assert(components <= std::numeric_limits<int>::digits);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      direction >= 0 && direction < components,
+      "Reflected population request has an invalid D3Q19 direction.");
+  m_bits |= 1 << direction;
+}
+
 ReflectedPopulationGather::ReflectedPopulationGather(
     DistributionFab const& distribution,
     std::vector<DirectionRequest> requested_values) {
@@ -41,20 +48,19 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   std::vector<int> local_positions, remote_positions;
   std::sort(requested_values.begin(), requested_values.end(),
             [](DirectionRequest const& left, DirectionRequest const& right) {
-              return std::tie(left.cell, left.direction) <
-                     std::tie(right.cell, right.direction);
+              return left.cell < right.cell;
             });
   for (auto const& request : requested_values) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        request.direction >= 0 && request.direction < components,
-        "Reflected population request has an invalid D3Q19 direction.");
+        request.directions.Bits() != 0,
+        "Reflected population request has no directions.");
     if (m_cells.empty() || m_cells.back() != request.cell) {
       m_cells.push_back(request.cell);
       masks.push_back({});
     }
-    masks.back()[0] |= 1 << request.direction;
+    masks.back()[0] |= request.directions.Bits();
     if (!request.odd_only)
-      masks.back()[1] |= 1 << request.direction;
+      masks.back()[1] |= request.directions.Bits();
   }
   // Only the compact cell masks are needed during the MPI plan exchange.
   decltype(requested_values)().swap(requested_values);

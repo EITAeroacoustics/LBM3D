@@ -192,20 +192,17 @@ struct ReflectedTransportCorrection::Impl {
       odd_rows = std::make_unique<ReflectedTargetRows>(
           inputs, *odd_routes, boxes, mapping, geometry, false);
     }
-    std::map<CellIndex, int> source_masks;
-    for (auto const& source : sources) {
-      source_masks[source.source_cell] |= 1 << source.incoming_direction;
-      needed_values.push_back({source.source_cell, source.incoming_direction});
-    }
+    // A gradient uses the same direction mask at each neighbor. Keep it
+    // compact through the gather's cell sort and local request merge.
+    std::map<CellIndex, ReflectedPopulationGather::DirectionMask> source_masks;
+    for (auto const& source : sources)
+      source_masks[source.source_cell].Add(source.incoming_direction);
+    for (auto const& [cell, directions] : source_masks)
+      needed_values.emplace_back(cell, directions);
     for (auto const& gradient : gradients) {
-      int const source_directions = source_masks.at(gradient.source_cell);
-      for (auto const& neighbor : gradient.neighbors) {
-        for (int q = 0; q < d3q19::ndir; ++q) {
-          if (source_directions & (1 << q)) {
-            needed_values.push_back({neighbor.cell, q});
-          }
-        }
-      }
+      auto const directions = source_masks.at(gradient.source_cell);
+      for (auto const& neighbor : gradient.neighbors)
+        needed_values.emplace_back(neighbor.cell, directions);
     }
     for (auto const* rows : {even_rows.get(), odd_rows.get()}) {
       for (auto const& row : rows->Rows()) {

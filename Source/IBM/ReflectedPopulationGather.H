@@ -23,9 +23,24 @@ namespace lbm3d::ibm {
 class ReflectedPopulationGather {
 public:
   using CellIndex = std::array<int, 3>;
+  class DirectionMask {
+    int m_bits = 0;
+
+  public:
+    void Add(int direction);
+    int Bits() const noexcept { return m_bits; }
+  };
+
   struct DirectionRequest {
+    DirectionRequest(CellIndex cell, int direction, bool odd_only = false)
+        : cell(cell), odd_only(odd_only) {
+      directions.Add(direction);
+    }
+    DirectionRequest(CellIndex cell, DirectionMask directions)
+        : cell(cell), directions(directions) {}
+
     CellIndex cell;
-    int direction;
+    DirectionMask directions;
     // Only a writer on the odd AA step can have a remote implicit predecessor.
     bool odd_only = false;
   };
