@@ -18,6 +18,12 @@ class Geometry;
 
 namespace lbm3d::ibm {
 
+namespace detail {
+// The correction owns these records. Keep every path and preserve the
+// accumulation order of equal targets through the volume audit and limiting.
+void OrderReflectedSources(std::vector<case_io::TransportSourceData>& sources);
+} // namespace detail
+
 // Non-owning view in canonical target order. All pointers must belong to
 // the same execution space and remain valid until the masses are consumed.
 struct RoutedMassView {

@@ -34,6 +34,37 @@ bool Before(ReflectedTargetRoute const& left,
                   right.outgoing_direction);
 }
 
+bool SourceBefore(case_io::TransportSourceData const& a,
+                  case_io::TransportSourceData const& b) {
+  return std::tie(a.source_cell, a.incoming_direction) <
+         std::tie(b.source_cell, b.incoming_direction);
+}
+
+bool TargetBefore(case_io::TransportTargetData const& a,
+                  case_io::TransportTargetData const& b) {
+  return std::tie(a.target_cell, a.outgoing_direction) <
+         std::tie(b.target_cell, b.outgoing_direction);
+}
+
+// The correction supplies ordered records. Standalone plans may borrow
+// unsorted input, so sort references only in that case.
+template <class T, class Less, class Visit>
+void ForEachOrdered(std::vector<T> const& records, Less less, Visit visit) {
+  if (std::is_sorted(records.begin(), records.end(), less)) {
+    for (auto const& record : records)
+      visit(record);
+    return;
+  }
+  std::vector<T const*> order;
+  order.reserve(records.size());
+  for (auto const& record : records)
+    order.push_back(&record);
+  std::sort(order.begin(), order.end(),
+            [less](auto* a, auto* b) { return less(*a, *b); });
+  for (auto* record : order)
+    visit(*record);
+}
+
 std::vector<ReflectedTargetRoute>
 CanonicalRoutes(std::vector<case_io::TransportSourceData> const& local_sources,
                 amrex::BoxArray const& boxes,
@@ -41,8 +72,6 @@ CanonicalRoutes(std::vector<case_io::TransportSourceData> const& local_sources,
   std::vector<ReflectedTargetRoute> routes;
   int const my_rank = amrex::ParallelDescriptor::MyProc();
   grid::CellLookup lookup(boxes);
-  std::vector<case_io::TransportSourceData const*> sorted_sources;
-  sorted_sources.reserve(local_sources.size());
   std::size_t route_count = 0;
   for (auto const& source : local_sources) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -53,50 +82,39 @@ CanonicalRoutes(std::vector<case_io::TransportSourceData> const& local_sources,
             std::size_t(std::numeric_limits<int>::max()) - route_count,
         "Too many reflected paths for GPU indices.");
     route_count += source.targets.size();
-    sorted_sources.push_back(&source);
   }
-  std::sort(sorted_sources.begin(), sorted_sources.end(),
-            [](auto const* left, auto const* right) {
-              return std::tie(left->source_cell, left->incoming_direction) <
-                     std::tie(right->source_cell, right->incoming_direction);
-            });
-  std::vector<case_io::TransportTargetData const*> sorted_targets;
-  for (auto const* source : sorted_sources) {
-    sorted_targets.clear();
-    sorted_targets.reserve(source->targets.size());
-    for (auto const& target : source->targets) {
-      sorted_targets.push_back(&target);
-    }
-    std::sort(sorted_targets.begin(), sorted_targets.end(),
-              [](auto const* left, auto const* right) {
-                return std::tie(left->target_cell, left->outgoing_direction) <
-                       std::tie(right->target_cell, right->outgoing_direction);
-              });
-    // Send one mass per (source, q, destination, outgoing q). The GPU
-    // sums paths with that key after limiting each individual path.
-    sorted_targets.erase(
-        std::unique(sorted_targets.begin(), sorted_targets.end(),
-                    [](auto const* left, auto const* right) {
-                      return left->target_cell == right->target_cell &&
-                             left->outgoing_direction ==
-                                 right->outgoing_direction;
-                    }),
-        sorted_targets.end());
-    for (auto const* target : sorted_targets) {
+  ForEachOrdered(local_sources, SourceBefore, [&](auto const& source) {
+    // One mass per key. The GPU still limits each physical path separately.
+    case_io::TransportTargetData const* previous = nullptr;
+    ForEachOrdered(source.targets, TargetBefore, [&](auto const& target) {
+      if (previous && !TargetBefore(*previous, target))
+        return;
+      previous = &target;
       int const index = static_cast<int>(routes.size());
       auto& route = routes.emplace_back();
-      route.source_cell = source->source_cell;
-      route.incoming_direction = source->incoming_direction;
-      route.target_cell = target->target_cell;
-      route.outgoing_direction = target->outgoing_direction;
+      route.source_cell = source.source_cell;
+      route.incoming_direction = source.incoming_direction;
+      route.target_cell = target.target_cell;
+      route.outgoing_direction = target.outgoing_direction;
       route.source_route_index = index;
       route.source_rank = my_rank;
-    }
-  }
+    });
+  });
   return routes;
 }
 
 } // namespace
+
+void detail::OrderReflectedSources(
+    std::vector<case_io::TransportSourceData>& sources) {
+  if (!std::is_sorted(sources.begin(), sources.end(), SourceBefore))
+    std::sort(sources.begin(), sources.end(), SourceBefore);
+  for (auto& source : sources) {
+    auto& paths = source.targets;
+    if (!std::is_sorted(paths.begin(), paths.end(), TargetBefore))
+      std::stable_sort(paths.begin(), paths.end(), TargetBefore);
+  }
+}
 
 bool ReflectedSlot(case_io::CellIndex const& target, int q,
                    amrex::Geometry const& geometry, bool even,

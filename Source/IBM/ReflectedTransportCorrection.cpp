@@ -180,6 +180,7 @@ struct ReflectedTransportCorrection::Impl {
       box = {};
     }
     std::vector<case_io::EbBlock>().swap(transport_boxes);
+    detail::OrderReflectedSources(sources);
     even_routes = std::make_unique<ReflectedTargetRoutes>(
         sources, boxes, mapping, geometry, true, &exchange_workspace);
     std::map<CellIndex, ReflectedPopulationGather::DirectionMask> source_masks;

@@ -1,5 +1,6 @@
 #include "ReflectedPopulationGpu.H"
 #include "ReflectedSampleIndex.H"
+#include "ReflectedTargetRoutes.H"
 
 #include <BodyLookup.H>
 #include <D3Q19.H>
@@ -17,7 +18,6 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
-#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -86,12 +86,6 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
                            return a.source_cell == b.source_cell;
                          }) != gradients.end())
     throw std::invalid_argument("Duplicate reflected population gradient.");
-  std::sort(sources.begin(), sources.end(),
-            [](auto const& left, auto const& right) {
-              return std::tie(left.source_cell, left.incoming_direction) <
-                     std::tie(right.source_cell, right.incoming_direction);
-            });
-
   std::vector<SourceJob> jobs;
   std::vector<NeighborJob> neighbors;
   std::size_t path_count = 0;
@@ -103,6 +97,7 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
     path_count += source.targets.size();
   }
   CheckedCount(path_count);
+  detail::OrderReflectedSources(sources);
   std::vector<double> volumes(path_count);
   std::array<std::vector<double>, 3> moments;
   for (auto& component : moments)
@@ -206,12 +201,6 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
       job.neighbor_count = CheckedCount(neighbors.size()) - job.first_neighbor;
     }
 
-    std::stable_sort(
-        source.targets.begin(), source.targets.end(),
-        [](auto const& left, auto const& right) {
-          return std::tie(left.target_cell, left.outgoing_direction) <
-                 std::tie(right.target_cell, right.outgoing_direction);
-        });
     double routed_volume = 0.0;
     double reflected_volume = 0.0;
     for (int path = 0; path < job.route_count; ++path) {
