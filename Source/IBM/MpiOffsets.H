@@ -79,9 +79,14 @@ inline std::vector<int> ReceiveOffsets(std::vector<int> const& send,
 
 struct MpiLayout {
   std::vector<int> counts, positions;
-  MpiLayout(std::vector<int> const& offsets, int stride)
-      : counts(RecordCounts(offsets, stride)) {
-    peer_layout::ScaleCounts(counts, positions, stride);
+  MpiLayout(std::vector<int> const& offsets, int stride) {
+    CheckMpiOffsets(offsets, stride);
+    counts.resize(offsets.size() - 1);
+    positions.resize(counts.size());
+    for (std::size_t i = 0; i < counts.size(); ++i) {
+      positions[i] = offsets[i] * stride;
+      counts[i] = (offsets[i + 1] - offsets[i]) * stride;
+    }
   }
 };
 

@@ -509,8 +509,13 @@ void RunPackage(std::string const& directory, LoadedCasePackage const& package,
       }
     }
     prepared.Prepare(config.diagnostics, grid);
+    auto sampling_run = plan.sampling;
+    if (surface && !config.check_only &&
+        config.diagnostics.series_interval > 0 &&
+        !plan.surface_options.density_path.empty())
+      sampling_run.initial_facets = &surface->InitialFacets();
     AttachSurfaces(prepared, directory, package, grid, plan.checkpoint,
-                   plan.sampling);
+                   sampling_run);
   }
   if (sampling)
     config.resources.Report("sampling_plan", sampling_start);

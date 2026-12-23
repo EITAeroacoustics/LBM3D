@@ -47,12 +47,22 @@ struct ReflectedTargetRoute {
   int source_rank = 0;
 };
 
+// Resolve a physical row against the old AA phase. A missing predecessor
+// is filtered by row discovery but is an error for an explicit route.
+bool ReflectedSlot(case_io::CellIndex const& target, int q,
+                   amrex::Geometry const& geometry, bool even,
+                   case_io::CellIndex& cell, int& component);
+
 class ReflectedTargetRoutes {
 public:
+  using Staging = lbm3d::detail::ExchangeStaging<double>;
+  // A supplied workspace must outlive all plans using it. Serialize calls
+  // through consumption of the returned masses, including device reads.
   ReflectedTargetRoutes(
       std::vector<case_io::TransportSourceData> const& local_sources,
       amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
-      amrex::Geometry const& geometry, bool old_step_even);
+      amrex::Geometry const& geometry, bool old_step_even,
+      Staging* workspace = nullptr);
 
   // Same layout and canonical source order, opposite AA phase. Build before
   // the first plan releases its records. Slot ownership can change by phase.
@@ -60,6 +70,13 @@ public:
                         amrex::BoxArray const& boxes,
                         amrex::DistributionMapping const& mapping,
                         amrex::Geometry const& geometry);
+
+  // Transfer canonical records after the first host audit. Its device
+  // routing plan remains valid and shares only the caller's workspace.
+  ReflectedTargetRoutes(ReflectedTargetRoutes& audited,
+                        amrex::BoxArray const& boxes,
+                        amrex::DistributionMapping const& mapping,
+                        amrex::Geometry const& geometry, Staging& workspace);
 
   std::vector<ReflectedTargetRoute> const& SourceRoutes() const noexcept {
     return m_source_routes;
@@ -111,7 +128,10 @@ private:
   detail::ReflectedExchange m_exchange;
   amrex::Gpu::DeviceVector<int> m_device_send_indices;
   amrex::Gpu::DeviceVector<int> m_device_target_sources;
-  lbm3d::detail::ExchangeStaging<double> m_staging;
+  Staging m_staging;
+  Staging* m_workspace = nullptr;
+  Staging& Workspace() { return m_workspace ? *m_workspace : m_staging; }
+  std::size_t m_receive_count{};
   std::vector<ReflectedTargetRoute> m_source_routes;
   std::vector<ReflectedTargetRoute> m_target_routes;
   std::size_t m_source_count{};

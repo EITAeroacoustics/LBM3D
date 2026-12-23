@@ -42,6 +42,9 @@ struct OwnedPoint {
 struct DistributedPoints {
   std::vector<PointLocation> all;
   std::vector<OwnedPoint> local;
+  // Root-only duplicate CSV rows and their first occurrence, until Bind.
+  std::vector<std::array<int, 2>> aliases;
+  std::vector<int> csv_rows;     // Root-only scatter order, consumed at Bind.
   std::vector<int> owner_counts; // Root only, from the original scatter.
 };
 

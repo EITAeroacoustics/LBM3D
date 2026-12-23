@@ -192,13 +192,14 @@ void ProbeSeries::RecordCoarseStep(
   if (groups.empty())
     return;
   BL_PROFILE("LBM.ProbeSeries::RecordCoarseStep");
-  bool launched = false;
+  bool launched = false, full = false;
   for (auto const& group : groups) {
     auto& p = *group->m_impl;
     if (coarse_step % p.interval_steps)
       continue;
     int const slot = static_cast<int>(p.sample_events.size());
     p.sample_events.push_back({coarse_step, coarse_step * coarse_dt});
+    full |= p.sample_events.size() == p.buffer_steps;
     if (!p.gather.LocalCount())
       continue;
     // Wait for all AA producers once. All batches then read on this stream.
@@ -212,6 +213,8 @@ void ProbeSeries::RecordCoarseStep(
   // the same gather sequence when a group's bounded buffer fills.
   if (launched)
     amrex::Gpu::streamSynchronize();
+  if (!full)
+    return;
   for (auto const& group : groups) {
     auto& p = *group->m_impl;
     if (p.sample_events.size() == p.buffer_steps)

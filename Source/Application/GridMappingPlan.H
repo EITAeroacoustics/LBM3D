@@ -4,6 +4,7 @@
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Vector.H>
 
+#include "SurfacePlan.H"
 #include <array>
 #include <string>
 
@@ -38,6 +39,7 @@ public:
 
 private:
   PartitionOptions m_options;
+  SurfaceHints m_hints;
   amrex::DistributionMapping m_parent;
   amrex::Vector<amrex::Long> m_rank_bytes;
   // First failing owner and level. Only the I/O rank accumulates estimates.

@@ -106,6 +106,20 @@ public:
         (fractions.empty() || fractions.size() == kinds.size()));
     std::fill(kinds.begin(), kinds.end(), 3);
     std::fill(fractions.begin(), fractions.end(), 1.);
+    // Linear offsets are monotone along each axis. The corner interval
+    // bounds the candidate set, but may contain gaps between rows.
+    if (entries.size() > 32 && region != valid && region.ok() &&
+        valid.contains(region)) {
+      auto lo = valid.index(region.smallEnd()),
+           hi = valid.index(region.bigEnd());
+      auto first = std::lower_bound(
+          entries.begin(), entries.end(), lo,
+          [](auto const& entry, auto offset) { return entry.offset < offset; });
+      auto last = std::upper_bound(
+          first, entries.end(), hi,
+          [](auto offset, auto const& entry) { return offset < entry.offset; });
+      entries = std::span<Entry const>(first, last);
+    }
     bool solid = false;
     for (auto const& cell : entries) {
       if (fractions.empty() && cell.fraction > 0.)

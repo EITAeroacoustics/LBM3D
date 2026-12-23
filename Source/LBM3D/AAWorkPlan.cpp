@@ -37,11 +37,10 @@ void AppendAACellGroups(std::vector<detail::AACellGroup>& groups,
 std::vector<std::vector<detail::LocalSpongePatch>>
 LocalSpongePatches(DistributionFab const& distribution,
                    MultiFab const* strength) {
+  if (!strength)
+    return {};
   std::vector<std::vector<detail::LocalSpongePatch>> patches(
       distribution.local_size());
-  if (strength == nullptr) {
-    return patches;
-  }
   auto const& boxes = distribution.boxArray();
   auto const& mapping = distribution.DistributionMap();
   SpongeParentLookup parents(boxes);
@@ -63,6 +62,10 @@ void AppendSplitGroups(std::vector<detail::AACellGroup>& regular,
                        std::vector<detail::AACellGroup>& absorbed,
                        Box const& cells, int local_box,
                        std::vector<detail::LocalSpongePatch> const& patches) {
+  if (patches.empty()) {
+    AppendAACellGroups(regular, cells, local_box);
+    return;
+  }
   BoxList affected;
   for (auto const& patch : patches) {
     Box const overlap = cells & patch.cells;
@@ -96,14 +99,8 @@ void LBM3D::BuildSpongePatchPlan() {
     offsets.push_back(static_cast<int>(force_patches.size()));
   }
   auto& plan = *m_aa_plan;
-  plan.force_mask_offsets.resize(offsets.size());
-  plan.force_mask_patches.resize(force_patches.size());
-  Gpu::copy(Gpu::hostToDevice, offsets.begin(), offsets.end(),
-            plan.force_mask_offsets.begin());
-  if (!force_patches.empty()) {
-    Gpu::copy(Gpu::hostToDevice, force_patches.begin(), force_patches.end(),
-              plan.force_mask_patches.begin());
-  }
+  detail::CopyToDevice(offsets, plan.force_mask_offsets);
+  detail::CopyToDevice(force_patches, plan.force_mask_patches);
 }
 
 void LBM3D::BuildAACellGroups() {
@@ -112,10 +109,12 @@ void LBM3D::BuildAACellGroups() {
   auto const& boxes = m_distribution.boxArray();
   auto const& local_indices = m_distribution.IndexArray();
   auto const& patches = m_aa_plan->sponge_patches;
+  std::vector<detail::LocalSpongePatch> const empty;
   for (int local_box = 0; local_box < static_cast<int>(local_indices.size());
        ++local_box) {
+    auto const& local_patches = patches.empty() ? empty : patches[local_box];
     AppendSplitGroups(groups, absorbed, boxes[local_indices[local_box]],
-                      local_box, patches[local_box]);
+                      local_box, local_patches);
   }
   detail::CopyToDevice(groups, m_aa_plan->all_cells.regular);
   detail::CopyToDevice(absorbed, m_aa_plan->all_cells.absorbed);
@@ -125,6 +124,7 @@ void LBM3D::BuildAACellGroups() {
 void LBM3D::BuildAARegionGroups(int parity, int interior_stream_count) {
   auto const& local_indices = m_distribution.IndexArray();
   auto const& patches = m_aa_plan->sponge_patches;
+  std::vector<detail::LocalSpongePatch> const empty;
   auto const& dependencies = m_halo_exchange->Dependencies(parity == 0);
   auto& interior = m_aa_plan->interior[parity];
   interior.resize(interior_stream_count);
@@ -135,11 +135,11 @@ void LBM3D::BuildAARegionGroups(int parity, int interior_stream_count) {
       interior_stream_count);
   for (int local_box = 0; local_box < static_cast<int>(local_indices.size());
        ++local_box) {
+    auto const& local_patches = patches.empty() ? empty : patches[local_box];
     int const global_box = local_indices[local_box];
     auto const& regions = dependencies[local_box];
     for (Box const& box : regions.remote_send_producers) {
-      AppendSplitGroups(remote, remote_absorbed, box, local_box,
-                        patches[local_box]);
+      AppendSplitGroups(remote, remote_absorbed, box, local_box, local_patches);
     }
     // Stream assignment uses the global box ID. Both launch paths address
     // the distribution's Array4 table by local FAB position.
@@ -147,12 +147,12 @@ void LBM3D::BuildAARegionGroups(int parity, int interior_stream_count) {
     for (Box const& box : regions.after_remote_cells) {
       // Large regular regions amortize one kernel launch. Keep thin
       // fragments and boxes with sponge patches in the grouped kernels.
-      if (patches[local_box].empty() &&
+      if (local_patches.empty() &&
           box.numPts() >= detail::aa_regular_box_cells) {
         interior[stream].regular_boxes.push_back({local_box, box});
       } else {
         AppendSplitGroups(after[stream], after_absorbed[stream], box, local_box,
-                          patches[local_box]);
+                          local_patches);
       }
     }
   }

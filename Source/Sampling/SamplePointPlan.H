@@ -68,11 +68,12 @@ DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
                                    std::vector<PointLevel> const& levels,
                                    OutputMask& mask, std::string const& label,
                                    std::size_t point_offset = 0);
-// One batch per nonempty owned box. Positions restore the CSV order.
+// CSV scatter is already grouped by level and box. For dense local
+// surface requests, group here and return the inverse permutation.
 std::vector<std::vector<BoxBatch>>
 BuildPointBatches(std::vector<LBM3D const*> const& levels,
                   std::vector<OwnedPoint> owned, std::vector<DeviceCell>& cells,
-                  std::vector<int>& positions);
+                  std::vector<int>* inverse = nullptr);
 void LaunchPointSampling(LBM3D const& solver,
                          std::vector<BoxBatch> const& batches,
                          DeviceCell const* cells, amrex::Real* values, int slot,

@@ -181,24 +181,23 @@ struct ReflectedTransportCorrection::Impl {
     }
     std::vector<case_io::EbBlock>().swap(transport_boxes);
     even_routes = std::make_unique<ReflectedTargetRoutes>(
-        sources, boxes, mapping, geometry, true);
-    odd_routes = std::make_unique<ReflectedTargetRoutes>(*even_routes, boxes,
-                                                         mapping, geometry);
+        sources, boxes, mapping, geometry, true, &route_workspace);
+    std::map<CellIndex, ReflectedPopulationGather::DirectionMask> source_masks;
     {
-      ReflectedRowInputs const inputs(sources, surfel_boxes, *even_routes,
-                                      boxes, mapping);
+      ReflectedRowInputs inputs(sources, surfel_boxes, *even_routes, boxes,
+                                mapping);
       even_rows = std::make_unique<ReflectedTargetRows>(
           inputs, *even_routes, boxes, mapping, geometry, true);
       even_routes->ReleaseHostTargets();
+      odd_routes = std::make_unique<ReflectedTargetRoutes>(
+          *even_routes, boxes, mapping, geometry, route_workspace);
       odd_rows = std::make_unique<ReflectedTargetRows>(
           inputs, *odd_routes, boxes, mapping, geometry, false);
       odd_routes->ReleaseHostTargets();
+      source_masks = std::move(inputs.source_masks);
     }
     // A gradient uses the same direction mask at each neighbor. Keep it
     // compact through the gather's cell sort and local request merge.
-    std::map<CellIndex, ReflectedPopulationGather::DirectionMask> source_masks;
-    for (auto const& source : sources)
-      source_masks[source.source_cell].Add(source.incoming_direction);
     for (auto const& [cell, directions] : source_masks)
       needed_values.emplace_back(cell, directions);
     for (auto const& gradient : gradients) {
@@ -224,23 +223,26 @@ struct ReflectedTransportCorrection::Impl {
             distribution.DistributionMap() == route_mapping,
         "Reflected transport field layout must match the planned routes.");
     gather = std::make_unique<ReflectedPopulationGather>(
-        distribution, std::move(needed_values));
+        distribution, std::move(needed_values),
+        ReflectedPopulationGather::LocalValues::Requested);
     {
       detail::ReflectedSampleIndex const samples(gather->Cells());
       gpu = std::make_unique<ReflectedPopulationGpu>(
-          std::move(sources), std::move(gradients), samples);
+          std::move(sources), std::move(gradients), samples, false);
       if (collect_loads)
         gpu->ReserveLoads();
-      CheckRouteOrder(*gpu, *even_routes);
+      // Both phases bound the same canonical vector without reordering it.
       CheckRouteOrder(*gpu, *odd_routes);
       gpu->ReleaseRouteMetadata();
       even_routes->ReleaseRouteRecords();
       odd_routes->ReleaseRouteRecords();
       even_writer = std::make_unique<ReflectedTargetWriter>(
-          *even_rows, samples, distribution, even_routes->TargetCount());
+          *even_rows, samples, distribution, even_routes->TargetCount(),
+          ReflectedTargetWriter::Samples::Borrow);
       even_rows.reset();
       odd_writer = std::make_unique<ReflectedTargetWriter>(
-          *odd_rows, samples, distribution, odd_routes->TargetCount());
+          *odd_rows, samples, distribution, odd_routes->TargetCount(),
+          ReflectedTargetWriter::Samples::Borrow);
       odd_rows.reset();
     }
     gather->ReleaseCellMetadata();
@@ -264,6 +266,7 @@ struct ReflectedTransportCorrection::Impl {
   std::vector<case_io::TransportSourceData> sources;
   std::vector<case_io::GradientStencilData> gradients;
   std::vector<ReflectedPopulationGather::DirectionRequest> needed_values;
+  lbm3d::detail::ExchangeStaging<double> route_workspace;
   std::unique_ptr<ReflectedTargetRoutes> even_routes;
   std::unique_ptr<ReflectedTargetRoutes> odd_routes;
   std::unique_ptr<ReflectedTargetRows> even_rows;
@@ -306,6 +309,8 @@ ReflectedTransportCorrection::StorageBytes() const {
   bytes.host += detail::PayloadBytes(state.body_loads);
   state.gather->AddStorage(bytes);
   state.gpu->AddStorage(bytes);
+  bytes.device += state.route_workspace.DeviceBytes();
+  bytes.pinned += state.route_workspace.PinnedBytes();
   state.even_routes->AddStorage(bytes);
   state.odd_routes->AddStorage(bytes);
   state.even_writer->AddStorage(bytes);

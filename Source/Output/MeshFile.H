@@ -10,9 +10,11 @@ class MeshFile : public ScientificFile {
   static constexpr std::int64_t array_capacity = 131072;
   FieldBuffer<double>* m_encoding = nullptr;
 
+  hid_t m_create = DatasetProperties();
   class Dataset {
     MeshFile& file;
-    hid_t space, dataset, type;
+    hid_t space, dataset, type, memory = -1;
+    hsize_t previous = 0;
     int components;
 
   public:
@@ -20,21 +22,27 @@ class MeshFile : public ScientificFile {
             std::span<hsize_t const> shape, hid_t kind)
         : file(owner), type(kind),
           components(shape.size() == 1 ? 1 : int(shape.back())) {
-      auto create = file.DatasetProperties();
       dataset = file.CreateDataset(file.m_frame, name.c_str(), type, shape,
-                                   create, space);
-      file.Check(H5Pclose(create) >= 0);
+                                   file.m_create, space);
     }
     Dataset(Dataset const&) = delete;
     Dataset& operator=(Dataset const&) = delete;
-    ~Dataset() { file.Check(H5Sclose(space) >= 0 && H5Dclose(dataset) >= 0); }
-    void Write(std::int64_t offset, std::int64_t filled,
-               void const* buffer) const {
+    ~Dataset() {
+      if (memory >= 0)
+        file.Check(H5Sclose(memory) >= 0);
+      file.Check(H5Sclose(space) >= 0 && H5Dclose(dataset) >= 0);
+    }
+    void Write(std::int64_t offset, std::int64_t filled, void const* buffer) {
       hsize_t start[] = {hsize_t(offset), 0},
               count[] = {hsize_t(filled), hsize_t(components)};
       hsize_t length = std::max<hsize_t>(1, count[0] * count[1]);
-      auto memory = H5Screate_simple(1, &length, nullptr);
-      file.Check(memory >= 0);
+      if (memory < 0 || previous != count[0]) {
+        if (memory >= 0)
+          file.Check(H5Sclose(memory) >= 0);
+        memory = H5Screate_simple(1, &length, nullptr);
+        file.Check(memory >= 0);
+        previous = count[0];
+      }
       if (filled)
         file.Check(H5Sselect_hyperslab(space, H5S_SELECT_SET, start, nullptr,
                                        count, nullptr) >= 0);
@@ -42,7 +50,6 @@ class MeshFile : public ScientificFile {
         file.Check(H5Sselect_none(space) >= 0 && H5Sselect_none(memory) >= 0);
       file.Check(H5Dwrite(dataset, type, memory, space,
                           file.m_archive.Transfer(), buffer) >= 0);
-      file.Check(H5Sclose(memory) >= 0);
     }
   };
 
@@ -82,6 +89,9 @@ class MeshFile : public ScientificFile {
 
 public:
   using ScientificFile::ScientificFile;
+  ~MeshFile() { Check(H5Pclose(m_create) >= 0); }
+  MeshFile(MeshFile const&) = delete;
+  MeshFile& operator=(MeshFile const&) = delete;
   MeshFile(std::string const& path, double time, int step,
            std::string const& grid, int first, FieldBuffer<double>& encoding)
       : ScientificFile(path, time, step, grid, first), m_encoding(&encoding) {}

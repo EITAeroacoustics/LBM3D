@@ -38,6 +38,24 @@ constexpr std::array<WallLink, 10> WallLinks(bool source) {
   }
   return links;
 }
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE bool
+StoreWallLink(Array4<Population> const& output, int i, int j, int k,
+              WallLink dir, int normal, Real weight, Real value,
+              bool old_step_even, int* failed, int rank) noexcept {
+  auto const stored = EncodePopulation(value, weight);
+  if (!(DecodePopulation(stored, weight) > 0 && std::isfinite(stored))) {
+    if (Gpu::Atomic::CAS(failed, 0, 1) == 0)
+      printf("Invalid wall population rank=%d wall=(%d,%d,%d) q=%d "
+             "f=%g even=%d\n",
+             rank, i, j, k, dir.opposite, value, int(old_step_even));
+    return false;
+  }
+  if (old_step_even)
+    output(i + dir.x, j + normal, k + dir.z, dir.q) = stored;
+  else
+    output(i, j, k, dir.opposite) = stored;
+  return true;
+}
 } // namespace
 
 ChannelWall::ChannelWall(int layer, Real nu, WallLawParameters law,
@@ -50,8 +68,8 @@ void ChannelWall::Define(DistributionFab& state, Box const& domain, Real dx) {
   m_low = domain.smallEnd(1);
   auto const& boxes = state.boxArray();
   auto const& owners = state.DistributionMap();
-  BoxList patches;
-  Vector<int> sources, targets, source_boxes, target_boxes;
+  BoxList patches, remote_patches;
+  Vector<int> remote_owners, remote_boxes, targets, source_boxes, target_boxes;
   std::vector<std::pair<int, Box>> samples;
   for (int side : {1, -1}) {
     int const wall = side > 0 ? m_low : domain.bigEnd(1);
@@ -62,23 +80,35 @@ void ChannelWall::Define(DistributionFab& state, Box const& domain, Real dx) {
       Box sampled = surface;
       sampled.shift(1, offset);
       samples.clear();
-      boxes.intersections(sampled, samples);
+      if (offset == 0)
+        samples.emplace_back(target, surface);
+      else
+        boxes.intersections(sampled, samples);
       for (auto const& [source, overlap] : samples) {
         Box patch = overlap;
         patch.shift(1, -offset);
         patches.push_back(patch);
-        source_boxes.push_back(source);
         target_boxes.push_back(target);
-        sources.push_back(owners[source]);
         targets.push_back(owners[target]);
-        m_remote |= owners[source] != owners[target];
+        if (owners[source] == owners[target]) {
+          source_boxes.push_back(source);
+        } else {
+          source_boxes.push_back(-1);
+          remote_patches.push_back(patch);
+          remote_owners.push_back(owners[source]);
+          remote_boxes.push_back(source);
+        }
       }
     }
   }
   BoxArray const faces(std::move(patches));
-  m_stress.define(faces, DistributionMapping(sources), 2, 0);
+  // Colocated patches write directly to the final wall. Only remote
+  // patches need a separate source field before the sparse ParallelCopy.
+  m_stress.define(faces, DistributionMapping(targets), 2, 0);
+  m_remote = !remote_boxes.empty();
   if (m_remote)
-    m_received.define(faces, DistributionMapping(targets), 2, 0);
+    m_outgoing.define(BoxArray(std::move(remote_patches)),
+                      DistributionMapping(remote_owners), 2, 0);
   // The two face layouts may have different local orderings. Keep only
   // the corresponding local distribution index for each owned face.
   auto map_faces = [&](MultiFab const& surface, Vector<int> const& indices,
@@ -86,14 +116,21 @@ void ChannelWall::Define(DistributionFab& state, Box const& domain, Real dx) {
     std::vector<int> local;
     local.reserve(surface.local_size());
     for (int index : surface.IndexArray()) {
+      if (indices[index] < 0) {
+        local.push_back(-1);
+        continue;
+      }
       int const box = state.localindex(indices[index]);
       AMREX_ALWAYS_ASSERT(box >= 0);
       local.push_back(box);
     }
     mapping.Upload(local);
   };
-  map_faces(m_stress, source_boxes, m_source);
-  map_faces(m_remote ? m_received : m_stress, target_boxes, m_target);
+  map_faces(m_stress, target_boxes, m_target);
+  if (m_layer != 1)
+    map_faces(m_stress, source_boxes, m_source);
+  if (m_remote)
+    map_faces(m_outgoing, remote_boxes, m_remote_source);
   if (m_centered) {
     // Each tangential direction gets one lane per wall. The lane is a
     // communication label, not a physical y index. Shift sender boxes into
@@ -121,7 +158,7 @@ void ChannelWall::Define(DistributionFab& state, Box const& domain, Real dx) {
     DistributionMapping const edge_map(edge_owners);
     m_send.define(BoxArray(std::move(send)), edge_map, edge_words, 0);
     m_arrival.define(BoxArray(std::move(receive)), edge_map, edge_words, 0);
-    auto const& local_faces = (m_remote ? m_received : m_stress).IndexArray();
+    auto const& local_faces = m_stress.IndexArray();
     for (int edge = 0; edge < m_send.local_size(); ++edge) {
       AMREX_ALWAYS_ASSERT(m_send.IndexArray()[edge] ==
                           4 * local_faces[edge / 4] + edge % 4);
@@ -142,38 +179,46 @@ void ChannelWall::Sample(DistributionFab const& state,
   auto const nu = m_nu, distance = m_distance;
   auto* failed = m_failure.data();
   int const rank = ParallelDescriptor::MyProc();
-  auto const* sources = m_source.data();
-  auto const stresses = m_stress.arrays();
+
   int const low = m_low, offset_cells = m_layer - 1;
-  ParallelFor(m_stress, [=] AMREX_GPU_DEVICE(int face, int i, int j,
-                                             int k) noexcept {
-    int const local = sources[face];
-    auto const& input = arrays[local];
-    auto const& stress = stresses[face];
-    int const offset = j == low ? offset_cells : -offset_cells;
-    auto const value = reader.ReadFixedMoments(input, local, i, j + offset, k);
-    Real const speed = std::sqrt(value.ux * value.ux + value.uz * value.uz);
-    auto const shear = law.Solve(speed, distance, nu, value.rho);
-    if (!shear.converged || !std::isfinite(value.uy)) {
-      if (Gpu::Atomic::CAS(failed, 0, 1) == 0)
-        printf("Wall law solve failed rank=%d sample=(%d,%d,%d) rho=%g "
-               "speed=%g y=%g nu=%g\n",
-               rank, i, j + offset, k, value.rho, speed, distance, nu);
-    }
-    // A dt / V = 1 in lattice units. These are fluid impulses.
-    Real const scale = speed > 0 ? -shear.stress_magnitude / speed : 0;
-    stress(i, j, k, 0) = scale * value.ux;
-    stress(i, j, k, 1) = scale * value.uz;
-  });
+  auto sample = [&](MultiFab& field, int const* sources) {
+    auto const stresses = field.arrays();
+    ParallelFor(field, [=] AMREX_GPU_DEVICE(int face, int i, int j,
+                                            int k) noexcept {
+      int const local = sources[face];
+      if (local < 0)
+        return;
+      auto const& input = arrays[local];
+      auto const& stress = stresses[face];
+      int const offset = j == low ? offset_cells : -offset_cells;
+      auto const value =
+          reader.ReadFixedMoments(input, local, i, j + offset, k);
+      Real const speed = std::sqrt(value.ux * value.ux + value.uz * value.uz);
+      auto const shear = law.Solve(speed, distance, nu, value.rho);
+      if (!shear.converged || !std::isfinite(value.uy)) {
+        if (Gpu::Atomic::CAS(failed, 0, 1) == 0)
+          printf("Wall law solve failed rank=%d sample=(%d,%d,%d) rho=%g "
+                 "speed=%g y=%g nu=%g\n",
+                 rank, i, j + offset, k, value.rho, speed, distance, nu);
+      }
+      // A dt / V = 1 in lattice units. These are fluid impulses.
+      Real const scale = speed > 0 ? -shear.stress_magnitude / speed : 0;
+      stress(i, j, k, 0) = scale * value.ux;
+      stress(i, j, k, 1) = scale * value.uz;
+    });
+  };
+  sample(m_stress, m_layer == 1 ? m_target.data() : m_source.data());
+  if (m_remote)
+    sample(m_outgoing, m_remote_source.data());
   // AA may start on several streams and immediately overwrite old samples.
   Gpu::streamSynchronize();
   if (m_remote)
-    m_received.ParallelCopy(m_stress, 0, 0, 2);
+    m_stress.ParallelCopy(m_outgoing, 0, 0, 2);
 }
 
 void ChannelWall::Apply(DistributionFab& state, bool old_step_even) {
   auto const arrays = state.arrays();
-  auto const& stresses = m_remote ? m_received : m_stress;
+  auto const& stresses = m_stress;
   auto* failed = m_failure.data();
   int const rank = ParallelDescriptor::MyProc();
   auto const* targets = m_target.data();
@@ -181,44 +226,35 @@ void ChannelWall::Apply(DistributionFab& state, bool old_step_even) {
   int const low = m_low;
   constexpr auto links = WallLinks(false);
   if (!m_centered) {
-    ParallelFor(stresses, [=] AMREX_GPU_DEVICE(int face, int i, int j,
-                                               int k) noexcept {
-      auto const& output = arrays[targets[face]];
-      auto const& stress = values[face];
-      int const normal = j == low ? -1 : 1;
-      Real outgoing[5];
-      Real bx = stress(i, j, k, 0), bz = stress(i, j, k, 1);
-      for (int link = 0; link < 5; ++link) {
-        auto const dir = links[link + (normal < 0 ? 0 : 5)];
-        auto const stored =
-            old_step_even ? output(i, j, k, dir.opposite)
-                          : output(i + dir.x, j + normal, k + dir.z, dir.q);
-        outgoing[link] =
-            DecodePopulation(stored, link == 0 ? 1. / 18 : 1. / 36);
-        // Bounce-back gives the fluid -2 sum(f_out c_t).
-        bx += 2 * dir.x * outgoing[link];
-        bz += 2 * dir.z * outgoing[link];
-      }
-      for (int link = 0; link < 5; ++link) {
-        auto const dir = links[link + (normal < 0 ? 0 : 5)];
-        // Incoming tangents are opposite to the outgoing ones. The two
-        // links per tangent split the residual with opposite signs.
-        Real const value = outgoing[link] - 0.5 * (dir.x * bx + dir.z * bz);
-        Real const weight = link == 0 ? 1. / 18 : 1. / 36;
-        auto const stored = EncodePopulation(value, weight);
-        if (!(DecodePopulation(stored, weight) > 0 && std::isfinite(stored))) {
-          if (Gpu::Atomic::CAS(failed, 0, 1) == 0)
-            printf("Invalid wall population rank=%d wall=(%d,%d,%d) q=%d "
-                   "f=%g even=%d\n",
-                   rank, i, j, k, dir.opposite, value, int(old_step_even));
-          return;
-        }
-        if (old_step_even)
-          output(i + dir.x, j + normal, k + dir.z, dir.q) = stored;
-        else
-          output(i, j, k, dir.opposite) = stored;
-      }
-    });
+    ParallelFor(
+        stresses, [=] AMREX_GPU_DEVICE(int face, int i, int j, int k) noexcept {
+          auto const& output = arrays[targets[face]];
+          auto const& stress = values[face];
+          int const normal = j == low ? -1 : 1;
+          Real outgoing[5];
+          Real bx = stress(i, j, k, 0), bz = stress(i, j, k, 1);
+          for (int link = 0; link < 5; ++link) {
+            auto const dir = links[link + (normal < 0 ? 0 : 5)];
+            auto const stored =
+                old_step_even ? output(i, j, k, dir.opposite)
+                              : output(i + dir.x, j + normal, k + dir.z, dir.q);
+            outgoing[link] =
+                DecodePopulation(stored, link == 0 ? 1. / 18 : 1. / 36);
+            // Bounce-back gives the fluid -2 sum(f_out c_t).
+            bx += 2 * dir.x * outgoing[link];
+            bz += 2 * dir.z * outgoing[link];
+          }
+          for (int link = 0; link < 5; ++link) {
+            auto const dir = links[link + (normal < 0 ? 0 : 5)];
+            // Incoming tangents are opposite to the outgoing ones. The two
+            // links per tangent split the residual with opposite signs.
+            Real const value = outgoing[link] - 0.5 * (dir.x * bx + dir.z * bz);
+            Real const weight = link == 0 ? 1. / 18 : 1. / 36;
+            if (!StoreWallLink(output, i, j, k, dir, normal, weight, value,
+                               old_step_even, failed, rank))
+              return;
+          }
+        });
   } else {
     constexpr auto reflected = WallLinks(true);
     int const high = m_high;
@@ -243,44 +279,36 @@ void ChannelWall::Apply(DistributionFab& state, bool old_step_even) {
     Gpu::streamSynchronize();
     m_arrival.ParallelCopy(m_send, 0, 0, edge_words, 0, 0, m_period);
     auto const arrived = m_arrival.const_arrays();
-    ParallelFor(stresses, [=] AMREX_GPU_DEVICE(int face, int i, int j,
-                                               int k) noexcept {
-      auto const& output = arrays[targets[face]];
-      auto const& stress = values[face];
-      int const normal = j == low ? -1 : 1;
-      int const side = j == low ? 0 : 1;
-      auto const shear =
-          wall_edge::CenteredStress(stress, arrived, face, side, i, j, k);
-      Real const tx = shear[0], tz = shear[1];
-      for (int link = 0; link < 5; ++link) {
-        auto const dir = links[link + 5 * side];
-        auto const src = reflected[link + 5 * side];
-        int const x = i + dir.x, z = k + dir.z;
-        // Outgoing slots and returned slots are disjoint on both AA parities.
-        // A face-local source needs no staging, even across CUDA thread blocks.
-        Population const outgoing =
-            stress.contains(x, j, z)
-                ? (old_step_even ? output(x, j, z, src.opposite)
-                                 : output(i, j + normal, k, src.q))
-                : Unpack<Population>(arrived[4 * face + link - 1], i,
-                                     4 * side + link - 1, k, 0);
-        Real const weight = link == 0 ? 1. / 18 : 1. / 36;
-        Real const value = DecodePopulation(outgoing, weight) -
-                           0.5 * (dir.x * tx + dir.z * tz);
-        auto const stored = EncodePopulation(value, weight);
-        if (!(DecodePopulation(stored, weight) > 0 && std::isfinite(stored))) {
-          if (Gpu::Atomic::CAS(failed, 0, 1) == 0)
-            printf("Invalid wall population rank=%d wall=(%d,%d,%d) q=%d "
-                   "f=%g even=%d\n",
-                   rank, i, j, k, dir.opposite, value, int(old_step_even));
-          return;
-        }
-        if (old_step_even)
-          output(i + dir.x, j + normal, k + dir.z, dir.q) = stored;
-        else
-          output(i, j, k, dir.opposite) = stored;
-      }
-    });
+    ParallelFor(
+        stresses, [=] AMREX_GPU_DEVICE(int face, int i, int j, int k) noexcept {
+          auto const& output = arrays[targets[face]];
+          auto const& stress = values[face];
+          int const normal = j == low ? -1 : 1;
+          int const side = j == low ? 0 : 1;
+          auto const shear =
+              wall_edge::CenteredStress(stress, arrived, face, side, i, j, k);
+          Real const tx = shear[0], tz = shear[1];
+          for (int link = 0; link < 5; ++link) {
+            auto const dir = links[link + 5 * side];
+            auto const src = reflected[link + 5 * side];
+            int const x = i + dir.x, z = k + dir.z;
+            // Outgoing slots and returned slots are disjoint on both AA
+            // parities. A face-local source needs no staging, even across CUDA
+            // thread blocks.
+            Population const outgoing =
+                stress.contains(x, j, z)
+                    ? (old_step_even ? output(x, j, z, src.opposite)
+                                     : output(i, j + normal, k, src.q))
+                    : Unpack<Population>(arrived[4 * face + link - 1], i,
+                                         4 * side + link - 1, k, 0);
+            Real const weight = link == 0 ? 1. / 18 : 1. / 36;
+            Real const value = DecodePopulation(outgoing, weight) -
+                               0.5 * (dir.x * tx + dir.z * tz);
+            if (!StoreWallLink(output, i, j, k, dir, normal, weight, value,
+                               old_step_even, failed, rank))
+              return;
+          }
+        });
   }
   int failure = 0;
   Gpu::copy(Gpu::deviceToHost, m_failure.begin(), m_failure.end(), &failure);

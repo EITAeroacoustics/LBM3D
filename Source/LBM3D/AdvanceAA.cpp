@@ -70,7 +70,7 @@ AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
   // Each cell therefore writes exactly its own read-address set.
   for (int q = 0; q < d3q19::ndir; ++q) {
     Real const post_collision = collision.PopulationAfterCollision(
-        incoming[q], weights[q], cx[q], cy[q], cz[q]);
+        incoming[q], weights[q], cx[q], cy[q], cz[q], q);
     Population const outgoing = EncodePopulation(post_collision, weights[q]);
     if constexpr (Even) {
       state(i, j, k, opposite[q]) = outgoing;
@@ -247,12 +247,16 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
                     : &profile::Metrics::corrected_odd_s,
       correction != nullptr);
 #endif
-  int const parity = old_step_even ? 0 : 1;
+  // Only identical ordered producer and interior boxes share launch lists.
+  // Exchange directions and correction phases still follow the AA clock.
+  int const parity =
+      old_step_even || m_halo_exchange->m_shared_dependencies ? 0 : 1;
   if (streams.interior_count > 0) {
     // A corrected level needs only the odd dependency plan. A nonempty
     // stream vector also marks a built plan on ranks with no interior cells.
     if (m_aa_plan->interior[parity].empty()) {
       BuildAARegionGroups(parity, streams.interior_count);
+      m_halo_exchange->ReleaseDependencies(parity);
     }
     Gpu::Device::resetStreamIndex();
     profile::StreamTimer const timer(&profile::Metrics::remote_collision_ms);

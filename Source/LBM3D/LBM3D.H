@@ -142,6 +142,7 @@ private:
   amrex::Real m_dt;
   amrex::Real m_tau;
   RelaxationParameters m_relaxation;
+  amrex::Gpu::DeviceVector<amrex::Real> m_sponge_reference;
   EquilibriumSponge m_equilibrium_sponge;
   std::shared_ptr<amrex::MultiFab const> m_sponge_strength;
   DistributionFab m_distribution;

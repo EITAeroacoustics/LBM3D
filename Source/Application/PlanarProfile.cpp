@@ -5,6 +5,8 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
 #include <algorithm>
+#include <type_traits>
+#include <Smagorinsky.H>
 #include <iomanip>
 #include <limits>
 #include <sstream>
@@ -78,15 +80,24 @@ public:
               Real f[d3q19::ndir];
               reader.ReadCell(input, i, j, k, f);
               auto const m = reader.MomentsFrom(f, local, i, j, k);
-              Real const effective = relaxation.template EffectiveTau<true>(
-                  f, m, cx.data(), cy.data(), cz.data(), impulse);
               auto const [rho, u, v, w] = m;
-              // Guo half-source correction to the off-diagonal moments.
-              // Split at each cell since the effective tau varies in-plane.
-              Real xy = 0., zy = 0.;
-              for (int q = 1; q < d3q19::ndir; ++q) {
-                xy += f[q] * (cx[q] * cy[q]);
-                zy += f[q] * (cz[q] * cy[q]);
+              auto const& model = relaxation;
+              auto const& force = impulse;
+              Real xy = 0., zy = 0., effective;
+              if constexpr (std::is_same_v<std::decay_t<decltype(relaxation)>,
+                                           SmagorinskyRelaxation>) {
+                Real raw[2];
+                effective = model.template EffectiveTau<true>(
+                    f, m, cx.data(), cy.data(), cz.data(), force, raw);
+                xy = raw[0];
+                zy = raw[1];
+              } else {
+                effective = model.template EffectiveTau<true>(
+                    f, m, cx.data(), cy.data(), cz.data(), force);
+                for (int q = 1; q < d3q19::ndir; ++q) {
+                  xy += f[q] * (cx[q] * cy[q]);
+                  zy += f[q] * (cz[q] * cy[q]);
+                }
               }
               xy -= rho * u * v;
               zy -= rho * w * v;

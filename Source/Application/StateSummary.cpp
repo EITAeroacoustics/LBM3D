@@ -21,20 +21,6 @@ namespace {
 // Keep the established population IDs in FIELD_SUMMARY run records.
 constexpr int first_population_summary_component = 6;
 
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
-MomentComponent(lbm3d::Moments const& moments, int component) noexcept {
-  if (component == 0) {
-    return moments.rho;
-  }
-  if (component == 1) {
-    return moments.ux;
-  }
-  if (component == 2) {
-    return moments.uy;
-  }
-  return moments.uz;
-}
-
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE std::uint64_t
 FieldHash(amrex::Real value, int i, int j, int k, int comp) noexcept {
   std::uint64_t hash = std::bit_cast<std::uint64_t>(value);
@@ -52,68 +38,87 @@ FieldHash(amrex::Real value, int i, int j, int k, int comp) noexcept {
   return hash ^ (hash >> 33);
 }
 
-template <bool Macro>
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
-SummaryValue(amrex::Array4<Population const> const& stored, int box, int i,
-             int j, int k, int component,
-             PhysicalPopulationReader physical) noexcept {
-  if constexpr (Macro) {
-    return MomentComponent(physical.ReadMoments(stored, box, i, j, k),
-                           component);
-  } else {
-    return physical.Read(stored, i, j, k, component);
+using Real = amrex::Real;
+using Word = unsigned long long;
+using Summary = amrex::GpuTuple<Real, Real, Real, Real, Word, Word>;
+template <class... T> using Four = amrex::TypeList<T..., T..., T..., T...>;
+template <template <class...> class List>
+using Operations =
+    List<amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpMin,
+         amrex::ReduceOpMax, amrex::ReduceOpSum, amrex::ReduceOpSum>;
+
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE Summary Terms(Real value, int i, int j,
+                                                  int k,
+                                                  int component) noexcept {
+  auto const hash = FieldHash(value, i, j, k, component);
+  return {value, value * value, value, value, hash & 0xffffffffULL, hash >> 32};
+}
+
+struct Results {
+  static constexpr int count = 4 + d3q19::ndir;
+  Real sums[2 * count], minimum[count], maximum[count];
+  Word hashes[2 * count];
+
+  template <int offset = 0, class Tuple> void Set(int n, Tuple const& values) {
+    sums[2 * n] = amrex::get<offset>(values);
+    sums[2 * n + 1] = amrex::get<offset + 1>(values);
+    minimum[n] = amrex::get<offset + 2>(values);
+    maximum[n] = amrex::get<offset + 3>(values);
+    hashes[2 * n] = amrex::get<offset + 4>(values);
+    hashes[2 * n + 1] = amrex::get<offset + 5>(values);
   }
-}
-
-template <bool Macro>
-void PrintSummary(lbm3d::DistributionFab const& field, int component,
-                  lbm3d::PhysicalPopulationReader physical) {
-  int const output_comp =
-      Macro ? component : first_population_summary_component + component;
-  auto const arrays = field.const_arrays();
-  auto const values = amrex::ParReduce(
-      amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum,
-                      amrex::ReduceOpMin, amrex::ReduceOpMax,
-                      amrex::ReduceOpSum, amrex::ReduceOpSum>{},
-      amrex::TypeList<amrex::Real, amrex::Real, amrex::Real, amrex::Real,
-                      unsigned long long, unsigned long long>{},
-      field, amrex::IntVect(0),
-      [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept
-          -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real, amrex::Real,
-                             unsigned long long, unsigned long long> {
-        amrex::Real const value =
-            SummaryValue<Macro>(arrays[box], box, i, j, k, component, physical);
-        auto const hash = FieldHash(value, i, j, k, output_comp);
-        return {value, value * value,        value,
-                value, hash & 0xffffffffULL, hash >> 32};
-      });
-  amrex::Real sums[2] = {amrex::get<0>(values), amrex::get<1>(values)};
-  amrex::Real minimum = amrex::get<2>(values);
-  amrex::Real maximum = amrex::get<3>(values);
-  detail::ReduceMetrics(MPI_SUM, sums);
-  detail::ReduceMetric(MPI_MIN, minimum);
-  detail::ReduceMetric(MPI_MAX, maximum);
-  unsigned long long hashes[2] = {amrex::get<4>(values), amrex::get<5>(values)};
-  detail::ReduceMetrics(MPI_SUM, hashes);
-  amrex::Print() << std::setprecision(17)
-                 << "FIELD_SUMMARY lev=0 comp=" << output_comp
-                 << " sum=" << sums[0] << " norm2=" << std::sqrt(sums[1])
-                 << " min=" << minimum << " max=" << maximum
-                 << " hash0=" << hashes[0] << " hash1=" << hashes[1] << '\n';
-}
-
+  void Print() {
+    detail::ReduceMetrics(MPI_SUM, sums);
+    detail::ReduceMetrics(MPI_MIN, minimum);
+    detail::ReduceMetrics(MPI_MAX, maximum);
+    detail::ReduceMetrics(MPI_SUM, hashes);
+    for (int n = 0; n < count; ++n) {
+      int const output_comp =
+          n < 4 ? n : first_population_summary_component + n - 4;
+      amrex::Print() << std::setprecision(17)
+                     << "FIELD_SUMMARY lev=0 comp=" << output_comp
+                     << " sum=" << sums[2 * n]
+                     << " norm2=" << std::sqrt(sums[2 * n + 1])
+                     << " min=" << minimum[n] << " max=" << maximum[n]
+                     << " hash0=" << hashes[2 * n]
+                     << " hash1=" << hashes[2 * n + 1] << '\n';
+    }
+  }
+};
 } // namespace
 
-void PrintStateSummary(lbm3d::LBM3D const& solver) {
-  // Derive the requested 23 compact summaries without a resident macro field.
+void PrintStateSummary(LBM3D const& solver) {
   auto const& f = solver.DistributionState();
   auto const physical = solver.MakePhysicalPopulationReader();
-  for (int comp = 0; comp < 4; ++comp) {
-    PrintSummary<true>(f, comp, physical);
+  auto const arrays = f.const_arrays();
+  Results results{};
+  // Share one decoded cell across the four moments. Keep the direct
+  // population reductions small instead of materializing a macro field.
+  auto const macro = amrex::ParReduce(
+      Operations<Four>{}, Four<Real, Real, Real, Real, Word, Word>{}, f,
+      amrex::IntVect(0),
+      [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept {
+        auto const m = physical.ReadMoments(arrays[box], box, i, j, k);
+        return amrex::TupleCat(Terms(m.rho, i, j, k, 0),
+                               Terms(m.ux, i, j, k, 1), Terms(m.uy, i, j, k, 2),
+                               Terms(m.uz, i, j, k, 3));
+      });
+  results.Set<0>(0, macro);
+  results.Set<6>(1, macro);
+  results.Set<12>(2, macro);
+  results.Set<18>(3, macro);
+  for (int q = 0; q < d3q19::ndir; ++q) {
+    auto const link = amrex::ParReduce(
+        Operations<amrex::TypeList>{},
+        amrex::TypeList<Real, Real, Real, Real, Word, Word>{}, f,
+        amrex::IntVect(0),
+        [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept {
+          return Terms(physical.Read(arrays[box], i, j, k, q), i, j, k,
+                       first_population_summary_component + q);
+        });
+    results.Set(4 + q, link);
   }
-  for (int comp = 0; comp < f.nComp(); ++comp) {
-    PrintSummary<false>(f, comp, physical);
-  }
+  results.Print();
 }
 
 } // namespace lbm3d

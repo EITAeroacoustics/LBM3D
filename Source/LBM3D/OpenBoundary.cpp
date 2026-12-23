@@ -42,7 +42,8 @@ struct OpenBoundary::MassWindow {
 OpenBoundary::~OpenBoundary() = default;
 
 std::size_t OpenBoundary::DeviceBytes() const {
-  return m_faces.DeviceBytes() + (m_mass ? m_mass->patches.DeviceBytes() : 0);
+  return m_faces.DeviceBytes() + m_far_values.size() * sizeof(Real) +
+         (m_mass ? m_mass->patches.DeviceBytes() : 0);
 }
 
 void OpenBoundary::BeginMass(detail::AAWorkPlan const& plan) {
@@ -65,46 +66,46 @@ void OpenBoundary::SampleMass(PhysicalPopulationReader reader, bool before) {
   auto const states = m_distribution.const_arrays();
   auto const lo = m_domain_lo, hi = m_domain_hi;
   auto const conditions = m_face_conditions;
+  auto const masks = detail::FaceMasks();
   constexpr int width = OpenGroup::width;
-  sums.boundary.eval(
-      Long(m_faces.size()) * width, sums.links,
-      [=] AMREX_GPU_DEVICE(
-          Long index) noexcept -> GpuTuple<double, double, double> {
-        auto const& group = groups[index / width];
-        Long const cell = group.first + index % width;
-        if (cell >= Long(group.cells.numPts()))
-          return {0., 0., 0.};
-        auto const [i, j, k] = group.cells(cell);
-        auto const state = states[group.local_box];
-        constexpr auto cx = d3q19::cx;
-        constexpr auto cy = d3q19::cy;
-        constexpr auto cz = d3q19::cz;
-        double incoming = 0., outgoing = 0., known = 0.;
-        for (int q = 0; q < d3q19::ndir; ++q) {
-          int const source[3] = {i - cx[q], j - cy[q], k - cz[q]};
-          bool open = false, wall = false;
-          for (int d = 0; d < 3; ++d) {
-            if (source[d] >= lo[d] && source[d] <= hi[d])
-              continue;
-            auto const type = conditions[2 * d + (source[d] > hi[d])];
-            open |= IsOpenBoundary(type);
-            wall |= type == BoundaryCondition::NoSlipWall;
-          }
-          // Count a shared diagonal once. No-slip bounces the whole link;
-          // a symmetry plane lacks its tangential source across an open face.
-          if (open && !wall) {
-            if (before)
-              outgoing += reader.ReadEscaped(state, i, j, k, q);
-            else
-              incoming += reader.Read(state, i, j, k, q);
-          } else {
-            // Full extrapolation also replaces already arrived populations.
-            // The post-minus-pre difference cancels every untouched slot.
-            known += reader.Read(state, i, j, k, q);
-          }
-        }
-        return {incoming, outgoing, before ? -known : known};
-      });
+  sums.boundary.eval(Long(m_faces.size()) * width, sums.links,
+                     [=] AMREX_GPU_DEVICE(Long index) noexcept
+                         -> GpuTuple<double, double, double> {
+                       auto const& group = groups[index / width];
+                       Long const cell = group.first + index % width;
+                       if (cell >= Long(group.cells.numPts()))
+                         return {0., 0., 0.};
+                       auto const [i, j, k] = group.cells(cell);
+                       auto const state = states[group.local_box];
+                       unsigned open = 0, wall = 0;
+                       for (int face = 0; face < 6; ++face) {
+                         int const d = face / 2;
+                         int const x = d == 0 ? i : d == 1 ? j : k;
+                         if (x != (face % 2 ? hi[d] : lo[d]))
+                           continue;
+                         if (IsOpenBoundary(conditions[face]))
+                           open |= masks[face ^ 1];
+                         if (conditions[face] == BoundaryCondition::NoSlipWall)
+                           wall |= masks[face ^ 1];
+                       }
+                       // Count shared diagonals once. A no-slip face owns the
+                       // whole link.
+                       double incoming = 0., outgoing = 0., known = 0.;
+                       for (int q = 0; q < d3q19::ndir; ++q) {
+                         if ((open & ~wall) & (1u << q)) {
+                           if (before)
+                             outgoing += reader.ReadEscaped(state, i, j, k, q);
+                           else
+                             incoming += reader.Read(state, i, j, k, q);
+                         } else {
+                           // Full extrapolation also replaces already arrived
+                           // populations. The post-minus-pre difference cancels
+                           // every untouched slot.
+                           known += reader.Read(state, i, j, k, q);
+                         }
+                       }
+                       return {incoming, outgoing, before ? -known : known};
+                     });
 }
 
 void OpenBoundary::SampleSponge(PhysicalPopulationReader reader,
@@ -130,13 +131,14 @@ void OpenBoundary::SampleSponge(PhysicalPopulationReader reader,
         double const sigma = coefficients[group.tag](i, j, k);
         if (sigma <= 0.)
           return {0.};
-        auto const initial = reader.ReadMoments(states[group.local_box],
-                                                group.local_box, i, j, k);
-        auto const corrected = sponge.CorrectedMoments(initial, sigma);
+        double rho = 0.;
+        for (int q = 0; q < d3q19::ndir; ++q)
+          rho += reader.Read(states[group.local_box], i, j, k, q);
+        double const corrected = sponge.CorrectedDensity(rho, sigma);
         // Type II shifts the BGK equilibrium density as well as adding
         // an explicit source. Sponge collisions use molecular tau.
-        return {(corrected.rho - initial.rho) / tau +
-                sigma * (sponge.reference_density - corrected.rho)};
+        return {(corrected - rho) / tau +
+                sigma * (sponge.reference_density - corrected)};
       });
   // The next AA advance may launch writers on other CUDA streams.
   Gpu::streamSynchronize();
@@ -159,6 +161,21 @@ OpenMassTotals OpenBoundary::TakeMass(double volume) {
   return {volume * sums[0], volume * sums[1], volume * sums[2],
           volume * sums[3]};
 }
+
+namespace {
+void PrepareFarField(Real* values, GpuArray<detail::OpenFaceState, 6> refs,
+                     detail::PopulationStencil stencil) {
+  ParallelFor(30, [=] AMREX_GPU_DEVICE(int n) noexcept {
+    constexpr auto outgoing = d3q19::outgoing_face_directions;
+    int const face = n / 5;
+    int const q = stencil.opposite[outgoing[face][n % 5]];
+    auto const& ref = refs[face];
+    values[n] = Equilibrium(stencil.weights[q], stencil.cx[q], stencil.cy[q],
+                            stencil.cz[q], ref.density, ref.velocity[0],
+                            ref.velocity[1], ref.velocity[2]);
+  });
+}
+} // namespace
 
 OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
                            BoundaryConditions const& boundary)
@@ -187,14 +204,7 @@ OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
       if (!IsOpenBoundary(condition) && !IsReflectingBoundary(condition)) {
         continue;
       }
-      int const axis = face_id / 2;
-      Box face = domain;
-      if (face_id % 2 == 0) {
-        face.setBig(axis, domain.smallEnd(axis));
-      } else {
-        face.setSmall(axis, domain.bigEnd(axis));
-      }
-      faces[face_id] = face & fab_box;
+      faces[face_id] = detail::BoundaryFace(domain, face_id) & fab_box;
       if (faces[face_id].ok() && IsOpenBoundary(condition)) {
         has_open_face = true;
       }
@@ -242,13 +252,18 @@ OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
     }
   }
   m_faces.Upload(groups);
-  for (int q = 0; q < d3q19::ndir; ++q) {
-    m_weights[q] =
-        Real(d3q19::weight_numerators[q]) / Real(d3q19::weight_denominator);
-    m_cx[q] = d3q19::cx[q];
-    m_cy[q] = d3q19::cy[q];
-    m_cz[q] = d3q19::cz[q];
-    m_opposite[q] = d3q19::opposite[q];
+  bool has_far = false;
+  for (auto const& group : groups)
+    has_far |= group.tag >= 0 &&
+               m_face_conditions[group.tag] == BoundaryCondition::FarField;
+  if (has_far) {
+    // Evaluate on device to retain the kernel's FP64 contraction rules.
+    m_far_values.resize(6 * 5);
+    auto* values = m_far_values.data();
+    auto const refs = m_reference;
+    auto const stencil = m_stencil;
+    PrepareFarField(values, refs, stencil);
+    Gpu::streamSynchronize();
   }
 }
 
@@ -261,11 +276,12 @@ void OpenBoundary::Apply(bool old_step_even,
   if (m_mass)
     SampleMass(post_step_reader, true);
   auto const references = m_reference;
-  auto const weights = m_weights;
-  auto const cx = m_cx;
-  auto const cy = m_cy;
-  auto const cz = m_cz;
-  auto const opposite = m_opposite;
+  auto const* far_values = m_far_values.data();
+  auto const weights = m_stencil.weights;
+  auto const cx = m_stencil.cx;
+  auto const cy = m_stencil.cy;
+  auto const cz = m_stencil.cz;
+  auto const opposite = m_stencil.opposite;
   auto const domain_lo = m_domain_lo;
   auto const domain_hi = m_domain_hi;
   auto const face_conditions = m_face_conditions;
@@ -349,22 +365,10 @@ void OpenBoundary::Apply(bool old_step_even,
         extrapolate(state, stored, local_box, i, j, k, face_id, false);
         return;
       }
-      int const axis = face_id / 2;
-      int const inward_offset = face_id % 2 == 0 ? 1 : -1;
-      auto const reference_velocity = references[face_id].velocity;
-      Real const reference_density = references[face_id].density;
-      for (int q = 0; q < d3q19::ndir; ++q) {
-        int const normal_direction = axis == 0   ? cx[q]
-                                     : axis == 1 ? cy[q]
-                                                 : cz[q];
-        if (normal_direction * inward_offset <= 0) {
-          continue;
-        }
-        Real const population =
-            Equilibrium(weights[q], cx[q], cy[q], cz[q], reference_density,
-                        reference_velocity[0], reference_velocity[1],
-                        reference_velocity[2]);
-        store_population(state, i, j, k, q, population);
+      constexpr auto outgoing = d3q19::outgoing_face_directions;
+      for (int link = 0; link < 5; ++link) {
+        int const q = opposite[outgoing[face_id][link]];
+        store_population(state, i, j, k, q, far_values[face_id * 5 + link]);
       }
       return;
     }

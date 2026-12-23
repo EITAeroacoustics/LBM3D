@@ -2,6 +2,7 @@
 #define LBM3D_BOUNDARY_PLAN_H_
 
 #include "DeviceTable.H"
+#include <D3Q19.H>
 #include <AMReX_Box.H>
 #include <AMReX_GpuLaunch.H>
 
@@ -9,6 +10,22 @@
 #include <vector>
 
 namespace lbm3d::detail {
+
+inline amrex::Box BoundaryFace(amrex::Box domain, int face) {
+  int const axis = face / 2;
+  domain.setRange(axis, face % 2 ? domain.bigEnd(axis) : domain.smallEnd(axis));
+  return domain;
+}
+
+// Bit q marks a link leaving the face. The opposite face has exactly
+// the inward directions, including the four diagonal links.
+inline amrex::GpuArray<unsigned, 6> FaceMasks() {
+  amrex::GpuArray<unsigned, 6> masks{};
+  for (int face = 0; face < 6; ++face)
+    for (int q : d3q19::outgoing_face_directions[face])
+      masks[face] |= 1u << q;
+  return masks;
+}
 
 // Sparse lists already have checked 32-bit slot indices. A job consumes
 // one thread, preserving source, request and writer ordering.
@@ -52,8 +69,9 @@ template <class Tag> struct BoundaryGroup {
                      int local, Tag tag) {
     if (!box.ok())
       return;
+    amrex::BoxIndexer const indexer(box);
     for (amrex::Long first = 0; first < box.numPts(); first += width)
-      groups.push_back({amrex::BoxIndexer(box), first, local, tag});
+      groups.push_back({indexer, first, local, tag});
   }
 };
 

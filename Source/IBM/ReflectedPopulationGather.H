@@ -45,8 +45,12 @@ public:
     bool odd_only = false;
   };
 
+  // The transport plan has a closed request set. Standalone clients
+  // may additionally inspect any direction of locally owned cells.
+  enum class LocalValues { All, Requested };
   ReflectedPopulationGather(DistributionFab const& distribution,
-                            std::vector<DirectionRequest> requested_values);
+                            std::vector<DirectionRequest> requested_values,
+                            LocalValues local_values = LocalValues::All);
 
   std::vector<CellIndex> const& Cells() const noexcept { return m_cells; }
 
@@ -86,6 +90,7 @@ private:
     detail::ReflectedExchange exchange;
   };
   Plan m_odd, m_even;
+  bool m_shared_phase = false;
   amrex::Gpu::DeviceVector<PostCollisionCellValues> m_values;
   lbm3d::detail::ExchangeStaging<double> m_staging;
 };

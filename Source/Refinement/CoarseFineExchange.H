@@ -22,6 +22,16 @@ enum class FineTransfer {
   ShiftedRestriction
 };
 
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE bool
+IsIncoming(FineTransfer phase) noexcept {
+  return phase == FineTransfer::HalfIncoming ||
+         phase == FineTransfer::FullIncoming;
+}
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE bool
+ToLevel(FineTransfer phase) noexcept {
+  return IsIncoming(phase) || phase == FineTransfer::ShiftedRestriction;
+}
+
 class CoarseFineExchange {
 public:
   // The layout and distribution mapping of all arrays must remain fixed.
@@ -69,6 +79,11 @@ public:
     Tile const* remote;
     amrex::Long local_count, count;
   };
+
+  // Interpolation writes remote results directly in peer order. The
+  // next Transfer consumes this range before any device unpack.
+  Population* IncomingBuffer() { return m_staging.Active().device.data(); }
+  void Share(PopulationStaging& owner) { m_staging.Share(owner); }
 
   IncomingTiles Incoming() const noexcept {
     auto const& local = m_crossing.local.tiles;

@@ -1,7 +1,9 @@
+#include <ArchiveCollectives.H>
 #include <AMReX_BLassert.H>
 #include <semaphore>
 #include <thread>
 #include <set>
+#include <array>
 #include <span>
 #include <limits>
 #include "SurfaceSeries.H"
@@ -252,7 +254,7 @@ void Schema(std::string const& path, SurfaceList const& boxes,
 }
 
 U Digest(std::string const& s);
-U Global(U local);
+using case_io::GlobalXor;
 // Hash the same logical row on every partition, then mix before XOR reduction.
 U Mix(U x) {
   x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
@@ -316,6 +318,17 @@ U GeometryRows(File const& f, QuadSurface const& b, bool read, U context) {
     if (read)
       Check(matches, base + field + " parent geometry mismatch");
   };
+  // Vector components are consumed consecutively in both passes.
+  // Regenerate just one row at a time, including on history verification.
+  auto component = [](auto make) {
+    return [make, row = decltype(make(0)){}, last = -1](int i, int c) mutable {
+      if (i != last) {
+        row = make(i);
+        last = i;
+      }
+      return row[c];
+    };
+  };
   if (b.polygons) {
     auto const& p = *b.polygons;
     I begin = p.first_node + 2 * Start(b.panels);
@@ -337,18 +350,20 @@ U GeometryRows(File const& f, QuadSurface const& b, bool read, U context) {
       context ^= Digest(MotionKey(b.motion));
   } else {
     write("coordinates", b.nodes, 3, 1,
-          [&](int i, int c) { return b.node(i)[c]; });
-    write("connectivity", b.panels, 1, 6, [&](int i, int c) -> I {
-      return c < 2 ? 3 + c : b.panel(i).nodes[c - 2];
-    });
+          component([&](int i) { return b.node(i); }));
+    write("connectivity", b.panels, 1, 6, component([&](int i) {
+            auto nodes = b.panel(i).nodes;
+            return std::array<I, 6>{3,        4,        nodes[0],
+                                    nodes[1], nodes[2], nodes[3]};
+          }));
   }
   write("surfel_id", b.panels, 1, 1, [](int i, int) { return U(i); });
   write("area", b.panels, 1, 1, [&](int i, int) { return b.panel(i).area; });
   write("normal", b.panels, 3, 1,
-        [&](int i, int c) { return b.panel(i).normal[c]; });
+        component([&](int i) { return b.panel(i).normal; }));
   write("centroid", b.panels, 3, 1,
-        [&](int i, int c) { return b.panel(i).center[c]; });
-  U const seal = Global(sum) ^ context;
+        component([&](int i) { return b.panel(i).center; }));
+  U const seal = GlobalXor(sum) ^ context;
   Seal(f, Base(b) + "/Geometry", seal, read);
   return seal;
 }
@@ -427,13 +442,6 @@ void Publish(std::string const& path, SurfaceList const& boxes, I count,
 }
 
 U Digest(std::string const& s) { return case_io::Digest(s.data(), s.size()); }
-U Global(U local) {
-  U result = 0;
-  BL_MPI_REQUIRE(MPI_Allreduce(&local, &result, 1, MPI_UINT64_T, MPI_BXOR,
-                               pd::Communicator()));
-  return result;
-}
-
 // A private sibling of the destination. Publication is a no-replace link
 // only after global authorization and collective close have both succeeded.
 class HistoryStage {
@@ -540,6 +548,7 @@ public:
 struct TransferDigest {
   U content = 0;
   double seconds = 0;
+  bool physical = true;
 };
 bool Physical(Values const& v) {
   return v[0] > 0 &&
@@ -564,12 +573,14 @@ struct Columns {
     return {density[i], velocity[3 * i], velocity[3 * i + 1],
             velocity[3 * i + 2], pressure[i]};
   }
+  void Store(std::size_t i, Values const& v) {
+    density[i] = v[0];
+    std::copy_n(v.data() + 1, 3, velocity.data() + 3 * i);
+    pressure[i] = v[4];
+  }
   void Copy(Values const* values) {
-    for (std::size_t i = 0; i < density.size(); ++i) {
-      density[i] = values[i][0];
-      std::copy_n(values[i].data() + 1, 3, velocity.data() + 3 * i);
-      pressure[i] = values[i][4];
-    }
+    for (std::size_t i = 0; i < density.size(); ++i)
+      Store(i, values[i]);
   }
 };
 
@@ -613,7 +624,8 @@ public:
 
 // Per-row contributions use global indices, never MPI ranks or local offsets.
 U Fields(File const& f, QuadSurface const& b, I row, Columns values, bool read,
-         U& mixed, TransferDigest* history = nullptr) {
+         U& mixed, TransferDigest* history = nullptr,
+         Values const* direct = nullptr) {
   auto key = Base(b) + FrameKey(row);
   if (!read)
     Group(f.Id(), key);
@@ -623,6 +635,27 @@ U Fields(File const& f, QuadSurface const& b, I row, Columns values, bool read,
     f.Rows(key + field, b.panels, start, n, width, column.data(), read,
            File::Coverage::Complete);
   };
+  U sum = 0;
+  auto accumulate = [&](Values const* source) {
+    U const seed = Digest(key);
+    mixed = 0;
+    if (history)
+      history->physical = true;
+    for (int i = 0; i < n; ++i) {
+      auto const v = source ? source[i] : values.Panel(i);
+      if (source)
+        values.Store(i, v);
+      if (history)
+        history->physical &= Physical(v);
+      U hash = seed + start + i;
+      for (double value : v)
+        hash = Append(hash, Bits(value));
+      sum ^= hash;
+      mixed ^= Mix(hash);
+    }
+  };
+  if (direct)
+    accumulate(direct);
   transfer("/density", 1, values.density);
   transfer("/velocity", 3, values.velocity);
   transfer("/pressure_fluctuation", 1, values.pressure);
@@ -633,16 +666,8 @@ U Fields(File const& f, QuadSurface const& b, I row, Columns values, bool read,
     history->seconds += pd::second() - begin;
     return 0;
   }
-  U sum = 0, seed = Digest(key);
-  mixed = 0;
-  for (int i = 0; i < n; ++i) {
-    auto const v = values.Panel(i);
-    U hash = seed + start + i;
-    for (double value : v)
-      hash = Append(hash, Bits(value));
-    sum ^= hash;
-    mixed ^= Mix(hash);
-  }
+  if (!direct)
+    accumulate(nullptr);
   if (history)
     history->seconds += pd::second() - begin;
   return sum;
@@ -900,12 +925,10 @@ class Series final : public Receiver {
           hash ^= Fields(src, b, r, columns, true, mixed, &digest);
           double const verify = pd::second();
           auto const key = Base(b) + FrameKey(r);
-          digest.content = Global(mixed) ^ stamp;
+          digest.content = GlobalXor(mixed) ^ stamp;
           Seal(src, key, digest.content, true);
-          bool valid = true;
-          for (std::size_t i = 0; i < columns.density.size() && valid; ++i)
-            valid = Physical(columns.Panel(i));
-          Agree(valid, key + " invalid density, velocity or pressure relation");
+          Agree(digest.physical,
+                key + " invalid density, velocity or pressure relation");
           digest.seconds += pd::second() - verify;
           if (copy) {
             auto now = pd::second();
@@ -922,7 +945,7 @@ class Series final : public Receiver {
                         << " row_bytes=" << data.capacity() * sizeof(double)
                         << " component_bytes=" << 0 << "\n";
     src.End();
-    Check(Global(hash) == authorized,
+    Check(GlobalXor(hash) == authorized,
           "surface_sampling authorized prefix checksum mismatch: " + parent);
     if (copy)
       local = hash;
@@ -990,7 +1013,8 @@ class Series final : public Receiver {
 
   // A queued frame owns its columns. Direct submissions use the one-surface
   // workspace. Empty ranks participate in both paths in the same order.
-  template <typename Source> void StageFrame(Source source) {
+  template <typename Source>
+  void StageFrame(Source source, std::span<RowView const> direct = {}) {
     double started = pd::second();
     if (!pending)
       BeginBatch();
@@ -998,7 +1022,8 @@ class Series final : public Receiver {
       auto n = Values{}.size() * Count(boxes[i].panels);
       Columns columns = source(i, n);
       local ^=
-          Fields(out, boxes[i], count + pending, columns, false, mixed[used++]);
+          Fields(out, boxes[i], count + pending, columns, false, mixed[used++],
+                 nullptr, direct.empty() ? nullptr : direct[i].data);
       if (used == block)
         SealRows();
     }
@@ -1170,11 +1195,11 @@ public:
     if (flush.Busy() && queue.TryPush(views))
       return;
     Drain();
-    StageFrame([&](std::size_t i, std::size_t n) {
-      Columns columns(std::span<double>(data).first(n));
-      columns.Copy(views[i].data);
-      return columns;
-    });
+    StageFrame(
+        [&](std::size_t, std::size_t n) {
+          return Columns(std::span<double>(data).first(n));
+        },
+        views);
     if (pending >= I(batch))
       CommitBatch(false, step < overlap_until);
   }
@@ -1254,7 +1279,7 @@ public:
       published = true;
     } else if (created || !prefix) {
       Check(count == window.Through(step), "surface_sampling checkpoint count");
-      auto hash = Global(local);
+      auto hash = GlobalXor(local);
       std::ostringstream line;
       line << signature << " " << count << " " << segments << " " << hash << " "
            << std::quoted(created ? fs::absolute(path + ".h5").string()

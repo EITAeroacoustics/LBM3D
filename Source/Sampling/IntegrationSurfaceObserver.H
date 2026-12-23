@@ -9,6 +9,16 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <mpi.h>
 #include <algorithm>
+#include <DeviceTable.H>
+#include <ArchiveCollectives.H>
+#include <array>
+#include <string>
+#include <vector>
+#include <cstdint>
+#include <cmath>
+#include <utility>
+#include <limits>
+#include <stdexcept>
 #include <memory>
 #include <optional>
 #include <AMReX_Print.H>
@@ -153,16 +163,10 @@ class IntegrationSurfaceSampler {
     return {};
   }
 
-  static void Check(std::string message) {
-    int rank = message.empty() ? INT_MAX : pd::MyProc();
-    pd::ReduceIntMin(rank);
-    if (rank == INT_MAX)
-      return;
-    int length = message.size();
-    pd::Bcast(&length, 1, rank);
-    message.resize(length);
-    pd::Bcast(message.data(), length, rank);
-    throw std::runtime_error(message);
+  static void Check(std::string const& message) {
+    int const rank = case_io::FirstFailure(!message.empty());
+    if (rank != pd::NProcs())
+      throw std::runtime_error(case_io::FailureMessage(rank, message));
   }
 
 public:
@@ -663,15 +667,10 @@ public:
   // addresses until destruction. Sampling overwrites values, never the layout.
   void Initialize(std::vector<LBM3D const*> const& levels,
                   bool report_storage) {
-    std::vector<int> positions;
+    std::vector<int> inverse;
     std::vector<points::DeviceCell> local;
     batches =
-        points::BuildPointBatches(levels, std::move(owned), local, positions);
-    cells.resize(local.size());
-    // Convert the fan-out map from request order to device batch order.
-    std::vector<int> inverse(positions.size());
-    for (int i = 0; i < int(positions.size()); ++i)
-      inverse[positions[i]] = i;
+        points::BuildPointBatches(levels, std::move(owned), local, &inverse);
     for (auto& index : send_index)
       if (index >= 0)
         index = inverse[index];
@@ -683,14 +682,18 @@ public:
       for (auto& slot : t.slots)
         if (slot >= local_offset / 4)
           slot = local_offset / 4 + inverse[slot - local_offset / 4];
-    if (!local.empty())
-      amrex::Gpu::copy(amrex::Gpu::hostToDevice, local.begin(), local.end(),
-                       cells.begin());
+    lbm3d::detail::CopyToDevice(local, cells);
     if (report_storage) {
       int local_rows = peers.receives.empty() ? int(rows.size()) : 0;
       for (auto run : local_runs)
         local_rows += run.end - run.begin;
+      std::size_t layout_bytes = segments.capacity() * sizeof(Segment) +
+                                 batches.capacity() * sizeof(batches.front());
+      for (auto const& b : batches)
+        layout_bytes += b.capacity() * sizeof(points::BoxBatch);
+      // Vector capacity only. Pinned storage is a subset of host bytes.
       auto const host_bytes =
+          layout_bytes +
           (incoming->capacity() + outgoing.capacity()) * sizeof(double) +
           local_runs.capacity() * sizeof(Run) +
           rows.capacity() * sizeof(Values) +

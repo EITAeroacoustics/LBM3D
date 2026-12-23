@@ -133,11 +133,10 @@ public:
   // Call only where no additional collision source, such as a sponge,
   // applies; this reader has no access to those source coefficients.
   template <bool Forced, typename Relaxation>
-  AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
-  ReadPostCollisionCell(amrex::Array4<Population const> const& stored,
-                        int local_box, int i, int j, int k,
-                        Relaxation const& relaxation,
-                        amrex::Real* values) const noexcept {
+  AMREX_GPU_DEVICE AMREX_FORCE_INLINE void ReadPostCollisionCell(
+      amrex::Array4<Population const> const& stored, int local_box, int i,
+      int j, int k, Relaxation const& relaxation, amrex::Real* values,
+      int directions = (1 << d3q19::ndir) - 1) const noexcept {
     amrex::Real incoming[d3q19::ndir];
     ReadCell(stored, i, j, k, incoming);
     auto const impulse = m_force_mask.Active(local_box, i, j, k)
@@ -152,8 +151,11 @@ public:
                                           cz.data(), relaxation, impulse,
                                           EquilibriumSponge{}, 0.0);
     for (int q = 0; q < d3q19::ndir; ++q) {
-      values[q] = collision.PopulationAfterCollision(
-          incoming[q], m_stencil->weights[q], cx[q], cy[q], cz[q]);
+      // Only the outputs are sparse. Moments and relaxation always use
+      // the full incoming cell in their original order.
+      if (directions & (1 << q))
+        values[q] = collision.PopulationAfterCollision(
+            incoming[q], m_stencil->weights[q], cx[q], cy[q], cz[q], q);
     }
   }
 

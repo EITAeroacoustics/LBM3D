@@ -27,13 +27,14 @@ CoarseIndex(int fine_index) noexcept {
 }
 
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE constexpr int
-ChildIndex(int fine_index) noexcept {
-  return fine_index - 2 * CoarseIndex(fine_index);
+ChildIndex(int fine_index, int parent) noexcept {
+  return fine_index - 2 * parent;
 }
 
 static_assert(CoarseIndex(std::numeric_limits<int>::min()) ==
               std::numeric_limits<int>::min() / 2);
-static_assert(ChildIndex(std::numeric_limits<int>::min() + 1) == 1);
+static_assert(ChildIndex(std::numeric_limits<int>::min() + 1,
+                         std::numeric_limits<int>::min() / 2) == 1);
 
 // A completed odd AA step has just collided locally into opposite slots.
 // A completed even step has just scattered each source's outgoing q to
@@ -118,62 +119,93 @@ void CoarseFineInterface::SaveCoarseNew() {
 namespace {
 void LaunchIncoming(detail::CoarseFineExchange::IncomingTiles tiles,
                     bool full_step, detail::PopulationStencil const* stencil,
-                    DistributionFab& stage,
+                    DistributionFab& fine, Population* packed,
                     DistributionFab const& first_snapshot,
-                    DistributionFab const& coarse_shell, iMultiFab const& mask,
+                    DistributionFab const& coarse_shell,
+                    detail::ShellMask const& mask,
                     bool coarse_state_after_even_step) {
   auto const first_states = first_snapshot.const_arrays();
 
-  auto const incoming_arrays = stage.arrays();
+  auto const fine_arrays = fine.arrays();
   auto const coarse_states = coarse_shell.const_arrays();
   auto const shell_masks = mask.const_arrays();
   constexpr int tile_size = detail::CoarseFineExchange::tile_size;
   if (tiles.count == 0)
     return;
-  ParallelFor<tile_size>(
-      tiles.count * tile_size, [=] AMREX_GPU_DEVICE(Long thread) noexcept {
-        Long const index = thread / tile_size;
-        auto const& tile = index < tiles.local_count
-                               ? tiles.local[index]
-                               : tiles.remote[index - tiles.local_count];
-        int const lane = int(thread % tile_size);
-        if (lane >= tile.count)
-          return;
-        int const local_box = tile.shell_box;
-        auto const cell = tile.Cell(lane);
-        int const i = cell[0], j = cell[1], k = cell[2];
-        // The exchange enumerates A -> B. Interpolate the reverse link B -> A.
-        int const q = stencil->opposite[tile.q];
-        auto const incoming = incoming_arrays[local_box];
-        auto const coarse_state = coarse_states[local_box];
-        auto const shell_mask = shell_masks[local_box];
-        // At half time the donor is B. At full time it is B-e_q.
-        int const x = full_step ? i - stencil->cx[q] : i;
-        int const y = full_step ? j - stencil->cy[q] : j;
-        int const z = full_step ? k - stencil->cz[q] : k;
-        int const source_x = CoarseIndex(x);
-        int const source_y = CoarseIndex(y);
-        int const source_z = CoarseIndex(z);
-        int const source_mask = shell_mask(source_x, source_y, source_z);
-        if (full_step && (source_mask & detail::shell_covered)) {
-          incoming(i, j, k, tile.q) = first_states[local_box](i, j, k, q);
-          return;
-        }
-        Real const fine_population =
-            Reconstruct(coarse_state, source_mask, source_x, source_y, source_z,
-                        q, coarse_state_after_even_step, stencil)
-                .Child(ChildIndex(x), ChildIndex(y), ChildIndex(z));
-        incoming(i, j, k, tile.q) =
-            EncodePopulation(fine_population, stencil->weights[q]);
-      });
-  Gpu::streamSynchronize();
+  ParallelFor<tile_size>(tiles.count * tile_size, [=] AMREX_GPU_DEVICE(
+                                                      Long thread) noexcept {
+    Long const index = thread / tile_size;
+    auto const& tile = index < tiles.local_count
+                           ? tiles.local[index]
+                           : tiles.remote[index - tiles.local_count];
+    // Adjacent children in an aligned row share a donor, direction
+    // and mask. Each pair stays inside one tile and one destination.
+    // A shifted full-step donor can break alignment independently.
+    static_assert(tile_size % 2 == 0);
+    int const axis = tile.nx > 1 ? 0 : tile.ny > 1 ? 1 : 2;
+    int const length = axis == 0 ? tile.nx : axis == 1 ? tile.ny : tile.count;
+    bool const paired =
+        length % 2 == 0 && tile.count % 2 == 0 &&
+        (tile.lo[axis] % 2 == 0) == (!full_step || tile.delta[axis] == 0);
+    int const lane = int(thread % tile_size) * (paired ? 2 : 1);
+    if (lane >= tile.count)
+      return;
+    int const local_box = tile.shell_box;
+    auto const cell = tile.Cell(lane);
+    int const i = cell[0], j = cell[1], k = cell[2];
+    // The exchange enumerates A -> B. Interpolate the reverse link B -> A.
+    int const q = stencil->opposite[tile.q];
+    auto const coarse_state = coarse_states[local_box];
+    auto const shell_mask = shell_masks[local_box];
+    // At half time the donor is B. At full time it is B-e_q.
+    int const x = full_step ? i - stencil->cx[q] : i;
+    int const y = full_step ? j - stencil->cy[q] : j;
+    int const z = full_step ? k - stencil->cz[q] : k;
+    int const source_x = CoarseIndex(x);
+    int const source_y = CoarseIndex(y);
+    int const source_z = CoarseIndex(z);
+    int const source_mask = shell_mask(source_x, source_y, source_z);
+    bool const snapshot = full_step && (source_mask & detail::shell_covered);
+    Reconstruction reconstruction{};
+    if (!snapshot)
+      reconstruction =
+          Reconstruct(coarse_state, source_mask, source_x, source_y, source_z,
+                      q, coarse_state_after_even_step, stencil);
+    IntVect child(ChildIndex(x, source_x), ChildIndex(y, source_y),
+                  ChildIndex(z, source_z));
+    auto target = cell;
+    for (int n = 0; n < (paired ? 2 : 1); ++n) {
+      if (n) {
+        ++target[axis];
+        ++child[axis];
+      }
+      Population const value =
+          snapshot ? first_states[local_box](target, q)
+                   : EncodePopulation(
+                         reconstruction.Child(child[0], child[1], child[2]),
+                         stencil->weights[q]);
+      if (index >= tiles.local_count)
+        packed[tile.offset + lane + n] = value;
+      else if (full_step) {
+        IntVect const a(target[0] - tile.delta[0], target[1] - tile.delta[1],
+                        target[2] - tile.delta[2]);
+        fine_arrays[tile.level_box](a, q) = value;
+      } else
+        fine_arrays[tile.level_box](target, tile.q) = value;
+    }
+  });
+  // Transfer posts receives first. Its same-stream D2H and final fence
+  // order both destinations. Keep the separate timing window when profiling.
+  if (profile::current)
+    Gpu::streamSynchronize();
 }
 
 } // namespace
 void CoarseFineInterface::InterpolateIncoming(bool full_step) {
   LaunchIncoming(m_exchange->Incoming(), full_step, Access::StencilData(m_fine),
-                 m_fine_transfer_stage, m_fine_first_step_snapshot,
-                 m_coarse_shell, m_shell_mask, m_coarse_state_after_even_step);
+                 Access::State(m_fine), m_exchange->IncomingBuffer(),
+                 m_fine_transfer_stage, m_coarse_shell, m_shell_mask,
+                 m_coarse_state_after_even_step);
 }
 
 void CoarseFineInterface::FillFineHalfStep() {
@@ -189,7 +221,7 @@ void CoarseFineInterface::FillFineHalfStep() {
   {
     profile::HostTimer const phase(&profile::Metrics::half_snapshot_s);
     m_exchange->Transfer(detail::FineTransfer::Snapshot, Access::State(m_fine),
-                         m_fine_first_step_snapshot);
+                         m_fine_transfer_stage);
   }
   {
     profile::HostTimer const phase(&profile::Metrics::half_interpolate_s);
@@ -211,7 +243,9 @@ void CoarseFineInterface::FillFineFullStep() {
       "FillFineFullStep requires the half-step transfer and exactly two "
       "completed fine substeps.");
   // Full incoming writes valid A slots, while second outgoing reads only
-  // exterior B ghosts of A's FAB. Send incoming first to reuse the stage.
+  // exterior B ghosts of A's FAB. Consume all reentry values first.
+  // A second outgoing at (B,q) requires B-e_q inside the fine level.
+  // A first value needed for restriction requires B-e_q outside it.
   {
     profile::HostTimer const phase(&profile::Metrics::full_in_s);
     InterpolateIncoming(true);
@@ -238,15 +272,13 @@ void CoarseFineInterface::RestrictFineToCoarse() {
   auto const stencil = Access::StencilData(m_fine);
   auto const coarse_states = m_coarse_shell.const_arrays();
   auto const shell_masks = m_shell_mask.const_arrays();
-  auto const first_states = m_fine_first_step_snapshot.const_arrays();
-  auto const second_states = m_fine_transfer_stage.const_arrays();
+  auto const outgoing_states = m_fine_transfer_stage.const_arrays();
   auto coalesce_population =
       [=] AMREX_GPU_DEVICE(int local_box, int i, int j, int k,
                            int direction) noexcept -> Population {
     auto const coarse_state = coarse_states[local_box];
     auto const shell_mask = shell_masks[local_box];
-    auto const first = first_states[local_box];
-    auto const second = second_states[local_box];
+    auto const outgoing = outgoing_states[local_box];
     // ValidateLayout requires all eight initial sources to share coverage.
     int const donor_x = i - stencil->cx[direction];
     int const donor_y = j - stencil->cy[direction];
@@ -265,19 +297,15 @@ void CoarseFineInterface::RestrictFineToCoarse() {
       int const fine_x = 2 * i + (child & 1);
       int const fine_y = 2 * j + ((child >> 1) & 1);
       int const fine_z = 2 * k + ((child >> 2) & 1);
-      // Half-time sources can have different parents across a diagonal.
-      int const half_x = CoarseIndex(fine_x - stencil->cx[direction]);
-      int const half_y = CoarseIndex(fine_y - stencil->cy[direction]);
-      int const half_z = CoarseIndex(fine_z - stencil->cz[direction]);
-      if (shell_mask(half_x, half_y, half_z) & detail::shell_covered) {
+      // If the original parent is covered, the half source selects
+      // either the saved first value or the second outgoing in the same
+      // slot. Otherwise only a covered half source needs that slot.
+      if (covered || (shell_mask(CoarseIndex(fine_x - stencil->cx[direction]),
+                                 CoarseIndex(fine_y - stencil->cy[direction]),
+                                 CoarseIndex(fine_z - stencil->cz[direction])) &
+                      detail::shell_covered)) {
         children[child] =
-            DecodePopulation(second(fine_x, fine_y, fine_z, direction),
-                             stencil->weights[direction]);
-        continue;
-      }
-      if (covered) {
-        children[child] =
-            DecodePopulation(first(fine_x, fine_y, fine_z, direction),
+            DecodePopulation(outgoing(fine_x, fine_y, fine_z, direction),
                              stencil->weights[direction]);
         continue;
       }
@@ -292,29 +320,28 @@ void CoarseFineInterface::RestrictFineToCoarse() {
   auto const outputs = m_restrict_shell_values.arrays();
   // Keep consecutive cells of a direction together for contiguous FAB
   // access. Each thread still reduces its eight children in physical order.
-  constexpr int lanes = 32;
-  Long const count = static_cast<Long>(m_restriction_cells.size());
-  auto const* cells = m_restriction_cells.data();
-  Long const groups = (count + lanes - 1) / lanes;
-  if (count != 0) {
-    ParallelFor<128>(groups * d3q19::ndir * lanes, [=] AMREX_GPU_DEVICE(
-                                                       Long thread) noexcept {
-      Long const group = thread / lanes;
-      Long const index = (group / d3q19::ndir) * lanes + thread % lanes;
-      if (index >= count)
-        return;
-      int const q = int(group % d3q19::ndir);
-      auto const cell = cells[index];
-      outputs[cell.local_box](cell.i, cell.j, cell.k, q) =
-          coalesce_population(cell.local_box, cell.i, cell.j, cell.k, q);
-    });
+  constexpr int lanes = detail::RestrictionGroup::width;
+  auto const* groups = m_restriction_groups.data();
+  Long const count = m_restriction_groups.size();
+  if (count) {
+    ParallelFor<128>(count * d3q19::ndir * lanes,
+                     [=] AMREX_GPU_DEVICE(Long thread) noexcept {
+                       Long const group = thread / lanes;
+                       auto const& tile = groups[group / d3q19::ndir];
+                       Long const index = tile.first + thread % lanes;
+                       if (index >= Long(tile.cells.numPts()))
+                         return;
+                       auto const [i, j, k] = tile.cells(index);
+                       int const q = group % d3q19::ndir;
+                       outputs[tile.local_box](i, j, k, q) =
+                           coalesce_population(tile.local_box, i, j, k, q);
+                     });
   }
   // The first halo preceded physical closure. Restriction refreshes ghosts
   // from valid slots that do not contain the receiving FAB's extrapolation.
   // Capture before the existing stream fence. Replaying the boundary here
   // could instead sample a donor already changed by restriction.
   auto const preserve_links = [&](bool restore) {
-    auto state = Access::State(m_coarse).arrays();
     profile::StreamTimer const timing(restore
                                           ? &profile::Metrics::odd_restore_ms
                                           : &profile::Metrics::odd_save_ms);
@@ -322,9 +349,7 @@ void CoarseFineInterface::RestrictFineToCoarse() {
     auto* values = m_boundary_values.data();
     ParallelFor(static_cast<Long>(m_boundary_slots.size()),
                 [=] AMREX_GPU_DEVICE(Long n) noexcept {
-                  auto const link = slots[n];
-                  auto& slot = state[link.local_box](link.i, link.j, link.k,
-                                                     link.component);
+                  auto& slot = *slots[n];
                   if (restore)
                     slot = values[n];
                   else

@@ -88,6 +88,8 @@ CompositeFluidVolumeCorrection::CompositeFluidVolumeCorrection(
         m_missing_volume += missing;
       }
     }
+    // Only the compact cells and weights are consumed by the sampler.
+    std::vector<SurfelBoxData>().swap(local_boxes_by_level[level]);
     m_levels.push_back(
         std::make_unique<SurfelGpuSampler>(field, cells, missing_volumes));
   }

@@ -23,21 +23,24 @@ struct Window {
 // Use only replicated AMReX geometry and ownership for the decision. Walk
 // full x rows in bounded windows, retaining only this rank's participation.
 // An empty result also works for idle ranks: their local selection is empty.
-inline std::vector<Window> PlanStrips(amrex::BoxArray const& boxes,
-                                      amrex::DistributionMapping const& dm,
-                                      amrex::Box const& region) {
+// The consumer stages local work and must discard it if the final
+// global fragmentation/load criteria reject the plan.
+template <class Stage>
+bool TryStrips(amrex::BoxArray const& boxes,
+               amrex::DistributionMapping const& dm, amrex::Box const& region,
+               Stage stage) {
   namespace pd = amrex::ParallelDescriptor;
   using amrex::Long;
   int const width = region.length(0);
   if (pd::NProcs() == 1 || region.numPts() < capacity || width < 2 ||
       width > capacity)
-    return {};
+    return false;
   int const depth = std::min({side, region.length(2), capacity / width});
   int const height = std::min(region.length(1), capacity / (width * depth));
   Long const layers = 1 + (region.length(2) - 1) / depth;
   Long const strips = 1 + (region.length(1) - 1) / height;
   if (layers * strips > std::numeric_limits<int>::max())
-    return {};
+    return false;
 
   struct Load {
     Long cells = 0, written = 0;
@@ -47,7 +50,6 @@ inline std::vector<Window> PlanStrips(amrex::BoxArray const& boxes,
     int count = 0, edges = 0;
   };
   std::map<int, Load> load;
-  std::vector<Window> result;
   std::vector<std::pair<int, amrex::Box>> parts;
   Long split = 0, peak = 0;
   int rounds = 0;
@@ -58,7 +60,7 @@ inline std::vector<Window> PlanStrips(amrex::BoxArray const& boxes,
       box.setRange(1, int(y), std::min<Long>(height, region.bigEnd(1) - y + 1));
       boxes.intersections(box, parts);
       if (parts.size() > max_tiles)
-        return {};
+        return false;
       std::map<int, Contribution> peers;
       for (auto const& [id, part] : parts) {
         auto& p = peers[dm[id]];
@@ -91,12 +93,21 @@ inline std::vector<Window> PlanStrips(amrex::BoxArray const& boxes,
       load.at(writer).written += box.numPts();
       rounds = std::max(rounds, round + 1);
       if (peers.contains(pd::MyProc()))
-        result.push_back({box, round, writer});
+        stage(Window{box, round, writer}, parts);
     }
   }
   // Leave lightly fragmented regions and long dependency chains local.
   if (split < (region.numPts() + 1) / 2 ||
       rounds > 3 * (1 + (peak - 1) / capacity))
+    return false;
+  return true;
+}
+inline std::vector<Window> PlanStrips(amrex::BoxArray const& boxes,
+                                      amrex::DistributionMapping const& dm,
+                                      amrex::Box const& region) {
+  std::vector<Window> result;
+  if (!TryStrips(boxes, dm, region,
+                 [&](Window w, auto&) { result.push_back(w); }))
     return {};
   return result;
 }

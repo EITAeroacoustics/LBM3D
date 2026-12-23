@@ -131,12 +131,14 @@ using amrex::DistributionMapping;
 amrex::Vector<int> LocalityMapping(std::string const& directory,
                                    LoadedCasePackage const& package, int level,
                                    PartitionOptions const& options,
-                                   DistributionMapping const& parent) {
+                                   DistributionMapping const& parent,
+                                   SurfaceHints& placement) {
   auto const& boxes = LevelBoxes(package, level);
   int const ranks = amrex::ParallelDescriptor::NProcs();
-  std::vector<EbBlockWork> work(boxes.size());
-  auto const costs = Costs(directory, package, level, options.weights, &work);
   bool const eb = package.has_surfels && level == package.surfel_level;
+  std::vector<EbBlockWork> work(eb ? boxes.size() : 0);
+  auto const costs =
+      Costs(directory, package, level, options.weights, eb ? &work : nullptr);
   amrex::Vector<amrex::Long> cells(boxes.size());
   using Load = std::array<double, 5>;
   std::vector<Load> demand(boxes.size());
@@ -146,15 +148,22 @@ amrex::Vector<int> LocalityMapping(std::string const& directory,
   };
   std::vector<Link> links;
   std::vector<std::size_t> begin(boxes.size() + 1);
-  auto hints = SurfacePlacement(package, level);
+  // Evaluated once, inside the root's collective error boundary.
+  if (level == 0)
+    placement = SurfacePlacement(package);
+  std::vector<PlacementHint> hints;
+  if (!placement.empty())
+    hints = std::move(placement.at(level));
   grid::Hits hits;
   auto density = [&](int b) {
+    if (!eb)
+      return 0.;
     return (double(work[b].sources) + work[b].arrivals) / boxes[b].numPts();
   };
   for (int i = 0; i < boxes.size(); ++i) {
     cells[i] = boxes[i].numPts();
-    demand[i] = {double(cells[i]), costs[i], double(work[i].sources),
-                 double(work[i].arrivals),
+    demand[i] = {double(cells[i]), costs[i], eb ? double(work[i].sources) : 0.,
+                 eb ? double(work[i].arrivals) : 0.,
                  double(amrex::grow(boxes[i], LBM3D::nghost).numPts())};
     // One-cell contact area and mean EB work density approximate the cost
     // of separating the two boxes, without gathering individual paths.
@@ -219,9 +228,14 @@ amrex::Vector<int> LocalityMapping(std::string const& directory,
         r = int((r + (match - saved.begin())) % ranks);
     }
   };
-  auto const weighted = DistributionMapping::ConvertCostRealToLong(costs);
+  amrex::Vector<amrex::Long> weighted;
+  if (eb)
+    weighted = DistributionMapping::ConvertCostRealToLong(costs);
+  consider(boxes, cells);
+  if (eb)
+    consider(boxes, weighted);
   std::array<int, 3> axes{0, 1, 2};
-  do {
+  while (std::next_permutation(axes.begin(), axes.end())) {
     amrex::Vector<amrex::Box> reordered;
     reordered.reserve(boxes.size());
     for (int i = 0; i < boxes.size(); ++i) {
@@ -237,7 +251,7 @@ amrex::Vector<int> LocalityMapping(std::string const& directory,
     consider(order, cells);
     if (eb)
       consider(order, weighted);
-  } while (std::next_permutation(axes.begin(), axes.end()));
+  }
 
   if (!eb)
     return best;
@@ -396,7 +410,8 @@ amrex::Vector<int> AssignBoxes(std::string const& directory,
 DistributionMapping WeightedMapping(std::string const& directory,
                                     LoadedCasePackage const& package, int level,
                                     PartitionOptions const& options,
-                                    DistributionMapping const& parent) {
+                                    DistributionMapping const& parent,
+                                    SurfaceHints& placement) {
   namespace mpi = amrex::ParallelDescriptor;
   auto const& boxes = LevelBoxes(package, level);
   if (boxes.size() >= std::numeric_limits<int>::max())
@@ -416,7 +431,8 @@ DistributionMapping WeightedMapping(std::string const& directory,
   if (mpi::IOProcessor()) {
     try {
       if (options.mode == "locality_sfc")
-        owners = LocalityMapping(directory, package, level, options, parent);
+        owners = LocalityMapping(directory, package, level, options, parent,
+                                 placement);
       else
         owners = AssignBoxes(directory, package, level, options, rank_order);
     } catch (std::exception const& e) {
@@ -489,7 +505,8 @@ GridMappingPlan::SelectLevel(std::string const& directory,
   if (mode == "automatic") {
     mapping = amrex::DistributionMapping(boxes);
   } else {
-    mapping = WeightedMapping(directory, package, level, options, m_parent);
+    mapping =
+        WeightedMapping(directory, package, level, options, m_parent, m_hints);
     if (mode == "locality_sfc" && amrex::ParallelDescriptor::IOProcessor())
       m_parent = mapping;
   }

@@ -24,7 +24,7 @@ public:
   amrex::MultiFab const* LastStress() const {
     if (!m_sampled)
       return nullptr;
-    return m_remote ? &m_received : &m_stress;
+    return &m_stress;
   }
 
   amrex::iMultiFab const* Arrivals() const {
@@ -32,9 +32,10 @@ public:
   }
   int const* TargetBoxes() const { return m_target.data(); }
   std::size_t DeviceBytes() const {
-    return m_source.DeviceBytes() + m_target.DeviceBytes() +
-           m_failure.size() * sizeof(int) + LocalFabBytes(m_stress) +
-           (m_remote ? LocalFabBytes(m_received) : 0) +
+    return m_source.DeviceBytes() + m_remote_source.DeviceBytes() +
+           m_target.DeviceBytes() + m_failure.size() * sizeof(int) +
+           LocalFabBytes(m_stress) +
+           (m_remote ? LocalFabBytes(m_outgoing) : 0) +
            (m_centered ? LocalFabBytes(m_send) + LocalFabBytes(m_arrival) : 0);
   }
 
@@ -45,8 +46,8 @@ private:
   int m_layer;
   amrex::Real m_nu, m_distance{};
   int m_low{};
-  detail::BoundaryPlan<int> m_source, m_target;
-  amrex::MultiFab m_stress, m_received;
+  detail::BoundaryPlan<int> m_source, m_remote_source, m_target;
+  amrex::MultiFab m_stress, m_outgoing;
   amrex::iMultiFab m_send, m_arrival;
   amrex::Periodicity m_period;
   int m_high{};

@@ -1,3 +1,4 @@
+#include <ArchiveCollectives.H>
 #include <ResourceLog.H>
 #include "CheckpointBlocks.H"
 #include <OddBoundaryLinks.H>
@@ -11,7 +12,6 @@
 #include <FilePlan.H>
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
-#include <PhysicalStateDiagnostics.H>
 #include <SolverParameters.H>
 #include <AMReX_BoxList.H>
 #include <AMReX_Print.H>
@@ -70,7 +70,7 @@ std::uint64_t StaticIdentity(std::string const& directory,
 std::uint64_t FileIdentity(std::string const& directory,
                            std::vector<std::string> names) {
   std::sort(names.begin(), names.end());
-  std::uint64_t local = 0, global = 0;
+  std::uint64_t local = 0;
   std::array<char, 65536> buffer;
   for (int i = mpi::MyProc(); i < names.size(); i += mpi::NProcs()) {
     auto hash = case_io::Digest(names[i].data(), names[i].size());
@@ -83,9 +83,7 @@ std::uint64_t FileIdentity(std::string const& directory,
                                      "Cannot verify static file " + names[i]);
     local ^= hash;
   }
-  BL_MPI_REQUIRE(MPI_Allreduce(&local, &global, 1, MPI_UINT64_T, MPI_BXOR,
-                               mpi::Communicator()));
-  return global;
+  return case_io::GlobalXor(local);
 }
 std::string LevelPath(std::string const& directory, int level) {
   return directory + "/AA_" + std::to_string(level);
@@ -431,10 +429,7 @@ bool CheckpointWriter::Save(std::vector<LBM3D const*> const& levels,
   auto& buffer = final ? final_buffer : m_archive_buffer;
   BL_PROFILE("LBM.CheckpointWrite");
   double start = amrex::second();
-  for (auto const* level : levels)
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        CheckPhysicalState(*level).Valid(),
-        "Refusing to checkpoint invalid AA populations.");
+  diagnostics.ValidateCheckpoint(levels);
   auto path = m_plan.m_prefix + "_" + std::to_string(step);
   int failed = 0;
   if (mpi::IOProcessor()) {

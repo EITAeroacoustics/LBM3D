@@ -79,11 +79,12 @@ LBM3D::LBM3D(Real nu, PhysicsParameters physics, CaseDefinition case_definition,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       boxes.ixType().cellCentered(),
       "GridLayout boxes must be cell-centered for D3Q19 populations.");
+  auto const bounds = boxes.empty() ? Box{} : boxes.minimalBox();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !boxes.empty() && boxes.isDisjoint() &&
-          m_geometry.Domain().contains(boxes.minimalBox()) &&
+          m_geometry.Domain().contains(bounds) &&
           (!m_grid_layout.covers_domain ||
-           (boxes.minimalBox() == m_geometry.Domain() &&
+           (bounds == m_geometry.Domain() &&
             boxes.numPts() == m_geometry.Domain().numPts())),
       "GridLayout boxes must be nonempty, disjoint, inside the geometry "
       "domain, and cover it when covers_domain is true.");
@@ -202,6 +203,7 @@ std::size_t LBM3D::PlanDeviceBytes() const {
   return count * sizeof(detail::AACellGroup) +
          plan.force_mask_offsets.size() * sizeof(int) +
          plan.force_mask_patches.size() * sizeof(SpongeForcePatch) +
+         m_sponge_reference.size() * sizeof(amrex::Real) +
          m_stencil.size() * sizeof(detail::PopulationStencil) +
          m_halo_exchange->PlanDeviceBytes() +
          (m_channel_wall ? m_channel_wall->DeviceBytes() : 0) +

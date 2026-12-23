@@ -13,6 +13,24 @@
 using namespace amrex;
 
 namespace lbm3d {
+namespace {
+// For each tangent axis put the outward link in the first pair of slots.
+// Both can be needed at a patch corner. At the low edge it is the minus
+// link, at the high edge the plus link. The high ghost reads the next
+// patch's low edge, including across a periodic wrap. Interior slots need
+// only agree between the local pack and read.
+template <class Array>
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE int
+TangentSlot(Array const& surface, int normal, GpuArray<int, 3> const& x,
+            GpuArray<int, 3> const& velocity) noexcept {
+  int const first = normal == 0 ? 1 : 0;
+  int const second = normal == 2 ? 1 : 2;
+  int const axis = velocity[first] ? first : second;
+  int const begin = surface.begin[axis], end = surface.end[axis];
+  bool const minus = x[axis] == begin + 1 || x[axis] == end - 1;
+  return (axis == second) + ((velocity[axis] < 0) == minus ? 0 : 2);
+}
+} // namespace
 
 ReflectingBoundary::ReflectingBoundary(DistributionFab& distribution,
                                        Box const& domain,
@@ -77,6 +95,11 @@ ReflectingBoundary::ReflectingBoundary(DistributionFab& distribution,
     std::vector<int> parent_boxes;
     auto plan = std::make_unique<SpecularFace>();
     for (auto const& [parent, cells] : boxes.intersections(face)) {
+      // A one-cell tangent has both outward signs at the same location.
+      // Decide from the replicated layout so all ranks use the same width.
+      for (int d = 0; d < 3; ++d)
+        if (d != axis && cells.length(d) == 1)
+          plan->exchange_components = tangential_directions_per_face;
       face_boxes.push_back(cells);
       parent_boxes.push_back(parent);
     }
@@ -113,23 +136,13 @@ ReflectingBoundary::ReflectingBoundary(DistributionFab& distribution,
   for (MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
     int const local_box = mfi.LocalIndex();
     BoxList faces;
-    for (int axis = 0; axis < 3; ++axis) {
-      if (IsReflectingBoundary(m_face_conditions[2 * axis])) {
-        Box face = domain;
-        face.setBig(axis, domain.smallEnd(axis));
-        Box const cells = boxes[mfi.index()] & face;
-        if (cells.ok()) {
-          faces.push_back(cells);
-        }
-      }
-      if (IsReflectingBoundary(m_face_conditions[2 * axis + 1])) {
-        Box face = domain;
-        face.setSmall(axis, domain.bigEnd(axis));
-        Box const cells = boxes[mfi.index()] & face;
-        if (cells.ok()) {
-          faces.push_back(cells);
-        }
-      }
+    for (int face = 0; face < 6; ++face) {
+      if (!IsReflectingBoundary(m_face_conditions[face]))
+        continue;
+      auto const cells =
+          boxes[mfi.index()] & detail::BoundaryFace(domain, face);
+      if (cells.ok())
+        faces.push_back(cells);
     }
     // Corner cells may belong to several faces. Visit each cell once so a
     // diagonal population crossing two reflecting faces is reflected once.
@@ -158,9 +171,11 @@ void ReflectingBoundary::Apply(bool old_step_even) {
   auto const cy = m_cy;
   auto const cz = m_cz;
   GpuArray<MultiArray4<Population>, 6> outputs{};
+  GpuArray<bool, 6> compact{};
   bool has_specular_face = false;
   for (int face = 0; face < 6; ++face) {
     if (m_specular_faces[face]) {
+      compact[face] = m_specular_faces[face]->exchange_components == 2;
       outputs[face] = m_specular_faces[face]->outgoing.arrays();
       has_specular_face = true;
     }
@@ -175,7 +190,11 @@ void ReflectingBoundary::Apply(bool old_step_even) {
               face_tangential_directions[patch.face *
                                              tangential_directions_per_face +
                                          c];
-          outgoing(i, j, k, c) =
+          int const slot = compact[patch.face]
+                               ? TangentSlot(outgoing, patch.face / 2,
+                                             {i, j, k}, {cx[q], cy[q], cz[q]})
+                               : c;
+          outgoing(i, j, k, slot) =
               old_step_even ? state(i, j, k, opposite_directions[q])
                             : state(i + cx[q], j + cy[q], k + cz[q], q);
         }
@@ -184,7 +203,8 @@ void ReflectingBoundary::Apply(bool old_step_even) {
     Gpu::streamSynchronize();
     for (auto& face : m_specular_faces) {
       if (face) {
-        face->outgoing.FillBoundary(m_periodicity, true);
+        face->outgoing.FillBoundary(0, face->exchange_components, m_periodicity,
+                                    true);
       }
     }
   }
@@ -210,34 +230,30 @@ void ReflectingBoundary::Apply(bool old_step_even) {
     if (m_specular_faces[face])
       surfaces[face] = m_specular_faces[face]->outgoing.const_arrays();
   }
+  auto const masks = detail::FaceMasks();
   detail::SubmitCells(m_groups, [=] AMREX_GPU_DEVICE(
                                     int local, GpuArray<int, 6> const& boxes,
                                     int i, int j, int k) noexcept {
     auto const& state = states[local];
     // Bounce-back belongs to its source cell. This includes links that
     // cross two symmetry planes, for which both normal components reverse.
+    unsigned seen = 0, bounce = 0;
+    for (int face = 0; face < 6; ++face) {
+      int const axis = face / 2;
+      int const x = axis == 0 ? i : axis == 1 ? j : k;
+      if (x != (face % 2 ? domain_hi[axis] : domain_lo[axis]) ||
+          !IsReflectingBoundary(face_conditions[face]))
+        continue;
+      unsigned const mask = masks[face];
+      bounce |= face_conditions[face] == BoundaryCondition::NoSlipWall
+                    ? mask
+                    : (seen & mask);
+      seen |= mask;
+    }
     for (int q = 1; q < d3q19::ndir; ++q) {
-      int const neighbor_i = i + cx[q];
-      int const neighbor_j = j + cy[q];
-      int const neighbor_k = k + cz[q];
-      int const neighbor_cell[3] = {neighbor_i, neighbor_j, neighbor_k};
-      int crossed_reflecting_count = 0;
-      bool use_bounce_back = false;
-      for (int axis = 0; axis < 3; ++axis) {
-        if (neighbor_cell[axis] < domain_lo[axis] ||
-            neighbor_cell[axis] > domain_hi[axis]) {
-          int const face_id =
-              2 * axis + (neighbor_cell[axis] > domain_hi[axis]);
-          BoundaryCondition const condition = face_conditions[face_id];
-          if (!IsReflectingBoundary(condition)) {
-            continue;
-          }
-          ++crossed_reflecting_count;
-          use_bounce_back |= condition == BoundaryCondition::NoSlipWall;
-        }
-      }
-      if (crossed_reflecting_count != 0 &&
-          (use_bounce_back || crossed_reflecting_count == 2)) {
+      if (bounce & (1u << q)) {
+        int const neighbor_i = i + cx[q], neighbor_j = j + cy[q],
+                  neighbor_k = k + cz[q];
         Population const outgoing =
             old_step_even ? state(i, j, k, opposite[q])
                           : state(neighbor_i, neighbor_j, neighbor_k, q);
@@ -275,8 +291,12 @@ void ReflectingBoundary::Apply(bool old_step_even) {
         }
         int const reflected = specular_directions[axis * d3q19::ndir + q];
         auto const& surface = surfaces[face_id][boxes[face_id]];
-        Population const outgoing = surface(source.index[0], source.index[1],
-                                            source.index[2], component);
+        int const slot = compact[face_id]
+                             ? TangentSlot(surface, axis, source.index,
+                                           {cx[q], cy[q], cz[q]})
+                             : component;
+        Population const outgoing =
+            surface(source.index[0], source.index[1], source.index[2], slot);
         if (old_step_even) {
           state(i - cx[reflected], j - cy[reflected], k - cz[reflected],
                 opposite[reflected]) = outgoing;

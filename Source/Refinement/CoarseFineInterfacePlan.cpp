@@ -3,6 +3,7 @@
 
 #include <CheckedRefinement.H>
 #include <Distribution.H>
+#include <DeviceTable.H>
 #include <LBM3D.H>
 #include <OddBoundaryLinks.H>
 
@@ -53,9 +54,10 @@ void MarkIntersections(BaseFab<int>& dst, BoxArray const& boxes, int value,
 
 // Use the union of all shell segments and covered parents, including those
 // owned by other ranks. One parent ghost covers two fine ghost cells.
-void FillShellMask(iMultiFab& mask, BoxArray const& shell,
+void FillShellMask(detail::ShellMask& mask, BoxArray const& shell,
                    BoxArray const& covered) {
-  BaseFab<int> host(The_Cpu_Arena()), region(The_Cpu_Arena());
+  BaseFab<unsigned char> host(The_Cpu_Arena());
+  BaseFab<int> region(The_Cpu_Arena());
   Hits hits;
   for (MFIter mfi(mask, false); mfi.isValid(); ++mfi) {
     auto& fab = mask[mfi];
@@ -143,6 +145,11 @@ void CoarseFineInterface::ValidateLayout(BoxArray const& parent_boxes,
 
 CoarseFineInterface::CoarseFineInterface(LBM3D& coarse, LBM3D& fine,
                                          BoxArray const& coarse_covered)
+    : CoarseFineInterface(coarse, fine, coarse_covered, nullptr) {}
+
+CoarseFineInterface::CoarseFineInterface(
+    LBM3D& coarse, LBM3D& fine, BoxArray const& coarse_covered,
+    detail::PopulationStaging* hierarchy_workspace)
     : m_coarse(coarse), m_fine(fine) {
   auto const& parent_boxes = Access::State(coarse).boxArray();
   auto const& fine_boxes = Access::State(fine).boxArray();
@@ -152,8 +159,10 @@ CoarseFineInterface::CoarseFineInterface(LBM3D& coarse, LBM3D& fine,
           !Access::HasBodyForce(coarse) && !Access::HasBodyForce(fine),
       "CoarseFineInterface requires initialized, unforced, aligned 2:1 AA "
       "levels with complete eight-cell fine children.");
-  ValidateGeometry(coarse.DomainGeometry(), fine.DomainGeometry());
-  ValidateLayout(parent_boxes, fine_boxes, coarse_covered);
+  if (!hierarchy_workspace) {
+    ValidateGeometry(coarse.DomainGeometry(), fine.DomainGeometry());
+    ValidateLayout(parent_boxes, fine_boxes, coarse_covered);
+  }
 #if LBM_ENABLE_TEST_HOOKS
   double const start = amrex::second();
 #endif
@@ -166,13 +175,12 @@ CoarseFineInterface::CoarseFineInterface(LBM3D& coarse, LBM3D& fine,
     auto& state = Access::State(coarse);
     std::vector<detail::BoundarySlot> slots;
     for (MFIter mfi(state, false); mfi.isValid(); ++mfi) {
-      int const local = state.localindex(mfi.index());
+      auto& fab = state[mfi];
       detail::VisitOddBoundaryLinks(
           mfi.validbox(), geom, [&](Box const& region, int slot) {
             Box const reachable = region & sources;
             for (BoxIterator cell(reachable); cell.ok(); ++cell) {
-              auto const& x = cell();
-              slots.push_back({local, x[0], x[1], x[2], slot});
+              slots.push_back(fab.dataPtr(slot) + fab.box().index(cell()));
             }
           });
     }
@@ -204,27 +212,24 @@ CoarseFineInterface::CoarseFineInterface(LBM3D& coarse, LBM3D& fine,
   FillShellMask(m_shell_mask, shell_boxes, coarse_covered);
   m_restrict_shell_values.define(shell_boxes, shell_mapping, d3q19::ndir, 0);
   {
-    Vector<detail::RestrictionCell> cells;
-    for (int local_box = 0; local_box < m_restrict_shell_values.local_size();
-         ++local_box) {
+    std::vector<detail::RestrictionGroup> groups;
+    for (int local = 0; local < m_restrict_shell_values.local_size(); ++local) {
       auto const& box =
-          shell_boxes[m_restrict_shell_values.IndexArray()[local_box]];
-      for (BoxIterator cell(box); cell.ok(); ++cell) {
-        auto const& index = cell();
-        cells.push_back({local_box, index[0], index[1], index[2]});
-      }
+          shell_boxes[m_restrict_shell_values.IndexArray()[local]];
+      BoxIndexer const cells(box);
+      for (Long first = 0; first < box.numPts();
+           first += detail::RestrictionGroup::width)
+        groups.push_back({cells, first, local});
     }
-    m_restriction_cells.resize(cells.size());
-    if (!cells.empty())
-      Gpu::copy(Gpu::hostToDevice, cells.begin(), cells.end(),
-                m_restriction_cells.begin());
+    detail::CopyToDevice(groups, m_restriction_groups);
   }
-  m_fine_first_step_snapshot.define(fine_shell, shell_mapping, d3q19::ndir, 0);
   m_fine_transfer_stage.define(fine_shell, shell_mapping, d3q19::ndir, 0);
 
   m_exchange = std::make_unique<detail::CoarseFineExchange>(
       Access::State(fine), m_fine_transfer_stage, Access::State(coarse),
       m_coarse_shell);
+  if (hierarchy_workspace)
+    m_exchange->Share(*hierarchy_workspace);
 #if LBM_ENABLE_TEST_HOOKS
   profile::ReportInterface(coarse.DomainGeometry().CellSize(0), shell_boxes,
                            m_coarse_shell.IndexArray().size(), mapped - start,
@@ -233,9 +238,7 @@ CoarseFineInterface::CoarseFineInterface(LBM3D& coarse, LBM3D& fine,
 }
 
 std::size_t CoarseFineInterface::FieldBytes() const {
-  return LocalFabBytes(m_coarse_shell) +
-         LocalFabBytes(m_fine_first_step_snapshot) +
-         LocalFabBytes(m_fine_transfer_stage) +
+  return LocalFabBytes(m_coarse_shell) + LocalFabBytes(m_fine_transfer_stage) +
          LocalFabBytes(m_restrict_shell_values) + LocalFabBytes(m_shell_mask);
 }
 

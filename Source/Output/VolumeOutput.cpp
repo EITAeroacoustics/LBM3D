@@ -1,3 +1,4 @@
+#include <optional>
 #include <SampleStorage.H>
 #include "FieldBuffer.H"
 #include "ScientificOutput.H"
@@ -202,17 +203,14 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
                            amrex::BoxArray const* covered) {
   auto const& state = solver.DistributionState();
   auto const& dm = state.DistributionMap();
-  auto windows = volume::PlanStrips(state.boxArray(), dm, region);
   std::vector<Batch> result;
   std::vector<Selection::Row> rows;
-  Parts parts, hits;
+  Parts hits;
   int const me = mpi::MyProc();
-  if (windows.empty())
-    result = LocalBatches(state, region);
-  for (auto const& [box, round, writer] : windows) {
+  auto stage = [&](volume::Window const& window, Parts& parts) {
+    auto const& [box, round, writer] = window;
     auto& batch = result.emplace_back();
     batch.round = round;
-    state.boxArray().intersections(box, parts);
     // Receive a single message per peer. Global block IDs fix the order
     // within each message independently of intersection enumeration.
     std::sort(parts.begin(), parts.end(), [&](auto const& a, auto const& b) {
@@ -224,12 +222,12 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
         batch.count += part.numPts();
       }
     if (batch.count == box.numPts())
-      continue;
+      return;
     batch.strip = std::make_unique<Strip>();
     auto& plan = *batch.strip;
     plan.writer = writer;
     if (me != writer)
-      continue;
+      return;
     auto& out = plan.output;
     out.tiles = batch.tiles;
     out.count = box.numPts();
@@ -244,6 +242,10 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
     }
     out.PlanRows(rows);
     std::vector<Tile>{{-1, -1, box, {}}}.swap(out.tiles);
+  };
+  if (!volume::TryStrips(state.boxArray(), dm, region, stage)) {
+    std::vector<Batch>().swap(result);
+    result = LocalBatches(state, region);
   }
   for (auto& batch : result) {
     for (auto& tile : batch.tiles)
@@ -347,11 +349,11 @@ class VolumeFile : public ScientificFile {
   FieldBuffer<std::uint8_t> m_flags;
   FieldBuffer<std::int32_t> m_levels;
   struct Field : FieldDescriptor {
-    hid_t dataset = -1;
+    hid_t dataset = -1, space = -1;
   };
 
   // HDF5 selections describe positions, not the element type. The five
-  // static scalar fields share one local selection even on routed batches.
+  // static scalar fields also share the density selection on local batches.
   class SelectedRows {
     VolumeFile& file;
     Selection const& batch;
@@ -363,8 +365,7 @@ class VolumeFile : public ScientificFile {
     SelectedRows(VolumeFile& owner, Field const& field, Box const& region,
                  Selection const& rows)
         : file(owner), batch(rows), components(field.components),
-          space(H5Dget_space(field.dataset)),
-          size(hsize_t(rows.count) * components) {
+          space(field.space), size(hsize_t(rows.count) * components) {
       file.Check(space >= 0 && H5Sselect_none(space) >= 0);
       for (auto const& tile : batch.tiles) {
         auto start = tile.box.smallEnd() - region.smallEnd();
@@ -385,9 +386,7 @@ class VolumeFile : public ScientificFile {
     }
     SelectedRows(SelectedRows const&) = delete;
     SelectedRows& operator=(SelectedRows const&) = delete;
-    ~SelectedRows() {
-      file.Check(H5Sclose(memory) >= 0 && H5Sclose(space) >= 0);
-    }
+    ~SelectedRows() { file.Check(H5Sclose(memory) >= 0); }
 
     template <class T, class Generate>
     void Write(Field const& field, FieldBuffer<T>& encoding,
@@ -460,10 +459,8 @@ public:
                         hsize_t(field.components)};
       std::span<hsize_t const> shape{dims, vector ? 4u : 3u};
       if (Writes(field.lifetime)) {
-        hid_t space;
-        field.dataset =
-            CreateDataset(group, field.name, field.type, shape, create, space);
-        Check(H5Sclose(space) >= 0);
+        field.dataset = CreateDataset(group, field.name, field.type, shape,
+                                      create, field.space);
       }
       m_grid << "<Attribute Center=\"Cell\" Name=\"" << field.name
              << "\" AttributeType=\"" << (vector ? "Vector" : "Scalar")
@@ -487,16 +484,21 @@ public:
         batch.strip->Exchange(m_readback.host, batch.count, tag);
       auto const& output = batch.strip ? batch.strip->output
                                        : static_cast<Selection const&>(batch);
-      auto moments = [&](Field const& field, auto encode) {
-        SelectedRows rows(*this, field, region, output);
-        rows.Write(field, values, [&](int index, auto emit) {
-          encode(m_readback.host[index], emit);
+      SelectedRows rho(*this, density, region, output);
+      rho.Write(density, values, [&](int index, auto emit) {
+        GridFields::Density(m_readback.host[index], emit);
+      });
+      {
+        SelectedRows speed(*this, velocity, region, output);
+        speed.Write(velocity, values, [&](int index, auto emit) {
+          GridFields::Velocity(m_readback.host[index], emit);
         });
-      };
-      moments(density, GridFields::Density);
-      moments(velocity, GridFields::Velocity);
+      }
       if (Writes(fraction.lifetime)) {
-        SelectedRows rows(*this, fraction, region, batch);
+        std::optional<SelectedRows> local;
+        if (batch.strip)
+          local.emplace(*this, fraction, region, batch);
+        auto const& rows = batch.strip ? *local : rho;
         auto cell_mask = [&](Field const& field, auto& buffer, auto encode) {
           rows.Write(field, buffer, [&](int index, auto emit) {
             encode(batch.regular
@@ -525,7 +527,7 @@ public:
     }
     for (auto const* field : fields)
       if (field->dataset >= 0)
-        Check(H5Dclose(field->dataset) >= 0);
+        Check(H5Sclose(field->space) >= 0 && H5Dclose(field->dataset) >= 0);
     Check(H5Gclose(group) >= 0);
   }
   void Finish() {

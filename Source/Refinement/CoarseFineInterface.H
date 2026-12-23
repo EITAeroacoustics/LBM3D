@@ -7,7 +7,8 @@
 #include <AMReX_BoxArray.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_GpuContainers.H>
-#include <AMReX_iMultiFab.H>
+#include <AMReX_FabArray.H>
+#include <AMReX_BaseFab.H>
 
 #include <memory>
 
@@ -20,11 +21,14 @@ namespace detail {
 inline constexpr int shell_covered = 1 << AMREX_SPACEDIM;
 inline constexpr int shell_gradient_axes = shell_covered - 1;
 
-struct BoundarySlot {
-  int local_box, i, j, k, component;
-};
-struct RestrictionCell {
-  int local_box, i, j, k;
+using ShellMask = amrex::FabArray<amrex::BaseFab<unsigned char>>;
+// Fixed FAB addresses remain stable throughout the plan lifetime.
+using BoundarySlot = Population*;
+struct RestrictionGroup {
+  amrex::BoxIndexer cells;
+  amrex::Long first;
+  int local_box;
+  static constexpr int width = 32;
 };
 } // namespace detail
 
@@ -68,7 +72,7 @@ public:
   std::size_t ExchangeDeviceBytes() const { return m_exchange->DeviceBytes(); }
   std::size_t PlanDeviceBytes() const {
     return m_exchange->PlanDeviceBytes() +
-           m_restriction_cells.size() * sizeof(detail::RestrictionCell);
+           m_restriction_groups.size() * sizeof(detail::RestrictionGroup);
   }
   std::size_t OddLinkCount() const { return m_boundary_slots.size(); }
   std::size_t OddLinkBytes() const {
@@ -77,20 +81,24 @@ public:
   }
 
 private:
+  friend class FixedHierarchyDriver;
+  // The driver has already validated this exact immutable layout.
+  CoarseFineInterface(LBM3D& coarse, LBM3D& fine,
+                      amrex::BoxArray const& coarse_covered,
+                      detail::PopulationStaging* hierarchy_workspace);
   void InterpolateIncoming(bool full_step);
 
   LBM3D& m_coarse;
   LBM3D& m_fine;
   DistributionFab m_coarse_shell;
-  // Preserve first-step outgoing populations for reentry and restriction.
-  DistributionFab m_fine_first_step_snapshot;
-  // Reuse this shell for half-step incoming and second-step outgoing values.
+  // The predecessor coverage selects first or second outgoing. Reentry
+  // values expire before the second outgoing overwrites their slots.
   DistributionFab m_fine_transfer_stage;
-  amrex::iMultiFab m_shell_mask;
+  detail::ShellMask m_shell_mask;
   std::unique_ptr<detail::CoarseFineExchange> m_exchange;
   DistributionFab m_restrict_shell_values;
-  // One address per local shell cell, shared by all 19 directions.
-  amrex::Gpu::DeviceVector<detail::RestrictionCell> m_restriction_cells;
+  // One contiguous group of shell cells shared by all 19 directions.
+  amrex::Gpu::DeviceVector<detail::RestrictionGroup> m_restriction_groups;
   // Only off-FAB physical links that a second forward Halo could overwrite.
   amrex::Gpu::DeviceVector<detail::BoundarySlot> m_boundary_slots;
   amrex::Gpu::DeviceVector<Population> m_boundary_values;

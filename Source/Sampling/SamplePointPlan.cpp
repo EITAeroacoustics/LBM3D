@@ -15,6 +15,8 @@
 #include <mpi.h>
 
 #include <array>
+#include <algorithm>
+#include <tuple>
 #include <cmath>
 #include <sstream>
 #include <iomanip>
@@ -177,9 +179,40 @@ DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
       int const owner = levels[point.level].mapping[point.box];
       outgoing[next[owner]++] = {point.cell, point.level, point.box, position};
     }
+    // Group by device batch before scattering. Keep the earliest row for
+    // solid-cell diagnostics and restore all aliases on the writer only.
+    int first = 0, written = 0;
+    for (auto& count : counts) {
+      int const end = first + count;
+      std::sort(outgoing.begin() + first, outgoing.begin() + end,
+                [](auto const& a, auto const& b) {
+                  return std::tie(a.level, a.box, a.cell, a.position) <
+                         std::tie(b.level, b.box, b.cell, b.position);
+                });
+      int const start = written;
+      for (int i = first; i < end; ++i) {
+        auto const& current = outgoing[i];
+        if (written > start) {
+          auto const& prior = outgoing[written - 1];
+          if (prior.level == current.level && prior.box == current.box &&
+              prior.cell == current.cell) {
+            points.aliases.push_back({current.position, prior.position});
+            continue;
+          }
+        }
+        if (written != i)
+          outgoing[written] = current;
+        ++written;
+      }
+      count = written - start;
+      first = end;
+    }
+    outgoing.resize(written);
+    points.csv_rows.reserve(written);
+    for (auto const& point : outgoing)
+      points.csv_rows.push_back(point.position);
   }
   if (ranks == 1) {
-    // The only owner already has the complete batch in CSV order.
     points.local = std::move(outgoing);
   } else {
     std::vector<int> byte_counts, byte_offsets;
@@ -267,33 +300,23 @@ DistributedPoints ReadProbeGroup(std::string const& path,
 namespace lbm3d::sample_point_detail {
 void PointGather::Bind(std::vector<LBM3D const*> const& levels,
                        DistributedPoints& points) {
-  std::vector<int> positions;
+  m_width = m_extent = 0;
   {
     std::vector<DeviceCell> cells;
-    m_batches =
-        BuildPointBatches(levels, std::move(points.local), cells, positions);
+    m_batches = BuildPointBatches(levels, std::move(points.local), cells);
     detail::CopyToDevice(cells, m_cells);
   }
   auto const total = points.all.size();
   namespace pd = amrex::ParallelDescriptor;
   m_points = std::move(points.owner_counts);
-  std::vector<int> order;
+  auto csv_order = std::move(points.csv_rows);
   if (pd::IOProcessor()) {
     m_counts.resize(m_points.size());
     int const end = peer_layout::ScaleCounts(m_points, m_offsets, 1);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        end == total, "Point owners must cover every requested coordinate.");
+        end == csv_order.size() && end + points.aliases.size() == total,
+        "Point owners must cover every requested coordinate.");
   }
-  // Local sorting by level and box changes the scatter order. Return that
-  // permutation once. Counts already belong to the root, including zeros.
-  if (pd::NProcs() > 1) {
-    order.resize(total);
-    BL_MPI_REQUIRE(MPI_Gatherv(positions.data(), LocalCount(), MPI_INT,
-                               order.data(), m_points.data(), m_offsets.data(),
-                               MPI_INT, pd::IOProcessorNumber(),
-                               pd::Communicator()));
-  }
-  auto const& csv_order = pd::NProcs() == 1 ? positions : order;
   m_rows.assign(total, Row{});
   for (int rank = 0; rank < m_points.size(); ++rank) {
     for (int local = 0; local < m_points[rank]; ++local) {
@@ -303,6 +326,10 @@ void PointGather::Bind(std::vector<LBM3D const*> const& levels,
           "Sample point has a duplicate or missing owner.");
       m_rows[point] = {rank, local};
     }
+  }
+  for (auto [row, source] : points.aliases) {
+    AMREX_ALWAYS_ASSERT(m_rows[source].owner >= 0 && m_rows[row].owner < 0);
+    m_rows[row] = m_rows[source];
   }
 }
 
@@ -336,10 +363,13 @@ void PointGather::Collect(PointBuffers& buffers,
   if (serial)
     return;
   // The last drain can have fewer time slots than earlier ones.
-  m_counts = m_points;
-  int const end = peer_layout::ScaleCounts(m_counts, m_offsets, width);
-  if (end > buffers.received.size())
-    buffers.received.resize(end, amrex::GrowthStrategy::Exact);
+  if (m_width != width) {
+    m_counts = m_points;
+    m_extent = peer_layout::ScaleCounts(m_counts, m_offsets, width);
+    m_width = width;
+  }
+  if (m_extent > buffers.received.size())
+    buffers.received.resize(m_extent, amrex::GrowthStrategy::Exact);
   auto const type = pd::Mpi_typemap<amrex::Real>::type();
   BL_MPI_REQUIRE(MPI_Gatherv(host.data(), local, type, buffers.received.data(),
                              m_counts.data(), m_offsets.data(), type,
@@ -359,14 +389,16 @@ std::span<amrex::Real const> PointGather::Values(PointBuffers const& buffers,
 std::vector<std::vector<BoxBatch>>
 BuildPointBatches(std::vector<LBM3D const*> const& levels,
                   std::vector<OwnedPoint> owned, std::vector<DeviceCell>& cells,
-                  std::vector<int>& positions) {
-  std::sort(owned.begin(), owned.end(), [](auto const& a, auto const& b) {
-    return std::tie(a.level, a.box, a.position) <
-           std::tie(b.level, b.box, b.position);
-  });
+                  std::vector<int>* inverse) {
+  if (inverse) {
+    inverse->resize(owned.size());
+    std::sort(owned.begin(), owned.end(), [](auto const& a, auto const& b) {
+      return std::tie(a.level, a.box, a.position) <
+             std::tie(b.level, b.box, b.position);
+    });
+  }
   std::vector<std::vector<BoxBatch>> batches(levels.size());
   cells.reserve(owned.size());
-  positions.reserve(owned.size());
   amrex::Box box;
   int previous_box = -1;
   for (auto const& point : owned) {
@@ -384,7 +416,11 @@ BuildPointBatches(std::vector<LBM3D const*> const& levels,
     ++level.back().count;
     cells.push_back({box.index(
         amrex::IntVect(point.cell[0], point.cell[1], point.cell[2]))});
-    positions.push_back(point.position);
+    if (inverse) {
+      AMREX_ALWAYS_ASSERT(point.position >= 0 &&
+                          point.position < inverse->size());
+      (*inverse)[point.position] = int(cells.size() - 1);
+    }
   }
   return batches;
 }

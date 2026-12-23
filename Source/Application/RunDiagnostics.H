@@ -6,6 +6,7 @@
 #include "PointLayout.H"
 #include "StepObserver.H"
 #include <FilePlan.H>
+#include <CompositeMetrics.H>
 #include <array>
 #include <memory>
 #include <optional>
@@ -108,6 +109,7 @@ public:
   }
   int WriteFrame(std::vector<amrex::BoxArray> const& covered);
   void PublishFrames();
+  void ValidateCheckpoint(std::vector<LBM3D const*> const& levels);
   std::string PrepareCheckpoint();
   bool ObservesSteps() const {
     return m_config.metrics_interval > 0 || m_config.timing ||
@@ -142,6 +144,10 @@ private:
   StepObserver::Levels const& m_levels;
   std::string m_probe_segments;
   std::vector<std::unique_ptr<StepObserver>> m_observers;
+  CompositeMoments const& CurrentMoments(FixedHierarchyDriver const& hierarchy);
+  CompositeMoments m_moments{};
+  int m_moments_step = -1;
+  int m_validated_step = -1;
   int m_last_metrics_step = -1;
   double m_last_mass = 0.0;
   std::unique_ptr<CompositeStateSampler> m_composite_sampler;

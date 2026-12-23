@@ -224,6 +224,7 @@ setup_target_for_cuda_compilation(lbm3d_ibm)
 # Fixed and independent-region samplers share one archive and reconstruction
 # implementation. No flow driver or fixture is required by an SDK consumer.
 add_library(lbm3d_fwh STATIC
+    Source/Application/CheckpointBlocks.cpp
     Source/Application/JointSurfacePlan.cpp
     Source/Output/SurfaceSeries.cpp
     Source/Sampling/SurfaceSupport.cpp

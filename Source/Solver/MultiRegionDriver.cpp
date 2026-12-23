@@ -52,6 +52,7 @@ RigidRotation::Point RigidRotation::Velocity(Point const& position) const {
 
 MultiRegionDriver::MultiRegionDriver(std::vector<RegionStep> regions)
     : m_regions(std::move(regions)), m_step(0), m_dt(0) {
+  m_next_angles.reserve(m_regions.size());
   std::sort(m_regions.begin(), m_regions.end(),
             [](auto const& a, auto const& b) { return a.name < b.name; });
   std::set<LBM3D*> levels;
@@ -133,10 +134,11 @@ void MultiRegionDriver::Advance(Observer const& read_old,
                                 Observer const& publish) {
   if (!m_ready || m_step == std::numeric_limits<int>::max())
     throw std::logic_error("Cannot resume incomplete or exhausted region step");
+  m_next_angles.clear();
   for (auto const& state : m_states) {
     if (state.level->Step() != m_step)
       throw std::logic_error("Region advanced outside driver: " + state.name);
-    state.motion.Angle((m_step + 1) * m_dt);
+    m_next_angles.push_back(state.motion.Angle((m_step + 1) * m_dt));
   }
   m_ready = false;
   // The old-state phase completes for ALL interfaces before the first AA write.
@@ -147,8 +149,8 @@ void MultiRegionDriver::Advance(Observer const& read_old,
   for (auto const& region : m_regions)
     region.level->AdvanceOneStep(region.correction);
   ++m_step;
-  for (auto& state : m_states)
-    state.angle = state.motion.Angle(Time());
+  for (std::size_t i = 0; i < m_states.size(); ++i)
+    m_states[i].angle = m_next_angles[i];
   if (publish) {
     m_publishing = true;
     try {

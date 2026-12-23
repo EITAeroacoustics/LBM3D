@@ -9,6 +9,14 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Utility.H>
 #include <utility>
+#include <CaseRegion.H>
+#include <climits>
+#include <cstdint>
+#include <array>
+#include <memory>
+#include <span>
+#include <string>
+#include <vector>
 #include <AMReX_Print.H>
 #include <algorithm>
 #include <numeric>
@@ -17,6 +25,18 @@
 
 namespace lbm3d::surface {
 
+inline bool ValidWallRegion(CaseRegion const& r, std::string const& body) {
+  return body == "rotor_" + std::to_string(r.id) &&
+         r.motion.axis == RigidRotation::Point{1., 0., 0.} &&
+         r.motion_level <= r.field_level;
+}
+inline bool ValidWallVelocity(CaseRegion const& r) {
+  return r.velocity == VelocityFrame::InertialAbsolute ||
+         r.velocity == VelocityFrame::CorrectedRelative;
+}
+inline bool HasWallIdentities(CaseRegion const& r) {
+  return !r.facet_identity.empty() && !r.support_identity.empty();
+}
 // Facet IDs address the full EB2 lattice, even for sparse patches.
 inline amrex::Box CheckedSubcellDomain(amrex::Box const& domain,
                                        int subdivisions) {
@@ -51,11 +71,7 @@ inline std::vector<I> CellBases(std::vector<I> const& cells,
                                 std::vector<I> const& counts) {
   auto comm = pd::Communicator();
   int ranks = pd::NProcs();
-  if (ranks == 1) {
-    std::vector<I> offsets(counts.size());
-    std::exclusive_scan(counts.begin(), counts.end(), offsets.begin(), I(0));
-    return offsets;
-  }
+  AMREX_ALWAYS_ASSERT(ranks > 1);
   constexpr int samples = 16;
   std::array<I, samples> sample{};
   for (int i = 0; i < samples; ++i)
@@ -115,6 +131,7 @@ class SolidSurface {
   int level;
   std::string name;
   std::vector<SurfelBoxData> local;
+  std::vector<FacetProjection> projections;
   SurfaceSamplingPlan plan;
   PeerExchange route;
   // Self spans in the original row permutations. Wire buffers omit both.
@@ -133,8 +150,10 @@ class SolidSurface {
   std::shared_ptr<std::vector<ReferencePanel> const> reference;
 
 public:
-  SolidSurface(std::string id, int lev, std::vector<SurfelBoxData> input)
-      : level(lev), name(std::move(id)), local(std::move(input)) {}
+  SolidSurface(std::string id, int lev, std::vector<SurfelBoxData> input,
+               std::vector<FacetProjection> projected = {})
+      : level(lev), name(std::move(id)), local(std::move(input)),
+        projections(std::move(projected)) {}
   QuadSurface Describe(std::string const& body, amrex::Box const& domain) {
     namespace pd = amrex::ParallelDescriptor;
     auto comm = pd::Communicator();
@@ -163,132 +182,174 @@ public:
     pd::ReduceLongSum(total);
     if (!total || total > INT_MAX / int(words(1, 12)))
       throw std::runtime_error(name + " empty solid or MPI count limit");
+    AMREX_ALWAYS_ASSERT(projections.empty() ||
+                        projections.size() == refs.size());
+    auto projection = [&](Ref const& ref) {
+      if (!projections.empty())
+        return projections[ref.flat];
+      FacetProjection result;
+      result.center = FacetCentroid(*ref.facet, &result.area);
+      return result;
+    };
     std::sort(refs.begin(), refs.end(), [&](Ref a, Ref b) {
       return a.key == b.key ? a.facet->subcell_id < b.facet->subcell_id
                             : a.key < b.key;
     });
-    std::vector<I> keys, counts;
-    for (auto ref : refs) {
-      if (keys.empty() || keys.back() != ref.key) {
-        keys.push_back(ref.key);
-        counts.push_back(0);
-      }
-      ++counts.back();
-    }
-    auto offsets = wall::CellBases(keys, counts);
     first = total * pd::MyProc() / ranks;
     rows.resize(total * (pd::MyProc() + 1) / ranks - first);
-    std::vector<int> sizes(ranks), values(ranks);
     send_order.reserve(refs.size());
-    receive_order.reserve(rows.size());
-    std::vector<double> wire;
-    AMREX_ALWAYS_ASSERT(send_words <= INT_MAX);
-    wire.reserve(send_words);
-    size_t slot = 0;
+    auto poly = std::make_shared<PolygonRows>();
+    poly->body = body;
+    auto panels = std::make_shared<std::vector<ReferencePanel>>(rows.size());
+    amrex::Long nodes = 0;
     double area_sum = 0;
-    for (auto ref : refs) {
-      if (keys[slot] != ref.key)
-        ++slot;
-      I row = offsets[slot]++;
-      auto const& facet = *ref.facet;
-      send_order.push_back(ref.flat);
-      int owner = ((row + 1) * ranks - 1) / total;
-      double area = 0;
-      auto c = FacetCentroid(facet, &area);
-      area_sum += area;
-      sizes[owner] += words(1, facet.vertices.size());
-      values[owner] += 4;
-      wire.push_back(double(row));
-      wire.push_back(double(facet.vertices.size()));
-      wire.push_back(area);
-      wire.insert(wire.end(), c.begin(), c.end());
-      wire.insert(wire.end(), facet.normal.begin(), facet.normal.end());
-      for (int x : facet.surfel_cell)
-        wire.push_back(x);
-      wire.push_back(double(facet.subcell_id >> 32));
-      wire.push_back(double(facet.subcell_id & 0xffffffffULL));
-      for (auto const& v : facet.vertices)
-        wire.insert(wire.end(), v.begin(), v.end());
+    if (ranks == 1) {
+      // The sorted order already is the global archive order.
+      poly->first_node = 0;
+      poly->cells.reserve(rows.size());
+      poly->subcells.reserve(rows.size());
+      auto const vertices = (send_words - header * refs.size()) / 3;
+      poly->points.reserve(vertices);
+      poly->connectivity.reserve(vertices + 2 * rows.size());
+      for (auto ref : refs) {
+        auto const& facet = *ref.facet;
+        auto& panel = (*panels)[send_order.size()];
+        auto const projected = projection(ref);
+        panel.center = projected.center;
+        panel.area = projected.area;
+        panel.normal = facet.normal;
+        area_sum += panel.area;
+        send_order.push_back(ref.flat);
+        auto const& cell = facet.surfel_cell;
+        poly->cells.push_back({cell[0], cell[1], cell[2]});
+        poly->subcells.push_back(facet.subcell_id);
+        poly->connectivity.push_back(3);
+        poly->connectivity.push_back(facet.vertices.size());
+        for (auto const& v : facet.vertices) {
+          poly->connectivity.push_back(nodes++);
+          poly->points.push_back(v);
+        }
+      }
+    } else {
+      std::vector<I> keys, counts;
+      for (auto ref : refs) {
+        if (keys.empty() || keys.back() != ref.key) {
+          keys.push_back(ref.key);
+          counts.push_back(0);
+        }
+        ++counts.back();
+      }
+      auto offsets = wall::CellBases(keys, counts);
+      std::vector<int> sizes(ranks), values(ranks);
+      receive_order.reserve(rows.size());
+      std::vector<double> wire;
+      AMREX_ALWAYS_ASSERT(send_words <= INT_MAX);
+      wire.reserve(send_words);
+      size_t slot = 0;
+      for (auto ref : refs) {
+        if (keys[slot] != ref.key)
+          ++slot;
+        I row = offsets[slot]++;
+        auto const& facet = *ref.facet;
+        send_order.push_back(ref.flat);
+        int owner = ((row + 1) * ranks - 1) / total;
+        auto const [c, area] = projection(ref);
+        area_sum += area;
+        sizes[owner] += words(1, facet.vertices.size());
+        values[owner] += 4;
+        wire.push_back(double(row));
+        wire.push_back(double(facet.vertices.size()));
+        wire.push_back(area);
+        wire.insert(wire.end(), c.begin(), c.end());
+        wire.insert(wire.end(), facet.normal.begin(), facet.normal.end());
+        for (int x : facet.surfel_cell)
+          wire.push_back(x);
+        wire.push_back(double(facet.subcell_id >> 32));
+        wire.push_back(double(facet.subcell_id & 0xffffffffULL));
+        for (auto const& v : facet.vertices)
+          wire.insert(wire.end(), v.begin(), v.end());
+      }
+      std::vector<Ref>().swap(refs);
+      std::vector<I>().swap(keys);
+      std::vector<I>().swap(counts);
+      std::vector<I>().swap(offsets);
+      auto input = std::move(wire);
+      {
+        wall::Exchange layout(std::move(values));
+        int const self = pd::MyProc();
+        local_send = layout.from[self] / 4;
+        local_recv = layout.to[self] / 4;
+        local_count = layout.send[self] / 4;
+        int out = 0, in = 0;
+        for (int r = 0; r < ranks; ++r) {
+          if (r == self)
+            continue;
+          if (layout.send[r])
+            route.sends.push_back({r, out, layout.send[r]});
+          if (layout.recv[r])
+            route.receives.push_back({r, in, layout.recv[r]});
+          out += layout.send[r];
+          in += layout.recv[r];
+        }
+        route.Reserve();
+        wall::Exchange geometry(std::move(sizes));
+        std::vector<double> received(geometry.to.back() + geometry.recv.back());
+        geometry.Transfer(input.data(), received.data());
+        input.swap(received);
+      }
+      std::vector<size_t> location(rows.size(), SIZE_MAX);
+      I local_nodes = 0;
+      for (size_t k = 0; k < input.size();) {
+        auto slot = I(input[k]) - first;
+        AMREX_ALWAYS_ASSERT(location.at(slot) == SIZE_MAX);
+        location[slot] = k;
+        receive_order.push_back(slot);
+        auto const count = size_t(input[k + 1]);
+        local_nodes += count;
+        k += words(1, count);
+      }
+      AMREX_ALWAYS_ASSERT(receive_order.size() == rows.size() &&
+                          words(rows.size(), local_nodes) == input.size());
+      I begin = 0;
+      BL_MPI_REQUIRE(
+          MPI_Exscan(&local_nodes, &begin, 1, MPI_INT64_T, MPI_SUM, comm));
+      if (!pd::MyProc())
+        begin = 0;
+      poly->first_node = begin;
+      nodes = local_nodes;
+      pd::ReduceLongSum(nodes);
+      poly->cells.reserve(rows.size());
+      poly->subcells.reserve(rows.size());
+      poly->points.reserve(local_nodes);
+      poly->connectivity.reserve(local_nodes + 2 * rows.size());
+      for (size_t i = 0; i < location.size(); ++i) {
+        auto k = location[i];
+        auto& p = (*panels)[i];
+        p.area = input[k + 2];
+        std::copy_n(input.data() + k + 3, 3, p.center.begin());
+        std::copy_n(input.data() + k + 6, 3, p.normal.begin());
+        poly->cells.push_back(
+            {I(input[k + 9]), I(input[k + 10]), I(input[k + 11])});
+        poly->subcells.push_back((std::uint64_t(input[k + 12]) << 32) |
+                                 std::uint64_t(input[k + 13]));
+        int count = int(input[k + 1]);
+        poly->connectivity.push_back(3);
+        poly->connectivity.push_back(count);
+        for (int j = 0; j < count; ++j) {
+          Point v;
+          std::copy_n(input.data() + k + header + 3 * j, 3, v.begin());
+          poly->connectivity.push_back(begin++);
+          poly->points.push_back(v);
+        }
+      }
     }
     pd::ReduceRealSum(area_sum);
     amrex::AllPrint() << "FWH_SOLID surface=" << name << " body=" << body
                       << " level=" << level << " rank=" << pd::MyProc()
-                      << " local_facets=" << refs.size()
+                      << " local_facets=" << send_order.size()
                       << " archive_rows=" << rows.size() << " total=" << total
                       << " area=" << area_sum
                       << " frame_bytes=" << panel_bytes * total << "\n";
-    auto input = std::move(wire);
-    if (ranks > 1) {
-      wall::Exchange layout(std::move(values));
-      int const self = pd::MyProc();
-      local_send = layout.from[self] / 4;
-      local_recv = layout.to[self] / 4;
-      local_count = layout.send[self] / 4;
-      int out = 0, in = 0;
-      for (int r = 0; r < ranks; ++r) {
-        if (r == self)
-          continue;
-        if (layout.send[r])
-          route.sends.push_back({r, out, layout.send[r]});
-        if (layout.recv[r])
-          route.receives.push_back({r, in, layout.recv[r]});
-        out += layout.send[r];
-        in += layout.recv[r];
-      }
-      route.Reserve();
-      wall::Exchange geometry(std::move(sizes));
-      std::vector<double> received(geometry.to.back() + geometry.recv.back());
-      geometry.Transfer(input.data(), received.data());
-      input.swap(received);
-    }
-    auto poly = std::make_shared<PolygonRows>();
-    poly->body = body;
-    auto panels = std::make_shared<std::vector<ReferencePanel>>(rows.size());
-    std::vector<size_t> location(rows.size(), SIZE_MAX);
-    I local_nodes = 0;
-    for (size_t k = 0; k < input.size();) {
-      auto slot = I(input[k]) - first;
-      AMREX_ALWAYS_ASSERT(location.at(slot) == SIZE_MAX);
-      location[slot] = k;
-      receive_order.push_back(slot);
-      auto const count = size_t(input[k + 1]);
-      local_nodes += count;
-      k += words(1, count);
-    }
-    AMREX_ALWAYS_ASSERT(receive_order.size() == rows.size() &&
-                        words(rows.size(), local_nodes) == input.size());
-    I begin = 0;
-    BL_MPI_REQUIRE(
-        MPI_Exscan(&local_nodes, &begin, 1, MPI_INT64_T, MPI_SUM, comm));
-    if (!pd::MyProc())
-      begin = 0;
-    poly->first_node = begin;
-    amrex::Long nodes = local_nodes;
-    pd::ReduceLongSum(nodes);
-    poly->cells.reserve(rows.size());
-    poly->subcells.reserve(rows.size());
-    poly->points.reserve(local_nodes);
-    poly->connectivity.reserve(local_nodes + 2 * rows.size());
-    for (size_t i = 0; i < location.size(); ++i) {
-      auto k = location[i];
-      auto& p = (*panels)[i];
-      p.area = input[k + 2];
-      std::copy_n(input.data() + k + 3, 3, p.center.begin());
-      std::copy_n(input.data() + k + 6, 3, p.normal.begin());
-      poly->cells.push_back(
-          {I(input[k + 9]), I(input[k + 10]), I(input[k + 11])});
-      poly->subcells.push_back((std::uint64_t(input[k + 12]) << 32) |
-                               std::uint64_t(input[k + 13]));
-      int count = int(input[k + 1]);
-      poly->connectivity.push_back(3);
-      poly->connectivity.push_back(count);
-      for (int j = 0; j < count; ++j) {
-        Point v;
-        std::copy_n(input.data() + k + header + 3 * j, 3, v.begin());
-        poly->connectivity.push_back(begin++);
-        poly->points.push_back(v);
-      }
-    }
     reference = panels;
     auto panel = [panels, start = first](I i) {
       auto const& p = panels->at(i - start);
@@ -301,20 +362,31 @@ public:
                OutputMask const& mask, std::string const& body,
                std::vector<SurfelBoxData> const& all,
                SupportSearch search = SupportSearch::Standard) {
-    plan = MakeSurfaceSamplingPlan(geom, boxes, mapping, mask, level,
-                                   std::move(local), name + " body=" + body,
-                                   &all, search);
+    Prepare(geom, boxes, mapping, mask, body, &all, search);
+  }
+  void Prepare(amrex::Geometry const& geom, amrex::BoxArray const& boxes,
+               amrex::DistributionMapping const& mapping,
+               OutputMask const& mask, std::string const& body,
+               std::vector<SurfelBoxData> const* all,
+               SupportSearch search = SupportSearch::Standard,
+               std::vector<int>* selection = nullptr) {
+    plan = MakeSurfaceSamplingPlan(
+        geom, boxes, mapping, mask, level, std::move(local),
+        name + " body=" + body, all, search, {}, selection,
+        projections.empty() ? nullptr : &projections);
+    std::vector<FacetProjection>().swap(projections);
     // Describe has already copied the archive geometry into PolygonRows.
     plan.ReleaseVertices();
   }
   static void
   ShareFixedGrid(std::vector<std::unique_ptr<SolidSurface>> const& walls,
                  amrex::BoxArray const& boxes,
-                 amrex::DistributionMapping const& mapping) {
+                 amrex::DistributionMapping const& mapping,
+                 std::vector<int> needed) {
     std::vector<SurfaceSamplingPlan*> plans;
     for (auto const& wall : walls)
       plans.push_back(&wall->plan);
-    ShareMomentGrid(plans, boxes, mapping);
+    ShareMomentGrid(plans, boxes, mapping, std::move(needed));
   }
   // Validate the actual selected cells before any device table upload.
   void
@@ -381,7 +453,7 @@ private:
     double exchange = 0.;
     auto point = [&](size_t i) { return fields.data() + 4 * send_order[i]; };
     auto store = [&](size_t i, double const* src) {
-      auto& v = rows[receive_order[i]];
+      auto& v = rows[receive_order.empty() ? i : receive_order[i]];
       std::copy_n(src, 4, v.begin());
       v[4] = (v[0] - 1.) / 3.;
     };

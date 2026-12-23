@@ -18,7 +18,8 @@ struct SmagorinskyRelaxation {
   AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real
   EffectiveTau(amrex::Real const* incoming, Moments const& moments,
                int const* cx, int const* cy, int const* cz,
-               amrex::GpuArray<amrex::Real, 3> const& impulse) const noexcept {
+               amrex::GpuArray<amrex::Real, 3> const& impulse,
+               amrex::Real* raw_shear = nullptr) const noexcept {
     using amrex::Real;
     Real xx = 0, yy = 0, zz = 0, xy = 0, xz = 0, yz = 0;
     for (int q = 1; q < d3q19::ndir; ++q) {
@@ -29,6 +30,11 @@ struct SmagorinskyRelaxation {
       xy += value * (cx[q] * cy[q]);
       xz += value * (cx[q] * cz[q]);
       yz += value * (cy[q] * cz[q]);
+    }
+    // Profiles use the original xy and zy expression order after this sum.
+    if (raw_shear) {
+      raw_shear[0] = xy;
+      raw_shear[1] = yz;
     }
     // The cubic equilibrium terms are odd and vanish in the second moment.
     auto const [rho, ux, uy, uz] = moments;

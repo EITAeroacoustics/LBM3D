@@ -3,6 +3,7 @@
 #include "RunControl.H"
 
 #include <CoarseFineInterface.H>
+#include <CoarseFineStateAccess.H>
 #include <LBM3D.H>
 
 #include <AMReX.H>
@@ -108,14 +109,19 @@ char const* FixedHierarchyDriver::Run(
     std::function<void(FixedHierarchyDriver const&)> const& after_init) {
   for (auto& solver : m_levels) {
     solver->InitData();
+    if (solver != m_levels.front())
+      detail::CoarseFineStateAccess::Workspace(*solver).Share(
+          detail::CoarseFineStateAccess::Workspace(*m_levels.front()));
   }
   m_interfaces.reserve(m_covered_regions.size());
   for (std::size_t level = 0; level < m_covered_regions.size(); ++level) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         m_levels[level + 1]->Step() == 2LL * m_levels[level]->Step(),
         "Restart level clocks are not synchronized.");
-    m_interfaces.push_back(std::make_unique<CoarseFineInterface>(
-        *m_levels[level], *m_levels[level + 1], m_covered_regions[level]));
+    m_interfaces.push_back(
+        std::unique_ptr<CoarseFineInterface>(new CoarseFineInterface(
+            *m_levels[level], *m_levels[level + 1], m_covered_regions[level],
+            &detail::CoarseFineStateAccess::Workspace(*m_levels.front()))));
   }
   if (after_init) {
     detail::CollectiveCallback(ParallelDescriptor::Communicator(), "after_init",

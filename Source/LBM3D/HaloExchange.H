@@ -12,6 +12,7 @@
 #include <vector>
 
 namespace lbm3d::detail {
+class CoarseFineStateAccess;
 
 // Stream zero produces outgoing populations and performs local copies.
 // Split collisions use consecutive streams, reserving one for H2D/unpack
@@ -106,10 +107,21 @@ public:
   }
 
   AADependencyPlan const& Dependencies(bool even) const {
-    return even ? m_even_dependencies : m_odd_dependencies;
+    return even || m_shared_dependencies ? m_even_dependencies
+                                         : m_odd_dependencies;
   }
 
 private:
+  friend class LBM3D;
+  friend class detail::CoarseFineStateAccess;
+  // Only the solver's private exchanger may consume these construction
+  // records. Independent exchangers retain the public Dependencies view.
+  void ReleaseDependencies(int parity) {
+#if !LBM_ENABLE_TEST_HOOKS
+    AADependencyPlan().swap(parity ? m_odd_dependencies : m_even_dependencies);
+#endif
+  }
+  bool m_shared_dependencies = false;
   enum class TagUsage { Local, Send, Receive };
 
   struct Segment {
@@ -125,6 +137,7 @@ private:
 
   // Built once from the grid layout; exchange calls only read this plan.
   struct Plan {
+    std::vector<amrex::Long> local_offsets, recv_offsets;
     bool serial_local = false;
     bool serial_recv = false;
     bool forward_targets_disjoint = true;
@@ -154,7 +167,7 @@ private:
       amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeGroup>&
           device_groups);
   void
-  CopySegments(std::vector<Segment> const& segments,
+  CopySegments(std::vector<amrex::Long> const& offsets,
                amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag> const&
                    device_tags,
                amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeGroup> const&

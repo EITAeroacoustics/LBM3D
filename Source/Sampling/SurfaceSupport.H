@@ -2,6 +2,8 @@
 #define LBM3D_SURFACE_SUPPORT_H_
 #include <GridQuery.H>
 #include <map>
+#include <array>
+#include <vector>
 #include <SurfaceStencil.H>
 #include <SurfelData.H>
 #include <AMReX_BoxArray.H>
@@ -14,12 +16,19 @@ class OutputMask;
 enum class SupportSearch { Standard, VisibleThreeCellRetry };
 // Local preflight for ordered FW-H geometry. Coordinate failures across
 // ranks before describing the surface. A valid facet returns nullptr.
-char const* FacetGeometryError(SurfelFacetData const&) noexcept;
+struct FacetProjection {
+  std::array<double, 3> center;
+  double area;
+};
+char const* FacetGeometryError(SurfelFacetData const&,
+                               FacetProjection* projection = nullptr) noexcept;
 std::array<double, 3> FacetCentroid(SurfelFacetData const&,
                                     double* area = nullptr);
 namespace support {
 struct SupportLayout {
   std::vector<int> needed;
+  // Borrowed during Build only, in input box and facet order.
+  std::vector<FacetProjection> const* projections = nullptr;
   // Keep intersections only for local boxes needing a new stencil.
   std::map<int, grid::Hits> patches;
 };

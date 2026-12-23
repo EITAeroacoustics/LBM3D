@@ -159,6 +159,17 @@ public:
       if (recv[peer])
         incoming[peer].resize(recv[peer]);
     Exchange(queries, incoming);
+    // Only the packed keys survive request completion. Discard block IDs
+    // peer by peer before building the reply buffers.
+    std::map<int, std::vector<decltype(pack(Key{}))>> keys;
+    for (auto& [peer, values] : queries) {
+      auto& target = keys[peer];
+      target.reserve(values.size());
+      for (auto const& v : values)
+        target.push_back(v.key);
+      std::vector<Query>().swap(values);
+    }
+    queries.clear();
     for (auto const& [peer, values] : incoming)
       for (auto const& v : values) {
         auto it = m_entries.find(unpack(v.key));
@@ -173,22 +184,23 @@ public:
       count += item.second.owned;
     NumberRows(layout, count, indices, cells);
     AssignIds(layout.points.offset);
-    for (auto const& [peer, values] : incoming) {
+    for (auto& [peer, values] : incoming) {
       auto& reply = answers[peer];
       reply.reserve(values.size());
       for (auto const& v : values) {
         auto it = m_entries.find(unpack(v.key));
         reply.push_back(it == m_entries.end() ? -1 : it->second.slot);
       }
+      std::vector<Query>().swap(values);
     }
     incoming.clear();
-    for (auto const& [peer, values] : queries)
+    for (auto const& [peer, values] : keys)
       returned[peer].resize(values.size());
     Exchange(answers, returned);
     for (auto const& [peer, values] : returned)
       for (std::size_t i = 0; i < values.size(); ++i)
         if (values[i] >= 0) {
-          auto& entry = m_entries.at(unpack(queries.at(peer)[i].key));
+          auto& entry = m_entries.at(unpack(keys.at(peer)[i]));
           AMREX_ALWAYS_ASSERT(!entry.owned && entry.slot == -1);
           entry.slot = values[i];
         }

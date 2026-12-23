@@ -2,6 +2,7 @@
 #define LBM3D_COARSE_FINE_STATE_ACCESS_H_
 
 #include <LBM3D.H>
+#include <HaloExchange.H>
 
 namespace lbm3d::detail {
 
@@ -26,6 +27,9 @@ public:
       if (IsExtrapolated(solver.m_boundary.Face(face)))
         return true;
     return false;
+  }
+  static PopulationStaging& Workspace(LBM3D& solver) {
+    return solver.m_halo_exchange->m_staging;
   }
   static void RefreshHaloAfterEvenStep(LBM3D& solver) {
     solver.FillHaloAfterEvenStep();

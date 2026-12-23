@@ -1,3 +1,4 @@
+#include <DeviceTable.H>
 #include <GridQuery.H>
 #include <AMReX_BLProfiler.H>
 #include "ReflectedTargetRoutes.H"
@@ -48,10 +49,9 @@ CanonicalRoutes(std::vector<case_io::TransportSourceData> const& local_sources,
         lookup.Owner(source.source_cell, mapping) == my_rank,
         "Reflected source must belong to its current MPI rank.");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        source.targets.size() <= std::size_t(std::numeric_limits<int>::max() /
-                                             sizeof(ReflectedTargetRoute)) -
-                                     route_count,
-        "Too many reflected routes for MPI_Alltoallv.");
+        source.targets.size() <=
+            std::size_t(std::numeric_limits<int>::max()) - route_count,
+        "Too many reflected paths for GPU indices.");
     route_count += source.targets.size();
     sorted_sources.push_back(&source);
   }
@@ -98,11 +98,19 @@ CanonicalRoutes(std::vector<case_io::TransportSourceData> const& local_sources,
 
 } // namespace
 
+bool ReflectedSlot(case_io::CellIndex const& target, int q,
+                   amrex::Geometry const& geometry, bool even,
+                   case_io::CellIndex& cell, int& component) {
+  cell = target;
+  component = even ? d3q19::opposite[q] : q;
+  return !even || ShiftCell(target, q, -1, geometry, cell);
+}
+
 ReflectedTargetRoutes::ReflectedTargetRoutes(
     std::vector<case_io::TransportSourceData> const& local_sources,
     amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
-    amrex::Geometry const& geometry, bool old_step_even)
-    : m_even(old_step_even),
+    amrex::Geometry const& geometry, bool old_step_even, Staging* workspace)
+    : m_even(old_step_even), m_workspace(workspace),
       m_source_routes(CanonicalRoutes(local_sources, boxes, mapping)) {
   BindSlots(boxes, mapping, geometry);
 }
@@ -115,6 +123,18 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
   BindSlots(boxes, mapping, geometry);
 }
 
+ReflectedTargetRoutes::ReflectedTargetRoutes(
+    ReflectedTargetRoutes& audited, amrex::BoxArray const& boxes,
+    amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
+    Staging& workspace)
+    : m_even(!audited.m_even), m_workspace(&workspace),
+      m_source_routes(std::move(audited.m_source_routes)) {
+  AMREX_ALWAYS_ASSERT(audited.m_host_released &&
+                      audited.m_workspace == &workspace &&
+                      m_source_routes.size() == audited.m_source_count);
+  BindSlots(boxes, mapping, geometry);
+}
+
 void ReflectedTargetRoutes::BindSlots(amrex::BoxArray const& boxes,
                                       amrex::DistributionMapping const& mapping,
                                       amrex::Geometry const& geometry) {
@@ -124,13 +144,10 @@ void ReflectedTargetRoutes::BindSlots(amrex::BoxArray const& boxes,
   detail::RankedRecords<int> remote;
   for (auto& route : m_source_routes) {
     int const q = route.outgoing_direction;
-    route.slot_cell = route.target_cell;
-    if (m_even) {
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          ShiftCell(route.target_cell, q, -1, geometry, route.slot_cell),
-          "Reflected target even AA slot leaves the physical domain.");
-    }
-    route.slot_component = m_even ? d3q19::opposite[q] : q;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        ReflectedSlot(route.target_cell, q, geometry, m_even, route.slot_cell,
+                      route.slot_component),
+        "Reflected target even AA slot leaves the physical domain.");
     int const owner = lookup.Owner(route.slot_cell, mapping);
     if (owner == my_rank)
       m_target_sources.push_back(route.source_route_index);
@@ -154,6 +171,10 @@ void ReflectedTargetRoutes::BindSlots(amrex::BoxArray const& boxes,
   decltype(send_routes)().swap(send_routes);
   // Keep local entries first, then received entries in MPI order. Sort
   // the gather indices directly, using the same encoding as RoutedMassView.
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      m_target_sources.size() <=
+          std::size_t(std::numeric_limits<int>::max()) - receive_routes.size(),
+      "Too many local and received reflected routes for GPU indices.");
   m_target_sources.reserve(m_target_sources.size() + receive_routes.size());
   for (int rank = 0; rank < ranks; ++rank) {
     for (int index = receive_offsets[rank]; index < receive_offsets[rank + 1];
@@ -176,15 +197,12 @@ void ReflectedTargetRoutes::BindSlots(amrex::BoxArray const& boxes,
   for (int index : m_target_sources) {
     m_target_routes.push_back(route_at(index));
   }
-  m_staging.Define(m_send_indices.size(), receive_offsets.back());
-  m_device_target_sources.resize(m_target_sources.size());
-  m_device_send_indices.resize(m_send_indices.size());
-  if (!m_target_sources.empty())
-    amrex::Gpu::copy(amrex::Gpu::hostToDevice, m_target_sources.begin(),
-                     m_target_sources.end(), m_device_target_sources.begin());
-  if (!m_send_indices.empty())
-    amrex::Gpu::copy(amrex::Gpu::hostToDevice, m_send_indices.begin(),
-                     m_send_indices.end(), m_device_send_indices.begin());
+  m_receive_count = receive_offsets.back();
+  auto& buffers = Workspace();
+  buffers.Define(std::max(buffers.send.size(), m_send_indices.size()),
+                 std::max(buffers.receive.size(), m_receive_count));
+  lbm3d::detail::CopyToDevice(m_target_sources, m_device_target_sources);
+  lbm3d::detail::CopyToDevice(m_send_indices, m_device_send_indices);
   m_exchange.Define(send_offsets, receive_offsets);
 }
 
@@ -211,11 +229,12 @@ ReflectedTargetRoutes::Route(double const* source_masses,
       source_count == m_source_count,
       "Reflected route masses must match source route order.");
   for (std::size_t index = 0; index < m_send_indices.size(); ++index) {
-    m_staging.send[index] = source_masses[m_send_indices[index]];
+    Workspace().send[index] = source_masses[m_send_indices[index]];
   }
   ExchangeMasses();
   RoutedMassView const view{m_target_sources.data(), source_masses,
-                            m_staging.receive.data(), m_target_sources.size()};
+                            Workspace().receive.data(),
+                            m_target_sources.size()};
   m_target_masses.resize(view.size);
   for (int i = 0; i < static_cast<int>(view.size); ++i)
     m_target_masses[i] = view[i];
@@ -226,8 +245,8 @@ void ReflectedTargetRoutes::ExchangeMasses() {
   BL_PROFILE("LBM.ReflectedTargetRoutes::ExchangeMasses");
   // Reuse the device route's peer ranges, including tag advancement on empty
   // ranks.
-  m_exchange.Begin(m_staging.receive.data());
-  m_exchange.Finish(m_staging.send.data());
+  m_exchange.Begin(Workspace().receive.data());
+  m_exchange.Finish(Workspace().send.data());
 }
 
 RoutedMassView ReflectedTargetRoutes::RouteDevice(
@@ -254,45 +273,47 @@ RoutedMassView ReflectedTargetRoutes::RouteDevice(
       stats->route_send_peers = std::max(stats->route_send_peers, send);
     }
     (m_even ? stats->route_even_send_bytes : stats->route_odd_send_bytes) +=
-        m_staging.send.size() * sizeof(double);
+        m_device_send_indices.size() * sizeof(double);
     (m_even ? stats->route_even_recv_bytes : stats->route_odd_recv_bytes) +=
-        m_staging.receive.size() * sizeof(double);
+        m_receive_count * sizeof(double);
     stats->routes += source.size();
-    stats->route_send_bytes += m_staging.send.size() * sizeof(double);
-    stats->route_recv_bytes += m_staging.receive.size() * sizeof(double);
-    stats->route_d2h_bytes += m_staging.send.size() * sizeof(double);
-    stats->route_h2d_bytes += m_staging.receive.size() * sizeof(double);
+    stats->route_send_bytes += m_device_send_indices.size() * sizeof(double);
+    stats->route_recv_bytes += m_receive_count * sizeof(double);
+    stats->route_d2h_bytes += m_device_send_indices.size() * sizeof(double);
+    stats->route_h2d_bytes += m_receive_count * sizeof(double);
   }
   auto const phase = m_even ? &profile::Metrics::route_even_mpi_s
                             : &profile::Metrics::route_odd_mpi_s;
   {
     profile::HostTimer const timer(&profile::Metrics::route_mpi_s);
     profile::HostTimer const parity(phase);
-    m_exchange.Begin(m_staging.receive.data());
+    m_exchange.Begin(Workspace().receive.data());
   }
   auto const* masses = source.data();
-  if (!m_staging.send.empty()) {
+  if (!m_device_send_indices.empty()) {
     auto const* indices = m_device_send_indices.data();
-    auto* packed = m_staging.device.data();
-    amrex::ParallelFor(static_cast<int>(m_staging.send.size()),
+    auto* packed = Workspace().device.data();
+    amrex::ParallelFor(static_cast<int>(m_device_send_indices.size()),
                        [=] AMREX_GPU_DEVICE(int index) noexcept {
                          packed[index] = masses[indices[index]];
                        });
-    amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, m_staging.device.begin(),
-                          m_staging.device.begin() + m_staging.send.size(),
-                          m_staging.send.begin());
+    amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, Workspace().device.begin(),
+                          Workspace().device.begin() +
+                              m_device_send_indices.size(),
+                          Workspace().send.begin());
     amrex::Gpu::streamSynchronize();
   }
   {
     profile::HostTimer const timer(&profile::Metrics::route_mpi_s);
     profile::HostTimer const parity(phase);
-    m_exchange.Finish(m_staging.send.data());
+    m_exchange.Finish(Workspace().send.data());
   }
-  if (!m_staging.receive.empty()) {
-    amrex::Gpu::copyAsync(amrex::Gpu::hostToDevice, m_staging.receive.begin(),
-                          m_staging.receive.end(), m_staging.device.begin());
+  if (m_receive_count != 0) {
+    amrex::Gpu::copyAsync(amrex::Gpu::hostToDevice, Workspace().receive.begin(),
+                          Workspace().receive.begin() + m_receive_count,
+                          Workspace().device.begin());
   }
-  return {m_device_target_sources.data(), masses, m_staging.device.data(),
+  return {m_device_target_sources.data(), masses, Workspace().device.data(),
           m_device_target_sources.size()};
 }
 

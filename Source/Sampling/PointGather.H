@@ -45,7 +45,7 @@ private:
   std::vector<int> m_points, m_counts, m_offsets;
   std::vector<std::vector<BoxBatch>> m_batches;
   amrex::Gpu::DeviceVector<DeviceCell> m_cells;
-  int m_fields = 0;
+  int m_fields = 0, m_width = 0, m_extent = 0;
 };
 
 } // namespace lbm3d::sample_point_detail

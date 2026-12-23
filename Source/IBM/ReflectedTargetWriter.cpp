@@ -34,7 +34,8 @@ ReflectedTargetWriter::ReflectedTargetWriter(
 ReflectedTargetWriter::ReflectedTargetWriter(
     ReflectedTargetRows const& rows,
     detail::ReflectedSampleIndex const& sample_cells,
-    DistributionFab const& distribution, std::size_t route_count) {
+    DistributionFab const& distribution, std::size_t route_count, Samples mode)
+    : m_mode(mode) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       route_count <= std::size_t(std::numeric_limits<int>::max()) &&
           sample_cells.size() <= std::size_t(std::numeric_limits<int>::max()),
@@ -76,7 +77,8 @@ ReflectedTargetWriter::ReflectedTargetWriter(
     m_first_failure.resize(1);
     m_host_failure.resize(1);
   }
-  m_implicit_values.resize(requests.size());
+  if (mode == Samples::Snapshot)
+    m_implicit_values.resize(requests.size());
 }
 
 void ReflectedTargetWriter::PrepareImplicit(
@@ -84,10 +86,12 @@ void ReflectedTargetWriter::PrepareImplicit(
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       cell_values.size() == m_sample_count,
       "Reflected target input must match its static row plan.");
+  m_borrowed = nullptr;
   int const count = static_cast<int>(m_device_requests.size());
   if (count) {
     auto const* samples = cell_values.data();
-    auto* implicit = m_implicit_values.data();
+    auto* implicit =
+        m_mode == Samples::Snapshot ? m_implicit_values.data() : nullptr;
     auto* first_failure = m_first_failure.data();
     m_host_failure[0] = count;
     amrex::Gpu::copyAsync(amrex::Gpu::hostToDevice, m_host_failure.begin(),
@@ -99,7 +103,8 @@ void ReflectedTargetWriter::PrepareImplicit(
           if (!amrex::Math::isfinite(population) || population < 0.0) {
             amrex::Gpu::Atomic::Min(first_failure, i);
           }
-          implicit[i] = population;
+          if (implicit)
+            implicit[i] = population;
         });
     amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, m_first_failure.begin(),
                           m_first_failure.end(), m_host_failure.begin());
@@ -123,25 +128,29 @@ void ReflectedTargetWriter::PrepareImplicit(
         ") q=" + std::to_string(request.direction) +
         "; check the previous AA step and its boundary or Surfel inputs.");
   }
+  if (m_mode == Samples::Borrow && count)
+    m_borrowed = cell_values.data();
 }
 
 namespace {
 // D3Q19 validates equal weights for opposite directions, so both AA phases
 // can index the same table by output slot. Pass it once per kernel launch.
-auto const rest_weights = [] {
-  amrex::GpuArray<amrex::Real, d3q19::ndir> weights{};
-  for (int q = 0; q < d3q19::ndir; ++q)
-    weights[q] = amrex::Real(d3q19::weight_numerators[q]) /
-                 amrex::Real(d3q19::weight_denominator);
-  return weights;
-}();
+auto const rest_weights = lbm3d::detail::MakePopulationStencil().weights;
 
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE double
 RowMass(ReflectedTargetWriter::SlotJob const& job,
-        double const* implicit_values, RoutedMassView route_masses) noexcept {
+        double const* implicit_values, PostCollisionCellValues const* samples,
+        ReflectedTargetWriter::ImplicitRequest const* requests,
+        RoutedMassView route_masses) noexcept {
   double mass = 0.0;
   if (job.implicit_sample_index >= 0) {
-    mass = job.implicit_volume * implicit_values[job.implicit_sample_index];
+    int const slot = job.implicit_sample_index;
+    if (samples) {
+      auto const& r = requests[slot];
+      mass = job.implicit_volume *
+             samples[r.sample_index].populations[r.direction];
+    } else
+      mass = job.implicit_volume * implicit_values[slot];
   }
   for (int route = job.first_route; route < job.end_route; ++route) {
     mass += route_masses[route];
@@ -155,11 +164,16 @@ void ReflectedTargetWriter::Apply(DistributionFab& state,
   BL_PROFILE("LBM.ReflectedTargetWriter::Apply");
   AMREX_ALWAYS_ASSERT(route_masses.size == m_route_count);
   auto const* implicit_values = m_implicit_values.data();
+  auto const* samples = m_borrowed;
+  auto const* requests = m_device_requests.data();
+  AMREX_ALWAYS_ASSERT(m_mode == Samples::Snapshot ||
+                      m_device_requests.empty() || samples);
   if (!m_jobs.empty()) {
     auto const fields = state.arrays();
     auto const weights = rest_weights;
     m_jobs.Submit([=] AMREX_GPU_DEVICE(SlotJob const& job, int) noexcept {
-      double const mass = RowMass(job, implicit_values, route_masses);
+      double const mass =
+          RowMass(job, implicit_values, samples, requests, route_masses);
       auto const stored = EncodePopulation(mass / job.target_volume,
                                            weights[job.slot_component]);
       fields[job.local_box](job.slot_cell[0], job.slot_cell[1],
@@ -167,6 +181,7 @@ void ReflectedTargetWriter::Apply(DistributionFab& state,
     });
   }
   amrex::Gpu::streamSynchronizeAll();
+  m_borrowed = nullptr;
 }
 
 } // namespace lbm3d::ibm

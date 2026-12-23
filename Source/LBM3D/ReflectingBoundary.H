@@ -47,6 +47,7 @@ private:
 
   struct SpecularFace {
     DistributionFab outgoing;
+    int exchange_components = 2;
   };
 
   DistributionFab& m_distribution;

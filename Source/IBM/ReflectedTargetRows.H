@@ -4,7 +4,7 @@
 #include <ReflectedTransportData.H>
 
 #include <map>
-#include <set>
+#include "ReflectedPopulationGather.H"
 #include <utility>
 #include <vector>
 
@@ -32,7 +32,8 @@ struct ReflectedRowInputs {
       amrex::DistributionMapping const& mapping);
 
   std::map<case_io::CellIndex, double> local_fluid_volumes;
-  std::set<std::pair<case_io::CellIndex, int>> local_source_keys;
+  std::map<case_io::CellIndex, ReflectedPopulationGather::DirectionMask>
+      source_masks;
   std::vector<double> source_route_volumes;
 };
 

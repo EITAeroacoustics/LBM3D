@@ -30,10 +30,13 @@ public:
                         std::vector<case_io::CellIndex> const& sample_cells,
                         DistributionFab const& distribution,
                         std::size_t route_count);
+  // Borrowed samples must remain immutable through Apply's device fence.
+  enum class Samples { Snapshot, Borrow };
   ReflectedTargetWriter(ReflectedTargetRows const& rows,
                         detail::ReflectedSampleIndex const& sample_cells,
                         DistributionFab const& distribution,
-                        std::size_t route_count);
+                        std::size_t route_count,
+                        Samples mode = Samples::Snapshot);
 
   void PrepareImplicit(
       amrex::Gpu::DeviceVector<PostCollisionCellValues> const& cell_values);
@@ -67,6 +70,8 @@ public:
   }
 
 private:
+  Samples m_mode;
+  PostCollisionCellValues const* m_borrowed = nullptr;
   std::size_t m_target_boxes = 0;
   lbm3d::detail::BoundaryPlan<ImplicitRequest> m_device_requests;
   amrex::Gpu::DeviceVector<int> m_first_failure;

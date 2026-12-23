@@ -1,6 +1,8 @@
 #ifndef LBM3D_SURFACE_PLAN_H_
 #define LBM3D_SURFACE_PLAN_H_
 #include <vector>
+#include <optional>
+#include <SurfelData.H>
 #include <string>
 namespace lbm3d {
 struct PreparedDiagnostics;
@@ -14,8 +16,8 @@ struct PlacementHint {
   int box, rank;
   double rows;
 };
-std::vector<PlacementHint> SurfacePlacement(LoadedCasePackage const&,
-                                            int level);
+using SurfaceHints = std::vector<std::vector<PlacementHint>>;
+SurfaceHints SurfacePlacement(LoadedCasePackage const&);
 
 // Fixed at preflight. A zero-step restart verifies the authorized prefix
 // without creating an output stream.
@@ -25,6 +27,8 @@ struct SurfaceRun {
   int stop = 0;
   bool report_storage = false;
   bool exclusive_archive = false;
+  // Only for the same partition's native frame at the initial step.
+  std::optional<std::vector<SurfelBoxData>>* initial_facets = nullptr;
 };
 void AttachSurfaces(PreparedDiagnostics&, std::string const&,
                     LoadedCasePackage const&, std::vector<PointLevel> const&,

@@ -1,3 +1,4 @@
+#include <ArchiveCollectives.H>
 #include "BlockArchive.H"
 #include "RecordView.H"
 #include <AMReX_BLProfiler.H>
@@ -138,10 +139,14 @@ struct Transfers {
   }
 
   void Index(hid_t dataset, std::vector<Entry>& entries, bool write,
-             amrex::BoxArray const* boxes = nullptr) {
+             amrex::BoxArray const* boxes = nullptr, hid_t index = -1,
+             bool verify_lengths = false) {
     auto rounds = (entries.size() + batch_boxes - 1) / batch_boxes;
     auto space = H5Dget_space(dataset);
     Require(space >= 0, name);
+    std::vector<Word> expected;
+    if (verify_lengths)
+      expected.reserve(std::min(entries.size(), batch_boxes));
     for (int round = 0; !failed && round < rounds; ++round) {
       auto first = std::min(entries.size(), round * batch_boxes);
       auto end = std::min(entries.size(), first + batch_boxes);
@@ -156,45 +161,54 @@ struct Transfers {
                 name);
         i = j;
       }
-      if (!boxes) {
-        Move(dataset, H5T_NATIVE_UINT64, space, (end - first) * 6,
-             first < end ? entries[first].data() : nullptr, write);
-        continue;
-      }
-      // The six signed bounds use the same global row selection as Index.
-      std::vector<std::int64_t> bounds((end - first) * 6);
-      auto check = [&](bool fill) {
-        for (auto i = first; i < end; ++i) {
-          auto const& box = (*boxes)[static_cast<int>(entries[i][0] - 1)];
-          for (int component = 0; component < 6; ++component) {
-            auto expected = component < 3 ? box.smallEnd(component)
-                                          : box.bigEnd(component - 3);
-            auto& value = bounds[(i - first) * 6 + component];
-            if (fill)
-              value = expected;
-            else
-              failed |= value != expected;
+      if (boxes) {
+        // The six signed bounds use the same global row selection as Index.
+        std::vector<std::int64_t> bounds((end - first) * 6);
+        auto check = [&](bool fill) {
+          for (auto i = first; i < end; ++i) {
+            auto const& box = (*boxes)[static_cast<int>(entries[i][0] - 1)];
+            for (int component = 0; component < 6; ++component) {
+              auto expected = component < 3 ? box.smallEnd(component)
+                                            : box.bigEnd(component - 3);
+              auto& value = bounds[(i - first) * 6 + component];
+              if (fill)
+                value = expected;
+              else
+                failed |= value != expected;
+            }
           }
-        }
-      };
-      if (write)
-        check(true);
-      Move(dataset, H5T_NATIVE_INT64, space, bounds.size(), bounds.data(),
-           write);
-      if (!write && !failed)
-        check(false);
+        };
+        if (write)
+          check(true);
+        Move(dataset, H5T_NATIVE_INT64, space, bounds.size(), bounds.data(),
+             write);
+        if (!write && !failed)
+          check(false);
+        if (write || failed)
+          continue;
+      }
+      // On reads the shape and selection of Boxes and Index are identical.
+      // Preserve independently computed lengths only for the current batch.
+      if (verify_lengths) {
+        expected.clear();
+        for (auto i = first; i < end; ++i)
+          expected.push_back(entries[i][3]);
+      }
+      Move(boxes ? index : dataset, H5T_NATIVE_UINT64, space, (end - first) * 6,
+           entries[first].data(), write);
+      if (verify_lengths)
+        for (auto i = first; i < end; ++i)
+          failed |= entries[i][3] != expected[i - first];
     }
     failed |= H5Sclose(space) < 0;
   }
 };
 
 Word Identity(std::vector<Entry> const& entries) {
-  Word local = 0, global = 0;
+  Word local = 0;
   for (auto const& row : entries)
     local ^= row[5];
-  BL_MPI_REQUIRE(MPI_Allreduce(&local, &global, 1, MPI_UINT64_T, MPI_BXOR,
-                               mpi::Communicator()));
-  return global;
+  return case_io::GlobalXor(local);
 }
 
 Word Checksum(Entry const& row) {
@@ -258,12 +272,21 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
   Require(width > 0, name);
   Word total = 0;
   if (!state && !write) {
-    std::ifstream header(path + "/Identity");
-    std::string version, stored_key;
-    Word count = 0;
-    header >> version >> stored_key >> count >> total >> identity;
-    Require(header && version == "LBM3D_HDF5_1" && stored_key == key &&
-                count == mapping.size() && total > 0 && total % width == 0,
+    // Only the collective archive path shares the parsed header.
+    std::array<Word, 4> info{};
+    if (mpi::IOProcessor()) {
+      std::ifstream header(path + "/Identity");
+      std::string version, stored_key;
+      if ((header >> version >> stored_key >> info[1] >> info[2] >> info[3]) &&
+          version == "LBM3D_HDF5_1" && stored_key == key)
+        info[0] = 1;
+    }
+    BL_MPI_REQUIRE(MPI_Bcast(info.data(), int(info.size()), MPI_UINT64_T,
+                             mpi::IOProcessorNumber(), mpi::Communicator()));
+    total = info[2];
+    identity = info[3];
+    Require(info[0] && info[1] == mapping.size() && total > 0 &&
+                total % width == 0,
             name);
   }
 
@@ -304,31 +327,37 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
   if (field) {
     auto bounds = Dataset(file, "Boxes", H5T_NATIVE_INT64,
                           Word(mapping.size()) * 6, write, name);
-    io.Index(bounds, rows, write, &field->boxArray());
+    io.Index(bounds, rows, write, &field->boxArray(), index,
+             !write && bool(bytes));
     io.failed |= H5Dclose(bounds) < 0;
   }
   if (!write) {
-    io.Index(index, rows, false);
+    if (!field)
+      io.Index(index, rows, false, nullptr, -1, bool(bytes));
+    Word const expected_local = local;
+    local = 0;
     std::size_t pos = 0;
     for (int id : ids) {
       auto const& row = rows[pos++];
       if (row[0] != Word(id) + 1 || row[1] != 0 || row[2] % width ||
           row[2] > total || !row[3] || row[3] % width ||
-          (bytes && row[3] != bytes(id)) || row[3] > total - row[2] ||
-          row[5] != Checksum(row))
+          row[3] > total - row[2] || row[5] != Checksum(row))
         io.failed = 1;
-    }
-    local = 0;
-    for (auto const& row : rows) {
       if (row[3] > total - local)
         io.failed = 1;
       else
         local += row[3];
     }
-    Word sum = 0;
-    BL_MPI_REQUIRE(MPI_Allreduce(&local, &sum, 1, MPI_UINT64_T, MPI_SUM,
-                                 mpi::Communicator()));
-    io.failed |= sum != total;
+    if (bytes)
+      io.failed |= expected_local != local;
+    // State totals were already reduced from the expected local lengths.
+    // Other archives still need the check against the file header.
+    if (!state || !bytes) {
+      Word sum = 0;
+      BL_MPI_REQUIRE(MPI_Allreduce(&local, &sum, 1, MPI_UINT64_T, MPI_SUM,
+                                   mpi::Communicator()));
+      io.failed |= sum != total;
+    }
     mpi::ReduceIntMax(io.failed);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !io.failed && Identity(rows) == identity,

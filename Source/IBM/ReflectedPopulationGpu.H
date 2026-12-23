@@ -62,7 +62,8 @@ public:
                          std::vector<case_io::CellIndex> const& cells);
   ReflectedPopulationGpu(std::vector<case_io::TransportSourceData> sources,
                          std::vector<case_io::GradientStencilData> gradients,
-                         detail::ReflectedSampleIndex const& cells);
+                         detail::ReflectedSampleIndex const& cells,
+                         bool keep_offsets = true);
 
   std::vector<ReflectedSourceKey> const& Sources() const noexcept {
     return m_source_keys;
@@ -136,9 +137,8 @@ public:
     int route_stride;
     int first_output;
     double fluid_volume;
-    double fluid_centroid[3];
     double hit_first_moment[3];
-    double hit_second_moment[6];
+    double hit_offset[3][3];
     double source_coefficient[3];
   };
 
@@ -182,6 +182,7 @@ private:
   std::vector<int> m_route_offsets;
   std::size_t m_cell_count = 0;
   std::size_t m_planned_bodies = 0;
+  bool m_same_load_chunks = false;
   bool m_loads_valid = false;
   amrex::Gpu::DeviceVector<SourceJob> m_jobs;
   amrex::Gpu::DeviceVector<NeighborJob> m_neighbors;

@@ -6,6 +6,7 @@
 #include <AMReX_ParallelContext.H>
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <utility>
 #include <vector>
@@ -88,9 +89,7 @@ void Copy(Gpu::DeviceVector<Tile> const& tiles, FineTransfer phase,
         IntVect const shift(tile.delta[0], tile.delta[1], tile.delta[2]);
         auto const a = b - shift;
         Long const index = tile.offset + lane;
-        bool const incoming = phase == FineTransfer::ShiftedRestriction ||
-                              phase == FineTransfer::HalfIncoming ||
-                              phase == FineTransfer::FullIncoming;
+        bool const incoming = ToLevel(phase);
         Population value;
         if (Op == Operation::Unpack) {
           value = buffer[index];
@@ -193,8 +192,10 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
       }
       if (groups.size() == 1)
         tiles = std::move(list);
-      else
+      else {
         tiles.insert(tiles.end(), list.begin(), list.end());
+        std::vector<Tile>().swap(list);
+      }
       if (rank != ParallelDescriptor::MyProc())
         batch.peers.Add(rank, start, batch.size - start);
     }
@@ -227,6 +228,16 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
   for (int index : candidates) {
     auto const region = coarse_shell.boxArray()[index];
     SortedIntersections(parent.boxArray(), amrex::grow(region, 2), hits);
+    // The footprint depends on the shell and direction, not the parent
+    // intersection. Rest never streams or uses a gradient.
+    std::array<Box, d3q19::ndir> footprint;
+    footprint[0] = region;
+    for (int q = 1; q < d3q19::ndir; ++q) {
+      IntVect const delta(d3q19::cx[q], d3q19::cy[q], d3q19::cz[q]);
+      auto donors = amrex::shift(region, delta);
+      donors.minBox(region);
+      footprint[q] = amrex::grow(donors, 1);
+    }
     for (auto const& [parent_index, overlap] : hits) {
       if (parent.localindex(parent_index) < 0 &&
           coarse_shell.localindex(index) < 0)
@@ -237,10 +248,7 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
         // In storage component q, all donors lie between B and B+e_q
         // for either AA parity. A diagonal can also use the mixed offsets.
         // Enlarge by one axial neighbor for centered shell differences.
-        Box donors = region;
-        donors.shift(shift);
-        donors.minBox(region);
-        Box needed = amrex::grow(donors, 1) & overlap;
+        Box needed = footprint[q] & overlap;
         if (needed.ok())
           coarse.Add(needed, q, false, parent_index, index, parent,
                      coarse_shell);
@@ -278,25 +286,26 @@ void CoarseFineExchange::Transfer(FineTransfer phase, DistributionFab& level,
                      : phase == FineTransfer::ShiftedRestriction ? m_shifted
                      : phase == FineTransfer::Snapshot           ? m_snapshot
                                                                  : m_crossing;
-  bool const reverse = phase == FineTransfer::ShiftedRestriction ||
-                       phase == FineTransfer::HalfIncoming ||
-                       phase == FineTransfer::FullIncoming;
+  bool const reverse = ToLevel(phase);
   auto const& send = reverse ? plan.to_shell : plan.from_level;
   auto const& receive = reverse ? plan.from_level : plan.to_shell;
+  auto& workspace = m_staging.Active();
   int const tag = ParallelDescriptor::SeqNum();
   m_requests.clear();
-  receive.peers.Post(m_requests, m_staging.receive.data(), tag,
+  receive.peers.Post(m_requests, workspace.receive.data(), tag,
                      MessageDirection::Receive);
   auto const receives = m_requests.size();
   if (send.size) {
-    Copy<Operation::Pack>(send.tiles, phase, level, shell,
-                          m_staging.device.data());
-    Gpu::copy(Gpu::deviceToHost, m_staging.device.begin(),
-              m_staging.device.begin() + send.size, m_staging.send.begin());
-    send.peers.Post(m_requests, m_staging.send.data(), tag,
+    if (!IsIncoming(phase))
+      Copy<Operation::Pack>(send.tiles, phase, level, shell,
+                            workspace.device.data());
+    Gpu::copy(Gpu::deviceToHost, workspace.device.begin(),
+              workspace.device.begin() + send.size, workspace.send.begin());
+    send.peers.Post(m_requests, workspace.send.data(), tag,
                     MessageDirection::Send);
   }
-  Copy<Operation::Local>(plan.local.tiles, phase, level, shell, nullptr);
+  if (!IsIncoming(phase))
+    Copy<Operation::Local>(plan.local.tiles, phase, level, shell, nullptr);
   bool const parent = phase == FineTransfer::CoarseSnapshot ||
                       phase == FineTransfer::ShiftedRestriction;
   auto wait = [&](std::size_t begin, std::size_t end) {
@@ -310,11 +319,11 @@ void CoarseFineExchange::Transfer(FineTransfer phase, DistributionFab& level,
   // The synchronous D2H above released the device staging range. Let
   // unpack proceed while MPI still reads the independent host send buffer.
   if (receive.size) {
-    Gpu::copyAsync(Gpu::hostToDevice, m_staging.receive.begin(),
-                   m_staging.receive.begin() + receive.size,
-                   m_staging.device.begin());
+    Gpu::copyAsync(Gpu::hostToDevice, workspace.receive.begin(),
+                   workspace.receive.begin() + receive.size,
+                   workspace.device.begin());
     Copy<Operation::Unpack>(receive.tiles, phase, level, shell,
-                            m_staging.device.data());
+                            workspace.device.data());
   }
   wait(receives, m_requests.size());
   Gpu::streamSynchronize();

@@ -357,20 +357,18 @@ Envelope DescribeEnvelope(std::string const& id, amrex::ParmParse& q,
 }
 } // namespace
 
-std::vector<PlacementHint> SurfacePlacement(LoadedCasePackage const& package,
-                                            int level) {
-  std::vector<PlacementHint> hints;
+SurfaceHints SurfacePlacement(LoadedCasePackage const& package) {
+  SurfaceHints hints;
   amrex::ParmParse pp("surface_sampling");
   if (!pp.contains("output") || !package.regions.empty())
     return hints;
+  hints.resize(LevelCount(package));
   std::vector<PointLevel> grid;
   for (int l = 0; l < LevelCount(package); ++l)
     grid.push_back({LevelGeometry(package, l), LevelBoxes(package, l), {}});
   amrex::Vector<std::string> names;
   pp.getarr("names", names);
   int const ranks = amrex::ParallelDescriptor::NProcs();
-  auto const& boxes = grid[level].boxes;
-  auto const& g = grid[level].geometry;
   grid::Hits hits;
   for (auto const& id : names) {
     amrex::ParmParse q("surface_sampling." + id);
@@ -379,8 +377,9 @@ std::vector<PlacementHint> SurfacePlacement(LoadedCasePackage const& package,
     if (type == "solid")
       continue;
     auto const envelope = DescribeEnvelope(id, q, grid);
-    if (envelope.layer != level)
-      continue;
+    auto const level = envelope.layer;
+    auto const& boxes = grid[level].boxes;
+    auto const& g = grid[level].geometry;
     auto const& face = envelope.face;
     // Stratify by archive owner. Bound preflight work by the number of
     // boxes and ranks, even when a surface has many more panels.
@@ -399,7 +398,8 @@ std::vector<PlacementHint> SurfacePlacement(LoadedCasePackage const& package,
         grid::Intersections(boxes, amrex::Box(iv, iv + amrex::IntVect(1)),
                             hits);
         for (auto const& hit : hits)
-          hints.push_back({hit.first, r, double(n) * hit.second.numPts() / 8});
+          hints[level].push_back(
+              {hit.first, r, double(n) * hit.second.numPts() / 8});
       }
     }
   }
@@ -455,6 +455,8 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
   observer->window = window;
   std::vector<surface::QuadSurface> geometry;
   std::map<std::string, std::string> selected;
+  std::vector<int> fixed_needed;
+  std::vector<std::vector<FacetProjection>> projections;
   std::vector<SurfelBoxData> source;
   // Ranges keep the original box and facet order without copying vertices
   // for unselected bodies. All walls still see the full occluding geometry.
@@ -490,20 +492,17 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
         auto const& r = *rotor;
         context += " region=" + std::to_string(r.id) +
                    " level=" + std::to_string(r.field_level);
-        if (body != "rotor_" + std::to_string(r.id) ||
-            r.motion.axis != RigidRotation::Point{1., 0., 0.} ||
+        if (!surface::ValidWallRegion(r, body) ||
             r.field_level != package.surfel_level ||
-            r.motion_level > r.field_level ||
             (package.hierarchy_region && r.id != package.hierarchy_region))
           throw std::runtime_error(context +
                                    " invalid P5 region, axis or level");
-        if (r.facet_identity.empty() || r.support_identity.empty() ||
+        if (!surface::HasWallIdentities(r) ||
             r.facet_identity != package.facet_identity ||
             r.support_identity != package.support_identity)
           throw std::runtime_error(
               context + " missing or mismatched facet/support identity");
-        if (r.velocity != VelocityFrame::InertialAbsolute &&
-            r.velocity != VelocityFrame::CorrectedRelative)
+        if (!surface::ValidWallVelocity(r))
           throw std::runtime_error(context +
                                    " missing corrected physical velocity");
         if (package.bodies.empty() && package.regions.size() != 1)
@@ -559,6 +558,7 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
         grid::BodyLookup lookup(package.bodies);
         bool const multi = package.bodies.size() > 1;
         int invalid = !lookup.IsDisjoint();
+        projections.resize(multi ? package.bodies.size() : 1);
         if (multi)
           facets_by_body.resize(package.bodies.size());
         for (std::size_t b = 0; b < source.size() && !invalid; ++b) {
@@ -575,7 +575,8 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
                 !grid.back().boxes[block.box_id].contains(cell) ||
                 sub >= std::uint64_t(fine.numPts()) ||
                 amrex::coarsen(fine.atOffset(sub), n) != cell ||
-                !seen.insert(sub).second || FacetGeometryError(facet)) {
+                !seen.insert(sub).second ||
+                FacetGeometryError(facet, &projections[owner].emplace_back())) {
               invalid = 1;
               break;
             }
@@ -611,7 +612,8 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
         }
       }
       auto wall = std::make_unique<surface::SolidSurface>(
-          id, package.surfel_level, std::move(local));
+          id, package.surfel_level, std::move(local),
+          std::move(projections[body_index]));
       geometry.push_back(wall->Describe(body, grid.back().geometry.Domain()));
       if (rotor) {
         auto& out = geometry.back();
@@ -626,9 +628,10 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
         observer->rotors.push_back({*rotor, out.motion});
       }
       wall->Prepare(grid.back().geometry, grid.back().boxes,
-                    grid.back().mapping, prepared.mask, body, source,
+                    grid.back().mapping, prepared.mask, body, &source,
                     rotor ? SupportSearch::VisibleThreeCellRetry
-                          : SupportSearch::Standard);
+                          : SupportSearch::Standard,
+                    moving ? nullptr : &fixed_needed);
       observer->walls.push_back(std::move(wall));
       continue;
     }
@@ -675,6 +678,8 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
       return it->fraction == 0 ? "solid" : "cut";
     return {};
   };
+  if (run.initial_facets && !selected.empty())
+    run.initial_facets->emplace(std::move(source));
   using Sampler = surface::IntegrationSurfaceSampler;
   for (auto const& entry : fixed)
     geometry.push_back(entry.second);
@@ -682,9 +687,10 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
       fixed, window, grid, reject,
       window.Through(run.stop) - window.Through(checkpoint.StartStep()));
   observer->report_storage = run.report_storage;
-  if (!moving && observer->walls.size() > 1)
+  if (!moving && !observer->walls.empty())
     surface::SolidSurface::ShareFixedGrid(observer->walls, grid.back().boxes,
-                                          grid.back().mapping);
+                                          grid.back().mapping,
+                                          std::move(fixed_needed));
   std::sort(names.begin(), names.end());
   for (auto const& box : geometry) {
     auto it = std::lower_bound(names.begin(), names.end(), box.name);

@@ -61,11 +61,7 @@ void InitialStateWriter::FillFromMacroField(
       "Initial macro field must use a host-accessible Arena; allocate it "
       "with amrex::The_Cpu_Arena() before FillFromMacroField.");
   m_filled = true;
-  amrex::GpuArray<amrex::Real, d3q19::ndir> weights{};
-  amrex::GpuArray<int, d3q19::ndir> cx{};
-  amrex::GpuArray<int, d3q19::ndir> cy{};
-  amrex::GpuArray<int, d3q19::ndir> cz{};
-  FillStencil(weights, cx, cy, cz);
+  auto const stencil = detail::MakePopulationStencil();
   amrex::Gpu::DeviceVector<amrex::Real> device_macro;
   for (amrex::MFIter mfi(m_distribution, false); mfi.isValid(); ++mfi) {
     auto const& host_fab = macro_field[mfi];
@@ -93,7 +89,8 @@ void InitialStateWriter::FillFromMacroField(
       auto const impulse = force_mask.Active(local_box, i, j, k)
                                ? amrex::GpuArray<amrex::Real, 3>{0.0, 0.0, 0.0}
                                : force_impulse;
-      StoreEquilibrium(f, i, j, k, macro, impulse, weights, cx, cy, cz);
+      StoreEquilibrium(f, i, j, k, macro, impulse, stencil.weights, stencil.cx,
+                       stencil.cy, stencil.cz);
     });
     amrex::Gpu::streamSynchronize();
   }
@@ -106,14 +103,18 @@ void LBM3D::InitData() {
   }
   m_init_started = true;
   ValidateSpongeStrength();
-  detail::PopulationStencil stencil;
-  for (int q = 0; q < d3q19::ndir; ++q) {
-    stencil.weights[q] =
-        Real(d3q19::weight_numerators[q]) / Real(d3q19::weight_denominator);
-    stencil.cx[q] = d3q19::cx[q];
-    stencil.cy[q] = d3q19::cy[q];
-    stencil.cz[q] = d3q19::cz[q];
-    stencil.opposite[q] = d3q19::opposite[q];
+  auto stencil = detail::MakePopulationStencil();
+  if (m_sponge_strength) {
+    m_sponge_reference.resize(d3q19::ndir);
+    auto* values = m_sponge_reference.data();
+    auto const ref = m_equilibrium_sponge;
+    ParallelFor(d3q19::ndir, [=] AMREX_GPU_DEVICE(int q) noexcept {
+      values[q] =
+          Equilibrium(stencil.weights[q], stencil.cx[q], stencil.cy[q],
+                      stencil.cz[q], ref.reference_density, ref.reference_ux,
+                      ref.reference_uy, ref.reference_uz);
+    });
+    m_equilibrium_sponge.reference_values = values;
   }
   m_stencil.resize(1);
   Gpu::copy(Gpu::hostToDevice, &stencil, &stencil + 1, m_stencil.begin());
@@ -146,9 +147,8 @@ void LBM3D::InitData() {
       failure.Capture(comm, "LBM3D initial_condition", m_step, [&] {
         m_initial_condition(writer);
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            writer.IsFilled(),
-            "CaseDefinition initial_condition must fill the initial state with "
-            "InitialStateWriter::Fill or FillFromMacroField.");
+            writer.IsFilled(), "CaseDefinition initial_condition must "
+                               "initialize or restore the state");
       });
   m_initial_condition = {};
   int const step = writer.CompletedSteps();

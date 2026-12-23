@@ -26,6 +26,7 @@ struct PostCollisionJob {
   std::array<int, 3> cell;
   int local_box;
   int slot;
+  int directions;
 };
 } // namespace detail
 
@@ -55,7 +56,11 @@ public:
   // slots address the returned export buffer. Slots are unique per cell.
   // Both outputs stay valid on this stream until the next sample.
   using Values = amrex::Gpu::DeviceVector<PostCollisionCellValues>;
-  using Slots = std::map<std::array<int, 3>, int>;
+  struct Destination {
+    int slot;
+    int directions;
+  };
+  using Slots = std::map<std::array<int, 3>, Destination>;
   PostCollisionCellSampler(DistributionFab const& distribution,
                            Slots const& slots, std::size_t exports);
   Values const& Sample(PhysicalPopulationReader const& physical,

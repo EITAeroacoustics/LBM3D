@@ -45,9 +45,10 @@ struct SpaldingLaw {
       if (estimate < upper)
         velocity = estimate;
     }
+    Real const factor = std::exp(-law.kappa * law.intercept);
     constexpr Real tolerance = 1.e-12;
     for (int iteration = 0; iteration < 96; ++iteration) {
-      auto const result = Evaluate(velocity, law);
+      auto const result = Evaluate(velocity, law, factor);
       Real const residual = result.value - reynolds;
       if (residual > 0)
         upper = velocity;
@@ -84,9 +85,8 @@ private:
   };
 
   AMREX_GPU_HOST_DEVICE static Product
-  Evaluate(Real velocity, WallLawParameters law) noexcept {
+  Evaluate(Real velocity, WallLawParameters law, Real factor) noexcept {
     auto const [kappa, intercept] = law;
-    Real const factor = std::exp(-kappa * intercept);
     Real const x = kappa * velocity;
     // Evaluate the scaled exponential directly beyond exp(x)'s range.
     // A large positive intercept can keep the product representable.

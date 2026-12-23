@@ -2,6 +2,7 @@
 #define LBM3D_PARALLEL_SERIES_H_
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
+#include "../Case/ArchiveCollectives.H"
 #include <StagedTextFile.H>
 #include <cstdio>
 #include <functional>
@@ -50,21 +51,13 @@ inline void Check(bool ok, std::string const& context) {
 // Only call at unconditional phase boundaries. Propagate the first failing
 // rank and its own diagnostic before any rank starts the next phase.
 inline void Agree(bool ok, std::string const& context) {
-  constexpr int none = std::numeric_limits<int>::max();
-  int rank = ok ? none : mpi::MyProc();
   auto phase = Phase::active;
   double begin = phase ? mpi::second() : 0;
-  mpi::ReduceIntMin(rank);
+  int const rank = case_io::FirstFailure(!ok);
   if (phase)
     phase->agreements += mpi::second() - begin;
-  if (rank == none)
-    return;
-  int size = static_cast<int>(context.size());
-  mpi::Bcast(&size, 1, rank);
-  std::string message =
-      mpi::MyProc() == rank ? context : std::string(size, ' ');
-  mpi::Bcast(message.data(), size, rank);
-  Fail(message, rank);
+  if (rank != mpi::NProcs())
+    Fail(case_io::FailureMessage(rank, context), rank);
 }
 inline void Group(hid_t f, std::string const& key) {
   auto g = H5Gcreate2(f, key.c_str(), H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);

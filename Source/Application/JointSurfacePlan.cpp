@@ -184,10 +184,11 @@ struct JointSurfacePlan::Wall {
   MomentFrame frame;
   Motion motion;
   // Local construction only. Describe and Prepare must wait for Agree.
-  explicit Wall(RegionGrid const& g)
+  Wall(RegionGrid& g, std::vector<FacetProjection> projections)
       : region(g.region), boxes(g.boxes), mapping(g.mapping),
         geometry(g.geometry),
-        sampler(region.body, region.field_level, g.facets) {
+        sampler(region.body, region.field_level, std::move(g.facets),
+                std::move(projections)) {
     auto const error =
         mask.TryAddLevel(region.field_level, geometry, boxes, g.fluid);
     if (!error.empty())
@@ -222,15 +223,10 @@ JointSurfacePlan::JointSurfacePlan(std::string path, SamplingWindow schedule,
       regions.push_back(g.region);
     ValidateCaseRegions(regions, dt);
     walls.reserve(grids.size());
-    for (auto const& g : grids) {
+    for (auto& g : grids) {
       auto const& r = g.region;
-      if (!initial.domains.count(r.id) ||
-          r.body != "rotor_" + std::to_string(r.id) ||
-          r.motion.axis != RigidRotation::Point{1., 0., 0.} ||
-          r.motion_level > r.field_level ||
-          (r.velocity != VelocityFrame::CorrectedRelative &&
-           r.velocity != VelocityFrame::InertialAbsolute) ||
-          r.facet_identity.empty() || r.support_identity.empty() ||
+      if (!initial.domains.count(r.id) || !ValidWallRegion(r, r.body) ||
+          !ValidWallVelocity(r) || !HasWallIdentities(r) ||
           g.subdivisions <= 0 || !g.valid ||
           g.geometry.CellSize(0) != std::ldexp(dt, -r.field_level))
         throw std::runtime_error("invalid region metadata " + r.body);
@@ -257,6 +253,7 @@ JointSurfacePlan::JointSurfacePlan(std::string path, SamplingWindow schedule,
       }
       key << " " << CheckLayout(g, fluid);
       std::set<int> seen;
+      std::vector<FacetProjection> projections;
       for (auto const& block : g.facets) {
         int b = block.box_id;
         if (b < 0 || b >= g.boxes.size() || g.mapping[b] != pd::MyProc() ||
@@ -272,12 +269,13 @@ JointSurfacePlan::JointSurfacePlan(std::string path, SamplingWindow schedule,
                   cell)
             throw std::runtime_error(support::Location(r.body, block, f) +
                                      " invalid facet identity or support");
-          if (auto const* reason = FacetGeometryError(f))
+          if (auto const* reason =
+                  FacetGeometryError(f, &projections.emplace_back()))
             throw std::runtime_error(support::Location(r.body, block, f) + " " +
                                      reason);
         }
       }
-      walls.push_back(std::make_unique<Wall>(g));
+      walls.push_back(std::make_unique<Wall>(g, std::move(projections)));
     }
   } catch (std::exception const& e) {
     error = e.what();
@@ -301,7 +299,7 @@ JointSurfacePlan::JointSurfacePlan(std::string path, SamplingWindow schedule,
              << " " << std::quoted(r.facet_identity) << " "
              << std::quoted(r.support_identity);
     out.region_binding = identity.str();
-    w.sampler.Prepare(g.geometry, w.boxes, w.mapping, w.mask, r.body, g.facets,
+    w.sampler.Prepare(g.geometry, w.boxes, w.mapping, w.mask, r.body, nullptr,
                       SupportSearch::VisibleThreeCellRetry);
     w.sampler.CheckRegion(w.boxes, g.valid);
   }
@@ -452,21 +450,28 @@ void JointSurfacePlan::Publish(MultiRegionDriver const& driver,
                                std::string const& path) {
   JointState next{current.package, driver.Step(), {}};
   std::map<int, LBM3D const*> levels;
+  std::vector<MultiRegionDriver::State const*> samples;
+  bool const due = window.Due(next.step);
   std::string error;
   try {
     if (next.step != current.step + 1LL)
       throw std::runtime_error("missed joint step");
     for (auto const& s : driver.SynchronizedStates()) {
       if (!current.domains.count(s.id) ||
-          !levels.emplace(s.id, s.level).second ||
+          !next.domains.emplace(s.id, 0).second ||
           s.level->Step() != next.step || s.level->TimeStep() != dt)
         throw std::runtime_error("unsynchronized joint domain");
-      next.domains.emplace(s.id, 0);
+      if (!path.empty())
+        levels.emplace(s.id, s.level);
     }
-    if (levels.size() != current.domains.size())
+    if (next.domains.size() != current.domains.size())
       throw std::runtime_error("incomplete joint domains");
+    if (due)
+      samples.reserve(walls.size());
     for (auto const& p : walls) {
       auto const& s = driver.RequireRegion(p->region, next.step, dt);
+      if (due)
+        samples.push_back(&s);
       auto const& data = s.level->DistributionState();
       auto const& geom = s.level->DomainGeometry();
       if (s.velocity != p->region.velocity || data.boxArray() != p->boxes ||
@@ -499,11 +504,12 @@ void JointSurfacePlan::Publish(MultiRegionDriver const& driver,
       }
     }
   }
-  if (window.Due(next.step)) {
+  if (due) {
     rows.clear();
     MomentCost cost;
-    for (auto& p : walls) {
-      const auto& s = driver.RequireRegion(p->region, next.step, dt);
+    for (std::size_t i = 0; i < walls.size(); ++i) {
+      auto& p = walls[i];
+      auto const& s = *samples[i];
       p->frame.Begin();
       rows.push_back(p->sampler.Sample(
           *s.level, p->mask, p->frame, cost, transfer,
@@ -512,7 +518,7 @@ void JointSurfacePlan::Publish(MultiRegionDriver const& driver,
     }
     sink->Frame(next.step, next.step * dt, rows);
   }
-  current = next;
+  current = std::move(next);
   saved.clear();
   if (path.empty())
     return;

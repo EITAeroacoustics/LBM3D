@@ -1,3 +1,4 @@
+#include <ArchiveCollectives.H>
 #include "SurfaceSupport.H"
 #include <OwnedBoxes.H>
 #include <PeerExchange.H>
@@ -44,12 +45,14 @@ struct NativeLayout {
 
 // Borrow either selection for one build without expanding the native mask.
 struct LayoutView {
+  std::vector<FacetProjection> const* projections = nullptr;
   decltype(SupportLayout::patches) const& patches;
   int const* runtime = nullptr;
   unsigned char const* native = nullptr;
 
   LayoutView(SupportLayout const& layout)
-      : patches(layout.patches), runtime(layout.needed.data()) {}
+      : projections(layout.projections), patches(layout.patches),
+        runtime(layout.needed.data()) {}
   LayoutView(NativeLayout const& layout)
       : patches(layout.patches), native(layout.needed.data()) {}
 
@@ -174,7 +177,8 @@ double ProjectFacet(SurfelFacetData const& facet,
 }
 } // namespace
 
-char const* FacetGeometryError(SurfelFacetData const& facet) noexcept {
+char const* FacetGeometryError(SurfelFacetData const& facet,
+                               FacetProjection* projection) noexcept {
   if (facet.vertices.size() < 3 || facet.vertices.size() > 12)
     return "expected 3 to 12 facet vertices";
   double norm_sq = 0.;
@@ -193,6 +197,8 @@ char const* FacetGeometryError(SurfelFacetData const& facet) noexcept {
   for (double x : center)
     if (!std::isfinite(x))
       return "nonfinite facet centroid";
+  if (projection)
+    *projection = {center, area};
   return nullptr;
 }
 
@@ -214,14 +220,10 @@ namespace pd = amrex::ParallelDescriptor;
 using Cell = std::array<int, 3>;
 using Point = FitPoint;
 void CheckRanks(std::string const& message) {
-  int rank = pd::MyProc(), owner = message.empty() ? pd::NProcs() : rank;
-  pd::ReduceIntMin(owner);
+  int const owner = case_io::FirstFailure(!message.empty());
   if (owner == pd::NProcs())
     return;
-  char text[1024]{};
-  if (rank == owner)
-    std::snprintf(text, sizeof(text), "%s", message.c_str());
-  pd::Bcast(text, sizeof(text), owner);
+  auto text = case_io::FailureMessage(owner, message);
   throw std::runtime_error("Surfel centroid reconstruction failed rank=" +
                            std::to_string(owner) + " " + text);
 }
@@ -618,11 +620,11 @@ void FitRows(amrex::Geometry const& geom, amrex::Box const& valid,
              SurfelBoxData const& box, Patch const& patch,
              std::string const& name, std::string& error, SupportCost& cost,
              SupportSearch search, SurfaceStencil& table,
-             std::vector<Offset>& offsets) {
+             std::vector<Offset>& offsets, FacetProjection const* projections) {
   std::vector<Point> points;
   std::vector<double> weights;
   for (auto const& f : box.facets) {
-    auto p = FacetCentroid(f);
+    auto p = projections ? (projections++)->center : FacetCentroid(f);
     amrex::IntVect lo, hi;
     for (int d = 0; d < 3; ++d) {
       p[d] = (p[d] - geom.ProbLo(d)) / geom.CellSize(d) +
@@ -685,7 +687,8 @@ SurfaceStencil MakeTable(amrex::Geometry const& geom,
                          ObstacleIndex const& geometry,
                          LayoutView const& layout, std::string const& name,
                          std::string& error, SupportCost& cost,
-                         SupportSearch search) {
+                         SupportSearch search,
+                         FacetProjection const* projections = nullptr) {
   SurfaceStencil table;
   if (box.facets.empty())
     return table;
@@ -704,7 +707,7 @@ SurfaceStencil MakeTable(amrex::Geometry const& geom,
   std::visit(
       [&](auto& offsets) {
         FitRows(geom, valid, box, patch, name, error, cost, search, table,
-                offsets);
+                offsets, projections);
       },
       table.offsets);
   return table;
@@ -733,9 +736,16 @@ BuildTables(amrex::Geometry const& geom, amrex::BoxArray const& boxes,
 #endif
   SupportCost cost;
   tables.reserve(facets.size());
+  std::size_t first = 0;
   for (auto const& box : facets) {
-    tables.push_back(
-        MakeTable(geom, boxes, box, index, layout, label, error, cost, search));
+    auto const* projected = layout.projections && !box.facets.empty()
+                                ? &layout.projections->at(first)
+                                : nullptr;
+    first += box.facets.size();
+    AMREX_ALWAYS_ASSERT(!layout.projections ||
+                        first <= layout.projections->size());
+    tables.push_back(MakeTable(geom, boxes, box, index, layout, label, error,
+                               cost, search, projected));
     if (!error.empty())
       break;
   }

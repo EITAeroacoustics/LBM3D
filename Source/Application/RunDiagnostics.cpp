@@ -14,7 +14,7 @@
 #include <MpiProfile.H>
 #endif
 
-#include <CompositeMetrics.H>
+#include <PhysicalStateDiagnosticsPlan.H>
 #include <FixedHierarchyDriver.H>
 #include <LBM3D.H>
 #include <PhysicalPopulations.H>
@@ -459,8 +459,18 @@ double RunDiagnostics::LatticeMass(LBM3D const& base,
     return m_last_mass;
   if (!hierarchy)
     return base.TotalMass();
-  EnsureCompositeSampler(*hierarchy);
-  return CheckedCompositeMoments(*m_composite_sampler).mass;
+  return CurrentMoments(*hierarchy).mass;
+}
+
+CompositeMoments const&
+RunDiagnostics::CurrentMoments(FixedHierarchyDriver const& hierarchy) {
+  int const step = hierarchy.Level(0).Step();
+  if (m_moments_step != step) {
+    EnsureCompositeSampler(hierarchy);
+    m_moments = CheckedCompositeMoments(*m_composite_sampler);
+    m_moments_step = step;
+  }
+  return m_moments;
 }
 
 void RunDiagnostics::AfterStep(LBM3D const& solver) {
@@ -480,7 +490,6 @@ RunDiagnostics::AfterStep(FixedHierarchyDriver const& hierarchy) {
   ObserveStep();
   if (m_config.metrics_interval > 0 &&
       (step == 1 || step % m_config.metrics_interval == 0)) {
-    EnsureCompositeSampler(hierarchy);
     return PrintCompositeMetrics(hierarchy);
   }
   return std::nullopt;
@@ -514,6 +523,17 @@ int RunDiagnostics::WriteFrame(std::vector<amrex::BoxArray> const& covered) {
   return m_first_frame;
 }
 
+void RunDiagnostics::ValidateCheckpoint(
+    std::vector<LBM3D const*> const& levels) {
+  // Unlike composite metrics, checkpoints include covered parent cells.
+  auto const result = detail::CheckPhysicalStates(
+      levels, std::vector<CoveredCellPlan const*>(levels.size(), nullptr));
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      result.Valid(), "Refusing to checkpoint invalid AA populations.");
+  if (levels.size() == 1 && levels.front() == m_levels.front())
+    m_validated_step = levels.front()->Step();
+}
+
 std::string RunDiagnostics::PrepareCheckpoint() {
   for (auto& observer : m_observers)
     observer->BeforeCheckpoint(m_levels);
@@ -532,7 +552,8 @@ void RunDiagnostics::PublishFrames() {
 
 void RunDiagnostics::Finish(LBM3D const& solver) {
   if (m_config.metrics_interval == 0) {
-    ValidateFinalState(solver);
+    if (m_validated_step != solver.Step() || &solver != m_levels.front())
+      ValidateFinalState(solver);
   } else if (solver.Step() != m_last_metrics_step) {
     m_last_mass = PrintStateMetrics(solver);
     m_last_metrics_step = solver.Step();
@@ -553,7 +574,6 @@ void RunDiagnostics::Finish(LBM3D const& solver) {
 double RunDiagnostics::Finish(FixedHierarchyDriver const& hierarchy) {
   int const step = hierarchy.Level(0).Step();
   if (step != m_last_metrics_step) {
-    EnsureCompositeSampler(hierarchy);
     PrintCompositeMetrics(hierarchy);
   }
   RequireCompletedTiming(step);
@@ -564,7 +584,7 @@ double RunDiagnostics::Finish(FixedHierarchyDriver const& hierarchy) {
 
 double
 RunDiagnostics::PrintCompositeMetrics(FixedHierarchyDriver const& hierarchy) {
-  auto const moments = CheckedCompositeMoments(*m_composite_sampler);
+  auto const& moments = CurrentMoments(hierarchy);
   int const step = hierarchy.Level(0).Step();
   m_last_mass = moments.mass;
   amrex::Print() << std::setprecision(17)

@@ -7,18 +7,19 @@
 #include <AMReX_BLProfiler.H>
 
 namespace lbm3d {
-void WriteSurfelSurfaceDensity(LBM3D const& finest,
-                               LoadedCasePackage const& package,
-                               std::string const& package_directory,
-                               OutputMask const& mask,
-                               std::unique_ptr<SurfaceOutputPlan>& plan,
-                               std::string const& output_path, int first_step,
-                               CentroidBudget* budget) {
+void WriteSurfelSurfaceDensity(
+    LBM3D const& finest, LoadedCasePackage const& package,
+    std::string const& package_directory, OutputMask const& mask,
+    std::unique_ptr<SurfaceOutputPlan>& plan, std::string const& output_path,
+    int first_step, CentroidBudget* budget,
+    std::optional<std::vector<SurfelBoxData>> initial_facets) {
   BL_PROFILE("LBM.WriteSurfelSurfaceDensity");
   auto const& state = finest.DistributionState();
   if (!plan) {
-    auto facets = ReadRefinedSurfelFacetBoxes(package_directory, package,
-                                              state.DistributionMap());
+    auto facets = initial_facets
+                      ? std::move(*initial_facets)
+                      : ReadRefinedSurfelFacetBoxes(package_directory, package,
+                                                    state.DistributionMap());
     auto tables = case_io::ReadSurfaceSupport(
         package_directory, package.surfel_level, finest.DomainGeometry(),
         state.boxArray(), state.DistributionMap(), facets);

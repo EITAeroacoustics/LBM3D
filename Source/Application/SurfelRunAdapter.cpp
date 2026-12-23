@@ -32,16 +32,7 @@
 namespace lbm3d {
 namespace {
 
-// Collective across ranks; report body force from one complete coarse step.
-void ReduceAndPrintIbmLoad(int step, double time_step,
-                           std::array<double, 3> const& local_force,
-                           std::array<double, 3> const& local_torque) {
-  double loads[6]{local_force[0],  local_force[1],  local_force[2],
-                  local_torque[0], local_torque[1], local_torque[2]};
-  amrex::ParallelDescriptor::ReduceRealSum(loads, 6);
-  for (double& load : loads) {
-    load /= time_step;
-  }
+void PrintIbmLoad(int step, double const* loads) {
   amrex::Print() << std::setprecision(17) << "LBM_IBM_LOAD step=" << step
                  << " force=" << loads[0] << ',' << loads[1] << ',' << loads[2]
                  << " torque=" << loads[3] << ',' << loads[4] << ',' << loads[5]
@@ -223,11 +214,20 @@ void SurfelRunAdapter::AfterStep(std::vector<LBM3D const*> const& levels,
                          << '\n';
         }
       }
-      ReduceAndPrintIbmLoad(step, levels.front()->TimeStep(),
-                            m_reflected->AccumulatedLocalBodyImpulse(),
-                            m_reflected->AccumulatedLocalBodyTorqueImpulse());
+      if (loads.size() == 6) {
+        // A single body already uses the independently ordered total.
+        PrintIbmLoad(step, loads.data());
+      } else {
+        auto const& f = m_reflected->AccumulatedLocalBodyImpulse();
+        auto const& t = m_reflected->AccumulatedLocalBodyTorqueImpulse();
+        double total[6]{f[0], f[1], f[2], t[0], t[1], t[2]};
+        amrex::ParallelDescriptor::ReduceRealSum(total, 6);
+        for (double& value : total)
+          value /= levels.front()->TimeStep();
+        PrintIbmLoad(step, total);
+      }
+      m_reflected->ResetAccumulatedLoad();
     }
-    m_reflected->ResetAccumulatedLoad();
     m_reflected->SetCollectLoads(step % m_load_interval == m_load_interval - 1);
   }
 }
@@ -238,7 +238,8 @@ void SurfelRunAdapter::WriteFrame(LBM3D const& finest, int first_step,
     bool const report = m_report_storage && !m_surface;
     WriteSurfelSurfaceDensity(finest, m_package, m_directory, *m_mask,
                               m_surface, m_surface_density_path, first_step,
-                              budget);
+                              budget, std::move(m_initial_facets));
+    m_initial_facets.reset();
     if (report) {
       SampleStorage bytes;
       m_surface->frame.AddStorage(bytes, m_surface->sampling);

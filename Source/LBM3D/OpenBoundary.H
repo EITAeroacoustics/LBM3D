@@ -57,11 +57,8 @@ private:
   amrex::GpuArray<int, 3> m_domain_hi{};
   amrex::GpuArray<BoundaryCondition, 6> m_face_conditions{};
   amrex::GpuArray<detail::OpenFaceState, 6> m_reference{};
-  amrex::GpuArray<amrex::Real, d3q19::ndir> m_weights{};
-  amrex::GpuArray<int, d3q19::ndir> m_cx{};
-  amrex::GpuArray<int, d3q19::ndir> m_cy{};
-  amrex::GpuArray<int, d3q19::ndir> m_cz{};
-  amrex::GpuArray<int, d3q19::ndir> m_opposite{};
+  amrex::Gpu::DeviceVector<amrex::Real> m_far_values;
+  detail::PopulationStencil m_stencil = detail::MakePopulationStencil();
 };
 
 } // namespace lbm3d

@@ -348,13 +348,17 @@ static void BindGrid(std::span<SurfaceSamplingPlan* const> plans,
 
 void ShareMomentGrid(std::vector<SurfaceSamplingPlan*> const& plans,
                      amrex::BoxArray const& boxes,
-                     amrex::DistributionMapping const& mapping) {
-  if (plans.size() < 2)
-    return;
-  std::vector<int> needed(boxes.size());
-  for (auto plan : plans)
-    for (int i : plan->grid->selected_to_original)
-      needed[i] = 1;
+                     amrex::DistributionMapping const& mapping,
+                     std::vector<int> needed) {
+  if (needed.empty()) {
+    if (plans.size() < 2)
+      return;
+    needed.resize(boxes.size());
+    for (auto plan : plans)
+      for (int i : plan->grid->selected_to_original)
+        needed[i] = 1;
+  }
+  AMREX_ALWAYS_ASSERT(needed.size() == boxes.size());
   BindGrid(plans, std::move(needed), boxes, mapping);
 }
 
@@ -363,18 +367,31 @@ SurfaceSamplingPlan MakeSurfaceSamplingPlan(
     amrex::DistributionMapping const& mapping, OutputMask const& mask,
     int level, std::vector<SurfelBoxData> facets, std::string label,
     std::vector<SurfelBoxData> const* all_bodies, SupportSearch search,
-    std::optional<std::vector<SurfaceStencil>> prepared) {
+    std::optional<std::vector<SurfaceStencil>> prepared,
+    std::vector<int>* deferred_selection,
+    std::vector<FacetProjection> const* projections) {
   SurfaceSamplingPlan plan;
   plan.label = std::move(label) + " level=" + std::to_string(level);
   plan.facets = std::move(facets);
   auto layout = support::NeededBoxes(boxes, plan.facets, !prepared);
   if (!prepared) {
     std::string error;
+    layout.projections = projections;
     prepared = support::Build(geom, boxes, mapping, mask, level, plan.facets,
                               plan.label, all_bodies, search, layout, error);
     support::CheckRanks(error);
   }
-  BindGrid(std::array{&plan}, std::move(layout.needed), boxes, mapping);
+  if (deferred_selection) {
+    auto& selected = *deferred_selection;
+    if (selected.empty())
+      selected = std::move(layout.needed);
+    else {
+      AMREX_ALWAYS_ASSERT(selected.size() == layout.needed.size());
+      for (std::size_t i = 0; i < selected.size(); ++i)
+        selected[i] |= layout.needed[i];
+    }
+  } else
+    BindGrid(std::array{&plan}, std::move(layout.needed), boxes, mapping);
   AMREX_ALWAYS_ASSERT(prepared->size() == plan.facets.size());
   plan.tables.reserve(prepared->size());
   for (auto& table : *prepared) {

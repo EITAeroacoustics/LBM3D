@@ -2,6 +2,8 @@
 #define LBM3D_SURFACE_SERIES_H_
 #include <SurfaceData.H>
 #include <memory>
+#include <string>
+#include <vector>
 #include <functional>
 namespace lbm3d::surface {
 using SaveRecord = std::function<void(std::string)>;

@@ -56,6 +56,7 @@ public:
 
 private:
   std::vector<State> m_states;
+  std::vector<double> m_next_angles;
   std::vector<RegionStep> m_regions;
   int m_step;
   double m_dt;

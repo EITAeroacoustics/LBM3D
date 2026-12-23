@@ -41,7 +41,7 @@ void ReflectedPopulationGather::DirectionMask::Add(int direction) {
 
 ReflectedPopulationGather::ReflectedPopulationGather(
     DistributionFab const& distribution,
-    std::vector<DirectionRequest> requested_values) {
+    std::vector<DirectionRequest> requested_values, LocalValues local_values) {
   // Exchange the union and the even subset in the same setup message.
   constexpr int width = 5;
   std::vector<std::array<int, 2>> masks;
@@ -102,24 +102,41 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   auto const receive_cells = detail::ExchangePayload<width>(
       send_cells, outgoing_offsets, incoming_offsets);
 
+  std::vector<int>().swap(send_cells);
   // One slot per sampled cell, even when several peers request the same
   // directions. Local and imported rows have disjoint writers.
   PostCollisionCellSampler::Slots indices;
   for (auto position : local_positions)
-    indices.emplace(m_cells[position], -1 - position);
+    indices.emplace(m_cells[position],
+                    PostCollisionCellSampler::Destination{
+                        -1 - position, local_values == LocalValues::All
+                                           ? (1 << components) - 1
+                                           : masks[position][0]});
   std::vector<int> incoming_slots;
   incoming_slots.reserve(incoming_offsets.back());
   int exports = 0;
   for (int i = 0; i < incoming_offsets.back(); ++i) {
     CellIndex const cell{receive_cells[width * i], receive_cells[width * i + 1],
                          receive_cells[width * i + 2]};
-    auto const [it, inserted] = indices.emplace(cell, exports);
+    auto const [it, inserted] = indices.emplace(
+        cell, PostCollisionCellSampler::Destination{exports, 0});
+    it->second.directions |= receive_cells[width * i + 3];
     exports += inserted;
-    incoming_slots.push_back(it->second);
+    incoming_slots.push_back(it->second.slot);
   }
   m_sampler = std::make_unique<PostCollisionCellSampler>(distribution, indices,
                                                          exports);
 
+  PostCollisionCellSampler::Slots().swap(indices);
+  std::vector<int>().swap(local_positions);
+  // Inputs have a common rank and cell order. Reuse only if both the
+  // inbound and outbound direction sequences agree on this rank.
+  m_shared_phase =
+      std::all_of(remote_positions.begin(), remote_positions.end(),
+                  [&](int pos) { return masks[pos][0] == masks[pos][1]; });
+  for (int i = 0; m_shared_phase && i < incoming_offsets.back(); ++i)
+    m_shared_phase =
+        receive_cells[width * i + 3] == receive_cells[width * i + 4];
   // Expand the masks once in rank, request, then ascending direction order.
   // Both cell totals were bounded by INT_MAX / ndir before expansion.
   auto build = [&](Plan& plan, int phase) {
@@ -142,7 +159,8 @@ ReflectedPopulationGather::ReflectedPopulationGather(
     plan.unpack.Upload(unpack);
   };
   build(m_odd, 0);
-  build(m_even, 1);
+  if (!m_shared_phase)
+    build(m_even, 1);
   m_values.resize(m_cells.size());
   m_staging.Define(m_odd.pack.size(), m_odd.unpack.size());
 }
@@ -150,7 +168,7 @@ ReflectedPopulationGather::ReflectedPopulationGather(
 amrex::Gpu::DeviceVector<PostCollisionCellValues> const&
 ReflectedPopulationGather::Gather(PhysicalPopulationReader const& physical,
                                   amrex::Real tau, bool old_step_even) {
-  auto& plan = old_step_even ? m_even : m_odd;
+  auto& plan = old_step_even && !m_shared_phase ? m_even : m_odd;
   {
     profile::HostTimer const timer(&profile::Metrics::sample_mpi_s);
     plan.exchange.Begin(m_staging.receive.data());

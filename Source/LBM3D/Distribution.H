@@ -37,6 +37,18 @@ struct PopulationStencil {
   amrex::GpuArray<amrex::Real, d3q19::ndir> weights;
   amrex::GpuArray<int, d3q19::ndir> cx, cy, cz, opposite;
 };
+inline PopulationStencil MakePopulationStencil() {
+  PopulationStencil s{};
+  for (int q = 0; q < d3q19::ndir; ++q) {
+    s.weights[q] = amrex::Real(d3q19::weight_numerators[q]) /
+                   amrex::Real(d3q19::weight_denominator);
+    s.cx[q] = d3q19::cx[q];
+    s.cy[q] = d3q19::cy[q];
+    s.cz[q] = d3q19::cz[q];
+    s.opposite[q] = d3q19::opposite[q];
+  }
+  return s;
+}
 } // namespace detail
 
 // Local payload, including ghosts. Reading the FAB descriptors requires

@@ -297,6 +297,10 @@ SOURCE = {
     },
     "Case": {
         # SurfaceSupport also builds geometry for the CPU package writer.
+        "ArchiveCollectives": (
+            f"{CHECKPOINT_IO} {FIELDS} {SURFACE_EXCHANGE} 15 33 34 62 70 83 "
+            "82@probes user@fields fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4 fwh-p5"
+        ),
         "PeerExchange": f"{REFLECTED_EXCHANGE} {SURFACE_EXCHANGE} 78 80",
         "PeerLayout": f"{REFLECTED_EXCHANGE} {SURFACE_EXCHANGE} layout-limits fwh-p5 17@probes 22 82@segments user@probes",
         "PeerCounts": (

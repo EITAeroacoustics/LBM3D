@@ -55,11 +55,7 @@ public:
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !m_filled, "InitialStateWriter::Fill must be called exactly once.");
     m_filled = true;
-    amrex::GpuArray<amrex::Real, d3q19::ndir> weights{};
-    amrex::GpuArray<int, d3q19::ndir> cx{};
-    amrex::GpuArray<int, d3q19::ndir> cy{};
-    amrex::GpuArray<int, d3q19::ndir> cz{};
-    FillStencil(weights, cx, cy, cz);
+    auto const stencil = detail::MakePopulationStencil();
 
     for (amrex::MFIter mfi(m_distribution, false); mfi.isValid(); ++mfi) {
       auto const f = m_distribution[mfi].array();
@@ -74,9 +70,9 @@ public:
                 force_mask.Active(local_box, i, j, k)
                     ? amrex::GpuArray<amrex::Real, 3>{0.0, 0.0, 0.0}
                     : force_impulse;
-            StoreEquilibrium(f, i, j, k,
-                             Moments{macro.rho, macro.ux, macro.uy, macro.uz},
-                             impulse, weights, cx, cy, cz);
+            StoreEquilibrium(
+                f, i, j, k, Moments{macro.rho, macro.ux, macro.uy, macro.uz},
+                impulse, stencil.weights, stencil.cx, stencil.cy, stencil.cz);
           });
     }
     amrex::Gpu::streamSynchronize();
@@ -87,19 +83,6 @@ public:
   void FillFromMacroField(amrex::MultiFab const& macro_field);
 
 private:
-  static void FillStencil(amrex::GpuArray<amrex::Real, d3q19::ndir>& weights,
-                          amrex::GpuArray<int, d3q19::ndir>& cx,
-                          amrex::GpuArray<int, d3q19::ndir>& cy,
-                          amrex::GpuArray<int, d3q19::ndir>& cz) {
-    for (int q = 0; q < d3q19::ndir; ++q) {
-      weights[q] = amrex::Real(d3q19::weight_numerators[q]) /
-                   amrex::Real(d3q19::weight_denominator);
-      cx[q] = d3q19::cx[q];
-      cy[q] = d3q19::cy[q];
-      cz[q] = d3q19::cz[q];
-    }
-  }
-
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE static void
   StoreEquilibrium(amrex::Array4<Population> const& f, int i, int j, int k,
                    Moments const& macro,

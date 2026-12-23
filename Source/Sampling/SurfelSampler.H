@@ -45,19 +45,23 @@ struct SurfaceSamplingPlan {
   }
 };
 
-// The caller owns the plan for a fixed layout and partition. Each batch
-// follows exactly the box and facet order supplied at construction.
+// With deferred_selection, bind the accumulated patches via ShareMomentGrid
+// before sampling. The caller owns the plan for a fixed layout and partition.
+// Each batch follows exactly the box and facet order supplied at construction.
 SurfaceSamplingPlan MakeSurfaceSamplingPlan(
     amrex::Geometry const&, amrex::BoxArray const&,
     amrex::DistributionMapping const&, OutputMask const&, int level,
     std::vector<SurfelBoxData> facets, std::string label,
     std::vector<SurfelBoxData> const* all_bodies = nullptr,
     SupportSearch search = SupportSearch::Standard,
-    std::optional<std::vector<SurfaceStencil>> prepared = {});
+    std::optional<std::vector<SurfaceStencil>> prepared = {},
+    std::vector<int>* deferred_selection = nullptr,
+    std::vector<FacetProjection> const* projections = nullptr);
 // Only for fixed walls of one source partition. Union the already global
 // patch selections once, without changing any per-facet interpolation table.
 void ShareMomentGrid(std::vector<SurfaceSamplingPlan*> const& plans,
-                     amrex::BoxArray const&, amrex::DistributionMapping const&);
+                     amrex::BoxArray const&, amrex::DistributionMapping const&,
+                     std::vector<int> needed = {});
 // Return logical device bytes cached. Tables above the budget stay on host.
 std::size_t CacheCentroids(SurfaceSamplingPlan&, std::size_t budget);
 // Local elapsed wall time. GPU stages include launch and associated waits.

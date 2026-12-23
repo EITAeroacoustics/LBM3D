@@ -86,13 +86,36 @@ HaloExchange::HaloExchange(DistributionFab& f, Periodicity const& periodicity)
     : m_fields(f.arrays()) {
   BuildPlan(m_plan, f, periodicity);
   BuildDependencies(m_even_dependencies, m_plan, f, true);
-  BuildDependencies(m_odd_dependencies, m_plan, f, false);
-  // Only ordered forward copies still need the host launch ranges.
+  m_shared_dependencies = !HasRemoteExchange();
+  if (!m_shared_dependencies) {
+    BuildDependencies(m_odd_dependencies, m_plan, f, false);
+    auto same = [](BoxList const& a, BoxList const& b) {
+      return std::equal(a.begin(), a.end(), b.begin(), b.end());
+    };
+    m_shared_dependencies = std::equal(
+        m_even_dependencies.begin(), m_even_dependencies.end(),
+        m_odd_dependencies.begin(), m_odd_dependencies.end(),
+        [&](auto const& a, auto const& b) {
+          return same(a.remote_send_producers, b.remote_send_producers) &&
+                 same(a.after_remote_cells, b.after_remote_cells);
+        });
+    if (m_shared_dependencies)
+      AADependencyPlan().swap(m_odd_dependencies);
+  }
+  // Ordered launches only need the exclusive segment boundaries.
+  auto compact = [](std::vector<Segment>& segments, bool serial,
+                    std::vector<Long>& offsets) {
+    if (serial && !segments.empty()) {
+      offsets.reserve(segments.size() + 1);
+      for (auto const& segment : segments)
+        offsets.push_back(segment.offset);
+      offsets.push_back(segments.back().offset + segments.back().box.numPts());
+    }
+    std::vector<Segment>().swap(segments);
+  };
   std::vector<Segment>().swap(m_plan.send);
-  if (!m_plan.serial_recv)
-    std::vector<Segment>().swap(m_plan.recv);
-  if (!m_plan.serial_local)
-    std::vector<Segment>().swap(m_plan.local);
+  compact(m_plan.recv, m_plan.serial_recv, m_plan.recv_offsets);
+  compact(m_plan.local, m_plan.serial_local, m_plan.local_offsets);
   m_staging.Define(m_plan.send_count, m_plan.recv_count);
   auto const requests =
       std::max(m_plan.send_peers.Size(), m_plan.recv_peers.Size());
@@ -101,7 +124,7 @@ HaloExchange::HaloExchange(DistributionFab& f, Periodicity const& periodicity)
 }
 
 void HaloExchange::CopySegments(
-    std::vector<Segment> const& segments,
+    std::vector<amrex::Long> const& offsets,
     Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag> const& device_tags,
     Gpu::DeviceVector<lbm3d::detail::HaloExchangeGroup> const& device_groups,
     Population* buffer, HaloOperation operation, bool serial) {
@@ -112,10 +135,11 @@ void HaloExchange::CopySegments(
   if (serial) {
     // Overlapping tags must execute in order. Launch them on the same
     // stream and wait once at the end of Finish, after both copy paths.
-    for (std::size_t t = 0; t < segments.size(); ++t) {
-      lbm3d::detail::LaunchHaloSegment(
-          m_fields, segments[t].box.numPts(), segments[t].offset,
-          device_tags.data() + t, buffer, operation);
+    AMREX_ALWAYS_ASSERT(offsets.size() == device_tags.size() + 1);
+    for (std::size_t t = 0; t < device_tags.size(); ++t) {
+      lbm3d::detail::LaunchHaloSegment(m_fields, offsets[t + 1] - offsets[t],
+                                       offsets[t], device_tags.data() + t,
+                                       buffer, operation);
     }
   } else {
     lbm3d::detail::LaunchGroupedHaloExchange(
@@ -138,16 +162,17 @@ void HaloExchange::Begin(bool reverse) {
                                    "HaloExchange::Finish must follow Begin.");
   m_active = true;
   m_reverse = reverse;
-  auto const& outgoing_segments = reverse ? m_plan.recv : m_plan.send;
   auto const& outgoing_tags = reverse ? m_plan.recv_tags : m_plan.send_tags;
   auto const& incoming_peers = reverse ? m_plan.send_peers : m_plan.recv_peers;
-  auto& outgoing_host_buffer = reverse ? m_staging.receive : m_staging.send;
+  auto& workspace = m_staging.Active();
+  auto& outgoing_host_buffer = reverse ? workspace.receive : workspace.send;
+  auto const outgoing = reverse ? m_plan.recv_count : m_plan.send_count;
 
   m_tag = ParallelDescriptor::SeqNum();
   {
     profile::HostTimer const timer(&profile::Metrics::post_recv_s);
     m_receives.clear();
-    auto& incoming_host_buffer = reverse ? m_staging.send : m_staging.receive;
+    auto& incoming_host_buffer = reverse ? workspace.send : workspace.receive;
     incoming_peers.Post(m_receives, incoming_host_buffer.data(), m_tag,
                         MessageDirection::Receive);
   }
@@ -155,20 +180,19 @@ void HaloExchange::Begin(bool reverse) {
   {
     profile::StreamTimer const timer(&profile::Metrics::pack_ms,
                                      !outgoing_tags.empty());
-    CopySegments(outgoing_segments, outgoing_tags,
-                 reverse ? m_plan.recv_groups : m_plan.send_groups,
-                 m_staging.device.data(),
-                 reverse ? HaloOperation::ReversePack
-                         : HaloOperation::ForwardPack,
-                 false);
+    CopySegments(
+        {}, outgoing_tags, reverse ? m_plan.recv_groups : m_plan.send_groups,
+        workspace.device.data(),
+        reverse ? HaloOperation::ReversePack : HaloOperation::ForwardPack,
+        false);
   }
 
   // Same-stream ordering keeps the copy after packing. Finish waits for
   // the host buffer before posting MPI sends.
   if (!outgoing_tags.empty()) {
     profile::StreamTimer const timer(&profile::Metrics::d2h_ms);
-    Gpu::copyAsync(Gpu::deviceToHost, m_staging.device.begin(),
-                   m_staging.device.begin() + outgoing_host_buffer.size(),
+    Gpu::copyAsync(Gpu::deviceToHost, workspace.device.begin(),
+                   workspace.device.begin() + outgoing,
                    outgoing_host_buffer.begin());
   }
 }
@@ -182,11 +206,14 @@ void HaloExchange::Finish(detail::AAStreamLayout streams) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_active,
                                    "HaloExchange::Begin must precede Finish.");
   bool const reverse = m_reverse;
-  auto const& incoming_segments = reverse ? m_plan.send : m_plan.recv;
   auto const& incoming_tags = reverse ? m_plan.send_tags : m_plan.recv_tags;
-  auto& incoming_host_buffer = reverse ? m_staging.send : m_staging.receive;
+  auto& incoming_host_buffer =
+      reverse ? m_staging.Active().send : m_staging.Active().receive;
+  auto const incoming = reverse ? m_plan.send_count : m_plan.recv_count;
   auto const& outgoing_peers = reverse ? m_plan.recv_peers : m_plan.send_peers;
-  auto& outgoing_host_buffer = reverse ? m_staging.receive : m_staging.send;
+  auto& workspace = m_staging.Active();
+  auto& outgoing_host_buffer = reverse ? workspace.receive : workspace.send;
+  auto const outgoing = reverse ? m_plan.recv_count : m_plan.send_count;
 
   // Stream zero stages outgoing values while interior collision continues on
   // the caller's other streams.
@@ -207,10 +234,10 @@ void HaloExchange::Finish(detail::AAStreamLayout streams) {
   auto copy_local = [&] {
     profile::StreamTimer const timer(&profile::Metrics::local_ms,
                                      !m_plan.local_tags.empty());
-    CopySegments(m_plan.local, m_plan.local_tags, m_plan.local_groups, nullptr,
-                 reverse ? HaloOperation::ReverseLocal
-                         : HaloOperation::ForwardLocal,
-                 reverse ? false : m_plan.serial_local);
+    CopySegments(
+        m_plan.local_offsets, m_plan.local_tags, m_plan.local_groups, nullptr,
+        reverse ? HaloOperation::ReverseLocal : HaloOperation::ForwardLocal,
+        reverse ? false : m_plan.serial_local);
   };
   if (streams.interior_count == 0) {
     Gpu::Device::resetStreamIndex();
@@ -233,7 +260,8 @@ void HaloExchange::Finish(detail::AAStreamLayout streams) {
     {
       profile::StreamTimer const timer(&profile::Metrics::h2d_ms);
       Gpu::copyAsync(Gpu::hostToDevice, incoming_host_buffer.begin(),
-                     incoming_host_buffer.end(), m_staging.device.begin());
+                     incoming_host_buffer.begin() + incoming,
+                     workspace.device.begin());
     }
   }
   Gpu::Device::resetStreamIndex();
@@ -258,9 +286,9 @@ void HaloExchange::Finish(detail::AAStreamLayout streams) {
   {
     profile::StreamTimer const timer(&profile::Metrics::unpack_ms,
                                      !incoming_tags.empty());
-    CopySegments(incoming_segments, incoming_tags,
+    CopySegments(m_plan.recv_offsets, incoming_tags,
                  reverse ? m_plan.send_groups : m_plan.recv_groups,
-                 m_staging.device.data(),
+                 workspace.device.data(),
                  reverse ? HaloOperation::ReverseUnpack
                          : HaloOperation::ForwardUnpack,
                  reverse ? false : m_plan.serial_recv);
@@ -284,8 +312,8 @@ void HaloExchange::Finish(detail::AAStreamLayout streams) {
     stats->reverse_calls += reverse;
     stats->send_messages += m_sends.size();
     stats->recv_messages += m_receives.size();
-    stats->send_bytes += outgoing_host_buffer.size() * sizeof(Population);
-    stats->recv_bytes += incoming_host_buffer.size() * sizeof(Population);
+    stats->send_bytes += outgoing * sizeof(Population);
+    stats->recv_bytes += incoming * sizeof(Population);
     stats->max_send_peers =
         std::max(stats->max_send_peers, double(outgoing_peers.Peers()));
     stats->max_recv_peers = std::max(

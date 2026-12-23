@@ -6,6 +6,11 @@
 #include <AMReX_Geometry.H>
 #include <AMReX_MultiFab.H>
 #include <map>
+#include <memory>
+#include <functional>
+#include <cstdint>
+#include <string>
+#include <vector>
 #include <MultiRegionDriver.H>
 
 namespace lbm3d::surface {

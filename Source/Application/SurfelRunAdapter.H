@@ -2,6 +2,7 @@
 #define LBM3D_SURFEL_RUN_ADAPTER_H_
 
 #include <memory>
+#include <SurfelData.H>
 #include <optional>
 #include <string>
 #include <vector>
@@ -29,7 +30,6 @@ struct SurfaceOptions {
   bool report_storage = false;
 };
 struct LoadedCasePackage;
-struct SurfelBoxData;
 
 class SurfelRunAdapter;
 
@@ -59,6 +59,7 @@ public:
                    std::vector<amrex::Geometry> const& geometries,
                    OutputMask* mask, SurfaceOptions const& options);
   ~SurfelRunAdapter();
+  auto& InitialFacets() { return m_initial_facets; }
 
   double FluidMass(std::vector<LBM3D const*> const& levels,
                    double composite_mass);
@@ -82,6 +83,7 @@ private:
   std::string m_surface_density_path;
   OutputMask const* m_mask;
   std::unique_ptr<SurfaceOutputPlan> m_surface;
+  std::optional<std::vector<SurfelBoxData>> m_initial_facets;
   bool m_report_storage;
   int m_load_interval = 0;
   int m_mass_step = -1;

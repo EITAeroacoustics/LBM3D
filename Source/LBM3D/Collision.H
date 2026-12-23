@@ -16,12 +16,13 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real PostCollisionPopulation(
     amrex::Real incoming, amrex::Real weight, int cx, int cy, int cz,
     Moments const& moments, amrex::Real tau,
     amrex::GpuArray<amrex::Real, 3> const& force_impulse) noexcept {
-  amrex::Real const equilibrium = lbm3d::Equilibrium(
-      weight, cx, cy, cz, moments.rho, moments.ux, moments.uy, moments.uz);
+  amrex::Real const cu = cx * moments.ux + cy * moments.uy + cz * moments.uz;
+  amrex::Real const equilibrium = lbm3d::EquilibriumFromProjection(
+      weight, cu, moments.rho, moments.ux, moments.uy, moments.uz);
   amrex::Real post_collision = incoming - (incoming - equilibrium) / tau;
   if constexpr (Forced) {
-    post_collision +=
-        GuoSource(weight, cx, cy, cz, moments, force_impulse, tau);
+    post_collision += GuoSourceFromProjection(cu, weight, cx, cy, cz, moments,
+                                              force_impulse, tau);
   }
   return post_collision;
 }
@@ -65,15 +66,23 @@ public:
 
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
   PopulationAfterCollision(amrex::Real incoming, amrex::Real weight, int cx,
-                           int cy, int cz) const noexcept {
-    constexpr bool apply_force = Forced && !Sponge;
-    amrex::Real result = PostCollisionPopulation<apply_force>(
-        incoming, weight, cx, cy, cz, m_moments, m_tau, m_force_impulse);
+                           int cy, int cz, int q = -1) const noexcept {
     if constexpr (Sponge) {
-      result +=
-          m_sponge.SourcePopulation(weight, cx, cy, cz, m_moments, m_strength);
+      amrex::Real const equilibrium =
+          Equilibrium(weight, cx, cy, cz, m_moments.rho, m_moments.ux,
+                      m_moments.uy, m_moments.uz);
+      amrex::Real result = incoming - (incoming - equilibrium) / m_tau;
+      amrex::Real const reference =
+          q >= 0 && m_sponge.reference_values
+              ? m_sponge.reference_values[q]
+              : Equilibrium(weight, cx, cy, cz, m_sponge.reference_density,
+                            m_sponge.reference_ux, m_sponge.reference_uy,
+                            m_sponge.reference_uz);
+      result += m_strength * (reference - equilibrium);
+      return result;
     }
-    return result;
+    return PostCollisionPopulation<Forced>(incoming, weight, cx, cy, cz,
+                                           m_moments, m_tau, m_force_impulse);
   }
 
 private:
