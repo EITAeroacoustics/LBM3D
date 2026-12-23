@@ -3,6 +3,7 @@
 #include "EbGeometry.H"
 #include "EbGuards.H"
 #include "EbTransport.H"
+#include "GridOwners.H"
 #include "PopulationGradientPlan.H"
 #include "ParallelGeometry.H"
 
@@ -14,7 +15,6 @@
 #include <AMReX_MultiCutFab.H>
 #include <AMReX_MultiFab.H>
 #include <AMReX_ParallelContext.H>
-#include <AMReX_ParallelDescriptor.H>
 #include <AMReX_PODVector.H>
 
 #include <algorithm>
@@ -412,14 +412,12 @@ void VisitFinestEbBlocks(
   EbBlockBuilder const builder(surface, boxes, mesh.Geom(level), 0);
   // Match LayoutData's local order without retaining the per-box payloads.
   FabArrayBase const local(boxes, mapping, 1, 0);
-  for (int id : local.IndexArray()) {
-    if (mapping[id] != ParallelDescriptor::MyProc())
-      continue;
+  ForEachOwnedBox(local, [&](int id) {
     SurfelBoxData block;
     case_io::EbBlock plan;
     builder.BuildFinest(id, block, plan);
     visit(block, plan);
-  }
+  });
 }
 
 amrex::LayoutData<SurfelBoxData>

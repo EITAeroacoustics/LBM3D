@@ -3,6 +3,7 @@
 #include "EbAudit.H"
 #include "EbGeometry.H"
 #include "EbGuards.H"
+#include "GridOwners.H"
 #include <algorithm>
 #include <sstream>
 #include <stdexcept>
@@ -135,15 +136,13 @@ amrex::Long MarkSolidGuards(EbSurface const& surface,
     // Probe the smaller set. Clipping to a refined parent before coarsening
     // gives the same parent cells as clipping the coarsened child.
     first = boxes.size();
-    for (int parent : local.IndexArray()) {
-      if (parent_owners[parent] != ParallelDescriptor::MyProc())
-        continue;
+    ForEachOwnedBox(local, [&](int parent) {
       grid::Intersections(boxes, refine(parent_boxes[parent], 2), hits);
       for (auto const& [id, part] : hits)
         if (id < first && !guards[id] &&
             parents.FirstNonSolid(coarsen(part, 2)))
           first = id;
-    }
+    });
     // On failure replay the first bad child in the original parent order.
   }
   for (Long i = first; i < boxes.size(); ++i) {
