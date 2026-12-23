@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <functional>
 #include <limits>
+#include <span>
 #include <utility>
 
 namespace lbm3d {
@@ -147,7 +148,6 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
 
 struct Workspace {
   amrex::Gpu::PinnedVector<std::uint8_t> flags;
-  std::vector<double> fractions;
 
   void Prepare(std::vector<VolumeRegion>& regions, OutputMask const& mask,
                FieldReadback& readback) {
@@ -167,18 +167,18 @@ struct Workspace {
           masked_cells = std::max(masked_cells, batch.count);
       }
     readback.Prepare(tile_size, cells, masked_cells);
-    fractions.resize(masked_cells);
     flags.resize(masked_cells, amrex::GrowthStrategy::Exact);
   }
 
   bool PrepareMask(amrex::BoxArray const& boxes, int level, Batch const& batch,
-                   OutputMask const& mask) {
+                   OutputMask const& mask, std::span<double> fractions) {
     bool masked = false;
     int base = 0;
     for (auto const& tile : batch.tiles) {
       auto const& box = tile.box;
       auto kinds = std::span(flags.data() + base, std::size_t(box.numPts()));
-      auto fluid = std::span(fractions).subspan(base, box.numPts());
+      auto fluid = fractions.empty() ? std::span<double>{}
+                                     : fractions.subspan(base, box.numPts());
       masked |= OutputMask::FillSlice(mask.Entries(level, tile.block),
                                       boxes[tile.block], box, kinds, fluid);
       for (auto const& hit : tile.covered) {
@@ -186,7 +186,8 @@ struct Workspace {
         for (amrex::Long q = 0; q < hit.numPts(); ++q) {
           auto const slot = box.index(hit.atOffset(q));
           kinds[slot] = 0;
-          fluid[slot] = std::numeric_limits<double>::quiet_NaN();
+          if (!fluid.empty())
+            fluid[slot] = std::numeric_limits<double>::quiet_NaN();
         }
       }
       base += box.numPts();
@@ -195,15 +196,16 @@ struct Workspace {
   }
 
   void Gather(LBM3D const& solver, int level, Batch const& batch,
-              OutputMask const& mask, FieldReadback& readback) {
+              OutputMask const& mask, FieldReadback& readback,
+              std::span<double> fractions) {
     if (!batch.count)
       return;
     auto const& state = solver.DistributionState();
     auto const reader = solver.MakePhysicalPopulationReader();
     // Regular batches use implicit full-fluid values even on the first
     // frame. Their extent may exceed the shared mask capacity.
-    bool const masked =
-        !batch.regular && PrepareMask(state.boxArray(), level, batch, mask);
+    bool const masked = !batch.regular && PrepareMask(state.boxArray(), level,
+                                                      batch, mask, fractions);
     auto const* kinds =
         masked ? readback.UploadAsync({flags.data(), std::size_t(batch.count)})
                : nullptr;
@@ -226,6 +228,7 @@ struct Workspace {
 class VolumeFile : public ScientificFile {
   FieldReadback& m_readback;
   // These static fields need storage only while writing the first frame.
+  FieldBuffer<double> m_fractions;
   FieldBuffer<std::uint8_t> m_flags;
   FieldBuffer<std::int32_t> m_levels;
   struct Field : FieldDescriptor {
@@ -344,10 +347,13 @@ public:
     Check(H5Pclose(create) >= 0);
     m_grid << "</Grid>\n";
     auto& values = m_readback.encoding;
+    std::span<double> fractions;
+    if (Writes(fraction.lifetime) && !work.flags.empty())
+      fractions = {m_fractions.ForWrite(work.flags.size()), work.flags.size()};
     Batch empty;
     for (int i = 0; i < rounds; ++i) {
       auto const& batch = i < int(batches.size()) ? batches[i] : empty;
-      work.Gather(solver, level, batch, mask, m_readback);
+      work.Gather(solver, level, batch, mask, m_readback, fractions);
       auto moments = [&](Field const& field, auto encode) {
         Write(field, region, batch, values, [&](int index, auto emit) {
           encode(m_readback.host[index], emit);
@@ -355,9 +361,8 @@ public:
       };
       auto cell_mask = [&](Field const& field, auto& buffer, auto encode) {
         Write(field, region, batch, buffer, [&](int index, auto emit) {
-          encode(batch.regular
-                     ? CellMask{}
-                     : CellMask{work.fractions[index], work.flags[index]},
+          encode(batch.regular ? CellMask{}
+                               : CellMask{fractions[index], work.flags[index]},
                  emit);
         });
       };
