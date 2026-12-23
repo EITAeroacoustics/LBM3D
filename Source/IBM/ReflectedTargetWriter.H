@@ -13,6 +13,10 @@
 
 namespace lbm3d::ibm {
 
+namespace detail {
+class ReflectedSampleIndex;
+}
+
 class ReflectedTargetRows;
 struct RoutedMassView;
 struct PostCollisionCellValues;
@@ -24,6 +28,10 @@ class ReflectedTargetWriter {
 public:
   ReflectedTargetWriter(ReflectedTargetRows const& rows,
                         std::vector<case_io::CellIndex> const& sample_cells,
+                        DistributionFab const& distribution,
+                        std::size_t route_count);
+  ReflectedTargetWriter(ReflectedTargetRows const& rows,
+                        detail::ReflectedSampleIndex const& sample_cells,
                         DistributionFab const& distribution,
                         std::size_t route_count);
 

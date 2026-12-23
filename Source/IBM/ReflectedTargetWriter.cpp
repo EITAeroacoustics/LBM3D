@@ -3,6 +3,7 @@
 #include "ReflectedTargetWriter.H"
 
 #include "PostCollisionCellSampler.H"
+#include "ReflectedSampleIndex.H"
 #include "ReflectedTargetRows.H"
 #include "ReflectedTargetRoutes.H"
 
@@ -28,15 +29,18 @@ namespace lbm3d::ibm {
 ReflectedTargetWriter::ReflectedTargetWriter(
     ReflectedTargetRows const& rows,
     std::vector<case_io::CellIndex> const& sample_cells,
+    DistributionFab const& distribution, std::size_t route_count)
+    : ReflectedTargetWriter(rows, detail::ReflectedSampleIndex(sample_cells),
+                            distribution, route_count) {}
+
+ReflectedTargetWriter::ReflectedTargetWriter(
+    ReflectedTargetRows const& rows,
+    detail::ReflectedSampleIndex const& sample_cells,
     DistributionFab const& distribution, std::size_t route_count) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       route_count <= std::size_t(std::numeric_limits<int>::max()) &&
           sample_cells.size() <= std::size_t(std::numeric_limits<int>::max()),
       "Too many reflected routes or cells for GPU slot indices.");
-  std::map<case_io::CellIndex, int> cell_indices;
-  for (std::size_t index = 0; index < sample_cells.size(); ++index) {
-    cell_indices.emplace(sample_cells[index], static_cast<int>(index));
-  }
   detail::LocalBoxJobs order(distribution, rows.Rows().size());
   for (auto const& row : rows.Rows()) {
     bool const local = order.Add(row.slot_cell);
@@ -60,9 +64,10 @@ ReflectedTargetWriter::ReflectedTargetWriter(
     job.rest_weight = double(d3q19::weight_numerators[row.outgoing_direction]) /
                       double(d3q19::weight_denominator);
     if (row.has_implicit_predecessor) {
-      std::pair<int, int> const key{
-          cell_indices.at(row.implicit_predecessor_cell),
-          row.outgoing_direction};
+      int const slot = sample_cells.Find(row.implicit_predecessor_cell);
+      if (slot < 0)
+        throw std::out_of_range("Missing implicit reflected sample cell.");
+      std::pair<int, int> const key{slot, row.outgoing_direction};
       auto [entry, inserted] =
           implicit_indices.try_emplace(key, static_cast<int>(requests.size()));
       if (inserted) {

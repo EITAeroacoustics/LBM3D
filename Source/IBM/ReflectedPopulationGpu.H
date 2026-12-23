@@ -16,6 +16,10 @@
 
 namespace lbm3d::ibm {
 
+namespace detail {
+class ReflectedSampleIndex;
+}
+
 struct ReflectedSourceKey {
   case_io::CellIndex cell;
   int incoming_direction;
@@ -56,6 +60,9 @@ public:
   ReflectedPopulationGpu(std::vector<case_io::TransportSourceData> sources,
                          std::vector<case_io::GradientStencilData> gradients,
                          std::vector<case_io::CellIndex> const& cells);
+  ReflectedPopulationGpu(std::vector<case_io::TransportSourceData> sources,
+                         std::vector<case_io::GradientStencilData> gradients,
+                         detail::ReflectedSampleIndex const& cells);
 
   std::vector<ReflectedSourceKey> const& Sources() const noexcept {
     return m_source_keys;

@@ -295,6 +295,9 @@ void CheckImplicitPopulationRejected(TestMesh const& mesh, bool old_step_even) {
   sample_cells.erase(std::unique(sample_cells.begin(), sample_cells.end()),
                      sample_cells.end());
   AMREX_ALWAYS_ASSERT(!sample_cells.empty());
+  // The direct writer accepts arbitrary slot order and uses the first copy.
+  std::reverse(sample_cells.begin(), sample_cells.end());
+  sample_cells.push_back(sample_cells.front());
   lbm3d::ibm::ReflectedTargetWriter writer(rows, sample_cells, state, 0);
   std::vector<lbm3d::ibm::PostCollisionCellValues> values(sample_cells.size());
   for (auto& sample : values) {
