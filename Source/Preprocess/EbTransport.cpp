@@ -359,6 +359,10 @@ EbTransportCell EbTransportView::Trace(IntVect const& source,
       // substep. Retain the label (including its lower bound) on return.
       std::array<std::array<double, 8>, line_size> line;
       std::array<bool, line_size> known{};
+      // All corners share this line. The lower endpoint identifies a link
+      // in either direction because EB2 must admit it at both ends.
+      enum class LinkState : unsigned char { Unknown, Open, Blocked };
+      std::array<LinkState, line_size - 1> links{};
       line[steps] = initial;
       known[steps] = true;
       for (int corner = 0; corner < 8; ++corner) {
@@ -379,7 +383,11 @@ EbTransportCell EbTransportView::Trace(IntVect const& source,
           int const slot = next + steps;
           auto const there = fine + velocity * next;
           double pass = begin;
-          if (EbLinkConnected(m_flags, here, there)) {
+          auto& link = links[steps + std::min(offset, next)];
+          if (link == LinkState::Unknown)
+            link = EbLinkConnected(m_flags, here, there) ? LinkState::Open
+                                                         : LinkState::Blocked;
+          if (link == LinkState::Open) {
             if (!known[slot]) {
               line[slot] = Weights(there);
               known[slot] = true;
