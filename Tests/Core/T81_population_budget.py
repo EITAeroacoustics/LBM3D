@@ -16,6 +16,38 @@ if not __debug__:
     raise RuntimeError("Verification requires enabled Python assertions")
 
 
+def check_resource_windows(records, ranks):
+    devices = set()
+    for rank in range(ranks):
+        rows = [row for row in records if int(row["rank"]) == rank]
+        assert {"initialize", "run", "finalize_outputs"} <= {
+            row["phase"] for row in rows
+        }, rows
+        uuid = rows[0]["gpu_uuid"]
+        assert len(uuid) == 32 and int(uuid, 16) > 0, uuid
+        devices.add(uuid)
+        window = "init"
+        peaks = {}
+        for row in rows:
+            assert row["gpu_uuid"] == uuid and row["window"] == window, row
+            assert int(row["peak_rss_kib"]) > 0, row
+            assert 0 <= int(row["device_used_bytes"]) <= int(row["device_total_bytes"])
+            keys = ["device_used_bytes"]
+            for pool in ("arena", "pinned"):
+                live, reserved = pool + "_live_bytes", pool + "_reserved_bytes"
+                if live in row or reserved in row:
+                    assert 0 <= int(row[live]) <= int(row[reserved]), row
+                    keys.extend((live, reserved))
+            for key in keys:
+                peaks[key] = max(peaks.get(key, 0), int(row[key]))
+                assert int(row["sampled_peak_" + key]) == peaks[key], row
+            if row["phase"] == "initialize":
+                window = "run"
+                peaks.clear()
+    # launch_prefix assigns a distinct GPU per local rank.
+    assert len(devices) == ranks, devices
+
+
 def check_accounting(log, ranks, levels, executing, sponge=False):
     def records(marker):
         return [
@@ -40,12 +72,43 @@ def check_accounting(log, ranks, levels, executing, sponge=False):
         assert abs(ratio - max(values) * ranks / sum(values)) < 1e-6, log
     assert int(loads[0]["idle_ranks"]) == updates.count(0), log
     assert len(payloads) == (levels * ranks if executing else 0), log
+    totals = records("LBM_PAYLOAD")
+    assert len(totals) == (2 * ranks if executing else 0), totals
     if not executing:
         return
+    assert any(int(row["ibm_device_bytes"]) for row in totals) == sponge, totals
+    check_resource_windows(records("LBM_RESOURCE"), ranks)
     for rank in range(ranks):
         rows = [row for row in payloads if int(row["rank"]) == rank]
         assert sorted(int(row["level"]) for row in rows) == list(range(levels)), log
         assert sum(int(row["aa_bytes"]) for row in rows) == peak[rank], rows
+        snapshots = [r for r in totals if int(r["rank"]) == rank]
+        assert [r["phase"] for r in snapshots] == ["initialize", "run"], snapshots
+        device_keys = (
+            "aa_bytes",
+            "halo_device_bytes",
+            "sponge_bytes",
+            "interface_field_bytes",
+            "interface_device_buffer_bytes",
+            "interface_plan_bytes",
+            "odd_link_bytes",
+        )
+        device = sum(int(row[key]) for row in rows for key in device_keys)
+        pinned = sum(
+            int(row["halo_pinned_bytes"]) + int(row["interface_pinned_buffer_bytes"])
+            for row in rows
+        )
+        for row in snapshots:
+            assert int(row["device_bytes"]) == (
+                device
+                + int(row["level_plan_device_bytes"])
+                + int(row["ibm_device_bytes"])
+            ), row
+            assert int(row["pinned_bytes"]) == pinned + int(row["ibm_pinned_bytes"]), (
+                row
+            )
+            if not sponge:
+                assert int(row["ibm_host_bytes"]) == int(row["ibm_pinned_bytes"]) == 0
         for row in rows:
             # D3Q19 crossings are paired. Interface buffers instead take
             # independent directional maxima across several transfer phases.
@@ -131,10 +194,6 @@ def main():
                         for stage in ("initialize", "run", "finalize_outputs"):
                             line = f"LBM_RESOURCE phase={stage} rank={rank} "
                             assert (line in log) == (flag == "--config"), log
-                    if flag == "--config":
-                        assert "peak_rss_kib=" in log and "device_used_bytes=" in log, (
-                            log
-                        )
                     marker = (
                         "CONFIG_OK solve"
                         if flag == "--check-config"

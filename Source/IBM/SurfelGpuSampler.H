@@ -1,6 +1,7 @@
 #ifndef LBM3D_IBM_SURFEL_GPU_SAMPLER_H_
 #define LBM3D_IBM_SURFEL_GPU_SAMPLER_H_
 
+#include <BoundaryPlan.H>
 #include <Distribution.H>
 
 #include <AMReX_GpuContainers.H>
@@ -44,16 +45,13 @@ public:
   // The returned samples remain valid until the next SampleMoments call.
   std::vector<SurfelSample> const&
   SampleMoments(PhysicalPopulationReader const& physical);
-  void SampleDensity(PhysicalPopulationReader const& physical,
-                     std::vector<double>& densities);
 
 private:
   DistributionFab const& m_distribution;
-  amrex::Gpu::DeviceVector<LocalSurfelCell> m_cells;
+  lbm3d::detail::BoundaryPlan<LocalSurfelCell> m_cells;
   amrex::Gpu::DeviceVector<double> m_weights;
   amrex::Gpu::DeviceVector<SurfelSample> m_device_samples;
   std::vector<SurfelSample> m_samples;
-  amrex::Gpu::DeviceVector<double> m_device_densities;
 };
 
 } // namespace lbm3d::ibm

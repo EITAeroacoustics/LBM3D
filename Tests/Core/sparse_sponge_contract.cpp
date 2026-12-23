@@ -114,13 +114,25 @@ int main(int argc, char* argv[]) {
         layout.boxes.isDisjoint() && layout.boxes.numPts() == affected,
         "Sparse sponge boxes must cover each affected cell exactly once.");
     amrex::DistributionMapping const owners(base);
-    auto const mapping = layout.Mapping(owners);
-    for (int i = 0; i < layout.boxes.size(); ++i) {
-      auto const hits = base.intersections(layout.boxes[i]);
-      AMREX_ALWAYS_ASSERT(hits.size() == 1 &&
-                          hits.front().second == layout.boxes[i] &&
-                          mapping[i] == owners[hits.front().first]);
-    }
+    auto check = [&](amrex::DistributionMapping const& partition) {
+      auto const mapping = layout.Mapping(partition);
+      for (int i = 0; i < layout.boxes.size(); ++i) {
+        int parent = -1;
+        for (int b = 0; b < base.size(); ++b) {
+          if (base[b].contains(layout.boxes[i])) {
+            AMREX_ALWAYS_ASSERT(parent < 0);
+            parent = b;
+          }
+        }
+        AMREX_ALWAYS_ASSERT(parent >= 0 && layout.ParentIndex(i) == parent &&
+                            mapping[i] == partition[parent]);
+      }
+    };
+    check(owners);
+    auto shifted = owners.ProcessorMap();
+    for (int& rank : shifted)
+      rank = (rank + 1) % amrex::ParallelDescriptor::NProcs();
+    check(amrex::DistributionMapping(shifted));
   }
   amrex::Finalize();
   return 0;

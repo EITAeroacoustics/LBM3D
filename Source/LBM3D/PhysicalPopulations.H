@@ -36,8 +36,9 @@ public:
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
   Read(amrex::Array4<Population const> const& stored, int i, int j, int k,
        int q) const noexcept {
-    return ReadLink(stored, i, j, k, q, m_cx[q], m_cy[q], m_cz[q],
-                    m_opposite[q], m_weights[q]);
+    return ReadLink(stored, i, j, k, q, m_stencil->cx[q], m_stencil->cy[q],
+                    m_stencil->cz[q], m_stencil->opposite[q],
+                    m_stencil->weights[q]);
   }
 
   // Valid only in exterior boundary closure, after collision and Halo.
@@ -46,11 +47,12 @@ public:
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
   ReadEscaped(amrex::Array4<Population const> const& stored, int i, int j,
               int k, int incoming) const noexcept {
-    int const q = m_opposite[incoming];
+    int const q = m_stencil->opposite[incoming];
     auto const value = m_flipped
                            ? stored(i, j, k, incoming)
-                           : stored(i + m_cx[q], j + m_cy[q], k + m_cz[q], q);
-    return DecodePopulation(value, m_weights[q]);
+                           : stored(i + m_stencil->cx[q], j + m_stencil->cy[q],
+                                    k + m_stencil->cz[q], q);
+    return DecodePopulation(value, m_stencil->weights[q]);
   }
 
   struct PlanarWallPair {
@@ -91,8 +93,10 @@ public:
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE Moments
   MomentsFrom(amrex::Real const* values, int local_box, int i, int j,
               int k) const noexcept {
-    return CorrectVelocity(ComputeMoments(values, m_cx, m_cy, m_cz), local_box,
-                           i, j, k);
+    return CorrectVelocity(ComputeMoments(values, m_stencil->cx.data(),
+                                          m_stencil->cy.data(),
+                                          m_stencil->cz.data()),
+                           local_box, i, j, k);
   }
 
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE Moments
@@ -148,8 +152,8 @@ public:
                                           cz.data(), relaxation, impulse,
                                           EquilibriumSponge{}, 0.0);
     for (int q = 0; q < d3q19::ndir; ++q) {
-      values[q] = collision.PopulationAfterCollision(incoming[q], m_weights[q],
-                                                     cx[q], cy[q], cz[q]);
+      values[q] = collision.PopulationAfterCollision(
+          incoming[q], m_stencil->weights[q], cx[q], cy[q], cz[q]);
     }
   }
 
@@ -173,22 +177,15 @@ private:
     return moments;
   }
 
-  PhysicalPopulationReader(amrex::Real const* weights, int const* cx,
-                           int const* cy, int const* cz,
-                           amrex::GpuArray<int, d3q19::ndir> opposite,
+  PhysicalPopulationReader(detail::PopulationStencil const* stencil,
                            bool flipped,
                            amrex::GpuArray<amrex::Real, 3> force_impulse,
                            SpongeForceMask force_mask,
                            RelaxationParameters relaxation) noexcept
-      : m_weights(weights), m_cx(cx), m_cy(cy), m_cz(cz), m_opposite(opposite),
-        m_flipped(flipped), m_force_impulse(force_impulse),
+      : m_stencil(stencil), m_flipped(flipped), m_force_impulse(force_impulse),
         m_force_mask(force_mask), m_relaxation(relaxation) {}
 
-  amrex::Real const* m_weights;
-  int const* m_cx;
-  int const* m_cy;
-  int const* m_cz;
-  amrex::GpuArray<int, d3q19::ndir> m_opposite;
+  detail::PopulationStencil const* m_stencil;
   bool m_flipped;
   amrex::GpuArray<amrex::Real, 3> m_force_impulse;
   SpongeForceMask m_force_mask;

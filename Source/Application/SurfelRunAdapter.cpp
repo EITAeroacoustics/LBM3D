@@ -135,7 +135,7 @@ SurfelRunAdapter::SurfelRunAdapter(
 
 SurfelRunAdapter::~SurfelRunAdapter() = default;
 
-PopulationStepCorrection* SurfelRunAdapter::Correction() const {
+ibm::ReflectedTransportCorrection* SurfelRunAdapter::Correction() const {
   return m_reflected.get();
 }
 

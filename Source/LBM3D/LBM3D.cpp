@@ -186,6 +186,28 @@ std::size_t LBM3D::HaloDeviceBytes() const {
   return m_halo_exchange->DeviceBytes();
 }
 
+std::size_t LBM3D::PlanDeviceBytes() const {
+  AMREX_ALWAYS_ASSERT(m_initialized && m_aa_plan && m_halo_exchange);
+  auto const& plan = *m_aa_plan;
+  auto groups = [](detail::AAWorkBatch const& batch) {
+    return batch.regular.size() + batch.absorbed.size();
+  };
+  auto count = groups(plan.all_cells);
+  for (auto const& batch : plan.remote)
+    count += groups(batch);
+  for (auto const& streams : plan.interior)
+    for (auto const& batch : streams)
+      count += groups(batch);
+  return count * sizeof(detail::AACellGroup) +
+         plan.force_mask_offsets.size() * sizeof(int) +
+         plan.force_mask_patches.size() * sizeof(SpongeForcePatch) +
+         m_stencil.size() * sizeof(detail::PopulationStencil) +
+         m_halo_exchange->PlanDeviceBytes() +
+         (m_channel_wall ? m_channel_wall->DeviceBytes() : 0) +
+         (m_reflecting_boundary ? m_reflecting_boundary->DeviceBytes() : 0) +
+         (m_open_boundary ? m_open_boundary->DeviceBytes() : 0);
+}
+
 LBM3D::LocalStorage LBM3D::StorageBytes() const {
   AMREX_ALWAYS_ASSERT(m_initialized && m_halo_exchange);
   return {LocalFabBytes(m_distribution), m_halo_exchange->PinnedBytes(),
@@ -220,8 +242,7 @@ void LBM3D::ApplyNonperiodicBoundaries(bool old_step_even) {
   }
   if (m_open_boundary) {
     PhysicalPopulationReader post_step_reader(
-        m_weights_device.data(), m_cx_device.data(), m_cy_device.data(),
-        m_cz_device.data(), m_opposite, old_step_even, m_force_impulse,
+        m_stencil.data(), old_step_even, m_force_impulse,
         CurrentSpongeForceMask(), m_relaxation);
     m_open_boundary->Apply(old_step_even, post_step_reader);
   }
@@ -237,15 +258,8 @@ PhysicalPopulationReader LBM3D::MakePhysicalPopulationReader() const {
 }
 
 PhysicalPopulationReader LBM3D::CurrentPhysicalReader() const {
-  return {m_weights_device.data(),
-          m_cx_device.data(),
-          m_cy_device.data(),
-          m_cz_device.data(),
-          m_opposite,
-          (m_step % 2) != 0,
-          m_force_impulse,
-          CurrentSpongeForceMask(),
-          m_relaxation};
+  return {m_stencil.data(), (m_step % 2) != 0, m_force_impulse,
+          CurrentSpongeForceMask(), m_relaxation};
 }
 
 SpongeForceMask LBM3D::CurrentSpongeForceMask() const {

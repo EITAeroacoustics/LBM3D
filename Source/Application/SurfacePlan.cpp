@@ -7,6 +7,7 @@
 #include <SolidSurface.H>
 #include <SurfaceSupport.H>
 #include <BodyLookup.H>
+#include <GridQuery.H>
 #include <algorithm>
 #include <set>
 #include <map>
@@ -370,6 +371,7 @@ std::vector<PlacementHint> SurfacePlacement(LoadedCasePackage const& package,
   int const ranks = amrex::ParallelDescriptor::NProcs();
   auto const& boxes = grid[level].boxes;
   auto const& g = grid[level].geometry;
+  grid::Hits hits;
   for (auto const& id : names) {
     amrex::ParmParse q("surface_sampling." + id);
     std::string type;
@@ -394,8 +396,9 @@ std::vector<PlacementHint> SurfacePlacement(LoadedCasePackage const& package,
         for (int d = 0; d < 3; ++d)
           iv[d] = g.Domain().smallEnd(d) +
                   int(std::floor((x[d] - g.ProbLo(d)) / g.CellSize(d) - .5));
-        for (auto const& hit :
-             boxes.intersections(amrex::Box(iv, iv + amrex::IntVect(1))))
+        grid::Intersections(boxes, amrex::Box(iv, iv + amrex::IntVect(1)),
+                            hits);
+        for (auto const& hit : hits)
           hints.push_back({hit.first, r, double(n) * hit.second.numPts() / 8});
       }
     }

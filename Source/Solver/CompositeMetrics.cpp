@@ -1,6 +1,7 @@
 #include "CompositeMetrics.H"
 #include "CompositeMetricsPlan.H"
 #include "CoveredCellPlan.H"
+#include "MetricReduction.H"
 #include "PhysicalStateDiagnosticsPlan.H"
 
 #include <FixedHierarchyDriver.H>
@@ -10,8 +11,6 @@
 #include <AMReX.H>
 #include <AMReX_Math.H>
 #include <AMReX_ParReduce.H>
-#include <AMReX_ParallelContext.H>
-#include <AMReX_ParallelDescriptor.H>
 
 #include <mpi.h>
 
@@ -129,12 +128,8 @@ CompositeMoments detail::ComputeCompositeMoments(
     }
   }
   auto const local_speed_sq = -minima[2];
-  MPI_Comm const communicator = amrex::ParallelContext::CommunicatorSub();
-  auto const type = amrex::ParallelDescriptor::Mpi_typemap<amrex::Real>::type();
-  BL_MPI_REQUIRE(
-      MPI_Allreduce(MPI_IN_PLACE, totals, 5, type, MPI_SUM, communicator));
-  BL_MPI_REQUIRE(
-      MPI_Allreduce(MPI_IN_PLACE, minima, 3, type, MPI_MIN, communicator));
+  detail::ReduceMetrics(MPI_SUM, totals);
+  detail::ReduceMetrics(MPI_MIN, minima);
   CompositeMoments result{totals[0], {totals[1], totals[2], totals[3]},
                           totals[4], minima[0],
                           minima[1], std::sqrt(-3. * minima[2])};

@@ -1,6 +1,7 @@
 #ifndef LBM3D_IBM_REFLECTED_TARGET_ROUTES_H_
 #define LBM3D_IBM_REFLECTED_TARGET_ROUTES_H_
 
+#include "ReflectedStorage.H"
 #include "ReflectedExchange.H"
 #include <PopulationMessages.H>
 #include <ReflectedTransportData.H>
@@ -17,15 +18,16 @@ class Geometry;
 
 namespace lbm3d::ibm {
 
-// Non-owning device view in canonical target order. The source and exchange
-// buffers must remain unchanged until the current AA step has been applied.
+// Non-owning view in canonical target order. All pointers must belong to
+// the same execution space and remain valid until the masses are consumed.
 struct RoutedMassView {
   int const* indices{};
   double const* local{};
   double const* received{};
   std::size_t size{};
 
-  AMREX_GPU_DEVICE AMREX_FORCE_INLINE double operator[](int i) const noexcept {
+  AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE double
+  operator[](int i) const noexcept {
     int const slot = indices[i];
     return slot >= 0 ? local[slot] : received[-1 - slot];
   }
@@ -73,6 +75,17 @@ public:
   [[nodiscard]] RoutedMassView
   RouteDevice(amrex::Gpu::DeviceVector<double> const& source);
 
+  void AddStorage(detail::ReflectedStorage& bytes) const {
+    m_exchange.AddStorage(bytes);
+    bytes.host +=
+        detail::PayloadBytes(m_source_routes, m_target_routes, m_send_indices,
+                             m_target_sources, m_target_masses);
+    bytes.device +=
+        detail::PayloadBytes(m_device_send_indices, m_device_target_sources);
+    bytes.device += m_staging.DeviceBytes();
+    bytes.pinned += m_staging.PinnedBytes();
+  }
+
 private:
   void ExchangeMasses();
   bool const m_even;
@@ -82,9 +95,10 @@ private:
   lbm3d::detail::ExchangeStaging<double> m_staging;
   std::vector<ReflectedTargetRoute> m_source_routes;
   std::vector<ReflectedTargetRoute> m_target_routes;
-  std::vector<int> m_local_indices;
+  // Still needed after the route records are released.
+  std::size_t m_source_count{};
   std::vector<int> m_send_indices;
-  std::vector<int> m_unsorted_to_sorted;
+  std::vector<int> m_target_sources;
   std::vector<double> m_target_masses;
 };
 

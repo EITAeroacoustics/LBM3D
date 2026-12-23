@@ -264,7 +264,12 @@ def main() -> None:
     parser.add_argument("--reviewed-layout", type=Path)
     parser.add_argument("--case-manifest", type=Path)
     parser.add_argument("--small-sphere", action="store_true")
-    parser.add_argument("--gpu-devices", default="0,1,2,3")
+    parser.add_argument("--gpu-devices")
+    parser.add_argument(
+        "--two-gpu",
+        action="store_true",
+        help="Limited regression on 1 and 2 ranks only",
+    )
     parser.add_argument("--no-loads", action="store_true")
     parser.add_argument("--steps", nargs="+", type=int, choices=STEPS, default=STEPS)
     parser.add_argument("--mpirun", default="mpirun")
@@ -279,13 +284,22 @@ def main() -> None:
     args = parser.parse_args()
     if args.smagorinsky_cs is not None and not (0 <= args.smagorinsky_cs < math.inf):
         parser.error("expected finite nonnegative --smagorinsky-cs")
-    devices = args.gpu_devices.split(",")
+    rank_counts = (1, 2) if args.two_gpu else RANKS
+    count = max(rank_counts)
+    if args.gpu_devices is None:
+        sys.path.insert(0, str(HERE.parent / "TGV3D"))
+        from rank_gpu import selected_devices
+
+        devices = selected_devices(os.environ, count, "0,1,2,3")
+    else:
+        devices = [device.strip() for device in args.gpu_devices.split(",")]
     if (
-        len(devices) != 4
-        or any(not device for device in devices)
+        len(devices) != count
+        or len(set(devices)) != count
+        or not all(devices)
         or not 0 < args.timeout < math.inf
     ):
-        parser.error("Specify four GPU IDs and a positive timeout")
+        parser.error(f"Specify {count} distinct GPU IDs and a positive timeout")
     if tuple(args.steps) != tuple(sorted(set(args.steps))):
         parser.error("--steps must be strictly increasing without duplicates")
     if args.small_sphere and args.case_manifest is not None:
@@ -438,6 +452,7 @@ def main() -> None:
         "input_sha256": sha256_file(inputs),
         "stl_file_sha256": surface_sha256,
         "gpu_devices": devices,
+        "requested_ranks": rank_counts,
         "stl_solid_volume": binary_stl_solid_volume(surface_file),
         "reference_solid_volume": solid_volume,
         "reference_fluid_volume": reference_fluid_volume,
@@ -463,7 +478,7 @@ def main() -> None:
         zero_sha256 = None
         for steps in args.steps:
             reference = None
-            for ranks in RANKS:
+            for ranks in rank_counts:
                 label = f"step{steps}-rank{ranks}"
                 log_path = args.output / f"{label}.log"
                 launcher = [

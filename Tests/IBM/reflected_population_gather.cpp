@@ -6,7 +6,6 @@
 #include <LBM3D.H>
 #include <PostCollisionCellSampler.H>
 #include <ReflectedPopulationGather.H>
-#include <SurfelGrid.H>
 
 #include <AMReX.H>
 #include <AMReX_MFIter.H>
@@ -61,27 +60,42 @@ void CheckGather(TestMesh const& mesh, bool forced) {
       lbm3d::ibm::ReflectedPopulationGather::DirectionRequest;
   std::vector<DirectionRequest> requested;
   std::map<std::array<int, 3>, int> requested_masks;
+  // The allgather identifies the owning rank independently of the lookup
+  // used by the production plan.
+  std::map<std::array<int, 3>, int> owners;
   for (int owner = 0; owner < ranks; ++owner) {
     std::array<int, 3> const cell{gathered_cells[3 * owner],
                                   gathered_cells[3 * owner + 1],
                                   gathered_cells[3 * owner + 2]};
+    owners.emplace(cell, owner);
     for (int q : {0, owner + 1, 18}) {
       requested.push_back({cell, q});
       requested_masks[cell] |= 1 << q;
     }
   }
+  AMREX_ALWAYS_ASSERT(owners.size() == std::size_t(ranks));
   std::reverse(requested.begin(), requested.end());
   requested.push_back(requested.front());
   lbm3d::ibm::ReflectedPopulationGather gather(state, requested);
-  auto const& cells = gather.Cells();
+  auto const cells = gather.Cells();
   std::vector<std::array<int, 3>> owned_cells;
   for (auto const& cell : cells) {
-    if (lbm3d::ibm::detail::OwnerOfCell(cell, state.boxArray(),
-                                        state.DistributionMap()) == rank) {
+    if (owners.at(cell) == rank) {
       owned_cells.push_back(cell);
     }
   }
   lbm3d::ibm::PostCollisionCellSampler local_sampler(state, owned_cells);
+
+  lbm3d::ibm::detail::ReflectedStorage before, after;
+  gather.AddStorage(before);
+  gather.ReleaseCellMetadata();
+  gather.AddStorage(after);
+  AMREX_ALWAYS_ASSERT(gather.Cells().empty());
+  AMREX_ALWAYS_ASSERT(before.host ==
+                      after.host + (cells.size() + owned_cells.size()) *
+                                       sizeof(cells.front()));
+  AMREX_ALWAYS_ASSERT(before.device == after.device &&
+                      before.pinned == after.pinned);
 
   // Only rank 0 requests a remote direction. Rank 1 only serves it;
   // remaining ranks have neither imports nor exports.
@@ -98,10 +112,12 @@ void CheckGather(TestMesh const& mesh, bool forced) {
     sparse.push_back({sparse.front().cell, 0});
   }
   lbm3d::ibm::ReflectedPopulationGather phased(state, sparse);
+  phased.ReleaseCellMetadata();
 
   for (int step = 0; step < 3; ++step) {
     auto const physical = solver.MakePhysicalPopulationReader();
     auto const& device = gather.Gather(physical, solver.RelaxationTime());
+    AMREX_ALWAYS_ASSERT(device.size() == cells.size());
     std::vector<lbm3d::ibm::PostCollisionCellValues> actual(device.size());
     amrex::Gpu::copy(amrex::Gpu::deviceToHost, device.begin(), device.end(),
                      actual.begin());
@@ -135,8 +151,7 @@ void CheckGather(TestMesh const& mesh, bool forced) {
                                       sizeof(double)) == 0);
     }
     for (std::size_t index = 0; index < cells.size(); ++index) {
-      int const owner = lbm3d::ibm::detail::OwnerOfCell(
-          cells[index], state.boxArray(), state.DistributionMap());
+      int const owner = owners.at(cells[index]);
       lbm3d::ibm::PostCollisionCellValues expected{};
       if (owner == rank) {
         auto const found =

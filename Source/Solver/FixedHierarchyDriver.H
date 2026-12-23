@@ -51,6 +51,9 @@ public:
   // exchange_per_space retains the combined pinned send and receive sizes.
   InterfaceStorage InterfaceBytes(int parent) const;
   std::size_t InterfaceDeviceBytes(int parent) const;
+  // Exchange tiles and restriction indices only. Excludes fields, odd
+  // links and the staging buffers already reported above.
+  std::size_t InterfacePlanDeviceBytes(int parent) const;
   int LevelCount() const { return static_cast<int>(m_levels.size()); }
   LBM3D const& Level(int level) const { return *m_levels.at(level); }
   std::vector<amrex::BoxArray> const& CoveredRegions() const {

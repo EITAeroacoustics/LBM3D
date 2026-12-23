@@ -1,6 +1,7 @@
 #ifndef LBM3D_IBM_REFLECTED_POPULATION_GATHER_H_
 #define LBM3D_IBM_REFLECTED_POPULATION_GATHER_H_
 
+#include "ReflectedStorage.H"
 #include "ReflectedExchange.H"
 #include <BoundaryPlan.H>
 #include <PopulationMessages.H>
@@ -34,6 +35,13 @@ public:
 
   std::vector<CellIndex> const& Cells() const noexcept { return m_cells; }
 
+  // Call after all consumers have bound their indices. Cells() is then
+  // empty, while Gather still returns values in the original order.
+  void ReleaseCellMetadata() {
+    decltype(m_cells)().swap(m_cells);
+    m_sampler->ReleaseCellMetadata();
+  }
+
   amrex::Gpu::DeviceVector<PostCollisionCellValues> const&
   Gather(PhysicalPopulationReader const& physical, amrex::Real tau,
          bool old_step_even = false);
@@ -43,6 +51,17 @@ public:
     int cell;
     int direction;
   };
+
+  void AddStorage(detail::ReflectedStorage& bytes) const {
+    m_sampler->AddStorage(bytes);
+    m_odd.exchange.AddStorage(bytes);
+    m_even.exchange.AddStorage(bytes);
+    bytes.host += detail::PayloadBytes(m_cells);
+    bytes.device += detail::PayloadBytes(m_values, m_even.pack, m_even.unpack,
+                                         m_odd.pack, m_odd.unpack);
+    bytes.device += m_staging.DeviceBytes();
+    bytes.pinned += m_staging.PinnedBytes();
+  }
 
 private:
   std::vector<CellIndex> m_cells;

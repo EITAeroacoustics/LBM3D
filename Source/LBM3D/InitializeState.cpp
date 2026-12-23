@@ -106,25 +106,17 @@ void LBM3D::InitData() {
   }
   m_init_started = true;
   ValidateSpongeStrength();
-  // Upload the fixed D3Q19 stencil once for this level.
-  std::array<Real, d3q19::ndir> weights{};
+  detail::PopulationStencil stencil;
   for (int q = 0; q < d3q19::ndir; ++q) {
-    weights[q] = Real(lbm3d::d3q19::weight_numerators[q]) /
-                 Real(lbm3d::d3q19::weight_denominator);
-    m_opposite[q] = lbm3d::d3q19::opposite[q];
+    stencil.weights[q] =
+        Real(d3q19::weight_numerators[q]) / Real(d3q19::weight_denominator);
+    stencil.cx[q] = d3q19::cx[q];
+    stencil.cy[q] = d3q19::cy[q];
+    stencil.cz[q] = d3q19::cz[q];
+    stencil.opposite[q] = d3q19::opposite[q];
   }
-  m_weights_device.resize(d3q19::ndir);
-  m_cx_device.resize(d3q19::ndir);
-  m_cy_device.resize(d3q19::ndir);
-  m_cz_device.resize(d3q19::ndir);
-  Gpu::copy(Gpu::hostToDevice, weights.begin(), weights.end(),
-            m_weights_device.begin());
-  Gpu::copy(Gpu::hostToDevice, lbm3d::d3q19::cx.begin(), lbm3d::d3q19::cx.end(),
-            m_cx_device.begin());
-  Gpu::copy(Gpu::hostToDevice, lbm3d::d3q19::cy.begin(), lbm3d::d3q19::cy.end(),
-            m_cy_device.begin());
-  Gpu::copy(Gpu::hostToDevice, lbm3d::d3q19::cz.begin(), lbm3d::d3q19::cz.end(),
-            m_cz_device.begin());
+  m_stencil.resize(1);
+  Gpu::copy(Gpu::hostToDevice, &stencil, &stencil + 1, m_stencil.begin());
 
   DefineState();
   // The distribution owns its box layout; exchange plans keep derived tags.

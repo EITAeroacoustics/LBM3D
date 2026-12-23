@@ -8,17 +8,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdint>
 #include <map>
 #include <span>
 #include <string>
 #include <utility>
 
 namespace lbm3d {
-struct CellMask {
-  double fraction = 1.;
-  std::uint8_t kind = 3;
-};
-
 // Local fixed-grid geometry. Keep only non-regular offsets and fractions,
 // never centroids, vertex arrays or a dense domain mask.
 class OutputMask {
@@ -98,27 +94,26 @@ public:
     return it != entries.end() && it->offset == offset && it->fraction == 0.;
   }
 
-  std::vector<CellMask> Slice(int level, int id, amrex::Box const& valid,
-                              amrex::Box const& region) const {
-    auto const& entries = Entries(level, id);
-    if (entries.empty())
-      return {};
-    std::vector<CellMask> result(region.numPts());
-    FillSlice(entries, valid, region, result);
-    return result;
-  }
-
-  // Caller supplies a regular-fluid initialized tile in box index order.
-  static void FillSlice(std::span<Entry const> entries, amrex::Box const& valid,
-                        amrex::Box const& region, std::span<CellMask> result) {
-    AMREX_ALWAYS_ASSERT(result.size() == std::size_t(region.numPts()));
+  // Write in AMReX box order directly into the caller's host storage.
+  // Return true if any slot must be excluded from physical sampling.
+  static bool FillSlice(std::span<Entry const> entries, amrex::Box const& valid,
+                        amrex::Box const& region, std::span<std::uint8_t> kinds,
+                        std::span<double> fractions) {
+    AMREX_ALWAYS_ASSERT(kinds.size() == std::size_t(region.numPts()) &&
+                        fractions.size() == kinds.size());
+    std::fill(kinds.begin(), kinds.end(), 3);
+    std::fill(fractions.begin(), fractions.end(), 1.);
+    bool solid = false;
     for (auto const& cell : entries) {
       auto const iv = valid.atOffset(cell.offset);
-      if (region.contains(iv))
-        result[region.index(iv)] = {
-            cell.fraction,
-            static_cast<std::uint8_t>(cell.fraction > 0. ? 2 : 1)};
+      if (region.contains(iv)) {
+        auto const q = region.index(iv);
+        fractions[q] = cell.fraction;
+        kinds[q] = cell.fraction > 0. ? 2 : 1;
+        solid |= kinds[q] == 1;
+      }
     }
+    return solid;
   }
 
 private:

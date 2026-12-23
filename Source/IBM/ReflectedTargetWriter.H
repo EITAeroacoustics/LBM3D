@@ -1,6 +1,7 @@
 #ifndef LBM3D_IBM_REFLECTED_TARGET_WRITER_H_
 #define LBM3D_IBM_REFLECTED_TARGET_WRITER_H_
 
+#include "ReflectedStorage.H"
 #include <BoundaryPlan.H>
 #include <Distribution.H>
 #include <ReflectedTransportData.H>
@@ -52,9 +53,14 @@ public:
     case_io::CellIndex cell;
   };
 
+  void AddStorage(detail::ReflectedStorage& bytes) const {
+    bytes.device += detail::PayloadBytes(m_device_requests, m_first_failure,
+                                         m_jobs, m_implicit_values);
+    bytes.pinned += detail::PayloadBytes(m_host_failure);
+  }
+
 private:
   std::size_t m_target_boxes = 0;
-  std::vector<ImplicitRequest> m_implicit_requests;
   lbm3d::detail::BoundaryPlan<ImplicitRequest> m_device_requests;
   amrex::Gpu::DeviceVector<int> m_first_failure;
   std::size_t m_sample_count = 0;

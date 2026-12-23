@@ -36,6 +36,10 @@ struct OpenBoundary::MassWindow {
 
 OpenBoundary::~OpenBoundary() = default;
 
+std::size_t OpenBoundary::DeviceBytes() const {
+  return m_faces.DeviceBytes() + (m_mass ? m_mass->patches.DeviceBytes() : 0);
+}
+
 void OpenBoundary::BeginMass(detail::AAWorkPlan const& plan) {
   AMREX_ALWAYS_ASSERT(!m_mass);
   m_mass = std::make_unique<MassWindow>();

@@ -305,6 +305,7 @@ class SelectionTest(unittest.TestCase):
         for path, tasks in {
             "Source/LBM3D/CheckedRefinement.H": {"layout-limits", "T76", "thin"},
             "Source/LBM3D/CollectiveCallback.H": {"callback-mpi", "T16", "fwh-p5"},
+            "Source/IBM/ReflectedStorage.H": {"81", "34"},
             "Source/Case/BodyLookup.H": {"bodies", "34", "71", "fwh-p4", "fwh-p5"},
             "Source/Case/GridQuery.H": {
                 "bodies",
@@ -570,8 +571,11 @@ class SelectionTest(unittest.TestCase):
         self.assertIn("fwh-planar", regression.plan(paths, core_only=True)["excluded"])
 
     def test_field_plans(self):
-        mesh = regression.plan(["Source/Output/MeshLayout.H"])
-        self.assertLessEqual({"mesh-contract", "field-io"}, mesh["additional"].keys())
+        for name in ("MeshLayout", "FieldBuffer"):
+            mesh = regression.plan([f"Source/Output/{name}.H"])
+            self.assertLessEqual(
+                {"mesh-contract", "field-io"}, mesh["additional"].keys()
+            )
         sampler = regression.plan(["Source/Sampling/SurfelSampler.cpp"])
         self.assertLessEqual({"67", "73", "78", "80"}, sampler["jobs"].keys())
 
@@ -980,7 +984,7 @@ class SelectionTest(unittest.TestCase):
                 self.assertLessEqual(jobs, plan["jobs"].keys())
 
     def test_volume_and_series_select_field_io(self):
-        for source in ("VolumeOutput.cpp", "ScientificOutput.H"):
+        for source in ("VolumeOutput.cpp", "ScientificOutput.H", "FieldReadback.H"):
             with self.subTest(source=source):
                 result = regression.plan([f"Source/Output/{source}"])
                 self.assertIn("field-io", result["additional"])

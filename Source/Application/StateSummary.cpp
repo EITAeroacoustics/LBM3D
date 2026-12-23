@@ -1,19 +1,18 @@
 #include "StateSummary.H"
 
 #include <LBM3D.H>
+#include <MetricReduction.H>
 #include <PhysicalPopulations.H>
 
 #include <AMReX.H>
 #include <AMReX_ParReduce.H>
-#include <AMReX_ParallelContext.H>
-#include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
 
 #include <mpi.h>
 
+#include <bit>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <iomanip>
 
 namespace lbm3d {
@@ -37,20 +36,8 @@ MomentComponent(lbm3d::Moments const& moments, int component) noexcept {
 }
 
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE std::uint64_t
-ValueBits(amrex::Real value) noexcept {
-  const double number = static_cast<double>(value);
-#if defined(__CUDA_ARCH__)
-  return static_cast<std::uint64_t>(__double_as_longlong(number));
-#else
-  std::uint64_t bits;
-  std::memcpy(&bits, &number, sizeof(bits));
-  return bits;
-#endif
-}
-
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE std::uint64_t
 FieldHash(amrex::Real value, int i, int j, int k, int comp) noexcept {
-  std::uint64_t hash = ValueBits(value);
+  std::uint64_t hash = std::bit_cast<std::uint64_t>(value);
   hash ^= static_cast<std::uint64_t>(static_cast<std::uint32_t>(i)) *
           0x9e3779b185ebca87ULL;
   hash ^= static_cast<std::uint64_t>(static_cast<std::uint32_t>(j)) *
@@ -103,18 +90,11 @@ void PrintSummary(lbm3d::DistributionFab const& field, int component,
   amrex::Real sums[2] = {amrex::get<0>(values), amrex::get<1>(values)};
   amrex::Real minimum = amrex::get<2>(values);
   amrex::Real maximum = amrex::get<3>(values);
-  MPI_Comm const comm = amrex::ParallelContext::CommunicatorSub();
-  auto const real_type =
-      amrex::ParallelDescriptor::Mpi_typemap<amrex::Real>::type();
-  BL_MPI_REQUIRE(
-      MPI_Allreduce(MPI_IN_PLACE, sums, 2, real_type, MPI_SUM, comm));
-  BL_MPI_REQUIRE(
-      MPI_Allreduce(MPI_IN_PLACE, &minimum, 1, real_type, MPI_MIN, comm));
-  BL_MPI_REQUIRE(
-      MPI_Allreduce(MPI_IN_PLACE, &maximum, 1, real_type, MPI_MAX, comm));
+  detail::ReduceMetrics(MPI_SUM, sums);
+  detail::ReduceMetric(MPI_MIN, minimum);
+  detail::ReduceMetric(MPI_MAX, maximum);
   unsigned long long hashes[2] = {amrex::get<4>(values), amrex::get<5>(values)};
-  BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, hashes, 2, MPI_UNSIGNED_LONG_LONG,
-                               MPI_SUM, comm));
+  detail::ReduceMetrics(MPI_SUM, hashes);
   amrex::Print() << std::setprecision(17)
                  << "FIELD_SUMMARY lev=0 comp=" << output_comp
                  << " sum=" << sums[0] << " norm2=" << std::sqrt(sums[1])

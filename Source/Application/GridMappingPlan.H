@@ -4,6 +4,7 @@
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Vector.H>
 
+#include <array>
 #include <string>
 
 namespace lbm3d {
@@ -39,6 +40,8 @@ private:
   PartitionOptions m_options;
   amrex::DistributionMapping m_parent;
   amrex::Vector<amrex::Long> m_rank_bytes;
+  // First failing owner and level. Only the I/O rank accumulates estimates.
+  std::array<int, 2> m_limit_failure{-1, -1};
   // Only present on the I/O rank with resource logging enabled.
   amrex::Vector<long double> m_rank_updates;
   amrex::Long m_peak_macro_bytes = 0;

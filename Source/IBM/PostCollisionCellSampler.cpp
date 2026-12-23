@@ -3,8 +3,6 @@
 #include <PhysicalPopulations.H>
 
 #include <AMReX.H>
-#include <AMReX_Gpu.H>
-#include <AMReX_GpuLaunch.H>
 #include <AMReX_ParallelDescriptor.H>
 
 #include <algorithm>
@@ -19,18 +17,19 @@ namespace lbm3d::ibm {
 namespace {
 
 template <bool Forced, typename Arrays, typename Relaxation>
-void LaunchCells(Arrays const& arrays, PhysicalPopulationReader const& physical,
-                 Relaxation relaxation, std::array<int, 3> const* cells,
-                 int const* local_boxes, int const* positions,
-                 PostCollisionCellValues* values,
-                 PostCollisionCellValues* consumer, int count) {
-  amrex::ParallelFor(count, [=] AMREX_GPU_DEVICE(int index) noexcept {
-    auto const& cell = cells[index];
-    int const slot = positions[index];
+void LaunchCells(
+    Arrays const& arrays, PhysicalPopulationReader const& physical,
+    Relaxation relaxation,
+    lbm3d::detail::BoundaryPlan<detail::PostCollisionJob> const& jobs,
+    PostCollisionCellValues* values, PostCollisionCellValues* consumer) {
+  jobs.Submit([=] AMREX_GPU_DEVICE(detail::PostCollisionJob const& job,
+                                   int) noexcept {
+    auto const& cell = job.cell;
+    int const slot = job.slot;
     auto& row = slot < 0 ? consumer[-1 - slot] : values[slot];
-    physical.ReadPostCollisionCell<Forced>(
-        arrays[local_boxes[index]], local_boxes[index], cell[0], cell[1],
-        cell[2], relaxation, row.populations);
+    physical.ReadPostCollisionCell<Forced>(arrays[job.local_box], job.local_box,
+                                           cell[0], cell[1], cell[2],
+                                           relaxation, row.populations);
   });
 }
 
@@ -86,33 +85,18 @@ void PostCollisionCellSampler::Bind(Slots const* slots, std::size_t stored) {
     by_box[box_id].push_back(index);
   }
 
-  std::vector<std::array<int, 3>> ordered;
-  std::vector<int> ordered_local_boxes;
-  ordered.reserve(m_cells.size());
-  ordered_local_boxes.reserve(m_cells.size());
-  std::vector<int> positions;
-  positions.reserve(m_cells.size());
+  std::vector<detail::PostCollisionJob> jobs;
+  jobs.reserve(m_cells.size());
   for (auto const& [box, cell_indices] : by_box) {
     int const local_box = distribution.localindex(box);
     for (std::size_t index : cell_indices) {
-      ordered.push_back(m_cells[index]);
-      ordered_local_boxes.push_back(local_box);
-      positions.push_back(slots ? slots->at(m_cells[index])
-                                : static_cast<int>(index));
+      auto const& cell = m_cells[index];
+      int const slot = slots ? slots->at(cell) : static_cast<int>(index);
+      jobs.push_back({cell, local_box, slot});
     }
   }
-  m_device_cells.resize(ordered.size());
-  m_device_local_boxes.resize(ordered.size());
+  m_jobs.Upload(jobs);
   m_device_values.resize(stored);
-  m_sorted_positions.resize(ordered.size());
-  if (!ordered.empty()) {
-    amrex::Gpu::copy(amrex::Gpu::hostToDevice, positions.begin(),
-                     positions.end(), m_sorted_positions.begin());
-    amrex::Gpu::copy(amrex::Gpu::hostToDevice, ordered.begin(), ordered.end(),
-                     m_device_cells.begin());
-    amrex::Gpu::copy(amrex::Gpu::hostToDevice, ordered_local_boxes.begin(),
-                     ordered_local_boxes.end(), m_device_local_boxes.begin());
-  }
 }
 
 amrex::Gpu::DeviceVector<PostCollisionCellValues> const&
@@ -121,21 +105,16 @@ PostCollisionCellSampler::Sample(PhysicalPopulationReader const& physical,
   AMREX_ALWAYS_ASSERT(!m_required_rows ||
                       (output && output->size() >= m_required_rows));
   auto* consumer = output ? output->data() : nullptr;
-  if (!m_device_cells.empty()) {
+  if (!m_jobs.empty()) {
     auto const arrays = m_distribution.const_arrays();
-    auto const* cells = m_device_cells.data();
-    auto const* local_boxes = m_device_local_boxes.data();
     auto* device_values = m_device_values.data();
-    int const count = static_cast<int>(m_device_cells.size());
     physical.WithRelaxation(tau, [&](auto relaxation) {
       if (physical.HasBodyForce()) {
-        LaunchCells<true>(arrays, physical, relaxation, cells, local_boxes,
-                          m_sorted_positions.data(), device_values, consumer,
-                          count);
+        LaunchCells<true>(arrays, physical, relaxation, m_jobs, device_values,
+                          consumer);
       } else {
-        LaunchCells<false>(arrays, physical, relaxation, cells, local_boxes,
-                           m_sorted_positions.data(), device_values, consumer,
-                           count);
+        LaunchCells<false>(arrays, physical, relaxation, m_jobs, device_values,
+                           consumer);
       }
     });
   }

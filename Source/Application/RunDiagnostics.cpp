@@ -301,6 +301,7 @@ struct RunDiagnostics::FieldPlan {
     PlanePlan workspace;
   };
   std::vector<Plane> planes;
+  FieldReadback readback;
   PlaneWorkspace scratch;
   std::string const& volume;
   VolumePlan volume_plan;
@@ -317,9 +318,9 @@ struct RunDiagnostics::FieldPlan {
              OutputMask const& mask, int first) {
     for (auto& [request, workspace] : planes)
       WriteNativePlane(levels, covered, request.axis, request.index,
-                       request.path, mask, workspace, scratch, first);
+                       request.path, mask, workspace, scratch, readback, first);
     if (!volume.empty())
-      volume_plan.Write(volume, levels, covered, mask, first);
+      volume_plan.Write(volume, levels, covered, mask, readback, first);
   }
 
   void Publish() const {

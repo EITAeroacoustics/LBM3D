@@ -1,6 +1,8 @@
 #ifndef LBM3D_IBM_POST_COLLISION_CELL_SAMPLER_H_
 #define LBM3D_IBM_POST_COLLISION_CELL_SAMPLER_H_
 
+#include "ReflectedStorage.H"
+#include <BoundaryPlan.H>
 #include <Distribution.H>
 #include <D3Q19.H>
 
@@ -19,6 +21,14 @@ class PhysicalPopulationReader;
 
 namespace lbm3d::ibm {
 
+namespace detail {
+struct PostCollisionJob {
+  std::array<int, 3> cell;
+  int local_box;
+  int slot;
+};
+} // namespace detail
+
 struct PostCollisionCellValues {
   amrex::Real populations[d3q19::ndir];
 };
@@ -36,6 +46,11 @@ public:
     return m_cells;
   }
 
+  // A bound gather plan only needs the device jobs. Standalone callers
+  // retain Cells() until they explicitly release its ordering metadata.
+  std::size_t SampleCount() const noexcept { return m_jobs.size(); }
+  void ReleaseCellMetadata() { decltype(m_cells)().swap(m_cells); }
+
   // For the gather plan, slot -1-i writes consumer[i]. Nonnegative
   // slots address the returned export buffer. Slots are unique per cell.
   // Both outputs stay valid on this stream until the next sample.
@@ -46,15 +61,18 @@ public:
   Values const& Sample(PhysicalPopulationReader const& physical,
                        amrex::Real tau, Values* consumer = nullptr);
 
+  void AddStorage(detail::ReflectedStorage& bytes) const {
+    bytes.host += detail::PayloadBytes(m_cells);
+    bytes.device += detail::PayloadBytes(m_jobs, m_device_values);
+  }
+
 private:
   void Bind(Slots const* slots, std::size_t stored);
   std::size_t m_required_rows = 0;
 
   DistributionFab const& m_distribution;
   std::vector<std::array<int, 3>> m_cells;
-  amrex::Gpu::DeviceVector<int> m_sorted_positions;
-  amrex::Gpu::DeviceVector<std::array<int, 3>> m_device_cells;
-  amrex::Gpu::DeviceVector<int> m_device_local_boxes;
+  lbm3d::detail::BoundaryPlan<detail::PostCollisionJob> m_jobs;
   amrex::Gpu::DeviceVector<PostCollisionCellValues> m_device_values;
 };
 

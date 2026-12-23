@@ -2,7 +2,7 @@
 #include <MpiProfile.H>
 
 #include "MpiOffsets.H"
-#include "SurfelGrid.H"
+#include <GridQuery.H>
 #include <D3Q19.H>
 #include <PhysicalPopulations.H>
 
@@ -11,8 +11,6 @@
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_ParallelDescriptor.H>
-
-#include <mpi.h>
 
 #include <algorithm>
 #include <limits>
@@ -33,9 +31,6 @@ void AppendDirections(std::vector<DirectionSlot>& slots, int cell, int mask) {
 }
 
 } // namespace
-
-using detail::MpiCounts;
-using detail::MpiDisplacements;
 
 ReflectedPopulationGather::ReflectedPopulationGather(
     DistributionFab const& distribution,
@@ -65,7 +60,6 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   decltype(requested_values)().swap(requested_values);
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const my_rank = amrex::ParallelDescriptor::MyProc();
-  MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
   auto const& boxes = distribution.boxArray();
   auto const& mapping = distribution.DistributionMap();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -100,28 +94,12 @@ ReflectedPopulationGather::ReflectedPopulationGather(
     send_cells[width * index + 3] = masks[position][0];
     send_cells[width * index + 4] = masks[position][1];
   }
-  auto const outgoing_counts = MpiCounts(outgoing_offsets, 1);
-  std::vector<int> incoming_counts(ranks);
-  BL_MPI_REQUIRE(MPI_Alltoall(outgoing_counts.data(), 1, MPI_INT,
-                              incoming_counts.data(), 1, MPI_INT, comm));
-  std::vector<int> incoming_offsets(ranks + 1);
-  for (int rank = 0; rank < ranks; ++rank) {
-    std::size_t const next =
-        std::size_t(incoming_offsets[rank]) + incoming_counts[rank];
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        next <= std::size_t(std::numeric_limits<int>::max() / components),
-        "Too many incoming reflected population samples for MPI_Alltoallv.");
-    incoming_offsets[rank + 1] = static_cast<int>(next);
-  }
-  std::vector<int> receive_cells(width * incoming_offsets.back());
-  auto const send_counts = MpiCounts(outgoing_offsets, width);
-  auto const send_displacements = MpiDisplacements(outgoing_offsets, width);
-  auto const receive_counts = MpiCounts(incoming_offsets, width);
-  auto const receive_displacements = MpiDisplacements(incoming_offsets, width);
-  BL_MPI_REQUIRE(MPI_Alltoallv(send_cells.data(), send_counts.data(),
-                               send_displacements.data(), MPI_INT,
-                               receive_cells.data(), receive_counts.data(),
-                               receive_displacements.data(), MPI_INT, comm));
+  static_assert(width <= components);
+  auto const incoming_offsets = detail::ReceiveOffsets(
+      outgoing_offsets, components,
+      "Too many incoming reflected population samples for MPI_Alltoallv.");
+  auto const receive_cells = detail::ExchangePayload<width>(
+      send_cells, outgoing_offsets, incoming_offsets);
 
   // One slot per sampled cell, even when several peers request the same
   // directions. Local and imported rows have disjoint writers.
@@ -202,7 +180,7 @@ ReflectedPopulationGather::Gather(PhysicalPopulationReader const& physical,
     stats->ibm_slot_storage_bytes = (m_even.pack.size() + m_even.unpack.size() +
                                      m_odd.pack.size() + m_odd.unpack.size()) *
                                     sizeof(DirectionSlot);
-    stats->samples += m_sampler->Cells().size();
+    stats->samples += m_sampler->SampleCount();
     if (old_step_even)
       stats->sample_even_send_bytes += plan.pack.size() * sizeof(double);
     stats->sample_send_bytes += plan.pack.size() * sizeof(double);

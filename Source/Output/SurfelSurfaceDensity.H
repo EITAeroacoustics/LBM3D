@@ -1,18 +1,18 @@
 #ifndef LBM3D_APPLICATION_SURFEL_SURFACE_DENSITY_H_
 #define LBM3D_APPLICATION_SURFEL_SURFACE_DENSITY_H_
 
+#include "FieldBuffer.H"
 #include "SurfelSampler.H"
 #include "MeshLayout.H"
 #include <memory>
 #include <string>
-#include <vector>
 namespace lbm3d {
 struct LoadedCasePackage;
 struct SurfaceOutputPlan {
   SurfaceSamplingPlan sampling;
   MomentFrame frame;
   MeshLayout layout;
-  std::vector<double> encoding;
+  FieldBuffer<double> encoding;
 };
 
 // Surface diagnostic. Reconstruct rho directly at each EB2 facet

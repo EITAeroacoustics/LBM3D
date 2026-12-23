@@ -1,6 +1,7 @@
 #ifndef LBM3D_IBM_REFLECTED_EXCHANGE_H_
 #define LBM3D_IBM_REFLECTED_EXCHANGE_H_
 
+#include "ReflectedStorage.H"
 #include "MpiOffsets.H"
 #include <MpiProfile.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -33,6 +34,10 @@ public:
     Bind(send, outgoing);
     Bind(receive, incoming);
     requests.reserve(receive.size() + send.size());
+  }
+
+  void AddStorage(ReflectedStorage& bytes) const {
+    bytes.host += PayloadBytes(send, receive, requests);
   }
 
   std::size_t SendPeers() const { return send.size(); }

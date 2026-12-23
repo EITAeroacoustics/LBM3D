@@ -7,7 +7,7 @@
 #include <ReflectedTargetRows.H>
 #include <ReflectedTargetRoutes.H>
 #include <ReflectedTargetWriter.H>
-#include <SurfelGrid.H>
+#include <LatticeShift.H>
 #include <SurfelData.H>
 
 #include <D3Q19.H>
@@ -52,10 +52,10 @@ void CheckShiftAtIndexLimits() {
     amrex::Geometry const geometry(domain, bounds, 0, periodic);
     std::array<int, 3> neighbor{};
     AMREX_ALWAYS_ASSERT(
-        lbm3d::ibm::detail::ShiftCell({hi_x, 1, 1}, 1, 1, geometry, neighbor));
+        lbm3d::ShiftCell({hi_x, 1, 1}, 1, 1, geometry, neighbor));
     AMREX_ALWAYS_ASSERT((neighbor == std::array<int, 3>{lo_x, 1, 1}));
     AMREX_ALWAYS_ASSERT(
-        lbm3d::ibm::detail::ShiftCell({lo_x, 1, 1}, 1, -1, geometry, neighbor));
+        lbm3d::ShiftCell({lo_x, 1, 1}, 1, -1, geometry, neighbor));
     AMREX_ALWAYS_ASSERT((neighbor == std::array<int, 3>{hi_x, 1, 1}));
   }
 }
@@ -113,18 +113,19 @@ void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
                                                address.source_route_index);
     lbm3d::case_io::CellIndex expected_slot = address.target_cell;
     if (old_step_even) {
-      AMREX_ALWAYS_ASSERT(lbm3d::ibm::detail::ShiftCell(
-          address.target_cell, address.outgoing_direction, -1, mesh.geometry,
-          expected_slot));
+      AMREX_ALWAYS_ASSERT(lbm3d::ShiftCell(address.target_cell,
+                                           address.outgoing_direction, -1,
+                                           mesh.geometry, expected_slot));
     }
     AMREX_ALWAYS_ASSERT(address.slot_cell == expected_slot);
     AMREX_ALWAYS_ASSERT(
         address.slot_component ==
         (old_step_even ? lbm3d::d3q19::opposite[address.outgoing_direction]
                        : address.outgoing_direction));
-    AMREX_ALWAYS_ASSERT(
-        lbm3d::ibm::detail::OwnerOfCell(address.slot_cell, state.boxArray(),
-                                        state.DistributionMap()) == rank);
+    amrex::IntVect const iv(address.slot_cell);
+    auto const hits = state.boxArray().intersections(amrex::Box(iv, iv));
+    AMREX_ALWAYS_ASSERT(hits.size() == 1 &&
+                        state.DistributionMap()[hits.front().first] == rank);
     ++local_count;
   }
   int global_count = local_count;
@@ -174,6 +175,46 @@ void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
         AMREX_ALWAYS_ASSERT(result.front() == mass);
     }
     AMREX_ALWAYS_ASSERT(routes.Route(masses.data(), masses.size()) == expected);
+  }
+}
+
+void CheckOneWayVolumeQueries() {
+  namespace pd = amrex::ParallelDescriptor;
+  if (pd::NProcs() < 2)
+    return;
+
+  // Each +x link crosses the same partition. Only the slot owner sends
+  // queries. Its peer replies, and any other ranks exchange zero records.
+  amrex::Box const domain(amrex::IntVect(0), amrex::IntVect(7, 3, 3));
+  std::array<amrex::Real, 3> const lo{0., 0., 0.}, hi{8., 4., 4.};
+  amrex::Array<int, 3> const periodic{0, 0, 0};
+  amrex::Geometry const geometry(domain, amrex::RealBox(lo, hi), 0, periodic);
+  amrex::BoxArray boxes(domain);
+  boxes.maxSize(4);
+  int const left = boxes[0].smallEnd(0) == 0 ? 0 : 1;
+  amrex::DistributionMapping const mapping(amrex::Vector<int>{left, 1 - left});
+  std::vector<lbm3d::case_io::TransportSourceData> sources;
+  if (pd::MyProc() == 0) {
+    for (int y : {1, 2}) {
+      auto& source = sources.emplace_back();
+      source.source_cell = {3, y, 1};
+      source.incoming_direction = 1;
+      source.targets = {{{4, y, 1}, 1, {1., {0.5, 0.5, 0.5}}}};
+    }
+  }
+  for (bool even : {true, false}) {
+    lbm3d::ibm::ReflectedTargetRoutes routes(sources, boxes, mapping, geometry,
+                                             even);
+    lbm3d::ibm::ReflectedTargetRows rows(sources, {}, routes, boxes, mapping,
+                                         geometry, even);
+    int const owner = even ? 0 : 1;
+    AMREX_ALWAYS_ASSERT(rows.Rows().size() ==
+                        (pd::MyProc() == owner ? 2u : 0u));
+    for (auto const& row : rows.Rows()) {
+      AMREX_ALWAYS_ASSERT(row.target_volume == 1. &&
+                          row.explicit_volume == 1. &&
+                          !row.has_implicit_predecessor);
+    }
   }
 }
 
@@ -269,28 +310,34 @@ void CheckImplicitPopulationRejected(TestMesh const& mesh, bool old_step_even) {
     writer.PrepareImplicit(device);
   };
   prepare();
-  auto const& row = *std::find_if(
-      rows.Rows().begin(), rows.Rows().end(),
-      [](auto const& candidate) { return candidate.has_implicit_predecessor; });
-  auto const position = std::find(sample_cells.begin(), sample_cells.end(),
-                                  row.implicit_predecessor_cell) -
-                        sample_cells.begin();
-  std::string const address =
-      "cell=(" + std::to_string(row.implicit_predecessor_cell[0]) + "," +
-      std::to_string(row.implicit_predecessor_cell[1]) + "," +
-      std::to_string(row.implicit_predecessor_cell[2]) +
-      ") q=" + std::to_string(row.outgoing_direction);
-  for (double invalid : {-0.01, std::numeric_limits<double>::quiet_NaN(),
-                         std::numeric_limits<double>::infinity()}) {
-    values[position].populations[row.outgoing_direction] = invalid;
-    bool rejected = false;
-    try {
-      prepare();
-    } catch (std::runtime_error const& error) {
-      rejected = std::string(error.what()).find(address) != std::string::npos;
+  int checked = 0;
+  for (auto const& row : rows.Rows()) {
+    if (!row.has_implicit_predecessor)
+      continue;
+    auto const position = std::find(sample_cells.begin(), sample_cells.end(),
+                                    row.implicit_predecessor_cell) -
+                          sample_cells.begin();
+    std::string const address =
+        "cell=(" + std::to_string(row.implicit_predecessor_cell[0]) + "," +
+        std::to_string(row.implicit_predecessor_cell[1]) + "," +
+        std::to_string(row.implicit_predecessor_cell[2]) +
+        ") q=" + std::to_string(row.outgoing_direction);
+    for (double invalid : {-0.01, std::numeric_limits<double>::quiet_NaN(),
+                           std::numeric_limits<double>::infinity()}) {
+      values[position].populations[row.outgoing_direction] = invalid;
+      bool rejected = false;
+      try {
+        prepare();
+      } catch (std::runtime_error const& error) {
+        rejected = std::string(error.what()).find(address) != std::string::npos;
+      }
+      AMREX_ALWAYS_ASSERT(rejected);
     }
-    AMREX_ALWAYS_ASSERT(rejected);
+    values[position].populations[row.outgoing_direction] = 0.1;
+    ++checked;
   }
+  AMREX_ALWAYS_ASSERT(checked > 1);
+  prepare();
 }
 
 } // namespace
@@ -299,6 +346,7 @@ int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   {
     CheckShiftAtIndexLimits();
+    CheckOneWayVolumeQueries();
     auto const mesh = ReadTestMesh();
     CheckRoutes(mesh, true);
     CheckRoutes(mesh, false);

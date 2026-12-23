@@ -2,7 +2,8 @@
 
 #include "MpiOffsets.H"
 #include "ReflectedTargetRoutes.H"
-#include "SurfelGrid.H"
+#include <GridQuery.H>
+#include <LatticeShift.H>
 
 #include <D3Q19.H>
 #include <SurfelData.H>
@@ -12,8 +13,6 @@
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_ParallelDescriptor.H>
-
-#include <mpi.h>
 
 #include <algorithm>
 #include <cmath>
@@ -26,7 +25,6 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
-#include <type_traits>
 #include <utility>
 
 namespace lbm3d::ibm {
@@ -63,15 +61,13 @@ struct VolumeReply {
 
 template <typename T> struct ReceivedRecords {
   std::vector<T> values;
-  std::vector<int> offsets;
+  std::vector<int> send_offsets, receive_offsets;
 };
 
 template <typename T>
 ReceivedRecords<T>
 ExchangeRecords(std::vector<std::vector<T>> const& outgoing) {
-  static_assert(std::is_trivially_copyable_v<T>);
   int const ranks = amrex::ParallelDescriptor::NProcs();
-  MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
   std::vector<int> send_offsets(ranks + 1);
   for (int rank = 0; rank < ranks; ++rank) {
     std::size_t const next =
@@ -81,47 +77,23 @@ ExchangeRecords(std::vector<std::vector<T>> const& outgoing) {
         "Reflected target row exchange exceeds MPI count range.");
     send_offsets[rank + 1] = static_cast<int>(next);
   }
-  std::vector<int> send_counts(ranks);
-  for (int rank = 0; rank < ranks; ++rank) {
-    send_counts[rank] = send_offsets[rank + 1] - send_offsets[rank];
-  }
-  std::vector<int> receive_counts(ranks);
-  BL_MPI_REQUIRE(MPI_Alltoall(send_counts.data(), 1, MPI_INT,
-                              receive_counts.data(), 1, MPI_INT, comm));
-  std::vector<int> receive_offsets(ranks + 1);
-  for (int rank = 0; rank < ranks; ++rank) {
-    std::size_t const next =
-        std::size_t(receive_offsets[rank]) + receive_counts[rank];
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        next <= std::size_t(std::numeric_limits<int>::max() / sizeof(T)),
-        "Received reflected target rows exceed MPI count range.");
-    receive_offsets[rank + 1] = static_cast<int>(next);
-  }
+  auto receive_offsets = detail::ReceiveOffsets(
+      send_offsets, sizeof(T),
+      "Received reflected target rows exceed MPI count range.");
   std::vector<T> send_values;
   send_values.reserve(send_offsets.back());
   for (auto const& part : outgoing) {
     send_values.insert(send_values.end(), part.begin(), part.end());
   }
-  std::vector<T> receive_values(receive_offsets.back());
-  int const record_bytes = sizeof(T);
-  auto const send_bytes = detail::MpiCounts(send_offsets, record_bytes);
-  auto const send_positions =
-      detail::MpiDisplacements(send_offsets, record_bytes);
-  auto const receive_bytes = detail::MpiCounts(receive_offsets, record_bytes);
-  auto const receive_positions =
-      detail::MpiDisplacements(receive_offsets, record_bytes);
-  BL_MPI_REQUIRE(MPI_Alltoallv(send_values.data(), send_bytes.data(),
-                               send_positions.data(), MPI_BYTE,
-                               receive_values.data(), receive_bytes.data(),
-                               receive_positions.data(), MPI_BYTE, comm));
-  return {std::move(receive_values), std::move(receive_offsets)};
+  return {detail::ExchangePayload(send_values, send_offsets, receive_offsets),
+          std::move(send_offsets), std::move(receive_offsets)};
 }
 
 bool MakeSlot(RowKey const& key, amrex::Geometry const& geometry,
               bool old_step_even, SlotKey& slot) {
   slot.first = key.target;
   if (old_step_even &&
-      !detail::ShiftCell(key.target, key.direction, -1, geometry, slot.first)) {
+      !ShiftCell(key.target, key.direction, -1, geometry, slot.first)) {
     return false;
   }
   slot.second = old_step_even ? d3q19::opposite[key.direction] : key.direction;
@@ -191,7 +163,7 @@ ReflectedTargetRows::ReflectedTargetRows(
     int const q = source.incoming_direction;
     local_source_keys.emplace(source.source_cell, q);
     CellIndex successor{};
-    if (detail::ShiftCell(source.source_cell, q, 1, geometry, successor)) {
+    if (ShiftCell(source.source_cell, q, 1, geometry, successor)) {
       candidate_rows.insert({successor, q});
     }
   }
@@ -200,7 +172,7 @@ ReflectedTargetRows::ReflectedTargetRows(
     for (int q = 1; q < d3q19::ndir; ++q) {
       candidate_rows.insert({cell, q});
       CellIndex successor{};
-      if (detail::ShiftCell(cell, q, 1, geometry, successor)) {
+      if (ShiftCell(cell, q, 1, geometry, successor)) {
         candidate_rows.insert({successor, q});
       }
     }
@@ -231,9 +203,9 @@ ReflectedTargetRows::ReflectedTargetRows(
     }
     row_messages[owner].push_back(key);
   }
-  ReceivedRecords<RowKey> const received_rows = ExchangeRecords(row_messages);
+  auto const received_rows = ExchangeRecords(row_messages).values;
   std::map<SlotKey, RowKey> row_keys;
-  for (RowKey const& key : received_rows.values) {
+  for (RowKey const& key : received_rows) {
     SlotKey slot;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         MakeSlot(key, geometry, old_step_even, slot) &&
@@ -333,8 +305,8 @@ ReflectedTargetRows::ReflectedTargetRows(
     request_volume(target_owner, {static_cast<int>(index), 0, row.target_cell,
                                   row.outgoing_direction});
     CellIndex predecessor{};
-    if (detail::ShiftCell(row.target_cell, row.outgoing_direction, -1, geometry,
-                          predecessor)) {
+    if (ShiftCell(row.target_cell, row.outgoing_direction, -1, geometry,
+                  predecessor)) {
       int const source_owner =
           old_step_even ? my_rank : lookup.FindOwner(predecessor, mapping);
       if (source_owner >= 0) {
@@ -344,19 +316,16 @@ ReflectedTargetRows::ReflectedTargetRows(
       }
     }
   }
-  ReceivedRecords<VolumeQuery> const received_queries =
-      ExchangeRecords(queries);
-  std::vector<std::vector<VolumeReply>> replies(ranks);
-  for (int requester = 0; requester < ranks; ++requester) {
-    for (int index = received_queries.offsets[requester];
-         index < received_queries.offsets[requester + 1]; ++index) {
-      VolumeQuery const& query = received_queries.values[index];
-      replies[requester].push_back(lookup_volume(query));
-    }
-  }
-  ReceivedRecords<VolumeReply> const received_replies =
-      ExchangeRecords(replies);
-  for (VolumeReply const& reply : received_replies.values) {
+  auto const received_queries = ExchangeRecords(queries);
+  // One reply per query in sender order. Reverse the record offsets even on
+  // idle ranks and scale them by the reply width inside ExchangePayload.
+  std::vector<VolumeReply> replies;
+  replies.reserve(received_queries.values.size());
+  for (auto const& query : received_queries.values)
+    replies.push_back(lookup_volume(query));
+  auto const received_replies = detail::ExchangePayload(
+      replies, received_queries.receive_offsets, received_queries.send_offsets);
+  for (auto const& reply : received_replies) {
     apply_reply(reply);
   }
   std::string mismatch;

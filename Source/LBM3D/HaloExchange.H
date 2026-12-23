@@ -96,6 +96,14 @@ public:
   bool HasRemoteExchange() const;
   std::size_t DeviceBytes() const { return m_staging.DeviceBytes(); }
   std::size_t PinnedBytes() const { return m_staging.PinnedBytes(); }
+  std::size_t PlanDeviceBytes() const {
+    auto const& p = m_plan;
+    return (p.local_tags.size() + p.send_tags.size() + p.recv_tags.size()) *
+               sizeof(detail::HaloExchangeTag) +
+           (p.local_groups.size() + p.send_groups.size() +
+            p.recv_groups.size()) *
+               sizeof(detail::HaloExchangeGroup);
+  }
 
   AADependencyPlan const& Dependencies(bool even) const {
     return even ? m_even_dependencies : m_odd_dependencies;
