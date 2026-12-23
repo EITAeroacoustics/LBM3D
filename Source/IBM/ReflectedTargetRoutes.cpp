@@ -205,18 +205,11 @@ void ReflectedTargetRoutes::ReleaseRouteRecords() {
 }
 
 void ReflectedTargetRoutes::ReleaseHostTargets() {
-  if (m_host_released)
-    return;
   std::vector<double>().swap(m_target_masses);
   std::vector<ReflectedTargetRoute>().swap(m_target_routes);
   std::vector<int>().swap(m_send_indices);
   std::vector<int>().swap(m_target_sources);
   m_host_released = true;
-}
-
-void ReflectedTargetRoutes::ReleaseHostPlan() {
-  ReleaseHostTargets();
-  std::vector<ReflectedTargetRoute>().swap(m_source_routes);
 }
 
 std::vector<double> const&

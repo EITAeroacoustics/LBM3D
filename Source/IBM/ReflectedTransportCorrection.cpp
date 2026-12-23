@@ -234,8 +234,8 @@ struct ReflectedTransportCorrection::Impl {
       CheckRouteOrder(*gpu, *even_routes);
       CheckRouteOrder(*gpu, *odd_routes);
       gpu->ReleaseRouteMetadata();
-      even_routes->ReleaseHostPlan();
-      odd_routes->ReleaseHostPlan();
+      even_routes->ReleaseRouteRecords();
+      odd_routes->ReleaseRouteRecords();
       even_writer = std::make_unique<ReflectedTargetWriter>(
           *even_rows, samples, distribution, even_routes->TargetCount());
       even_rows.reset();

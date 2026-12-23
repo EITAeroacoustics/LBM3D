@@ -73,15 +73,13 @@ public:
     return m_device_target_sources.size();
   }
 
-  // Retain both Route and RouteDevice after building and verifying the rows.
+  // Drop source and target records without changing routing availability.
+  // Route remains usable until ReleaseHostTargets. RouteDevice stays valid.
   void ReleaseRouteRecords();
 
-  // After this phase's volume audit keep SourceRoutes for the GPU order
-  // check. Only RouteDevice and TargetCount remain available for targets.
+  // Disable Route after this phase's volume audit. Keep SourceRoutes for
+  // the GPU order check until ReleaseRouteRecords.
   void ReleaseHostTargets();
-
-  // Release the entire host plan, including the source records.
-  void ReleaseHostPlan();
 
   // Static volume audit and host reference. Runtime masses use RouteDevice.
   std::vector<double> const& Route(double const* source_masses,

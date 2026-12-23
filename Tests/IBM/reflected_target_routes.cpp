@@ -166,7 +166,7 @@ void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
 
   lbm3d::ibm::detail::ReflectedStorage before, after;
   routes.AddStorage(before);
-  routes.ReleaseHostPlan();
+  routes.ReleaseHostTargets();
   routes.AddStorage(after);
   std::size_t const released =
       (sent + expected.size()) * sizeof(int) + expected.size() * sizeof(double);
@@ -249,7 +249,7 @@ void CheckOneWayVolumeQueries() {
                           route.source_cell[1] == i + 1 &&
                           route.slot_cell[0] == (even ? 3 : 4));
     }
-    routes.ReleaseHostPlan();
+    routes.ReleaseRouteRecords();
     AMREX_ALWAYS_ASSERT(routes.SourceRoutes().empty() &&
                         routes.TargetCount() == targets);
     AMREX_ALWAYS_ASSERT(rows.Rows().size() == targets);
