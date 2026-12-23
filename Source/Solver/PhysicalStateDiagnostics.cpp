@@ -287,16 +287,22 @@ PhysicalStateMetrics ReducePhysicalStateMetrics(LBM3D const& solver) {
   amrex::Real minimums[3] = {amrex::get<2>(reduced), amrex::get<3>(reduced),
                              amrex::get<5>(reduced)};
   auto const local_speed_sq = -minimums[2];
-  unsigned long long nonfinite = amrex::get<4>(reduced);
+  // The active communicator can cover only part of the original layout.
+  // Count the same valid boxes as ParReduce, excluding FAB ghost cells.
+  unsigned long long counts[] = {amrex::get<4>(reduced), 0};
+  for (int grid : distribution.IndexArray())
+    counts[1] += distribution.boxArray()[grid].numPts();
   detail::ReduceMetrics(MPI_SUM, sums);
   detail::ReduceMetrics(MPI_MIN, minimums);
-  detail::ReduceMetric(MPI_SUM, nonfinite);
-  amrex::Long const valid_cells = distribution.boxArray().numPts();
+  detail::ReduceMetrics(MPI_SUM, counts);
+  if (counts[1] == 0)
+    return {};
+  auto const valid_cells = static_cast<amrex::Long>(counts[1]);
   amrex::Real const cells = static_cast<amrex::Real>(valid_cells);
   PhysicalStateMetrics metrics{valid_cells,
                                sums[0] / cells,
                                sums[1] / cells,
-                               nonfinite,
+                               counts[0],
                                minimums[0],
                                minimums[1],
                                std::sqrt(-amrex::Real(3.0) * minimums[2])};

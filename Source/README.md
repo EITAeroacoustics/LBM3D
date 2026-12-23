@@ -375,6 +375,8 @@ ctest --test-dir /path/to/consumer-build --output-on-failure
 
 [格子质量、开放面收支与 IBM 缺失体积、质量、动量](LBM3D/MassReduction.H)按整个案例分区求和，使用 AMReX `ParallelDescriptor::Communicator()`。所有进程按相同顺序参与，即使本地为空或正在子通信域内进行诊断。这里的全域指 AMReX 初始化时的进程集合。[状态诊断与复合指标](Solver/MetricReduction.H)按当前 `ParallelContext::CommunicatorSub()` 归约。只有两者覆盖同一案例时才能将结果合并为流体质量。
 
+单层 `ReducePhysicalStateMetrics()` 按当前通信域内的有效格点数计算密度和动能均值，不计幽灵格。没有本地块的进程仍参与归约。若整个通信域都没有有效格点，则返回默认指标，`valid_cells` 为零，`Valid()` 为假。
+
 速度入口和密度出口的非平衡态外推使用紧邻内部格点的 `f_q-f_q^{eq}`，仅在对应边界面重建分布函数。FP32 存储会带来量化误差；边界宏观量按同一容差检查。开放边界的反射率和球体载荷仍需专项物理验收。`sponge.<face>.thickness_cells=0` 或省略该项会关闭相应缓冲层，六面全关闭时案例包没有缓冲强度场。
 
 ## 运行计划与输出

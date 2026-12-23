@@ -21,6 +21,7 @@
 #include <mpi.h>
 #include <array>
 #include <climits>
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -86,11 +87,45 @@ void VolumeWindows() {
 void SubgroupMetrics() {
   namespace pd = amrex::ParallelDescriptor;
   namespace context = amrex::ParallelContext;
+  // Keep the original three FABs while changing the diagnostic communicator.
+  // With four ranks each parity group has one owner and one empty rank.
+  int const last = pd::NProcs() - 1;
+  Box domain(IntVect(0), IntVect(11, 3, 3));
+  Geometry geom(domain, RealBox({0., 0., 0.}, {12., 4., 4.}), 0, {1, 1, 1});
+  BoxArray boxes(domain);
+  boxes.maxSize(4);
+  DistributionMapping owners(Vector<int>{last, 0, 0});
+  CaseDefinition def;
+  def.initial_condition = [](InitialStateWriter& writer) {
+    writer.Fill([](int, int, int) noexcept {
+      return MacroscopicState{1., 1. / 16., 0., 0.};
+    });
+  };
+  LBM3D solver(.02, {}, def, geom, {boxes, owners});
+  solver.InitData();
+  auto check_state = [&](int blocks) {
+    auto const state = ReducePhysicalStateMetrics(solver);
+    Check(state.valid_cells == 64 * blocks, "context valid-cell count");
+    if (blocks)
+      Check(state.Valid() && std::abs(state.mean_rho - 1.) < 1.e-8 &&
+                std::abs(state.mean_kinetic - 1. / 512.) < 1.e-9,
+            "context uniform means");
+    else
+      Check(!state.Valid() && state.mean_rho == 0. &&
+                state.mean_kinetic == 0. && state.max_ma == 0.,
+            "empty context has no state metrics");
+  };
+  check_state(3);
+  context::push(MPI_COMM_SELF);
+  check_state(2 * (pd::MyProc() == 0) + (pd::MyProc() == last));
+  context::pop();
+
   int const group = pd::MyProc() % 2;
   MPI_Comm comm;
   BL_MPI_REQUIRE(
       MPI_Comm_split(pd::Communicator(), group, -pd::MyProc(), &comm));
   context::push(comm);
+  check_state(2 * (group == 0) + (group == last % 2));
   int const n = context::NProcsSub();
   Real totals[] = {Real(group + 1), Real(context::MyProcSub())};
   Long first = pd::MyProc();
