@@ -346,6 +346,8 @@ class SelectionTest(unittest.TestCase):
                 "field-io",
             },
             "Source/LBM3D/DeviceTable.H": {
+                "composite-force",
+                "78",
                 "11",
                 "18",
                 "22",

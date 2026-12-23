@@ -178,12 +178,8 @@ CoarseFineInterface::CoarseFineInterface(
             }
           });
     }
-    if (!slots.empty()) {
-      m_boundary_slots.resize(slots.size());
-      m_boundary_values.resize(slots.size());
-      Gpu::copy(Gpu::hostToDevice, slots.begin(), slots.end(),
-                m_boundary_slots.begin());
-    }
+    detail::CopyToDevice(slots, m_boundary_slots);
+    m_boundary_values.resize(slots.size());
   }
   // Include internal holes as well as the outer interface. AMReX simplifies
   // the union, so bound the resulting slabs by the parent-scale patch size.
