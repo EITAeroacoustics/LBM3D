@@ -268,7 +268,7 @@ BuildTileSources(EBFArrayBoxFactory const& factory, MFIter const& it, int n,
   EbTileGeometry const eb(factory, it, geometry, n);
   auto const& region = measures.box();
   auto const cells = measures.array();
-  LoopOnCpu(region, [&](IntVect const& cell) noexcept {
+  LoopConcurrentOnCpu(region, [&](IntVect const& cell) noexcept {
     auto& data = cells(cell);
     Box const children = refine(Box(cell, cell), n);
     // Preserve the x-fastest order of the volume and moment sums.
