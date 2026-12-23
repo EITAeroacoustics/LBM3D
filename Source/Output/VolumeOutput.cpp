@@ -10,6 +10,7 @@
 #include <AMReX_GpuContainers.H>
 #include <AMReX_Print.H>
 #include <algorithm>
+#include <functional>
 #include <limits>
 #include <utility>
 
@@ -381,6 +382,17 @@ public:
 struct VolumePlan::Storage {
   std::vector<VolumeRegion> regions;
   Workspace work;
+
+  // All ranks build the same region list. Bind references only after
+  // the last push_back, then agree on all collective write counts at once.
+  void SyncRounds() {
+    amrex::Vector<std::reference_wrapper<int>> rounds;
+    rounds.reserve(regions.size());
+    for (auto& region : regions)
+      rounds.emplace_back(region.rounds);
+    if (!rounds.empty())
+      mpi::ReduceIntMax(rounds);
+  }
 };
 VolumePlan::VolumePlan() = default;
 VolumePlan::~VolumePlan() = default;
@@ -404,10 +416,10 @@ void VolumePlan::Write(std::string const& path,
             Batches(solver, region,
                     lev < int(covered.size()) ? &covered[lev] : nullptr);
         int rounds = static_cast<int>(batches.size());
-        mpi::ReduceIntMax(rounds);
         storage->regions.push_back({lev, region, std::move(batches), rounds});
       }
     }
+    storage->SyncRounds();
     storage->work.Prepare(storage->regions, mask, readback);
   }
   int count = 0;
