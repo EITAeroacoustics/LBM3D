@@ -5,6 +5,7 @@
 #include <GridQuery.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_ParallelDescriptor.H>
+#include <AMReX_Vector.H>
 #include <set>
 #include <vector>
 
@@ -61,9 +62,8 @@ EbPeers EbNeighborRanks(amrex::BoxArray const& boxes,
   if (sample)
     sample_peers.insert(self);
   GridOwners owners;
-  std::vector<amrex::IntVect> shifts;
-  if (sample)
-    shifts = geometry.periodicity().shiftIntVect();
+  bool const periodic_sample = sample && geometry.isAnyPeriodic();
+  amrex::Vector<amrex::IntVect> shifts;
   for (auto const& block : local_blocks) {
     // A generated flight reaches one cell. Its implicit predecessor can be
     // one cell farther. Clip each unshifted hit before merging by rank.
@@ -76,17 +76,15 @@ EbPeers EbNeighborRanks(amrex::BoxArray const& boxes,
                             if (sample)
                               sample_peers.insert(rank);
                           });
-    if (!sample || geometry.Domain().contains(region))
+    if (!periodic_sample || geometry.Domain().contains(region))
       continue;
     // Only sampling includes simultaneous wraps across periodic axes.
+    geometry.periodicShift(geometry.Domain(), region, shifts);
     for (auto const& shift : shifts) {
-      if (shift == amrex::IntVect(0))
-        continue;
       auto image = region;
       image.shift(shift);
-      if (image.intersects(geometry.Domain()))
-        owners.ForEach(boxes, mapping, image, 0,
-                       [&](int rank) { sample_peers.insert(rank); });
+      owners.ForEach(boxes, mapping, image, 0,
+                     [&](int rank) { sample_peers.insert(rank); });
     }
   }
   return {{audit_peers.begin(), audit_peers.end()},
