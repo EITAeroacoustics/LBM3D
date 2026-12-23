@@ -61,6 +61,7 @@ P3_COMMANDS = {
     "history": "python3 -B Tests/FWH/check_p3_history.py --preprocess <preprocess> --build <cuda-build> --hdf5 <parallel-hdf5-prefix>",
 }
 EXTRA = {
+    "sponge-guard": "运行 1、2 秩 lbm3d_interface_diagnostics test.study=sponge_guard，核对稠密海绵守护区及空秩",
     "composite-force": "运行 1、2 秩 lbm3d_composite_force_contract，核对体积力、全空子域和全覆盖粗格",
     "layout-limits": "CPU_AMREX=<CPU前缀> bash Tests/Core/layout_limits.sh",
     "callback-mpi": "CPU_AMREX=<CPU前缀> bash Tests/Core/collective_callback_contract.sh",
@@ -226,7 +227,7 @@ SOURCE = {
         "MultiRegionDriver": "consumer callback-mpi T16",
         "RunControl": "08 10 17@state 22 75 82@control,paths,restart 83@control user@control callback-mpi T16",
         "SingleLevelDriver": "08 10 17@state 22 75@single 82@control callback-mpi T16",
-        "FixedHierarchyDriver": f"10 17@state 22 {REFINEMENT} 34 75@refined 82@restart T76 callback-mpi T16",
+        "FixedHierarchyDriver": f"sponge-guard 10 17@state 22 {REFINEMENT} 34 75@refined 82@restart T76 callback-mpi T16",
         "MetricReduction": "composite-force 08 11 17 27 structure 31 34 78 82@probes layout-limits fwh-p5",
         "CompositeMetrics CompositeMetricsPlan CoveredCellPlan": "composite-force 17@state 27 structure 31 34 78 82@probes",
         "PhysicalStateDiagnostics PhysicalStateDiagnosticsPlan": "08 17 27 34 layout-limits fwh-p5",
@@ -548,7 +549,7 @@ SCRIPTS = {
     "Tests/Core/refinement_hierarchy_contract.cpp": "28 thin",
     "Tests/Core/refinement_package_contract.cpp": "33 34",
     "Tests/Core/volumetric_transfer_contract.cpp": "vol",
-    "Tests/Core/interface_diagnostics.cpp": "diag",
+    "Tests/Core/interface_diagnostics.cpp": "diag sponge-guard",
     "Tests/Core/interface_stress.cpp": "shear",
     "Tests/Core/spalding_contract.cpp": "spalding",
     "Tests/Core/far_field_response.cpp": FAR_FIELD,
@@ -1096,6 +1097,7 @@ def plan(
             "verify-state",
             "build",
             "probe-fault",
+            "sponge-guard",
             "composite-force",
             "gradient-contract",
             "stl-contract",
@@ -1371,6 +1373,7 @@ _BUILD_TARGETS = {
         key: {"GPU": "lbm3d_reflected_target_routes_contract"} for key in ROUTES.split()
     },
     "75": _CONTRACT,
+    "sponge-guard": {"TEST": "lbm3d_interface_diagnostics"},
     "composite-force": {"GPU": "lbm3d_composite_force_contract"},
     "T77": {"GPU": "lbm3d_solver_contract"},
     "78write": _CONTRACT,

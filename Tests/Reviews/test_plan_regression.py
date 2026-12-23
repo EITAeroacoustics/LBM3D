@@ -349,6 +349,8 @@ class SelectionTest(unittest.TestCase):
             "Source/Solver/CompositeMetrics.cpp": {"composite-force"},
             "Source/Solver/MetricReduction.H": {"composite-force"},
             "Tests/Core/composite_force_contract.cpp": {"composite-force"},
+            "Source/Solver/FixedHierarchyDriver.cpp": {"sponge-guard"},
+            "Tests/Core/interface_diagnostics.cpp": {"diag", "sponge-guard"},
             "Source/Input/StagedTextFile.H": {"T77", "75", "probe-fault"},
             "Tests/Preprocess/compare_spatial.py": {"67", "70", "stl-contract"},
         }.items():

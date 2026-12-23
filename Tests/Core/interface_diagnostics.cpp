@@ -11,6 +11,9 @@
 #include <cmath>
 #include <iomanip>
 #include <map>
+#include <memory>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace {
@@ -75,6 +78,54 @@ CaseDefinition Initial(Experiment experiment, GridLayout layout) {
     });
   };
   return definition;
+}
+
+void CheckSpongeGuard() {
+  // Only the last rank owns a FAB. The refined patch covers [2,5]^3, so a
+  // dense L0 field may damp x=0 but must leave x=1 untouched.
+  int const owner = ParallelDescriptor::NProcs() - 1;
+  DistributionMapping const mapping(Vector<int>{owner});
+  GridLayout const base{BoxArray(Box(IntVect(0), IntVect(7))), mapping};
+  GridLayout const fine{BoxArray(Box(IntVect(4), IntVect(11))), mapping};
+  auto domain = [](int n) {
+    return Geometry(Box(IntVect(0), IntVect(n - 1)),
+                    RealBox({0., 0., 0.}, {8., 8., 8.}), 0,
+                    Array<int, 3>{1, 1, 1});
+  };
+  SolverParameters parameters(.06);
+  parameters.max_step = 1;
+  auto check = [&](int components, int active_x, std::string const& expected) {
+    auto strength =
+        std::make_shared<MultiFab>(base.boxes, mapping, components, 0);
+    for (MFIter mfi(*strength); mfi.isValid(); ++mfi) {
+      auto const field = strength->array(mfi);
+      ParallelFor(mfi.validbox(),
+                  [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+                    field(i, j, k) = i == active_x ? .1 : 0.;
+                  });
+    }
+    auto initial = Initial({Flow::Uniform, 8, 2}, base);
+    initial.sponge_strength = strength;
+    initial.sponge_reference = SpongeReferenceState{1., {}};
+    std::string error;
+    amrex::SetErrorHandler(
+        [](char const* message) { throw std::runtime_error(message); });
+    try {
+      FixedHierarchyDriver driver(
+          parameters, {}, {initial, Initial({Flow::Uniform, 8, 2}, fine)},
+          {domain(8), domain(16)}, {base, fine});
+    } catch (std::runtime_error const& e) {
+      error = e.what();
+    }
+    amrex::SetErrorHandler(nullptr);
+    AMREX_ALWAYS_ASSERT(expected.empty()
+                            ? error.empty()
+                            : error.find(expected) != std::string::npos);
+  };
+  check(1, 0, "");
+  check(1, 1,
+        ParallelDescriptor::MyProc() == owner ? "Active level-0 sponge" : "");
+  check(2, 1, "A sponge field needs");
 }
 
 template <class Sample> void Run(Experiment experiment, Sample const& sample) {
@@ -332,6 +383,8 @@ int main(int argc, char** argv) {
       VortexStudy();
     else if (study == "line")
       LineStudy();
+    else if (study == "sponge_guard")
+      CheckSpongeGuard();
     else
       amrex::Abort("Unknown diagnostic test.study");
   }
