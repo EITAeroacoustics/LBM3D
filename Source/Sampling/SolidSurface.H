@@ -6,6 +6,7 @@
 #include "SurfaceSupport.H"
 #include "SurfelSampler.H"
 #include <RefinementBoxLimits.H>
+#include <AMReX_FabArrayBase.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Utility.H>
 #include <utility>
@@ -24,6 +25,24 @@
 #include <stdexcept>
 
 namespace lbm3d::surface {
+
+struct WallGrid {
+  amrex::Geometry geometry;
+  amrex::BoxArray boxes;
+  amrex::DistributionMapping mapping;
+
+  bool SamePartition(amrex::FabArrayBase const& field) const {
+    return field.boxArray() == boxes && field.DistributionMap() == mapping;
+  }
+
+  // Panel locations require identical physical bounds as well as cell IDs.
+  bool SameGrid(amrex::FabArrayBase const& field,
+                amrex::Geometry const& geom) const {
+    return SamePartition(field) && geom.Domain() == geometry.Domain() &&
+           std::equal(geom.ProbLo(), geom.ProbLo() + 3, geometry.ProbLo()) &&
+           std::equal(geom.ProbHi(), geom.ProbHi() + 3, geometry.ProbHi());
+  }
+};
 
 inline bool ValidWallRegion(CaseRegion const& r, std::string const& body) {
   return body == "rotor_" + std::to_string(r.id) &&
