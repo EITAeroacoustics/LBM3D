@@ -175,14 +175,25 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
     }
   }
   auto upload = [](Groups& groups, Batch& batch) {
+    // Local batches and single-peer transfers already have a contiguous
+    // upload. Only multiple peers need concatenation in rank order.
     std::vector<Tile> tiles;
+    if (groups.size() > 1) {
+      std::size_t count = 0;
+      for (auto const& group : groups)
+        count += group.second.size();
+      tiles.reserve(count);
+    }
     for (auto& [rank, list] : groups) {
       Long const start = batch.size;
       for (auto& tile : list) {
         tile.offset = batch.size;
         batch.size += tile.count;
-        tiles.push_back(tile);
       }
+      if (groups.size() == 1)
+        tiles = std::move(list);
+      else
+        tiles.insert(tiles.end(), list.begin(), list.end());
       if (rank != ParallelDescriptor::MyProc())
         batch.peers.Add(rank, start, batch.size - start);
     }
