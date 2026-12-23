@@ -176,11 +176,13 @@ bool InitialGrid::RetainBlocks(int index, std::span<unsigned char const> keep,
   if (removed) {
     amrex::BoxList selected;
     selected.reserve(count);
-    for (int i = 0; i < boxes.size(); ++i)
+    for (int i = 0; i < boxes.size(); ++i) {
       if (keep[i])
         selected.push_back(boxes[i]);
+      else
+        cells += boxes[i].numPts();
+    }
     amrex::BoxArray const retained(std::move(selected));
-    cells = boxes.numPts() - retained.numPts();
     Install(index, retained);
   }
   amrex::Print() << "SOLID_COARSEN level=" << index
