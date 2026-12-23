@@ -395,9 +395,11 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
   auto& buffer = packing ? packing->scratch : temporary;
   if (!packing)
     buffer.reserve(staging_bytes);
-  else if (buffer.capacity() < staging_bytes) {
-    // No previous contents survive the end of a blocking transfer.
-    std::vector<char>().swap(buffer);
+  else if (buffer.size() < staging_bytes) {
+    // A caller may reserve or clear scratch between blocking transfers.
+    // Release the old allocation only if it cannot hold this batch.
+    if (buffer.capacity() < staging_bytes)
+      std::vector<char>().swap(buffer);
     buffer.resize(staging_bytes);
   }
   ShardWriteback writeback;
