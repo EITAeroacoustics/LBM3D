@@ -18,6 +18,24 @@ struct FieldDescriptor {
   FieldLifetime lifetime;
   FieldAssociation association = FieldAssociation::Cell;
 };
+
+// Plane and volume sample the same AMReX cell fields. Keep the schema
+// independent of storage order and any open HDF5 dataset handles.
+struct GridFields {
+  FieldDescriptor density{"rho", H5T_NATIVE_DOUBLE, 1, FieldLifetime::PerFrame};
+  FieldDescriptor velocity{"velocity", H5T_NATIVE_DOUBLE, 3,
+                           FieldLifetime::PerFrame};
+  FieldDescriptor fraction{"fluid_fraction", H5T_NATIVE_DOUBLE, 1,
+                           FieldLifetime::Static};
+  FieldDescriptor kind{"cell_kind", H5T_NATIVE_UINT8, 1, FieldLifetime::Static};
+  FieldDescriptor valid{"fluid_valid", H5T_NATIVE_UINT8, 1,
+                        FieldLifetime::Static};
+  FieldDescriptor level{"refinement_level", H5T_NATIVE_INT32, 1,
+                        FieldLifetime::Static};
+  FieldDescriptor width{"cell_width", H5T_NATIVE_DOUBLE, 1,
+                        FieldLifetime::Static};
+};
+
 class ScientificFile {
   static constexpr char xml_header[] =
       "<?xml version=\"1.0\"?>\n<Xdmf Version=\"3.0\"><Domain>\n";

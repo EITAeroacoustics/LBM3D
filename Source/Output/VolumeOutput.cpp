@@ -307,17 +307,16 @@ public:
               "NumberType=\"Float\" Precision=\"8\">"
            << dx[2] << " " << dx[1] << " " << dx[0]
            << "</DataItem></Geometry>\n";
-    Field fields[] = {
-        {{"rho", H5T_NATIVE_DOUBLE, 1, FieldLifetime::PerFrame}},
-        {{"velocity", H5T_NATIVE_DOUBLE, 3, FieldLifetime::PerFrame}},
-        {{"fluid_fraction", H5T_NATIVE_DOUBLE, 1, FieldLifetime::Static}},
-        {{"cell_kind", H5T_NATIVE_UINT8, 1, FieldLifetime::Static}},
-        {{"fluid_valid", H5T_NATIVE_UINT8, 1, FieldLifetime::Static}},
-        {{"refinement_level", H5T_NATIVE_INT32, 1, FieldLifetime::Static}},
-        {{"cell_width", H5T_NATIVE_DOUBLE, 1, FieldLifetime::Static}}};
+    GridFields const schema{};
+    Field density{schema.density}, velocity{schema.velocity},
+        fraction{schema.fraction}, kind{schema.kind}, valid{schema.valid},
+        refinement{schema.level}, width{schema.width};
+    Field* fields[] = {&density, &velocity,   &fraction, &kind,
+                       &valid,   &refinement, &width};
     auto create = H5Pcreate(H5P_DATASET_CREATE);
     Check(create >= 0 && H5Pset_fill_time(create, H5D_FILL_TIME_NEVER) >= 0);
-    for (auto& field : fields) {
+    for (auto* entry : fields) {
+      auto& field = *entry;
       bool vector = field.components == 3;
       hsize_t dims[] = {hsize_t(n[2]), hsize_t(n[1]), hsize_t(n[0]),
                         hsize_t(field.components)};
@@ -347,28 +346,28 @@ public:
     for (int i = 0; i < rounds; ++i) {
       auto const& batch = i < int(batches.size()) ? batches[i] : empty;
       work.Gather(solver, level, batch, mask, m_append, m_readback);
-      Write(fields[0], region, batch, work, values,
+      Write(density, region, batch, work, values,
             [](Sample const& s, double* v) { *v = s.value.rho; });
-      Write(fields[1], region, batch, work, values,
+      Write(velocity, region, batch, work, values,
             [](Sample const& s, double* v) {
               v[0] = s.value.ux;
               v[1] = s.value.uy;
               v[2] = s.value.uz;
             });
-      Write(fields[2], region, batch, work, values,
+      Write(fraction, region, batch, work, values,
             [](Sample const& s, double* v) { *v = s.fraction; });
-      Write(fields[3], region, batch, work, m_flags,
+      Write(kind, region, batch, work, m_flags,
             [](Sample const& s, std::uint8_t* v) { *v = s.kind; });
-      Write(fields[4], region, batch, work, m_flags,
+      Write(valid, region, batch, work, m_flags,
             [](Sample const& s, std::uint8_t* v) { *v = s.kind >= 2; });
-      Write(fields[5], region, batch, work, m_levels,
+      Write(refinement, region, batch, work, m_levels,
             [level](Sample const&, std::int32_t* v) { *v = level; });
-      Write(fields[6], region, batch, work, values,
+      Write(width, region, batch, work, values,
             [dx](Sample const&, double* v) { *v = dx[0]; });
     }
-    for (auto& field : fields)
-      if (field.dataset >= 0)
-        Check(H5Dclose(field.dataset) >= 0);
+    for (auto const* field : fields)
+      if (field->dataset >= 0)
+        Check(H5Dclose(field->dataset) >= 0);
     Check(H5Gclose(group) >= 0);
   }
   void Finish() {

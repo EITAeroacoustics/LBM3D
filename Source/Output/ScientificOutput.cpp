@@ -198,48 +198,35 @@ public:
 void WritePlaneFields(MeshFile& file, MeshRows const& faces,
                       std::span<PlaneLevelView const> levels,
                       std::span<PlaneCell const> cells) {
-  file.Field(FieldDescriptor{"fluid_fraction", H5T_NATIVE_DOUBLE, 1,
-                             FieldLifetime::Static},
-             faces, [&](auto emit) {
-               for (auto const& cell : cells)
-                 emit(cell.fraction);
-             });
-  file.Field(
-      FieldDescriptor{"cell_kind", H5T_NATIVE_UINT8, 1, FieldLifetime::Static},
-      faces, [&](auto emit) {
-        for (auto const& cell : cells)
-          emit(cell.kind);
-      });
-  file.Field(FieldDescriptor{"fluid_valid", H5T_NATIVE_UINT8, 1,
-                             FieldLifetime::Static},
-             faces, [&](auto emit) {
-               for (auto const& cell : cells)
-                 emit(cell.kind >= 2);
-             });
-  file.Field(
-      FieldDescriptor{"rho", H5T_NATIVE_DOUBLE, 1, FieldLifetime::PerFrame},
-      faces, [&](auto emit) {
-        for (auto const& cell : cells)
-          emit(cell.rho);
-      });
-  file.Field(FieldDescriptor{"velocity", H5T_NATIVE_DOUBLE, 3,
-                             FieldLifetime::PerFrame},
-             faces, [&](auto emit) {
-               for (auto const& cell : cells)
-                 emit(cell.u[0], cell.u[1], cell.u[2]);
-             });
-  file.Field(FieldDescriptor{"refinement_level", H5T_NATIVE_INT32, 1,
-                             FieldLifetime::Static},
-             faces, [&](auto emit) {
-               for (auto const& cell : cells)
-                 emit(cell.level);
-             });
-  file.Field(FieldDescriptor{"cell_width", H5T_NATIVE_DOUBLE, 1,
-                             FieldLifetime::Static},
-             faces, [&](auto emit) {
-               for (auto const& cell : cells)
-                 emit(levels[cell.level].geometry.CellSize(0));
-             });
+  GridFields const fields{};
+  file.Field(fields.fraction, faces, [&](auto emit) {
+    for (auto const& cell : cells)
+      emit(cell.fraction);
+  });
+  file.Field(fields.kind, faces, [&](auto emit) {
+    for (auto const& cell : cells)
+      emit(cell.kind);
+  });
+  file.Field(fields.valid, faces, [&](auto emit) {
+    for (auto const& cell : cells)
+      emit(cell.kind >= 2);
+  });
+  file.Field(fields.density, faces, [&](auto emit) {
+    for (auto const& cell : cells)
+      emit(cell.rho);
+  });
+  file.Field(fields.velocity, faces, [&](auto emit) {
+    for (auto const& cell : cells)
+      emit(cell.u[0], cell.u[1], cell.u[2]);
+  });
+  file.Field(fields.level, faces, [&](auto emit) {
+    for (auto const& cell : cells)
+      emit(cell.level);
+  });
+  file.Field(fields.width, faces, [&](auto emit) {
+    for (auto const& cell : cells)
+      emit(levels[cell.level].geometry.CellSize(0));
+  });
 }
 
 } // namespace
