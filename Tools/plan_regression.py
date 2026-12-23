@@ -137,7 +137,7 @@ PROBE_RESTART = f"{PROBE} 82@restart"
 PROBE_SERIES = f"{PROBE} 82@segments"
 FIELDS = "78 79 80"
 DIAGNOSTIC_FILES = f"{PROBE_RESTART} 17@plane user@input,fields 82@paths 67 {FIELDS}"
-STAGED_TEXT = f"{PROBE_RESTART} 14 17@plane user@fields {FIELDS} regions 75 T77"
+STAGED_TEXT = f"{PROBE_RESTART} 14 17@plane user@fields {FIELDS} regions 75 T77 mesh-contract"
 RESTART = "75 82@paths,restart fault T77"
 CHECKPOINT_IO = (
     RESTART + " user@restart T84 verify@sphere fwh-p3 fwh-p4 fwh-p5 fwh-planar"

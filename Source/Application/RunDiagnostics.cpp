@@ -353,9 +353,9 @@ struct RunDiagnostics::FieldPlan {
   }
   void Publish() const {
     for (auto const& plane : planes)
-      PublishSeries(plane.request.path);
+      PublishSeries(plane.request.path, plane.workspace.layout.index);
     if (!volume.empty())
-      PublishSeries(volume);
+      volume_plan.Publish(volume);
   }
 };
 

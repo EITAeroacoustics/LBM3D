@@ -18,6 +18,13 @@ namespace lbm3d {
 // through flush and identity checks, without storing an entire plane in RAM.
 class StagedTextFile final : private std::streambuf {
 public:
+  // In-process evidence for callers that close between appends.
+  struct Snapshot {
+    dev_t device{};
+    ino_t inode{};
+    off_t bytes = -1;
+  };
+
   StagedTextFile() : m_stream(this) {}
   StagedTextFile(StagedTextFile const&) = delete;
   StagedTextFile& operator=(StagedTextFile const&) = delete;
@@ -35,13 +42,17 @@ public:
   // A later frame must find a complete prior frame. Open without O_CREAT,
   // do not follow symlinks, and never block the writer on a stray FIFO.
   bool Resume(std::string const& path, std::string_view prefix,
-              std::string_view suffix) {
+              std::string_view suffix, Snapshot const* previous = nullptr) {
     if (!OpenForAppend(path, O_RDWR | O_NOFOLLOW | O_NONBLOCK))
       return false;
     int const fd = ::fileno(m_file);
     struct stat info{};
     if (::fstat(fd, &info) || !S_ISREG(info.st_mode) || info.st_nlink != 1 ||
         info.st_size <= static_cast<off_t>(prefix.size() + suffix.size()))
+      return false;
+    if (previous &&
+        (info.st_dev != previous->device || info.st_ino != previous->inode ||
+         info.st_size != previous->bytes))
       return false;
     auto matches = [&](off_t offset, std::string_view expected) {
       std::string data(expected.size(), '\0');
@@ -64,7 +75,7 @@ public:
 
   // No target means this frame is complete but the series remains private.
   // Keep the temporary file for diagnosis if a competing writer won.
-  bool Finish(std::string const& target = {}) {
+  bool Finish(std::string const& target = {}, Snapshot* snapshot = nullptr) {
     if (!m_file)
       return false;
     struct stat file{};
@@ -73,8 +84,11 @@ public:
     m_file = nullptr;
     if (!ready || status || !MatchesPath(file))
       return false;
-    if (target.empty())
+    if (target.empty()) {
+      if (snapshot)
+        *snapshot = {file.st_dev, file.st_ino, file.st_size};
       return true;
+    }
     if (::link(m_path.c_str(), target.c_str()) != 0)
       return false;
     // The exclusive link commits the target. Cleanup cannot undo publication.

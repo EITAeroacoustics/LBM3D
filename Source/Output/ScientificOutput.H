@@ -25,10 +25,12 @@ template <class T> class FieldBuffer;
 class VolumePlan {
   struct Storage;
   std::unique_ptr<Storage> storage;
+  StagedTextFile::Snapshot index;
 
 public:
   VolumePlan();
   ~VolumePlan();
+  void Publish(std::string const& path) const;
   void AddStorage(SampleStorage& bytes) const;
   // Collective, synchronous. Reuse only for the same hierarchy and mask.
   void Write(std::string const& path, std::vector<LBM3D const*> const& levels,
@@ -43,7 +45,8 @@ struct PlaneCell {
   unsigned char kind = 3;
   double fraction = 1.;
 };
-void PublishSeries(std::string const& path);
+void PublishSeries(std::string const& path,
+                   StagedTextFile::Snapshot const& index);
 // Borrowed mesh metadata only. Order is coarse to fine; no field or AA
 // reader may escape the sampler.
 struct PlaneLevelView {

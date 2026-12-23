@@ -83,8 +83,10 @@ class MeshFile : public ScientificFile {
 public:
   using ScientificFile::ScientificFile;
   MeshFile(std::string const& path, double time, int step,
-           std::string const& grid, int first, FieldBuffer<double>& encoding)
-      : ScientificFile(path, time, step, grid, first), m_encoding(&encoding) {}
+           std::string const& grid, int first, StagedTextFile::Snapshot& index,
+           FieldBuffer<double>& encoding)
+      : ScientificFile(path, time, step, grid, first, index),
+        m_encoding(&encoding) {}
 
   // Reuse floating-point storage across writes. Empty owners join all
   // collective rounds.

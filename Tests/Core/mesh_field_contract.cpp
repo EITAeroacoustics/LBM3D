@@ -1,6 +1,8 @@
 // Independent consumer: two frames, empty ranks, no solver or IBM dependency.
 #include <AMReX.H>
 #include <mpi.h>
+#include <filesystem>
+#include <fstream>
 #include <span>
 #include "MeshFile.H"
 
@@ -22,8 +24,10 @@ int main(int argc, char** argv) {
     MeshRows mixed{owner ? 5 : 0, 0, 5, 5};
     FieldBuffer<double> encoding;
     double const* first = nullptr;
+    StagedTextFile::Snapshot index;
+    std::uintmax_t first_bytes = 0;
     for (int step : {0, 1}) {
-      MeshFile file("trial", 0.5 * step, step, "Triangle", 0, encoding);
+      MeshFile file("trial", 0.5 * step, step, "Triangle", 0, index, encoding);
       file.Topology(mixed, 1, [&](auto emit) {
         AMREX_ALWAYS_ASSERT(step == 0);
         if (owner)
@@ -70,12 +74,34 @@ int main(int argc, char** argv) {
         return {&value, 1};
       });
       file.Publish();
-      if (step == 0)
+      if (step == 0) {
         first = encoding.data();
+        if (owner)
+          first_bytes = std::filesystem::file_size("trial.xdmf.tmp");
+      }
       AMREX_ALWAYS_ASSERT(first && first == encoding.data());
     }
-    if (owner)
-      AMREX_ALWAYS_ASSERT(ScientificFile::FinishSeries("trial"));
+    if (owner) {
+      namespace fs = std::filesystem;
+      // Both a byte-identical replacement and an earlier complete frame
+      // satisfy the XML header and closing-tag checks.
+      fs::copy_file("trial.xdmf.tmp", "replacement.xdmf.tmp");
+      AMREX_ALWAYS_ASSERT(!ScientificFile::FinishSeries("replacement", index));
+      AMREX_ALWAYS_ASSERT(!fs::exists("replacement.xdmf"));
+      fs::resize_file("trial.xdmf.tmp", first_bytes);
+      AMREX_ALWAYS_ASSERT(!ScientificFile::FinishSeries("trial", index));
+      AMREX_ALWAYS_ASSERT(!fs::exists("trial.xdmf"));
+      {
+        std::ifstream copy("replacement.xdmf.tmp", std::ios::binary);
+        copy.seekg(first_bytes);
+        std::ofstream file("trial.xdmf.tmp", std::ios::binary | std::ios::app);
+        file << copy.rdbuf();
+        file.close();
+        AMREX_ALWAYS_ASSERT(file.good());
+      }
+      fs::remove("replacement.xdmf.tmp");
+      AMREX_ALWAYS_ASSERT(ScientificFile::FinishSeries("trial", index));
+    }
   }
   amrex::Finalize();
   return MPI_Finalize() == MPI_SUCCESS ? 0 : 1;

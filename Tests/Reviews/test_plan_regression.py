@@ -1436,7 +1436,8 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(combined["jobs"]["22"], sorted([probe, writer]))
         self.assertEqual(len(combined["jobs"]["78write"]), 3)
         self.assertEqual(
-            set(combined["additional"]), {"probe-fault", "pv", "T84", "T77", "fwh-p5"}
+            set(combined["additional"]),
+            {"probe-fault", "pv", "T84", "T77", "fwh-p5", "mesh-contract"},
         )
         self.assertIn("fields", combined["arguments"]["user"])
         self.assertIn("plane", combined["arguments"]["17"])
