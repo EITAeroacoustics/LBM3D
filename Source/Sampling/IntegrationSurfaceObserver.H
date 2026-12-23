@@ -338,8 +338,7 @@ private:
           bool high = k & (1 << a);
           iv[a] += high;
           w *= high ? frac[a] : 1 - frac[a];
-          y[a] = g.ProbLo(a) +
-                 (iv[a] - g.Domain().smallEnd(a) + .5) * g.CellSize(a);
+          y[a] = g.CellCenter(iv[a] - g.Domain().smallEnd(a), a);
         }
         auto [it, inserted] = unique.try_emplace(iv, int(cells.size()));
         if (inserted) {
@@ -613,8 +612,7 @@ private:
       auto const& cell = owned[index].cell;
       dst[0] = 1.;
       for (int a = 0; a < 3; ++a)
-        dst[a + 1] = g.ProbLo(a) +
-                     (cell[a] - g.Domain().smallEnd(a) + .5) * g.CellSize(a);
+        dst[a + 1] = g.CellCenter(cell[a] - g.Domain().smallEnd(a), a);
     }
     Exchange(peers.Begin(incoming->data()));
     for (std::size_t j = 0; j < segments.size(); ++j) {
