@@ -14,6 +14,7 @@
 #include <AMReX_BLProfiler.H>
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdint>
 #include "MeshFile.H"
 
@@ -235,7 +236,7 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
   BL_PROFILE("LBM.WritePlaneXdmf");
   SharedPoints unique;
   std::vector<SharedPoints::Corner> corners;
-  std::vector<std::uint8_t> face_sizes;
+  std::vector<std::uint8_t> split_edges;
   auto& [points, mixed, faces] = layout_plan;
   if (!faces.total) {
     BL_PROFILE("LBM.BuildPlaneTopology");
@@ -243,9 +244,29 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
     auto const& fine = levels.back().geometry;
     int const offset = index - fine.Domain().smallEnd(axis);
     int const u = (axis + 1) % 3, v = (axis + 2) % 3;
-    corners.reserve(4 * cells.size());
-    face_sizes.reserve(cells.size());
-    for (auto const& cell : cells) {
+    // Each coarse edge can have one 2:1 midpoint. Keep a byte per
+    // face on refined meshes without requiring any particular cell order.
+    std::size_t corner_count = 4 * cells.size();
+    if (!covered.empty()) {
+      split_edges.resize(cells.size());
+      for (std::size_t i = 0; i < cells.size(); ++i) {
+        auto const& cell = cells[i];
+        if (cell.level >= int(covered.size()))
+          continue;
+        for (int edge = 0; edge < 4; ++edge) {
+          auto adjacent = amrex::IntVect(cell.iv);
+          adjacent[edge % 2 ? u : v] += (edge == 1 || edge == 2) ? 1 : -1;
+          if (covered[cell.level].contains(adjacent)) {
+            split_edges[i] |= 1u << edge;
+            ++corner_count;
+          }
+        }
+      }
+    }
+    corners.reserve(corner_count);
+    for (std::size_t i = 0; i < cells.size(); ++i) {
+      auto const& cell = cells[i];
+      auto const split = split_edges.empty() ? 0 : split_edges[i];
       int lev = cell.level;
       auto const& domain = levels[lev].geometry.Domain();
       int const stride = 1 << (levels.size() - 1 - lev);
@@ -258,7 +279,6 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
       auto add = [&](Key const& key) {
         corners.push_back(unique.Add(key, (Count(lev) << 32) + cell.block));
       };
-      auto const first = corners.size();
       int edge = 0;
       for (int corner : {0, 1, 3, 2}) {
         auto key = lo;
@@ -267,24 +287,14 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
         if (corner & 2)
           key[v] += stride;
         add(key);
-        if (lev < int(covered.size())) {
-          auto adjacent = amrex::IntVect(cell.iv);
-          adjacent[edge % 2 ? u : v] += (edge == 1 || edge == 2) ? 1 : -1;
-          // With nested 2:1 patches a coarse edge abuts at most two
-          // children. EB2 cut cells are strictly inside the finest patch.
-          if (covered[lev].contains(adjacent)) {
-            key[edge % 2 ? v : u] += edge < 2 ? stride / 2 : -stride / 2;
-            add(key);
-          }
+        if (split & (1u << edge)) {
+          key[edge % 2 ? v : u] += edge < 2 ? stride / 2 : -stride / 2;
+          add(key);
         }
         ++edge;
       }
-      // Four edges each contribute one corner and at most one midpoint.
-      // Only this local arity is narrow, never the cumulative offset.
-      auto const n = corners.size() - first;
-      AMREX_ALWAYS_ASSERT(n >= 4 && n <= 8);
-      face_sizes.push_back(static_cast<std::uint8_t>(n));
     }
+    AMREX_ALWAYS_ASSERT(corners.size() == corner_count);
     // Query only the leaf cells touching a vertex, including diagonals.
     if (mpi::NProcs() > 1) {
       std::vector<std::pair<int, amrex::Box>> hits;
@@ -312,7 +322,7 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
     // IntVect, as required by the leaf lookup above (including 2:1 edges).
     using Index = std::array<int, 2>;
     unique.Number(
-        layout_plan, corners.size() + 2 * face_sizes.size(), cells.size(),
+        layout_plan, corners.size() + 2 * cells.size(), cells.size(),
         [=](Key const& key) { return Index{int(key[u]), int(key[v])}; },
         [=](Index ij) {
           Key key{};
@@ -325,7 +335,10 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
   MeshFile file(path, time, step, "Plane", first_step, encoding);
   file.Topology(mixed, faces.total, [&](auto emit) {
     Count start = 0;
-    for (Count n : face_sizes) {
+    for (std::size_t face = 0; face < cells.size(); ++face) {
+      Count n = 4;
+      if (!split_edges.empty())
+        n += std::popcount(split_edges[face]);
       emit(3);
       emit(n);
       for (Count i = 0; i < n; ++i)
@@ -333,7 +346,7 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
     }
   });
   decltype(corners){}.swap(corners);
-  decltype(face_sizes){}.swap(face_sizes);
+  decltype(split_edges){}.swap(split_edges);
   file.Points(points, [&](auto emit) {
     auto const& fine = levels.back().geometry;
     unique.Owned([&](Key const& key) {
