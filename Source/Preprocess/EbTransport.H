@@ -16,6 +16,15 @@ using case_io::EbDirection;
 using case_io::EbRoute;
 using case_io::EbTransportCell;
 
+// Both EB2 cells must admit the same link. Callers choose axial or diagonal
+// neighbors and ensure both cells are in the flag array.
+inline bool EbLinkConnected(amrex::Array4<amrex::EBCellFlag const> const& flags,
+                            amrex::IntVect const& from,
+                            amrex::IntVect const& to) {
+  auto const step = to - from;
+  return flags(from).isConnected(step) && flags(to).isConnected(step * (-1));
+}
+
 // The EB2 grid has subdivisions cells along each transport cell axis.
 // Requires full EB2 support with one transport cell of valid geometry ghosts.
 // The caller owns the factory. Its grid indices and physical spacing define

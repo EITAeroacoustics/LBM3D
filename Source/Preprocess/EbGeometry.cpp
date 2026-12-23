@@ -61,8 +61,7 @@ void CheckConnectivity(Box const& fine, Array4<EBCellFlag const> const& flags) {
       IntVect const step(d3q19::cx[q], d3q19::cy[q], d3q19::cz[q]);
       auto const next = queue[i] + step;
       if (fine.contains(next) && !seen[fine.index(next)] &&
-          !flags(next).isCovered() && flags(queue[i]).isConnected(step) &&
-          flags(next).isConnected(step * (-1))) {
+          !flags(next).isCovered() && EbLinkConnected(flags, queue[i], next)) {
         seen[fine.index(next)] = true;
         queue[count++] = next;
       }

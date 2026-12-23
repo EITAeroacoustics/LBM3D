@@ -379,8 +379,7 @@ EbTransportCell EbTransportView::Trace(IntVect const& source,
           int const slot = next + steps;
           auto const there = fine + velocity * next;
           double pass = begin;
-          if (m_flags(here).isConnected(velocity * sign) &&
-              m_flags(there).isConnected(velocity * (-sign))) {
+          if (EbLinkConnected(m_flags, here, there)) {
             if (!known[slot]) {
               line[slot] = Weights(there);
               known[slot] = true;
