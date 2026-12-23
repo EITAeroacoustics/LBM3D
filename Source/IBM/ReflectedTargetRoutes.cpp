@@ -17,7 +17,6 @@
 
 #include <algorithm>
 #include <limits>
-#include <numeric>
 #include <tuple>
 #include <utility>
 
@@ -122,7 +121,6 @@ void ReflectedTargetRoutes::BindSlots(amrex::BoxArray const& boxes,
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const my_rank = amrex::ParallelDescriptor::MyProc();
   grid::CellLookup lookup(boxes);
-  std::vector<int> local_indices;
   detail::RankedRecords<int> remote;
   for (auto& route : m_source_routes) {
     int const q = route.outgoing_direction;
@@ -135,7 +133,7 @@ void ReflectedTargetRoutes::BindSlots(amrex::BoxArray const& boxes,
     route.slot_component = m_even ? d3q19::opposite[q] : q;
     int const owner = lookup.Owner(route.slot_cell, mapping);
     if (owner == my_rank)
-      local_indices.push_back(route.source_route_index);
+      m_target_sources.push_back(route.source_route_index);
     else
       remote.emplace_back(owner, route.source_route_index);
   }
@@ -153,10 +151,10 @@ void ReflectedTargetRoutes::BindSlots(amrex::BoxArray const& boxes,
       "Too many received reflected routes for MPI_Alltoallv.");
   auto const receive_routes =
       detail::ExchangePayload(send_routes, send_offsets, receive_offsets);
-  m_target_routes.reserve(local_indices.size() + receive_routes.size());
-  for (int index : local_indices) {
-    m_target_routes.push_back(m_source_routes[index]);
-  }
+  decltype(send_routes)().swap(send_routes);
+  // Keep local entries first, then received entries in MPI order. Sort
+  // the gather indices directly, using the same encoding as RoutedMassView.
+  m_target_sources.reserve(m_target_sources.size() + receive_routes.size());
   for (int rank = 0; rank < ranks; ++rank) {
     for (int index = receive_offsets[rank]; index < receive_offsets[rank + 1];
          ++index) {
@@ -164,28 +162,20 @@ void ReflectedTargetRoutes::BindSlots(amrex::BoxArray const& boxes,
           receive_routes[index].source_rank == rank &&
               lookup.Owner(receive_routes[index].slot_cell, mapping) == my_rank,
           "Reflected route reached the wrong AA slot owner.");
-      m_target_routes.push_back(receive_routes[index]);
+      m_target_sources.push_back(-1 - index);
     }
   }
-  m_target_sources.resize(m_target_routes.size());
-  std::iota(m_target_sources.begin(), m_target_sources.end(), 0);
+  auto const route_at = [&](int index) -> ReflectedTargetRoute const& {
+    return index >= 0 ? m_source_routes[index] : receive_routes[-1 - index];
+  };
   std::sort(m_target_sources.begin(), m_target_sources.end(),
             [&](int left, int right) {
-              return Before(m_target_routes[left], m_target_routes[right]);
+              return Before(route_at(left), route_at(right));
             });
-  std::vector<ReflectedTargetRoute> sorted;
-  sorted.reserve(m_target_routes.size());
-  // Use the same gather map for the host volume audit and device masses.
-  // Local slots are nonnegative, received slots encode -(offset + 1).
-  for (int& index : m_target_sources) {
-    sorted.push_back(m_target_routes[index]);
-    if (std::size_t(index) < local_indices.size()) {
-      index = local_indices[index];
-    } else {
-      index = -1 - (index - static_cast<int>(local_indices.size()));
-    }
+  m_target_routes.reserve(m_target_sources.size());
+  for (int index : m_target_sources) {
+    m_target_routes.push_back(route_at(index));
   }
-  m_target_routes = std::move(sorted);
   m_staging.Define(m_send_indices.size(), receive_offsets.back());
   m_device_target_sources.resize(m_target_sources.size());
   m_device_send_indices.resize(m_send_indices.size());
