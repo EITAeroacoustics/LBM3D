@@ -296,6 +296,8 @@ void CheckImplicitPopulationRejected(TestMesh const& mesh, bool old_step_even) {
   lbm3d::case_io::CellIndex cell{box.smallEnd(0) + box.length(0) / 2,
                                  box.smallEnd(1) + box.length(1) / 2,
                                  box.smallEnd(2) + box.length(2) / 2};
+  if (mesh.geometry.isPeriodic(0))
+    cell[0] = mesh.geometry.Domain().smallEnd(0);
   std::array<double, 3> centroid{};
   double volume = 1.0;
   for (int axis = 0; axis < 3; ++axis) {
@@ -330,11 +332,15 @@ void CheckImplicitPopulationRejected(TestMesh const& mesh, bool old_step_even) {
   sample_cells.push_back(sample_cells.front());
   lbm3d::ibm::ReflectedTargetWriter writer(rows, sample_cells, state, 0);
   std::vector<lbm3d::ibm::PostCollisionCellValues> values(sample_cells.size());
-  for (auto& sample : values) {
-    for (double& population : sample.populations) {
-      population = 0.1;
-    }
-  }
+  auto fill = [&](double value) {
+    for (auto& sample : values)
+      for (double& population : sample.populations)
+        population = value;
+    // The duplicate sample at the end must never replace the first one.
+    for (double& population : values.back().populations)
+      population = -1.;
+  };
+  fill(0.1);
   amrex::Gpu::DeviceVector<lbm3d::ibm::PostCollisionCellValues> device(
       values.size());
   auto prepare = [&]() {
@@ -355,9 +361,7 @@ void CheckImplicitPopulationRejected(TestMesh const& mesh, bool old_step_even) {
         std::to_string(row.implicit_predecessor_cell[1]) + "," +
         std::to_string(row.implicit_predecessor_cell[2]) +
         ") q=" + std::to_string(row.outgoing_direction);
-    for (double invalid : {-0.01, std::numeric_limits<double>::quiet_NaN(),
-                           std::numeric_limits<double>::infinity()}) {
-      values[position].populations[row.outgoing_direction] = invalid;
+    auto expect_rejection = [&]() {
       bool rejected = false;
       try {
         prepare();
@@ -365,6 +369,17 @@ void CheckImplicitPopulationRejected(TestMesh const& mesh, bool old_step_even) {
         rejected = std::string(error.what()).find(address) != std::string::npos;
       }
       AMREX_ALWAYS_ASSERT(rejected);
+    };
+    if (!checked) {
+      // Simultaneous failures must report the first implicit row.
+      fill(-1.);
+      expect_rejection();
+      fill(0.1);
+    }
+    for (double invalid : {-0.01, std::numeric_limits<double>::quiet_NaN(),
+                           std::numeric_limits<double>::infinity()}) {
+      values[position].populations[row.outgoing_direction] = invalid;
+      expect_rejection();
     }
     values[position].populations[row.outgoing_direction] = 0.1;
     ++checked;

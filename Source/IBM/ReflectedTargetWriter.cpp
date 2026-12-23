@@ -19,10 +19,8 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
-#include <map>
 #include <stdexcept>
 #include <string>
-#include <utility>
 
 namespace lbm3d::ibm {
 
@@ -49,34 +47,31 @@ ReflectedTargetWriter::ReflectedTargetWriter(
             std::size_t(row.end_route) <= route_count,
         "Reflected target row must own one valid AA slot and route range.");
   }
+  // Each predecessor and q give one successor, even with periodic wrapping.
+  // Unique rows and input-order callbacks preserve the first failure index.
   std::vector<ImplicitRequest> requests;
-  std::map<std::pair<int, int>, int> implicit_indices;
-  m_target_boxes = order.Upload(m_jobs, [&](SlotJob& job, std::size_t index,
-                                            int local) {
-    auto const& row = rows.Rows()[index];
-    job.slot_cell = row.slot_cell;
-    job.local_box = local;
-    job.slot_component = row.slot_component;
-    job.first_route = row.first_route;
-    job.end_route = row.end_route;
-    job.implicit_volume = row.implicit_volume;
-    job.target_volume = row.target_volume;
-    job.rest_weight = double(d3q19::weight_numerators[row.outgoing_direction]) /
-                      double(d3q19::weight_denominator);
-    if (row.has_implicit_predecessor) {
-      int const slot = sample_cells.Find(row.implicit_predecessor_cell);
-      if (slot < 0)
-        throw std::out_of_range("Missing implicit reflected sample cell.");
-      std::pair<int, int> const key{slot, row.outgoing_direction};
-      auto [entry, inserted] =
-          implicit_indices.try_emplace(key, static_cast<int>(requests.size()));
-      if (inserted) {
-        requests.push_back(
-            {key.first, key.second, row.implicit_predecessor_cell});
-      }
-      job.implicit_sample_index = entry->second;
-    }
-  });
+  m_target_boxes =
+      order.Upload(m_jobs, [&](SlotJob& job, std::size_t index, int local) {
+        auto const& row = rows.Rows()[index];
+        job.slot_cell = row.slot_cell;
+        job.local_box = local;
+        job.slot_component = row.slot_component;
+        job.first_route = row.first_route;
+        job.end_route = row.end_route;
+        job.implicit_volume = row.implicit_volume;
+        job.target_volume = row.target_volume;
+        job.rest_weight =
+            double(d3q19::weight_numerators[row.outgoing_direction]) /
+            double(d3q19::weight_denominator);
+        if (row.has_implicit_predecessor) {
+          int const slot = sample_cells.Find(row.implicit_predecessor_cell);
+          if (slot < 0)
+            throw std::out_of_range("Missing implicit reflected sample cell.");
+          job.implicit_sample_index = static_cast<int>(requests.size());
+          requests.push_back(
+              {slot, row.outgoing_direction, row.implicit_predecessor_cell});
+        }
+      });
   m_device_requests.Upload(requests);
   m_route_count = route_count;
   m_sample_count = sample_cells.size();
