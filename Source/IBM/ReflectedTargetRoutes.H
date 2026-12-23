@@ -69,11 +69,18 @@ public:
     return m_target_routes;
   }
 
+  std::size_t TargetCount() const noexcept {
+    return m_device_target_sources.size();
+  }
+
   // Retain both Route and RouteDevice after building and verifying the rows.
   void ReleaseRouteRecords();
 
-  // Production uses only RouteDevice after the final host volume audit.
-  // Also releases the route records. Route is no longer available.
+  // After this phase's volume audit keep SourceRoutes for the GPU order
+  // check. Only RouteDevice and TargetCount remain available for targets.
+  void ReleaseHostTargets();
+
+  // Release the entire host plan, including the source records.
   void ReleaseHostPlan();
 
   // Static volume audit and host reference. Runtime masses use RouteDevice.

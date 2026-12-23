@@ -189,8 +189,10 @@ struct ReflectedTransportCorrection::Impl {
                                       boxes, mapping);
       even_rows = std::make_unique<ReflectedTargetRows>(
           inputs, *even_routes, boxes, mapping, geometry, true);
+      even_routes->ReleaseHostTargets();
       odd_rows = std::make_unique<ReflectedTargetRows>(
           inputs, *odd_routes, boxes, mapping, geometry, false);
+      odd_routes->ReleaseHostTargets();
     }
     // A gradient uses the same direction mask at each neighbor. Keep it
     // compact through the gather's cell sort and local request merge.
@@ -232,15 +234,14 @@ struct ReflectedTransportCorrection::Impl {
       CheckRouteOrder(*gpu, *even_routes);
       CheckRouteOrder(*gpu, *odd_routes);
       gpu->ReleaseRouteMetadata();
-      even_writer = std::make_unique<ReflectedTargetWriter>(
-          *even_rows, samples, distribution,
-          even_routes->TargetRoutes().size());
-      even_rows.reset();
       even_routes->ReleaseHostPlan();
-      odd_writer = std::make_unique<ReflectedTargetWriter>(
-          *odd_rows, samples, distribution, odd_routes->TargetRoutes().size());
-      odd_rows.reset();
       odd_routes->ReleaseHostPlan();
+      even_writer = std::make_unique<ReflectedTargetWriter>(
+          *even_rows, samples, distribution, even_routes->TargetCount());
+      even_rows.reset();
+      odd_writer = std::make_unique<ReflectedTargetWriter>(
+          *odd_rows, samples, distribution, odd_routes->TargetCount());
+      odd_rows.reset();
     }
     gather->ReleaseCellMetadata();
   }

@@ -226,6 +226,22 @@ void CheckOneWayVolumeQueries() {
                                               mapping);
   for (bool even : {true, false}) {
     auto& routes = even ? even_routes : odd_routes;
+    lbm3d::ibm::ReflectedTargetRows rows(inputs, routes, boxes, mapping,
+                                         geometry, even);
+    std::size_t const targets = pd::MyProc() == (even ? 0 : 1) ? 2u : 0u;
+    std::size_t const sent = even ? 0u : sources.size();
+    lbm3d::ibm::detail::ReflectedStorage before, after;
+    routes.AddStorage(before);
+    routes.ReleaseHostTargets();
+    routes.AddStorage(after);
+    std::size_t const released =
+        targets * (sizeof(lbm3d::ibm::ReflectedTargetRoute) + sizeof(double)) +
+        (targets + sent) * sizeof(int);
+    AMREX_ALWAYS_ASSERT(before.host == after.host + released &&
+                        before.device == after.device &&
+                        before.pinned == after.pinned);
+    AMREX_ALWAYS_ASSERT(routes.TargetRoutes().empty() &&
+                        routes.TargetCount() == targets);
     AMREX_ALWAYS_ASSERT(routes.SourceRoutes().size() == sources.size());
     for (int i = 0; i < static_cast<int>(sources.size()); ++i) {
       auto const& route = routes.SourceRoutes()[i];
@@ -233,11 +249,10 @@ void CheckOneWayVolumeQueries() {
                           route.source_cell[1] == i + 1 &&
                           route.slot_cell[0] == (even ? 3 : 4));
     }
-    lbm3d::ibm::ReflectedTargetRows rows(inputs, routes, boxes, mapping,
-                                         geometry, even);
-    int const owner = even ? 0 : 1;
-    AMREX_ALWAYS_ASSERT(rows.Rows().size() ==
-                        (pd::MyProc() == owner ? 2u : 0u));
+    routes.ReleaseHostPlan();
+    AMREX_ALWAYS_ASSERT(routes.SourceRoutes().empty() &&
+                        routes.TargetCount() == targets);
+    AMREX_ALWAYS_ASSERT(rows.Rows().size() == targets);
     for (auto const& row : rows.Rows()) {
       AMREX_ALWAYS_ASSERT(row.target_volume == 1. &&
                           row.explicit_volume == 1. &&
