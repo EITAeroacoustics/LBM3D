@@ -9,10 +9,10 @@
 
 #include <AMReX_BaseFab.H>
 #include <AMReX_BoxIterator.H>
+#include <AMReX_EBData.H>
 #include <AMReX_FabArrayBase.H>
 #include <AMReX_Loop.H>
 #include <AMReX_LUSolver.H>
-#include <AMReX_MultiCutFab.H>
 #include <AMReX_MultiFab.H>
 #include <AMReX_ParallelContext.H>
 #include <AMReX_PODVector.H>
@@ -85,37 +85,29 @@ struct CellMeasure {
 // Borrow only for this MFIter entry. A full EB factory can still have
 // unallocated cut data on an individual grid.
 struct EbTileGeometry {
+  using Tag = EBData_t;
   using Field = Array4<double const>;
   Box domain;
   Array4<EBCellFlag const> flags;
   Field alpha, centroid, area, boundary_center, normal, phi;
   std::array<Field, 3> edge, aperture, face_center;
 
-  EbTileGeometry(EBFArrayBoxFactory const& factory, MFIter const& it,
-                 Geometry const& geometry, int n)
-      : domain(refine(geometry.Domain(), n)),
-        flags(factory.getMultiEBCellFlagFab().const_array(it)),
-        alpha(factory.getVolFrac().const_array(it)) {
-    auto borrow = [&](MultiCutFab const& data) {
-      return data.ok(it) ? data.const_array(it) : Field{};
-    };
-    centroid = borrow(factory.getCentroid());
+  EbTileGeometry(EBData const& data, Geometry const& geometry, int n)
+      : domain(refine(geometry.Domain(), n)), flags(data.get<Tag::cellflag>()),
+        alpha(data.get<Tag::volfrac>()), centroid(data.get<Tag::centroid>()) {
     // EbTransportView has already required a centroid for every cut cell
     // in the tile and its halo.
     if (!centroid)
       return;
-    area = borrow(factory.getBndryArea());
-    boundary_center = borrow(factory.getBndryCent());
-    normal = borrow(factory.getBndryNormal());
-    phi = factory.getLevelSet().const_array(it);
-    auto const& edges = factory.getEdgeCent();
-    auto const& fractions = factory.getAreaFrac();
-    auto const& centers = factory.getFaceCent();
-    for (int axis = 0; axis < 3; ++axis) {
-      edge[axis] = borrow(*edges[axis]);
-      aperture[axis] = borrow(*fractions[axis]);
-      face_center[axis] = borrow(*centers[axis]);
-    }
+    area = data.get<Tag::bndryarea>();
+    boundary_center = data.get<Tag::bndrycent>();
+    normal = data.get<Tag::bndrynorm>();
+    phi = data.get<Tag::levelset>();
+    edge = {data.get<Tag::ecx>(), data.get<Tag::ecy>(), data.get<Tag::ecz>()};
+    aperture = {data.get<Tag::apx>(), data.get<Tag::apy>(),
+                data.get<Tag::apz>()};
+    face_center = {data.get<Tag::fcx>(), data.get<Tag::fcy>(),
+                   data.get<Tag::fcz>()};
   }
 };
 
@@ -267,7 +259,7 @@ BuildTileSources(EBFArrayBoxFactory const& factory, MFIter const& it, int n,
   double const volume = dx * dx * dx;
   double const h = dx / n;
   EbTransportView view(factory, it, n, h);
-  EbTileGeometry const eb(factory, it, geometry, n);
+  EbTileGeometry const eb(factory.getEBData(it), geometry, n);
   auto const& region = measures.box();
   auto const cells = measures.array();
   LoopConcurrentOnCpu(region, [&](IntVect const& cell) noexcept {
