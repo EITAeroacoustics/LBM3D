@@ -28,6 +28,10 @@ struct Batch {
   struct Run {
     int offset, length;
   };
+  struct Row {
+    IntVect start;
+    Run run;
+  };
   std::vector<Tile> tiles;
   std::vector<Run> runs;
   int count = 0;
@@ -35,31 +39,47 @@ struct Batch {
 
   // HDF5 visits the union of disjoint hyperslabs in [k,j,i] order.
   // Retain contiguous source ranges, not a second copy of the samples.
-  void PlanRows() {
-    struct Row {
-      IntVect start;
-      Run run;
-    };
-    std::vector<Row> rows;
+  void PlanRows(std::vector<Row>& rows) {
+    // A tile's first and last cells bound its entire file order. When
+    // these intervals are ordered, concatenation needs no row expansion.
+    if (std::adjacent_find(tiles.begin(), tiles.end(),
+                           [](Tile const& a, Tile const& b) {
+                             return a.box.bigEnd() >= b.box.smallEnd();
+                           }) == tiles.end()) {
+      runs.push_back({0, count});
+      return;
+    }
     std::size_t n = 0;
     for (auto const& tile : tiles)
       n += tile.box.numPts() / tile.box.length(0);
+    rows.clear();
     rows.reserve(n);
+    int base = 0;
     for (auto const& tile : tiles) {
       auto const& box = tile.box;
       for (int q = 0; q < box.numPts(); q += box.length(0))
-        rows.push_back({box.atOffset(q), {count + q, box.length(0)}});
-      count += box.numPts();
+        rows.push_back({box.atOffset(q), {base + q, box.length(0)}});
+      base += box.numPts();
     }
     std::sort(rows.begin(), rows.end(),
               [](Row const& a, Row const& b) { return a.start < b.start; });
+    // Compact into the consumed prefix of the scratch array before
+    // allocating the persistent list, which lives across all frames.
+    std::size_t used = 0;
     for (auto const& row : rows) {
-      if (!runs.empty() &&
-          runs.back().offset + runs.back().length == row.run.offset)
-        runs.back().length += row.run.length;
-      else
-        runs.push_back(row.run);
+      auto const run = row.run;
+      if (used) {
+        auto& last = rows[used - 1].run;
+        if (last.offset + last.length == run.offset) {
+          last.length += run.length;
+          continue;
+        }
+      }
+      rows[used++].run = run;
     }
+    runs.reserve(used);
+    for (std::size_t i = 0; i < used; ++i)
+      runs.push_back(rows[i].run);
   }
 };
 struct VolumeRegion {
@@ -84,14 +104,13 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
   // a full-width strip would turn a contiguous slab into many short writes.
   constexpr std::size_t max_tiles = 128;
   std::vector<std::pair<int, Box>> strip, hits;
-  int count = 0, pending = 0;
+  int pending = 0;
   auto flush = [&]() {
     if (strip.empty())
       return;
-    if (result.empty() || count + pending > capacity ||
+    if (result.empty() || result.back().count + pending > capacity ||
         result.back().tiles.size() + strip.size() > max_tiles) {
       result.emplace_back();
-      count = 0;
     }
     for (auto const& [id, box] : strip) {
       auto& tile = result.back().tiles.emplace_back(Tile{id, box, {}});
@@ -101,7 +120,7 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
           tile.covered.push_back(hit.second);
       }
     }
-    count += pending;
+    result.back().count += pending;
     strip.clear();
     pending = 0;
   };
@@ -120,8 +139,9 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
     }
   }
   flush();
+  std::vector<Batch::Row> rows;
   for (auto& batch : result)
-    batch.PlanRows();
+    batch.PlanRows(rows);
   return result;
 }
 
