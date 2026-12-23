@@ -3,6 +3,7 @@
 
 #include <GridQuery.H>
 #include <AMReX_BoxList.H>
+#include <AMReX_Vector.H>
 #include <algorithm>
 
 namespace lbm3d::preprocess {
@@ -49,11 +50,14 @@ public:
   }
 };
 
+// One byte per global box. A mark on any rank protects the box.
+using EbGuardFlags = amrex::Vector<unsigned char>;
+
 // Borrow one disjoint finest layout and its optional, monotone keep mask
 // for a single geometry or coarsening pass. Rebuild after a layout change.
 class EbGuards {
   amrex::BoxArray const& boxes;
-  std::vector<int>* keep;
+  EbGuardFlags* keep;
   grid::Hits hits;
 
   template <typename Visit> void Mark(amrex::Box const& region, Visit visit) {
@@ -66,7 +70,7 @@ class EbGuards {
   }
 
 public:
-  EbGuards(amrex::BoxArray const& layout, std::vector<int>* flags)
+  EbGuards(amrex::BoxArray const& layout, EbGuardFlags* flags)
       : boxes(layout), keep(flags) {}
 
   // Coarsening protects every hit, including isolated route targets.

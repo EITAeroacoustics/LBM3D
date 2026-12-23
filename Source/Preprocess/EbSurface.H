@@ -1,6 +1,7 @@
 #ifndef LBM3D_EB_SURFACE_H_
 #define LBM3D_EB_SURFACE_H_
 
+#include "EbGuards.H"
 #include "StlSurface.H"
 
 #include <AMReX_EB2.H>
@@ -54,7 +55,7 @@ int CheckedEbScale(amrex::Box const& domain, int levels_to_finest,
 EbSurface PrepareEbSurface(std::string const& path,
                            std::optional<std::uint64_t> expected,
                            amrex::AmrMesh const& mesh, int subdivisions,
-                           std::vector<int>* guards = nullptr,
+                           EbGuardFlags* guards = nullptr,
                            std::array<double, 3> translation = {});
 
 // Geometry shop protocol names are defined by AMReX.

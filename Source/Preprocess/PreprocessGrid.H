@@ -5,6 +5,7 @@
 
 #include <AMReX_AmrMesh.H>
 
+#include <span>
 #include <string>
 #include <vector>
 
@@ -15,7 +16,8 @@ public:
   using amrex::AmrMesh::AmrMesh;
   static InitialGrid Build(int levels, bool require_rectangle,
                            std::string const& layout_file);
-  bool RetainBlocks(int level, std::vector<int> const& keep);
+  bool RetainBlocks(int level, std::span<unsigned char const> keep,
+                    amrex::Long removed);
   std::vector<RefinedLevelInput> FineLevels() const;
 
 private:

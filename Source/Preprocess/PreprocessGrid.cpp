@@ -158,11 +158,11 @@ std::vector<RefinedLevelInput> InitialGrid::FineLevels() const {
   return result;
 }
 
-bool InitialGrid::RetainBlocks(int index, std::vector<int> const& keep) {
+bool InitialGrid::RetainBlocks(int index, std::span<unsigned char const> keep,
+                               amrex::Long removed) {
   AMREX_ALWAYS_ASSERT(index > 0 && index <= finestLevel());
   auto const& boxes = boxArray(index);
   AMREX_ALWAYS_ASSERT(keep.size() == static_cast<std::size_t>(boxes.size()));
-  auto const removed = std::count(keep.begin(), keep.end(), 0);
   auto const count = boxes.size() - removed;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       count > 0, "Solid coarsening cannot remove an entire level.");

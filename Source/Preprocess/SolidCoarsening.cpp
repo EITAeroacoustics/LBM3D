@@ -10,13 +10,14 @@
 #include <AMReX_LayoutData.H>
 #include <AMReX_MFIter.H>
 #include <AMReX_ParallelDescriptor.H>
+#include <AMReX_ParallelReduce.H>
 
 namespace lbm3d::preprocess {
 namespace {
 using namespace amrex;
 
 void InspectFinest(EbSurface const& surface, AmrMesh const& mesh,
-                   std::vector<int>* keep) {
+                   EbGuardFlags* keep) {
   int const finest = mesh.finestLevel();
   auto const& boxes = mesh.boxArray(finest);
   auto const& mapping = mesh.DistributionMap(finest);
@@ -84,8 +85,9 @@ void CheckFinestTransport(EbSurface const& surface,
   InspectFinest(surface, mesh, nullptr);
 }
 
-void MarkSolidGuards(EbSurface const& surface, amrex::AmrMesh const& mesh,
-                     int level, std::vector<int>& guards) {
+amrex::Long MarkSolidGuards(EbSurface const& surface,
+                            amrex::AmrMesh const& mesh, int level,
+                            EbGuardFlags& guards) {
   int const finest = mesh.finestLevel();
   auto const& boxes = mesh.boxArray(level);
   if (level == finest) {
@@ -118,10 +120,12 @@ void MarkSolidGuards(EbSurface const& surface, amrex::AmrMesh const& mesh,
     }
   }
   // The layout is replicated, but all cell and transport data remain local.
-  ParallelDescriptor::ReduceIntMax(guards.data(), boxes.size());
+  if (!guards.empty())
+    ParallelAllReduce::Max(guards.data(), boxes.size(),
+                           ParallelDescriptor::Communicator());
   auto const removed = std::count(guards.begin(), guards.end(), 0);
   if (!removed)
-    return;
+    return 0;
   auto const& parent_boxes = mesh.boxArray(level - 1);
   auto const& parent_owners = mesh.DistributionMap(level - 1);
   int const parent_ratio = surface.subdivisions * (1 << (finest - level + 1));
@@ -160,5 +164,6 @@ void MarkSolidGuards(EbSurface const& surface, amrex::AmrMesh const& mesh,
       }
     }
   }
+  return removed;
 }
 } // namespace lbm3d::preprocess

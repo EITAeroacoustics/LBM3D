@@ -190,7 +190,7 @@ int CheckedEbScale(amrex::Box const& domain, int levels_to_finest,
 EbSurface PrepareEbSurface(std::string const& path,
                            std::optional<std::uint64_t> expected,
                            AmrMesh const& mesh, int subdivisions,
-                           std::vector<int>* guards,
+                           EbGuardFlags* guards,
                            std::array<double, 3> translation) {
   int const finest = mesh.finestLevel();
   if (finest < 1)

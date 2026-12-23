@@ -331,7 +331,8 @@ int main(int argc, char* argv[]) {
     if (n_levels > 1)
       validate();
     if (config.has_stl) {
-      auto prepare = [&](std::vector<int>* guards) {
+      using lbm3d::preprocess::EbGuardFlags;
+      auto prepare = [&](EbGuardFlags* guards) {
         amrex::Vector<std::string> names;
         amrex::ParmParse("surface").queryarr("body_names", names);
         if (!names.empty()) {
@@ -372,9 +373,9 @@ int main(int argc, char* argv[]) {
             config.subdivisions, guards);
         return result;
       };
-      std::vector<int> guards;
+      EbGuardFlags guards;
       if (config.coarsen)
-        guards.resize(grid.boxArray(grid.finestLevel()).size());
+        guards.assign(grid.boxArray(grid.finestLevel()).size(), 0);
       auto phase_start = resources.Start();
       surface.emplace(prepare(config.coarsen ? &guards : nullptr));
       resources.Report("eb_prepare", phase_start);
@@ -382,8 +383,9 @@ int main(int argc, char* argv[]) {
       if (config.coarsen) {
         phase_start = resources.Start();
         for (int level = n_levels - 1; level > 0; --level) {
-          lbm3d::preprocess::MarkSolidGuards(*surface, grid, level, guards);
-          changed |= grid.RetainBlocks(level, guards);
+          auto const removed =
+              lbm3d::preprocess::MarkSolidGuards(*surface, grid, level, guards);
+          changed |= grid.RetainBlocks(level, guards, removed);
         }
         resources.Report("solid_coarsen", phase_start);
       }
