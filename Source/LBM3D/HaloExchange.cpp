@@ -82,7 +82,8 @@ namespace lbm3d {
 using detail::HaloOperation;
 using detail::MessageDirection;
 
-HaloExchange::HaloExchange(DistributionFab& f, Periodicity const& periodicity)
+HaloExchange::HaloExchange(DistributionFab& f, Periodicity const& periodicity,
+                           detail::PopulationStaging* workspace)
     : m_fields(f.arrays()) {
   BuildPlan(m_plan, f, periodicity);
   BuildDependencies(m_even_dependencies, m_plan, f, true);
@@ -116,7 +117,7 @@ HaloExchange::HaloExchange(DistributionFab& f, Periodicity const& periodicity)
   std::vector<Segment>().swap(m_plan.send);
   compact(m_plan.recv, m_plan.serial_recv, m_plan.recv_offsets);
   compact(m_plan.local, m_plan.serial_local, m_plan.local_offsets);
-  m_staging.Define(m_plan.send_count, m_plan.recv_count);
+  m_staging.Define(m_plan.send_count, m_plan.recv_count, workspace);
   auto const requests =
       std::max(m_plan.send_peers.Size(), m_plan.recv_peers.Size());
   m_sends.reserve(requests);

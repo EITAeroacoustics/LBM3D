@@ -28,6 +28,9 @@ public:
         return true;
     return false;
   }
+  static void InitFineLevel(LBM3D& solver, PopulationStaging& workspace) {
+    solver.InitWithWorkspace(&workspace);
+  }
   static PopulationStaging& Workspace(LBM3D& solver) {
     return solver.m_halo_exchange->m_staging;
   }

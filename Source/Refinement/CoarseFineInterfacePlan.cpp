@@ -224,9 +224,7 @@ CoarseFineInterface::CoarseFineInterface(
 
   m_exchange = std::make_unique<detail::CoarseFineExchange>(
       Access::State(fine), m_fine_transfer_stage, Access::State(coarse),
-      m_coarse_shell);
-  if (hierarchy_workspace)
-    m_exchange->Share(*hierarchy_workspace);
+      m_coarse_shell, hierarchy_workspace);
 #if LBM_ENABLE_TEST_HOOKS
   profile::ReportInterface(coarse.DomainGeometry().CellSize(0), shell_boxes,
                            m_coarse_shell.IndexArray().size(), mapped - start,

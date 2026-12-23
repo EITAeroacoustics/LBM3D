@@ -45,6 +45,16 @@ Long CountInvalidSpongeStrength(MultiFab const& strength) {
       });
 }
 
+void FillSpongeReference(Real* values, detail::PopulationStencil stencil,
+                         EquilibriumSponge ref) {
+  ParallelFor(d3q19::ndir, [=] AMREX_GPU_DEVICE(int q) noexcept {
+    values[q] =
+        Equilibrium(stencil.weights[q], stencil.cx[q], stencil.cy[q],
+                    stencil.cz[q], ref.reference_density, ref.reference_ux,
+                    ref.reference_uy, ref.reference_uz);
+  });
+}
+
 } // namespace
 
 void InitialStateWriter::FillFromMacroField(
@@ -96,7 +106,9 @@ void InitialStateWriter::FillFromMacroField(
   }
 }
 
-void LBM3D::InitData() {
+void LBM3D::InitData() { InitWithWorkspace(nullptr); }
+
+void LBM3D::InitWithWorkspace(detail::PopulationStaging* workspace) {
   if (m_init_started) {
     throw std::logic_error(
         "LBM3D is already initialized; create a new solver instance.");
@@ -110,20 +122,14 @@ void LBM3D::InitData() {
       m_sponge_strength && m_sponge_strength->local_size() != 0;
   if (local_sponge) {
     m_sponge_reference.resize(d3q19::ndir);
-    auto* values = m_sponge_reference.data();
-    auto const ref = m_equilibrium_sponge;
-    ParallelFor(d3q19::ndir, [=] AMREX_GPU_DEVICE(int q) noexcept {
-      values[q] =
-          Equilibrium(stencil.weights[q], stencil.cx[q], stencil.cy[q],
-                      stencil.cz[q], ref.reference_density, ref.reference_ux,
-                      ref.reference_uy, ref.reference_uz);
-    });
-    m_equilibrium_sponge.reference_values = values;
+    FillSpongeReference(m_sponge_reference.data(), stencil,
+                        m_equilibrium_sponge);
+    m_equilibrium_sponge.reference_values = m_sponge_reference.data();
   }
   m_stencil.resize(1);
   Gpu::copy(Gpu::hostToDevice, &stencil, &stencil + 1, m_stencil.begin());
 
-  DefineState();
+  DefineState(workspace);
   // The distribution owns its box layout; exchange plans keep derived tags.
   m_grid_layout = {};
   m_aa_plan = std::make_unique<detail::AAWorkPlan>();
@@ -210,7 +216,7 @@ void LBM3D::ValidateInitialFields() const {
   }
 }
 
-void LBM3D::DefineState() {
+void LBM3D::DefineState(detail::PopulationStaging* workspace) {
   auto const& ba = m_grid_layout.boxes;
   auto const& mapping = m_grid_layout.mapping;
   m_distribution.define(ba, mapping, d3q19::ndir, nghost);
@@ -228,8 +234,8 @@ void LBM3D::DefineState() {
     has_reflecting_face |= IsReflectingBoundary(m_boundary.lo[d]) ||
                            IsReflectingBoundary(m_boundary.hi[d]);
   }
-  m_halo_exchange =
-      std::make_unique<HaloExchange>(m_distribution, Periodicity(period));
+  m_halo_exchange = std::make_unique<HaloExchange>(
+      m_distribution, Periodicity(period), workspace);
   if (m_channel_wall) {
     m_channel_wall->Define(m_distribution, m_geometry.Domain(), m_dt);
   } else if (has_reflecting_face) {

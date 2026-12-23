@@ -37,7 +37,8 @@ public:
   // The layout and distribution mapping of all arrays must remain fixed.
   CoarseFineExchange(DistributionFab const& level, DistributionFab const& shell,
                      DistributionFab const& parent,
-                     DistributionFab const& coarse_shell);
+                     DistributionFab const& coarse_shell,
+                     PopulationStaging* workspace = nullptr);
   void Transfer(FineTransfer phase, DistributionFab& level,
                 DistributionFab& shell);
 
@@ -83,7 +84,6 @@ public:
   // Interpolation writes remote results directly in peer order. The
   // next Transfer consumes this range before any device unpack.
   Population* IncomingBuffer() { return m_staging.Active().device.data(); }
-  void Share(PopulationStaging& owner) { m_staging.Share(owner); }
 
   IncomingTiles Incoming() const noexcept {
     auto const& local = m_crossing.local.tiles;

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <type_traits>
 #include <vector>
 
 namespace lbm3d::detail {
@@ -39,23 +40,30 @@ class PopulationStaging {
 
 public:
   Buffers& Active() { return borrowed ? *borrowed : owned; }
-  void Define(amrex::Long outgoing, amrex::Long incoming) {
-    owned.Define(outgoing, incoming);
+  // Bind once during construction. All previous transfers must be complete.
+  // Borrow the stable buffer object, never pointers into its resizable arrays.
+  void Define(amrex::Long outgoing, amrex::Long incoming,
+              PopulationStaging* owner) {
+    if (!owner) {
+      owned.Define(outgoing, incoming);
+      return;
+    }
+    AMREX_ALWAYS_ASSERT(!borrowed && !owner->borrowed && owner != this);
+    borrowed = &owner->owned;
+    // Staging has no live contents between plans. Release an undersized
+    // allocation before growing, avoiding a copy and overlapping allocations.
+    auto grow = [](auto& buffer, std::size_t count) {
+      if (count > buffer.size()) {
+        std::decay_t<decltype(buffer)>{}.swap(buffer);
+        buffer.resize(count);
+      }
+    };
+    grow(borrowed->device, std::max(outgoing, incoming));
+    grow(borrowed->send, outgoing);
+    grow(borrowed->receive, incoming);
   }
   std::size_t DeviceBytes() const { return owned.DeviceBytes(); }
   std::size_t PinnedBytes() const { return owned.PinnedBytes(); }
-  void Share(PopulationStaging& owner) {
-    AMREX_ALWAYS_ASSERT(!borrowed && !owner.borrowed && &owner != this);
-    auto keep_larger = [](auto& dest, auto& src) {
-      if (src.size() > dest.size())
-        dest.swap(src);
-    };
-    keep_larger(owner.owned.send, owned.send);
-    keep_larger(owner.owned.receive, owned.receive);
-    keep_larger(owner.owned.device, owned.device);
-    owned = Buffers{};
-    borrowed = &owner.owned;
-  }
 };
 
 enum class MessageDirection { Send, Receive };

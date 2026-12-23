@@ -129,7 +129,8 @@ void Copy(Gpu::DeviceVector<Tile> const& tiles, FineTransfer phase,
 CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
                                        DistributionFab const& shell,
                                        DistributionFab const& parent,
-                                       DistributionFab const& coarse_shell) {
+                                       DistributionFab const& coarse_shell,
+                                       PopulationStaging* workspace) {
   auto const& valid = level.boxArray();
   auto const& exterior = shell.boxArray();
   // A two-step route may start or end on this rank. Keep only the
@@ -290,7 +291,8 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
       std::max({largest, m_snapshot.from_level.size, m_shifted.to_shell.size,
                 m_coarse.from_level.size}),
       std::max({largest, m_snapshot.to_shell.size, m_shifted.from_level.size,
-                m_coarse.to_shell.size}));
+                m_coarse.to_shell.size}),
+      workspace);
   std::size_t requests = 0;
   for (auto const* plan : {&m_snapshot, &m_crossing, &m_coarse, &m_shifted})
     requests = std::max(requests, plan->from_level.peers.Size() +

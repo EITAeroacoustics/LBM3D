@@ -107,21 +107,20 @@ char const* FixedHierarchyDriver::Run(
     std::function<void(FixedHierarchyDriver const&)> const& after_step,
     PopulationStepCorrection* finest_correction,
     std::function<void(FixedHierarchyDriver const&)> const& after_init) {
-  for (auto& solver : m_levels) {
-    solver->InitData();
-    if (solver != m_levels.front())
-      detail::CoarseFineStateAccess::Workspace(*solver).Share(
-          detail::CoarseFineStateAccess::Workspace(*m_levels.front()));
-  }
+  // Level zero owns the staging buffers throughout initialization and Run.
+  // Each InitData, including any restart halo fill, completes before growth.
+  m_levels.front()->InitData();
+  auto& workspace = detail::CoarseFineStateAccess::Workspace(*m_levels.front());
+  for (std::size_t level = 1; level < m_levels.size(); ++level)
+    detail::CoarseFineStateAccess::InitFineLevel(*m_levels[level], workspace);
   m_interfaces.reserve(m_covered_regions.size());
   for (std::size_t level = 0; level < m_covered_regions.size(); ++level) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         m_levels[level + 1]->Step() == 2LL * m_levels[level]->Step(),
         "Restart level clocks are not synchronized.");
-    m_interfaces.push_back(
-        std::unique_ptr<CoarseFineInterface>(new CoarseFineInterface(
-            *m_levels[level], *m_levels[level + 1], m_covered_regions[level],
-            &detail::CoarseFineStateAccess::Workspace(*m_levels.front()))));
+    m_interfaces.push_back(std::unique_ptr<CoarseFineInterface>(
+        new CoarseFineInterface(*m_levels[level], *m_levels[level + 1],
+                                m_covered_regions[level], &workspace)));
   }
   if (after_init) {
     detail::CollectiveCallback(ParallelDescriptor::Communicator(), "after_init",

@@ -20,6 +20,7 @@ namespace lbm3d {
 namespace detail {
 struct AAWorkPlan;
 class CoarseFineStateAccess;
+class PopulationStaging;
 } // namespace detail
 
 class HaloExchange;
@@ -121,7 +122,8 @@ private:
   // Build the reader for initial validation before publishing the state.
   PhysicalPopulationReader CurrentPhysicalReader() const;
   SpongeForceMask CurrentSpongeForceMask() const;
-  void DefineState();
+  void InitWithWorkspace(detail::PopulationStaging* workspace);
+  void DefineState(detail::PopulationStaging* workspace);
   // Refill reversed-slot ghosts after a completed even-indexed AA step.
   void FillHaloAfterEvenStep();
   void ApplyNonperiodicBoundaries(bool old_step_even);

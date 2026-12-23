@@ -87,7 +87,8 @@ public:
 
   // Cached local indices and the borrowed FAB array table require f to remain
   // defined for this exchanger's life.
-  HaloExchange(DistributionFab& f, amrex::Periodicity const& periodicity);
+  HaloExchange(DistributionFab& f, amrex::Periodicity const& periodicity,
+               detail::PopulationStaging* workspace = nullptr);
 
   // Begin/Finish also handle local-only exchange when there are no MPI peers.
   void BeginFill();
