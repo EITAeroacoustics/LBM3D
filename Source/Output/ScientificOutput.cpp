@@ -99,11 +99,20 @@ void Exchange(std::map<int, std::vector<T>> const& outgoing,
 
 class SharedPoints {
   struct Entry {
-    Count block, id = -1;
+    // Minimum local block until ownership is settled, then the file ID.
+    // Corner references bind to this same slot throughout both phases.
+    Count slot;
     bool owned = true;
   };
   std::map<Key, Entry> m_entries;
   std::map<int, std::set<Key>> m_peers;
+
+  void AssignIds(Count next) {
+    // No block comparisons remain. Remote IDs stay unresolved until the
+    // reverse exchange, so only the owner can return a nonnegative ID.
+    for (auto& [key, entry] : m_entries)
+      entry.slot = entry.owned ? next++ : -1;
+  }
 
 public:
   // Map insertions preserve references. Number fills the slots in place,
@@ -116,8 +125,8 @@ public:
         x = 0.;
     }
     auto& entry = m_entries.try_emplace(key, Entry{block}).first->second;
-    entry.block = std::min(entry.block, block);
-    return std::cref(entry.id);
+    entry.slot = std::min(entry.slot, block);
+    return std::cref(entry.slot);
   }
   void Share(Key const& key, int peer) {
     if (peer != mpi::MyProc())
@@ -128,9 +137,7 @@ public:
               Unpack unpack) {
     if (mpi::NProcs() == 1) {
       NumberRows(layout, m_entries.size(), indices, cells);
-      Count next = 0;
-      for (auto& item : m_entries)
-        item.second.id = next++;
+      AssignIds(layout.points.offset);
       return;
     }
     using Query = Vertex<decltype(pack(Key{}))>;
@@ -142,7 +149,7 @@ public:
       queries[peer].reserve(keys.size());
       for (auto const& key : keys) {
         auto const& entry = m_entries.at(key);
-        queries[peer].push_back({pack(key), entry.block});
+        queries[peer].push_back({pack(key), entry.slot});
       }
     }
     m_peers.clear();
@@ -158,23 +165,20 @@ public:
         if (it == m_entries.end())
           continue;
         auto& entry = it->second;
-        if (v.block < entry.block)
+        if (v.block < entry.slot)
           entry.owned = false;
       }
     Count count = 0;
     for (auto const& item : m_entries)
       count += item.second.owned;
     NumberRows(layout, count, indices, cells);
-    Count next = layout.points.offset;
-    for (auto& item : m_entries)
-      if (item.second.owned)
-        item.second.id = next++;
+    AssignIds(layout.points.offset);
     for (auto const& [peer, values] : incoming) {
       auto& reply = answers[peer];
       reply.reserve(values.size());
       for (auto const& v : values) {
         auto it = m_entries.find(unpack(v.key));
-        reply.push_back(it == m_entries.end() ? -1 : it->second.id);
+        reply.push_back(it == m_entries.end() ? -1 : it->second.slot);
       }
     }
     incoming.clear();
@@ -185,8 +189,8 @@ public:
       for (std::size_t i = 0; i < values.size(); ++i)
         if (values[i] >= 0) {
           auto& entry = m_entries.at(unpack(queries.at(peer)[i].key));
-          AMREX_ALWAYS_ASSERT(entry.id < 0);
-          entry.id = values[i];
+          AMREX_ALWAYS_ASSERT(!entry.owned && entry.slot == -1);
+          entry.slot = values[i];
         }
   }
   static Count Id(Corner corner) {
@@ -194,7 +198,9 @@ public:
     AMREX_ALWAYS_ASSERT(id >= 0);
     return id;
   }
-  Count Id(Key const& key) const { return Id(std::cref(m_entries.at(key).id)); }
+  Count Id(Key const& key) const {
+    return Id(std::cref(m_entries.at(key).slot));
+  }
   template <class F> void Owned(F f) const {
     for (auto const& [key, entry] : m_entries)
       if (entry.owned)
