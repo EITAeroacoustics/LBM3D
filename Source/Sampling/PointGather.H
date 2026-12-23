@@ -2,6 +2,7 @@
 #define LBM3D_POINT_GATHER_H_
 
 #include "SamplePointPlan.H"
+#include "SampleStorage.H"
 
 #include <span>
 
@@ -23,6 +24,10 @@ public:
                int fields);
   std::span<amrex::Real const> Values(PointBuffers const& buffers, int point,
                                       int slot) const;
+
+  void AddStorage(SampleStorage& bytes) const {
+    bytes.host += CapacityBytes(m_rows, m_points, m_counts, m_offsets);
+  }
 
 private:
   struct Row {

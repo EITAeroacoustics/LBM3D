@@ -251,20 +251,22 @@ public:
 
   void Initialize(Levels const& levels) override {
     AMREX_ALWAYS_ASSERT(m_groups.size() == m_plans.size());
+    m_series.reserve(m_groups.size());
     for (std::size_t i = 0; i < m_groups.size(); ++i) {
       auto const& group = m_groups[i];
       m_series.push_back(std::make_unique<ProbeSeries>(
           levels, std::move(m_plans[i]), m_buffers, group.output,
           group.interval_steps, group.fields, m_protect_files));
     }
-    m_plans.clear();
+    decltype(m_plans){}.swap(m_plans);
     if (m_report_storage) {
       SampleStorage bytes;
+      bytes.host += CapacityBytes(m_series);
       for (auto const& series : m_series)
         series->AddStorage(bytes);
       // One rank receives directly in pinned memory. Otherwise only
       // the local download is pinned, and root gathers in pageable memory.
-      bytes.pinned = CapacityBytes(m_buffers.local);
+      bytes.pinned += CapacityBytes(m_buffers.local);
       if (amrex::ParallelDescriptor::NProcs() == 1)
         bytes.pinned += CapacityBytes(m_buffers.received);
       else

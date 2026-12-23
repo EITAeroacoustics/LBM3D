@@ -195,7 +195,9 @@ ProbeSeries::~ProbeSeries() = default;
 void ProbeSeries::AddStorage(SampleStorage& bytes) const {
   auto const& p = *m_impl;
   bytes.device += CapacityBytes(p.device_cells, p.device_values);
-  bytes.host += CapacityBytes(p.all_points, p.sample_events, p.batches);
+  p.gather.AddStorage(bytes);
+  bytes.host +=
+      CapacityBytes(p.levels, p.all_points, p.sample_events, p.batches);
   for (auto const& level : p.batches)
     bytes.host += CapacityBytes(level);
 }
