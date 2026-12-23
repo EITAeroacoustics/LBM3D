@@ -228,15 +228,19 @@ amrex::Vector<int> LocalityMapping(std::string const& directory,
 
     // A cyclic relabeling leaves the partition intact. Accumulate all
     // shifts in one pass without a dense rank-by-rank matrix.
-    score.assign(ranks, 0.);
     double cut = 0;
-    for (auto const& h : hints) {
-      int shift = h.rank - owner[h.box];
-      score[shift < 0 ? shift + ranks : shift] += h.rows;
-      cut += h.rows;
+    amrex::Long offset = 0;
+    if (!hints.empty()) {
+      score.assign(ranks, 0.);
+      for (auto const& h : hints) {
+        int shift = h.rank - owner[h.box];
+        score[shift < 0 ? shift + ranks : shift] += h.rows;
+        cut += h.rows;
+      }
+      auto match = std::max_element(score.begin(), score.end());
+      cut -= *match;
+      offset = match - score.begin();
     }
-    auto match = std::max_element(score.begin(), score.end());
-    cut -= *match;
     for (int i = 0; i < boxes.size(); ++i)
       for (auto k = begin[i]; k < begin[i + 1]; ++k)
         if (i < links[k].peer && owner[i] != owner[links[k].peer])
@@ -244,8 +248,9 @@ amrex::Vector<int> LocalityMapping(std::string const& directory,
     if (cut < best_cut) {
       best_cut = cut;
       best = owner;
-      for (auto& r : best)
-        r = int((r + (match - score.begin())) % ranks);
+      if (offset)
+        for (auto& r : best)
+          r = int((r + offset) % ranks);
     }
   };
   amrex::Vector<amrex::Long> weighted;
@@ -292,14 +297,15 @@ amrex::Vector<int> LocalityMapping(std::string const& directory,
                    std::vector<EbSampleGroup> const& groups) {
     std::vector<std::vector<std::size_t>> incident;
     std::vector<double> sampled;
-    std::vector<int> seen;
+    std::vector<unsigned> seen;
+    unsigned visit = 0;
     if (!groups.empty()) {
       incident.resize(boxes.size());
       for (std::size_t j = 0; j < groups.size(); ++j)
         for (int id : groups[j].ids)
           incident[id].push_back(j);
       sampled.resize(ranks);
-      seen.assign(ranks, -1);
+      seen.resize(ranks);
     }
     auto hint = hints.begin();
     for (int i = 0; i < boxes.size(); ++i) {
@@ -322,18 +328,21 @@ amrex::Vector<int> LocalityMapping(std::string const& directory,
       // regardless of how many of its boxes request this population.
       if (!groups.empty())
         for (auto j : incident[i]) {
+          // Each pin revisits the group with a potentially changed mapping.
+          if (++visit == 0) {
+            std::fill(seen.begin(), seen.end(), 0);
+            ++visit;
+          }
           auto const& group = groups[j];
           double weight = .5 * (double(group.even) + group.odd);
           for (int id : group.ids) {
             int r = best[id];
-            if (id == i || seen[r] == i)
+            if (id == i || seen[r] == visit)
               continue;
-            seen[r] = i;
+            seen[r] = visit;
             sampled[r] += weight;
             add(r, weight);
           }
-          for (int id : group.ids)
-            seen[best[id]] = -1;
         }
       int const from = best[i];
       int to = from;
