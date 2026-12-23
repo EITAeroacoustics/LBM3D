@@ -60,9 +60,6 @@ ReflectedTargetWriter::ReflectedTargetWriter(
         job.end_route = row.end_route;
         job.implicit_volume = row.implicit_volume;
         job.target_volume = row.target_volume;
-        job.rest_weight =
-            double(d3q19::weight_numerators[row.outgoing_direction]) /
-            double(d3q19::weight_denominator);
         if (row.has_implicit_predecessor) {
           int const slot = sample_cells.Find(row.implicit_predecessor_cell);
           if (slot < 0)
@@ -129,6 +126,16 @@ void ReflectedTargetWriter::PrepareImplicit(
 }
 
 namespace {
+// D3Q19 validates equal weights for opposite directions, so both AA phases
+// can index the same table by output slot. Pass it once per kernel launch.
+auto const rest_weights = [] {
+  amrex::GpuArray<amrex::Real, d3q19::ndir> weights{};
+  for (int q = 0; q < d3q19::ndir; ++q)
+    weights[q] = amrex::Real(d3q19::weight_numerators[q]) /
+                 amrex::Real(d3q19::weight_denominator);
+  return weights;
+}();
+
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE double
 RowMass(ReflectedTargetWriter::SlotJob const& job,
         double const* implicit_values, RoutedMassView route_masses) noexcept {
@@ -150,10 +157,11 @@ void ReflectedTargetWriter::Apply(DistributionFab& state,
   auto const* implicit_values = m_implicit_values.data();
   if (!m_jobs.empty()) {
     auto const fields = state.arrays();
+    auto const weights = rest_weights;
     m_jobs.Submit([=] AMREX_GPU_DEVICE(SlotJob const& job, int) noexcept {
       double const mass = RowMass(job, implicit_values, route_masses);
-      auto const stored =
-          EncodePopulation(mass / job.target_volume, job.rest_weight);
+      auto const stored = EncodePopulation(mass / job.target_volume,
+                                           weights[job.slot_component]);
       fields[job.local_box](job.slot_cell[0], job.slot_cell[1],
                             job.slot_cell[2], job.slot_component) = stored;
     });
