@@ -5,6 +5,7 @@
 #include "MpiOffsets.H"
 #include <MpiProfile.H>
 #include <PeerExchange.H>
+#include <PopulationMessages.H>
 #include <algorithm>
 
 namespace lbm3d::ibm::detail {
@@ -27,10 +28,15 @@ class ReflectedExchange {
 
 public:
   void Define(std::vector<int> const& outgoing,
-              std::vector<int> const& incoming) {
+              std::vector<int> const& incoming,
+              lbm3d::detail::ExchangeStaging<double>& buffers) {
     Bind(peers.sends, outgoing);
     Bind(peers.receives, incoming);
     peers.Reserve();
+    // Serialized plans may share capacity. Their message spans stay private.
+    buffers.Define(
+        std::max(buffers.send.size(), std::size_t(outgoing.back())),
+        std::max(buffers.receive.size(), std::size_t(incoming.back())));
   }
 
   void AddStorage(ReflectedStorage& bytes) const {

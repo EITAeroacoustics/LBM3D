@@ -41,7 +41,9 @@ void ReflectedPopulationGather::DirectionMask::Add(int direction) {
 
 ReflectedPopulationGather::ReflectedPopulationGather(
     DistributionFab const& distribution,
-    std::vector<DirectionRequest> requested_values, LocalValues local_values) {
+    std::vector<DirectionRequest> requested_values, LocalValues local_values,
+    Staging* workspace)
+    : m_workspace(workspace) {
   // Exchange the union and the even subset in the same setup message.
   constexpr int width = 5;
   std::vector<std::array<int, 2>> masks;
@@ -154,7 +156,7 @@ ReflectedPopulationGather::ReflectedPopulationGather(
       send_offsets[rank + 1] = static_cast<int>(pack.size());
       receive_offsets[rank + 1] = static_cast<int>(unpack.size());
     }
-    plan.exchange.Define(send_offsets, receive_offsets);
+    plan.exchange.Define(send_offsets, receive_offsets, Workspace());
     plan.pack.Upload(pack);
     plan.unpack.Upload(unpack);
   };
@@ -162,31 +164,31 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   if (!m_shared_phase)
     build(m_even, 1);
   m_values.resize(m_cells.size());
-  m_staging.Define(m_odd.pack.size(), m_odd.unpack.size());
 }
 
 amrex::Gpu::DeviceVector<PostCollisionCellValues> const&
 ReflectedPopulationGather::Gather(PhysicalPopulationReader const& physical,
                                   amrex::Real tau, bool old_step_even) {
+  auto& buffers = Workspace();
   auto& plan = old_step_even && !m_shared_phase ? m_even : m_odd;
   {
     profile::HostTimer const timer(&profile::Metrics::sample_mpi_s);
-    plan.exchange.Begin(m_staging.receive.data());
+    plan.exchange.Begin(buffers.receive.data());
   }
   auto* values = m_values.data();
   auto const& exports = m_sampler->Sample(physical, tau, &m_values);
   if (!plan.pack.empty()) {
     auto const* source = exports.data();
-    auto* packed = m_staging.device.data();
+    auto* packed = buffers.device.data();
     plan.pack.Submit(
         [=] AMREX_GPU_DEVICE(DirectionSlot const& job, int i) noexcept {
           int const slot = job.cell;
           auto const& row = slot < 0 ? values[-1 - slot] : source[slot];
           packed[i] = row.populations[job.direction];
         });
-    amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, m_staging.device.begin(),
-                          m_staging.device.begin() + plan.pack.size(),
-                          m_staging.send.begin());
+    amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, buffers.device.begin(),
+                          buffers.device.begin() + plan.pack.size(),
+                          buffers.send.begin());
     amrex::Gpu::streamSynchronize();
   }
   if (auto* stats = profile::current) {
@@ -208,13 +210,13 @@ ReflectedPopulationGather::Gather(PhysicalPopulationReader const& physical,
   }
   {
     profile::HostTimer const timer(&profile::Metrics::sample_mpi_s);
-    plan.exchange.Finish(m_staging.send.data());
+    plan.exchange.Finish(buffers.send.data());
   }
   if (!plan.unpack.empty()) {
-    amrex::Gpu::copy(amrex::Gpu::hostToDevice, m_staging.receive.begin(),
-                     m_staging.receive.begin() + plan.unpack.size(),
-                     m_staging.device.begin());
-    auto const* received = m_staging.device.data();
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, buffers.receive.begin(),
+                     buffers.receive.begin() + plan.unpack.size(),
+                     buffers.device.begin());
+    auto const* received = buffers.device.data();
     plan.unpack.Submit(
         [=] AMREX_GPU_DEVICE(DirectionSlot const& job, int i) noexcept {
           values[job.cell].populations[job.direction] = received[i];

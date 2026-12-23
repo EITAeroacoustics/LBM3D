@@ -76,12 +76,16 @@ amrex::Vector<double> Costs(std::string const& directory,
   auto const& boxes = LevelBoxes(package, level);
   amrex::Vector<double> cost(boxes.size());
   amrex::BoxArray covered;
-  if (level + 1 < LevelCount(package))
+  if (weights[0] != 0 && level + 1 < LevelCount(package))
     covered = amrex::coarsen(LevelBoxes(package, level + 1), 2);
   // The nested strip query must not invalidate the shifted-face hits.
   grid::Hits faces, overlaps;
   for (int b = 0; b < boxes.size(); ++b) {
     auto const box = boxes[b];
+    if (weights[0] == 0 || (level == 0 && covered.empty())) {
+      cost[b] = box.numPts();
+      continue;
+    }
     amrex::Long interface_cells = 0;
     // Number of exposed cell faces at either side of a refinement interface.
     for (int d = 0; d < 3; ++d)
@@ -93,6 +97,8 @@ amrex::Vector<double> Costs(std::string const& directory,
           for (auto const& hit : faces)
             interface_cells -= hit.second.numPts();
         }
+        if (covered.empty())
+          continue;
         grid::Intersections(covered, shifted, faces);
         for (auto const& hit : faces) {
           auto strip = amrex::shift(hit.second, d, -sign);
@@ -136,8 +142,18 @@ amrex::Vector<int> LocalityMapping(std::string const& directory,
   auto const& boxes = LevelBoxes(package, level);
   int const ranks = amrex::ParallelDescriptor::NProcs();
   bool const eb = package.has_surfels && level == package.surfel_level;
+  if (ranks == 1) {
+    // Every cut has the same owner. Validate the same inputs in order,
+    // releasing each temporary before reading the next placement hint.
+    Costs(directory, package, level, options.weights);
+    if (level == 0)
+      SurfacePlacement(package);
+    if (eb && !ReadEbRoutes(directory, boxes.size()).empty())
+      ReadEbSamples(directory, level, boxes.size());
+    return amrex::Vector<int>(boxes.size(), 0);
+  }
   std::vector<EbBlockWork> work(eb ? boxes.size() : 0);
-  auto const costs =
+  auto costs =
       Costs(directory, package, level, options.weights, eb ? &work : nullptr);
   amrex::Vector<amrex::Long> cells(boxes.size());
   using Load = std::array<double, 5>;
@@ -167,11 +183,13 @@ amrex::Vector<int> LocalityMapping(std::string const& directory,
                  double(amrex::grow(boxes[i], LBM3D::nghost).numPts())};
     // One-cell contact area and mean EB work density approximate the cost
     // of separating the two boxes, without gathering individual paths.
+    // Only the later EB sweeps need both orientations of each edge.
+    double const local_density = density(i);
     grid::Neighbors(boxes, i, 1, hits);
     for (auto const& [j, region] : hits)
-      if (j != i)
+      if (eb ? j != i : j > i)
         links.push_back(
-            {j, region.numPts() * (1. + .5 * (density(i) + density(j)))});
+            {j, region.numPts() * (1. + .5 * (local_density + density(j)))});
     begin[i + 1] = links.size();
     if (level) {
       grid::ParentOverlaps(LevelBoxes(package, level - 1), boxes[i], 2, hits);
@@ -180,6 +198,7 @@ amrex::Vector<int> LocalityMapping(std::string const& directory,
     }
   }
 
+  std::vector<EbBlockWork>().swap(work);
   Load limit{};
   amrex::Vector<int> best;
   std::vector<Load> load(ranks);
@@ -195,6 +214,7 @@ amrex::Vector<int> LocalityMapping(std::string const& directory,
     return peak;
   };
   double best_cut = std::numeric_limits<double>::infinity();
+  std::vector<double> score;
   auto consider = [&](amrex::BoxArray const& order, auto const& weights) {
     DistributionMapping buckets;
     buckets.SFCProcessorMap(order, weights, ranks, false);
@@ -208,14 +228,14 @@ amrex::Vector<int> LocalityMapping(std::string const& directory,
 
     // A cyclic relabeling leaves the partition intact. Accumulate all
     // shifts in one pass without a dense rank-by-rank matrix.
-    std::vector<double> saved(ranks);
+    score.assign(ranks, 0.);
     double cut = 0;
     for (auto const& h : hints) {
       int shift = h.rank - owner[h.box];
-      saved[shift < 0 ? shift + ranks : shift] += h.rows;
+      score[shift < 0 ? shift + ranks : shift] += h.rows;
       cut += h.rows;
     }
-    auto match = std::max_element(saved.begin(), saved.end());
+    auto match = std::max_element(score.begin(), score.end());
     cut -= *match;
     for (int i = 0; i < boxes.size(); ++i)
       for (auto k = begin[i]; k < begin[i + 1]; ++k)
@@ -225,12 +245,13 @@ amrex::Vector<int> LocalityMapping(std::string const& directory,
       best_cut = cut;
       best = owner;
       for (auto& r : best)
-        r = int((r + (match - saved.begin())) % ranks);
+        r = int((r + (match - score.begin())) % ranks);
     }
   };
   amrex::Vector<amrex::Long> weighted;
   if (eb)
     weighted = DistributionMapping::ConvertCostRealToLong(costs);
+  amrex::Vector<double>().swap(costs);
   consider(boxes, cells);
   if (eb)
     consider(boxes, weighted);
@@ -255,10 +276,13 @@ amrex::Vector<int> LocalityMapping(std::string const& directory,
 
   if (!eb)
     return best;
+  amrex::Vector<amrex::Long>().swap(cells);
+  amrex::Vector<amrex::Long>().swap(weighted);
   // First reproduce the geometric plan, then refine actual AA cuts when
   // present. Both passes enforce the same five reference capacities.
   measure(best);
-  std::vector<double> score(ranks), routed(ranks);
+  score.assign(ranks, 0.);
+  std::vector<double> routed(ranks);
   std::vector<int> touched;
   std::sort(hints.begin(), hints.end(), [](auto const& a, auto const& b) {
     return std::tie(a.box, a.rank) < std::tie(b.box, b.rank);
@@ -344,7 +368,7 @@ amrex::Vector<int> LocalityMapping(std::string const& directory,
     }
   };
   sweep({}, {});
-  auto const pairs = ReadEbRoutes(directory, boxes.size());
+  auto pairs = ReadEbRoutes(directory, boxes.size());
   if (!pairs.empty()) {
     std::vector<std::vector<Link>> routes(boxes.size());
     for (auto const& edge : pairs) {
@@ -353,6 +377,7 @@ amrex::Vector<int> LocalityMapping(std::string const& directory,
       routes[edge.a].push_back({edge.b, weight});
       routes[edge.b].push_back({edge.a, weight});
     }
+    std::vector<EbRoutePair>().swap(pairs);
     sweep(routes, {});
     auto const groups = ReadEbSamples(directory, level, boxes.size());
     if (!groups.empty())

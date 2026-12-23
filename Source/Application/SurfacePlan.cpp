@@ -362,13 +362,14 @@ SurfaceHints SurfacePlacement(LoadedCasePackage const& package) {
   amrex::ParmParse pp("surface_sampling");
   if (!pp.contains("output") || !package.regions.empty())
     return hints;
-  hints.resize(LevelCount(package));
   std::vector<PointLevel> grid;
   for (int l = 0; l < LevelCount(package); ++l)
     grid.push_back({LevelGeometry(package, l), LevelBoxes(package, l), {}});
   amrex::Vector<std::string> names;
   pp.getarr("names", names);
   int const ranks = amrex::ParallelDescriptor::NProcs();
+  if (ranks > 1)
+    hints.resize(LevelCount(package));
   grid::Hits hits;
   for (auto const& id : names) {
     amrex::ParmParse q("surface_sampling." + id);
@@ -377,6 +378,9 @@ SurfaceHints SurfacePlacement(LoadedCasePackage const& package) {
     if (type == "solid")
       continue;
     auto const envelope = DescribeEnvelope(id, q, grid);
+    // A single owner still validates every envelope, but needs no cut hints.
+    if (ranks == 1)
+      continue;
     auto const level = envelope.layer;
     auto const& boxes = grid[level].boxes;
     auto const& g = grid[level].geometry;

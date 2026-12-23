@@ -266,7 +266,7 @@ PhysicalPopulationReader LBM3D::CurrentPhysicalReader() const {
 }
 
 SpongeForceMask LBM3D::CurrentSpongeForceMask() const {
-  if (!m_has_body_force || !m_sponge_strength) {
+  if (m_aa_plan->force_mask_offsets.empty()) {
     return {};
   }
   return {m_sponge_strength->const_arrays(),

@@ -167,6 +167,9 @@ ReflectedTargetRows::ReflectedTargetRows(
   grid::CellLookup lookup(boxes);
   std::map<CellIndex, ReflectedPopulationGather::DirectionMask> candidate_rows;
   for (auto const& [cell, mask] : source_masks) {
+    // Fluid records below already contribute every moving successor.
+    if (local_fluid_volumes.contains(cell))
+      continue;
     for (int q = 1; q < d3q19::ndir; ++q) {
       CellIndex successor{};
       if ((mask.Bits() & (1 << q)) &&
@@ -176,8 +179,9 @@ ReflectedTargetRows::ReflectedTargetRows(
   }
   for (auto const& [cell, volume] : local_fluid_volumes) {
     (void)volume;
+    auto& directions = candidate_rows[cell];
     for (int q = 1; q < d3q19::ndir; ++q) {
-      candidate_rows[cell].Add(q);
+      directions.Add(q);
       CellIndex successor{};
       if (ShiftCell(cell, q, 1, geometry, successor)) {
         candidate_rows[successor].Add(q);

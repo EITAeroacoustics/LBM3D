@@ -480,6 +480,10 @@ void RunDiagnostics::AfterStep(LBM3D const& solver) {
       (solver.Step() == 1 || solver.Step() % m_config.metrics_interval == 0)) {
     m_last_mass = PrintStateMetrics(solver);
     m_last_metrics_step = solver.Step();
+    // The single-level metrics also validated every physical population
+    // and moment. The intervening outputs only read this completed step.
+    if (m_levels.size() == 1 && m_levels.front() == &solver)
+      m_validated_step = solver.Step();
   }
 }
 
@@ -526,11 +530,16 @@ int RunDiagnostics::WriteFrame(std::vector<amrex::BoxArray> const& covered) {
 void RunDiagnostics::ValidateCheckpoint(
     std::vector<LBM3D const*> const& levels) {
   // Unlike composite metrics, checkpoints include covered parent cells.
+  // The archive still checks raw AA storage independently on every write.
+  bool const single = levels.size() == 1 && m_levels.size() == 1 &&
+                      levels.front() == m_levels.front();
+  if (single && m_validated_step == levels.front()->Step())
+    return;
   auto const result = detail::CheckPhysicalStates(
       levels, std::vector<CoveredCellPlan const*>(levels.size(), nullptr));
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       result.Valid(), "Refusing to checkpoint invalid AA populations.");
-  if (levels.size() == 1 && levels.front() == m_levels.front())
+  if (single)
     m_validated_step = levels.front()->Step();
 }
 
