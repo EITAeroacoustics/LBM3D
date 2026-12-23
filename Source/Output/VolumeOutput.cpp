@@ -23,7 +23,7 @@ using amrex::Box;
 using amrex::IntVect;
 
 struct Tile {
-  int block;
+  int block, local;
   Box box;
   std::vector<Box> covered;
 };
@@ -36,9 +36,34 @@ struct Batch {
     Run run;
   };
   std::vector<Tile> tiles;
-  std::vector<Run> runs;
+  std::vector<Run> runs, excluded;
   int count = 0;
   bool regular = true;
+
+  // Subsequent frames need only the union of covered and solid cells in
+  // gather order. Limit retained runs to one bit per slot, rounded up to
+  // a whole run. Fragmented batches keep the original sparse box plan.
+  void PlanExclusions(std::span<std::uint8_t const> kinds) {
+    constexpr int slots = 8 * sizeof(Run);
+    int const limit = (count + slots - 1) / slots;
+    std::vector<Run> compact;
+    for (int i = 0; i < count;) {
+      if (kinds[i] >= 2) {
+        ++i;
+        continue;
+      }
+      if (int(compact.size()) == limit)
+        return;
+      int const first = i;
+      while (i < count && kinds[i] < 2)
+        ++i;
+      compact.push_back({first, i - first});
+    }
+    excluded.assign(compact.begin(), compact.end());
+    regular = excluded.empty();
+    for (auto& tile : tiles)
+      std::vector<Box>().swap(tile.covered);
+  }
 
   // HDF5 visits the union of disjoint hyperslabs in [k,j,i] order.
   // Retain contiguous source ranges, not a second copy of the samples.
@@ -115,7 +140,8 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
       result.emplace_back();
     }
     for (auto const& [id, box] : strip) {
-      auto& tile = result.back().tiles.emplace_back(Tile{id, box, {}});
+      auto& tile = result.back().tiles.emplace_back(
+          Tile{id, state.localindex(id), box, {}});
       if (covered) {
         covered->intersections(box, hits);
         for (auto const& hit : hits)
@@ -173,6 +199,13 @@ struct Workspace {
 
   bool PrepareMask(amrex::BoxArray const& boxes, int level, Batch const& batch,
                    OutputMask const& mask, std::span<double> fractions) {
+    if (!batch.excluded.empty()) {
+      AMREX_ALWAYS_ASSERT(fractions.empty());
+      std::fill_n(flags.data(), batch.count, 3);
+      for (auto const& run : batch.excluded)
+        std::fill_n(flags.data() + run.offset, run.length, 0);
+      return true;
+    }
     bool masked = false;
     int base = 0;
     for (auto const& tile : batch.tiles) {
@@ -212,17 +245,11 @@ struct Workspace {
                : nullptr;
     int base = 0;
     for (auto const& tile : batch.tiles) {
-      readback.GatherAsync(state, reader, tile.block, tile.box,
+      readback.GatherAsync(state, reader, tile.local, tile.box,
                            kinds ? kinds + base : nullptr, base);
       base += tile.box.numPts();
     }
     amrex::Gpu::streamSynchronize();
-    if (masked) {
-      double const nan = std::numeric_limits<double>::quiet_NaN();
-      for (int i = 0; i < batch.count; ++i)
-        if (flags[i] < 2)
-          readback.host[i] = {nan, nan, nan, nan};
-    }
   }
 };
 
@@ -281,9 +308,9 @@ public:
       : ScientificFile(path, coarse.Time(), coarse.Step(), "Volume",
                        first_step),
         m_readback(readback) {}
-  void Region(LBM3D const& solver, VolumeRegion const& plan, int id,
-              Workspace& work, OutputMask const& mask) {
-    auto const& [level, region, batches, rounds] = plan;
+  void Region(LBM3D const& solver, VolumeRegion& plan, int id, Workspace& work,
+              OutputMask const& mask) {
+    auto& [level, region, batches, rounds] = plan;
     auto const& geom = solver.DomainGeometry();
     auto dx = geom.CellSizeArray();
     auto n = region.length();
@@ -353,7 +380,7 @@ public:
       fractions = {m_fractions.ForWrite(work.flags.size()), work.flags.size()};
     Batch empty;
     for (int i = 0; i < rounds; ++i) {
-      auto const& batch = i < int(batches.size()) ? batches[i] : empty;
+      auto& batch = i < int(batches.size()) ? batches[i] : empty;
       work.Gather(solver, level, batch, mask, m_readback, fractions);
       auto moments = [&](Field const& field, auto encode) {
         Write(field, region, batch, values, [&](int index, auto emit) {
@@ -376,6 +403,8 @@ public:
             [&](int, auto emit) { GridFields::Level(level, geom, emit); });
       Write(width, region, batch, values,
             [&](int, auto emit) { GridFields::Width(level, geom, emit); });
+      if (m_series && !m_append && !batch.regular)
+        batch.PlanExclusions({work.flags.data(), std::size_t(batch.count)});
     }
     for (auto const* field : fields)
       if (field->dataset >= 0)
@@ -416,7 +445,7 @@ void VolumePlan::AddStorage(SampleStorage& bytes) const {
   for (auto const& region : storage->regions) {
     bytes.host += CapacityBytes(region.batches);
     for (auto const& batch : region.batches) {
-      bytes.host += CapacityBytes(batch.tiles, batch.runs);
+      bytes.host += CapacityBytes(batch.tiles, batch.runs, batch.excluded);
       for (auto const& tile : batch.tiles)
         bytes.host += CapacityBytes(tile.covered);
     }
@@ -449,7 +478,7 @@ void VolumePlan::Write(std::string const& path,
     storage->work.Prepare(storage->regions, mask, readback);
   }
   int count = 0;
-  for (auto const& region : storage->regions) {
+  for (auto& region : storage->regions) {
     int const lev = region.level;
     file.Region(*levels[lev], region, count++, storage->work, mask);
   }

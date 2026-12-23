@@ -40,7 +40,7 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
           visible.push_back(slice);
         for (auto const& box : visible) {
           auto& tile = plan.tiles.emplace_back(
-              PlanePlan::Tile{level, mfi.index(), box, {}, {}});
+              PlanePlan::Tile{level, mfi.LocalIndex(), box, {}, {}});
           auto const& entries = mask.Entries(level, mfi.index());
           if (!entries.empty()) {
             tile.kinds.resize(box.numPts());
@@ -63,7 +63,8 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
     // Only tiles containing solid slots need a mask on subsequent gathers.
     cells.reserve(plan.visible);
     std::size_t masked = 0;
-    for (auto& [level, block, box, kinds, fractions] : plan.tiles) {
+    for (auto& [level, local, box, kinds, fractions] : plan.tiles) {
+      int const block = levels[level]->DistributionState().IndexArray()[local];
       auto const begin = cells.size();
       for (amrex::Long q = 0; q < box.numPts(); ++q) {
         if (!kinds.empty() && kinds[q] == 1)
@@ -101,7 +102,7 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
       auto const& solver = *levels[tile.level];
       auto const* kinds = readback.UploadAsync(tile.kinds);
       readback.GatherAsync(solver.DistributionState(),
-                           solver.MakePhysicalPopulationReader(), tile.block,
+                           solver.MakePhysicalPopulationReader(), tile.local,
                            tile.box, kinds, offset);
       offset += tile.box.numPts();
       ++end;

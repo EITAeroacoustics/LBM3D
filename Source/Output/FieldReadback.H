@@ -7,6 +7,7 @@
 #include <AMReX_GpuLaunch.H>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 
 namespace lbm3d {
@@ -47,20 +48,20 @@ struct FieldReadback {
   // A single stream orders each copy before the next tile overwrites
   // device. Host ranges must be disjoint until the caller waits.
   void GatherAsync(DistributionFab const& state,
-                   PhysicalPopulationReader const& reader, int block,
+                   PhysicalPopulationReader const& reader, int local,
                    amrex::Box const& box, std::uint8_t const* kinds,
                    std::size_t offset) {
     auto const count = std::size_t(box.numPts());
     AMREX_ALWAYS_ASSERT(count <= m_device.size() && offset <= host.size() &&
                         count <= host.size() - offset);
-    int const local = state.localindex(block);
-    auto field = state[block].const_array();
+    auto field = state.atLocalIdx(local).const_array();
+    double const nan = std::numeric_limits<double>::quiet_NaN();
     auto values = m_device.data();
     amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
       auto q = box.index(amrex::IntVect(i, j, k));
       // Covered (0) and solid (1) cells have no physical sample.
       values[q] = kinds && kinds[q] < 2
-                      ? Moments{}
+                      ? Moments{nan, nan, nan, nan}
                       : reader.ReadMoments(field, local, i, j, k);
     });
     amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, m_device.begin(),
