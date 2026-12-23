@@ -123,7 +123,8 @@ void CheckMomentStorage(std::vector<RegionMoments> const& views) {
     ranges.reserve(count);
   for (auto const& v : views) {
     auto const& field = *v.data;
-    for (int id : field.IndexArray()) {
+    for (int local = 0; local < field.local_size(); ++local) {
+      int const id = field.IndexArray()[local];
       auto invalid = [&](char const* reason) {
         return std::runtime_error(std::string(reason) + " in region " +
                                   std::to_string(v.id) + " box " +
@@ -131,7 +132,7 @@ void CheckMomentStorage(std::vector<RegionMoments> const& views) {
       };
       if (!field.defined(id))
         throw invalid("missing FAB");
-      auto const& fab = field[id];
+      auto const& fab = field.atLocalIdx(local);
       if (fab.nComp() != field.nComp() || fab.box() != field.fabbox(id) ||
           !DeviceReadable(fab))
         throw invalid("invalid or GPU-inaccessible FAB");
