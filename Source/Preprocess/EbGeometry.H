@@ -30,12 +30,14 @@ std::vector<Block> TakeEbBlocks(amrex::LayoutData<Block>&& blocks) {
   return result;
 }
 
+// Only the finest level defines transport plans. Their local slots
+// follow the geometry layout, including boxes outside the active region.
 amrex::LayoutData<SurfelBoxData>
 BuildEbGeometry(EbSurface const& surface, int levels_to_finest,
                 amrex::BoxArray const& boxes,
                 amrex::DistributionMapping const& mapping,
                 amrex::Geometry const& geometry, amrex::BoxArray const* covered,
-                std::vector<case_io::EbBlock>& plans);
+                amrex::LayoutData<case_io::EbBlock>& plans);
 
 } // namespace lbm3d::preprocess
 #endif

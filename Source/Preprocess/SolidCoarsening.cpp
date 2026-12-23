@@ -7,6 +7,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <AMReX_FabArrayBase.H>
+#include <AMReX_LayoutData.H>
 #include <AMReX_MFIter.H>
 #include <AMReX_ParallelDescriptor.H>
 
@@ -20,10 +21,11 @@ void InspectFinest(EbSurface const& surface, AmrMesh const& mesh,
   auto const& boxes = mesh.boxArray(finest);
   auto const& mapping = mesh.DistributionMap(finest);
   auto const& geometry = mesh.Geom(finest);
-  std::vector<case_io::EbBlock> plans;
-  auto const layout =
-      BuildEbGeometry(surface, 0, boxes, mapping, geometry, nullptr, plans);
-  auto const fluid = LocalEbBlocks(layout);
+  LayoutData<case_io::EbBlock> plan_layout;
+  auto const fluid_layout = BuildEbGeometry(surface, 0, boxes, mapping,
+                                            geometry, nullptr, plan_layout);
+  auto const fluid = LocalEbBlocks(fluid_layout);
+  auto const plans = LocalEbBlocks(plan_layout);
   if (!keep) {
     AuditEbTransport(boxes, mapping, geometry, fluid, plans,
                      EbAuditRouting::GeneratedNeighbors);

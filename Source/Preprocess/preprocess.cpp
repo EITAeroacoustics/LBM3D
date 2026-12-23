@@ -21,6 +21,7 @@
 
 #include <AMReX.H>
 #include <AMReX_Geometry.H>
+#include <AMReX_LayoutData.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
@@ -420,7 +421,8 @@ int main(int argc, char* argv[]) {
           "Fixed refinement currently requires zero body force.");
       auto const refined_levels = grid.FineLevels();
       lbm3d::preprocess::WriteLayout(config.layout_output, grid);
-      std::vector<lbm3d::case_io::EbBlock> plans;
+      // Keep the finest plans alive across the two writer callbacks.
+      amrex::LayoutData<lbm3d::case_io::EbBlock> plan_layout;
       std::string sample_plan;
       lbm3d::RefinedSurfelFill fill_surfels;
       lbm3d::RefinedTransportWrite write_transport;
@@ -432,7 +434,7 @@ int main(int argc, char* argv[]) {
           auto stage_start = resources.Start();
           auto fluid_layout = lbm3d::preprocess::BuildEbGeometry(
               *surface, n_levels - 1 - level, boxes, mapping, level_geometry,
-              covered_by_child, plans);
+              covered_by_child, plan_layout);
           // The writer visits levels coarse to fine. The final geometry and
           // transport plans own their data, so no audit needs the EB spans.
           if (!covered_by_child)
@@ -441,6 +443,7 @@ int main(int argc, char* argv[]) {
           if (!covered_by_child) {
             stage_start = resources.Start();
             auto const fluid = lbm3d::preprocess::LocalEbBlocks(fluid_layout);
+            auto const plans = lbm3d::preprocess::LocalEbBlocks(plan_layout);
             auto peers = lbm3d::preprocess::EbNeighborRanks(
                 boxes, mapping, plans, level_geometry);
             lbm3d::preprocess::AuditEbTransport(boxes, mapping, level_geometry,
@@ -470,6 +473,8 @@ int main(int argc, char* argv[]) {
                               amrex::BoxArray const& boxes,
                               amrex::DistributionMapping const& mapping) {
           auto const start = resources.Start();
+          auto const plans =
+              lbm3d::preprocess::TakeEbBlocks(std::move(plan_layout));
           lbm3d::WriteEbBlocksWithSamples(package_directory, level,
                                           config.subdivisions, level_geometry,
                                           boxes, mapping, plans, sample_plan);

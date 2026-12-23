@@ -374,7 +374,7 @@ amrex::LayoutData<SurfelBoxData>
 BuildEbGeometry(EbSurface const& surface, int levels_to_finest,
                 BoxArray const& boxes, DistributionMapping const& mapping,
                 Geometry const& geometry, BoxArray const* covered,
-                std::vector<case_io::EbBlock>& plans) {
+                LayoutData<case_io::EbBlock>& plans) {
   BL_PROFILE("LBM.BuildEbGeometry");
   int const ratio =
       CheckedEbScale(geometry.Domain(), levels_to_finest, surface.subdivisions);
@@ -382,6 +382,8 @@ BuildEbGeometry(EbSurface const& surface, int levels_to_finest,
   // BuildTile uses its own MFIter inside MPI_COMM_SELF. Traverse local
   // slots directly so the outer layout needs no nested iterator.
   LayoutData<SurfelBoxData> output(boxes, mapping);
+  if (!covered)
+    plans.define(boxes, mapping);
   EbSolidCenters centers(surface, ratio);
   for (int slot = 0; slot < output.local_size(); ++slot) {
     int const id = output.IndexArray()[slot];
@@ -408,7 +410,7 @@ BuildEbGeometry(EbSurface const& surface, int levels_to_finest,
                            region.index(IntVect(b.cell));
                   });
     } else {
-      auto& plan = plans.emplace_back();
+      auto& plan = plans.data()[slot];
       plan.box_id = id;
       if (!region.ok())
         continue;
