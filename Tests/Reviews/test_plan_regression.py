@@ -1205,9 +1205,15 @@ class SelectionTest(unittest.TestCase):
         single = regression.plan(["Source/Solver/SingleLevelDriver.H"])
         self.assertTrue({"consumer", "10", "75"} <= single["jobs"].keys())
         self.assertEqual(single["arguments"]["75"], ["--only", "single"])
-        for name in ("CoarseFineInterface", "CoarseFineExchange"):
+        for name in (
+            "CoarseFineInterface",
+            "CoarseFineInterfacePlan",
+            "CoarseFineExchange",
+        ):
             selected = regression.plan([f"Source/Refinement/{name}.cpp"])
-            self.assertTrue({"diag", "shear", "27", "31"} <= selected["jobs"].keys())
+            self.assertTrue(
+                {"diag", "shear", "27", "31", "81"} <= selected["jobs"].keys()
+            )
 
     def test_correction_contract_and_mesh(self):
         mesh = regression.plan(["Tests/Core/inputs_contract_16"])

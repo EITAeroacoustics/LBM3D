@@ -60,14 +60,13 @@ struct Reconstruction {
 };
 
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE Reconstruction Reconstruct(
-    Array4<Population const> const& coarse_state,
-    Array4<int const> const& coarse_gradient_mask, int source_x, int source_y,
-    int source_z, int q, bool coarse_state_after_even_step,
+    Array4<Population const> const& coarse_state, int source_mask, int source_x,
+    int source_y, int source_z, int q, bool coarse_state_after_even_step,
     detail::PopulationStencil const* stencil) noexcept {
   Real const outgoing =
       ReadCoarseOutgoing(coarse_state, source_x, source_y, source_z, q,
                          coarse_state_after_even_step, stencil);
-  int const axes = coarse_gradient_mask(source_x, source_y, source_z);
+  int const axes = source_mask & detail::shell_gradient_axes;
   if (!axes || q == 0)
     return {outgoing, 0, 0, 0};
   Real gradient[3]{};
@@ -121,16 +120,13 @@ void LaunchIncoming(detail::CoarseFineExchange::IncomingTiles tiles,
                     bool full_step, detail::PopulationStencil const* stencil,
                     DistributionFab& stage,
                     DistributionFab const& first_snapshot,
-                    DistributionFab const& coarse_shell,
-                    iMultiFab const& coarse_gradient,
-                    iMultiFab const& fine_valid,
+                    DistributionFab const& coarse_shell, iMultiFab const& mask,
                     bool coarse_state_after_even_step) {
   auto const first_states = first_snapshot.const_arrays();
 
   auto const incoming_arrays = stage.arrays();
   auto const coarse_states = coarse_shell.const_arrays();
-  auto const coarse_gradient_masks = coarse_gradient.const_arrays();
-  auto const fine_valid_masks = fine_valid.const_arrays();
+  auto const shell_masks = mask.const_arrays();
   constexpr int tile_size = detail::CoarseFineExchange::tile_size;
   if (tiles.count == 0)
     return;
@@ -150,22 +146,22 @@ void LaunchIncoming(detail::CoarseFineExchange::IncomingTiles tiles,
         int const q = stencil->opposite[tile.q];
         auto const incoming = incoming_arrays[local_box];
         auto const coarse_state = coarse_states[local_box];
-        auto const coarse_gradient_mask = coarse_gradient_masks[local_box];
-        auto const fine_valid_mask = fine_valid_masks[local_box];
+        auto const shell_mask = shell_masks[local_box];
         // At half time the donor is B. At full time it is B-e_q.
         int const x = full_step ? i - stencil->cx[q] : i;
         int const y = full_step ? j - stencil->cy[q] : j;
         int const z = full_step ? k - stencil->cz[q] : k;
-        if (full_step && fine_valid_mask(x, y, z) != 0) {
-          incoming(i, j, k, tile.q) = first_states[local_box](i, j, k, q);
-          return;
-        }
         int const source_x = CoarseIndex(x);
         int const source_y = CoarseIndex(y);
         int const source_z = CoarseIndex(z);
+        int const source_mask = shell_mask(source_x, source_y, source_z);
+        if (full_step && (source_mask & detail::shell_covered)) {
+          incoming(i, j, k, tile.q) = first_states[local_box](i, j, k, q);
+          return;
+        }
         Real const fine_population =
-            Reconstruct(coarse_state, coarse_gradient_mask, source_x, source_y,
-                        source_z, q, coarse_state_after_even_step, stencil)
+            Reconstruct(coarse_state, source_mask, source_x, source_y, source_z,
+                        q, coarse_state_after_even_step, stencil)
                 .Child(ChildIndex(x), ChildIndex(y), ChildIndex(z));
         incoming(i, j, k, tile.q) =
             EncodePopulation(fine_population, stencil->weights[q]);
@@ -177,8 +173,7 @@ void LaunchIncoming(detail::CoarseFineExchange::IncomingTiles tiles,
 void CoarseFineInterface::InterpolateIncoming(bool full_step) {
   LaunchIncoming(m_exchange->Incoming(), full_step, Access::StencilData(m_fine),
                  m_fine_transfer_stage, m_fine_first_step_snapshot,
-                 m_coarse_shell, m_coarse_gradient_mask, m_fine_valid_mask,
-                 m_coarse_state_after_even_step);
+                 m_coarse_shell, m_shell_mask, m_coarse_state_after_even_step);
 }
 
 void CoarseFineInterface::FillFineHalfStep() {
@@ -242,43 +237,39 @@ void CoarseFineInterface::RestrictFineToCoarse() {
   bool const coarse_state_after_even_step = m_coarse_state_after_even_step;
   auto const stencil = Access::StencilData(m_fine);
   auto const coarse_states = m_coarse_shell.const_arrays();
-  auto const coarse_gradient_masks = m_coarse_gradient_mask.const_arrays();
+  auto const shell_masks = m_shell_mask.const_arrays();
   auto const first_states = m_fine_first_step_snapshot.const_arrays();
   auto const second_states = m_fine_transfer_stage.const_arrays();
-  auto const fine_valid_masks = m_fine_valid_mask.const_arrays();
   auto coalesce_population =
       [=] AMREX_GPU_DEVICE(int local_box, int i, int j, int k,
                            int direction) noexcept -> Population {
     auto const coarse_state = coarse_states[local_box];
-    auto const coarse_gradient_mask = coarse_gradient_masks[local_box];
+    auto const shell_mask = shell_masks[local_box];
     auto const first = first_states[local_box];
     auto const second = second_states[local_box];
-    auto const fine_valid_mask = fine_valid_masks[local_box];
-    // Entire parents are covered or uncovered. All eight initial sources
-    // have the same coverage. The fine mask has two valid ghost layers.
+    // ValidateLayout requires all eight initial sources to share coverage.
     int const donor_x = i - stencil->cx[direction];
     int const donor_y = j - stencil->cy[direction];
     int const donor_z = k - stencil->cz[direction];
-    bool const covered =
-        fine_valid_mask(2 * donor_x, 2 * donor_y, 2 * donor_z) != 0;
+    int const donor_mask = shell_mask(donor_x, donor_y, donor_z);
+    bool const covered = (donor_mask & detail::shell_covered) != 0;
     // T is uncovered. At least one child's half source stays in T for
     // every direction. An uncovered donor is therefore always needed.
     Reconstruction donor{};
     if (!covered) {
-      donor = Reconstruct(coarse_state, coarse_gradient_mask, donor_x, donor_y,
-                          donor_z, direction, coarse_state_after_even_step,
-                          stencil);
+      donor = Reconstruct(coarse_state, donor_mask, donor_x, donor_y, donor_z,
+                          direction, coarse_state_after_even_step, stencil);
     }
     Real children[8];
     for (int child = 0; child < 8; ++child) {
       int const fine_x = 2 * i + (child & 1);
       int const fine_y = 2 * j + ((child >> 1) & 1);
       int const fine_z = 2 * k + ((child >> 2) & 1);
-      IntVect const half_source(AMREX_D_DECL(fine_x - stencil->cx[direction],
-                                             fine_y - stencil->cy[direction],
-                                             fine_z - stencil->cz[direction]));
-      if (fine_valid_mask(half_source[0], half_source[1], half_source[2]) !=
-          0) {
+      // Half-time sources can have different parents across a diagonal.
+      int const half_x = CoarseIndex(fine_x - stencil->cx[direction]);
+      int const half_y = CoarseIndex(fine_y - stencil->cy[direction]);
+      int const half_z = CoarseIndex(fine_z - stencil->cz[direction]);
+      if (shell_mask(half_x, half_y, half_z) & detail::shell_covered) {
         children[child] =
             DecodePopulation(second(fine_x, fine_y, fine_z, direction),
                              stencil->weights[direction]);

@@ -51,40 +51,27 @@ void MarkIntersections(BaseFab<int>& dst, BoxArray const& boxes, int value,
     dst.setVal<RunOn::Host>(value, hit.second);
 }
 
-// Keep scratch local to this build. The synchronous copy finishes before
-// resize reuses the CPU allocation for the next (possibly smaller) segment.
-template <class Fill> void FillMask(iMultiFab& mask, Fill fill) {
-  BaseFab<int> host(The_Cpu_Arena());
+// Use the union of all shell segments and covered parents, including those
+// owned by other ranks. One parent ghost covers two fine ghost cells.
+void FillShellMask(iMultiFab& mask, BoxArray const& shell,
+                   BoxArray const& covered) {
+  BaseFab<int> host(The_Cpu_Arena()), region(The_Cpu_Arena());
   Hits hits;
   for (MFIter mfi(mask, false); mfi.isValid(); ++mfi) {
     auto& fab = mask[mfi];
-    host.resize(fab.box(), 1);
+    auto const& box = fab.box();
+    host.resize(box, 1);
     host.setVal<RunOn::Host>(0);
-    fill(host, hits);
-    Gpu::copy(Gpu::hostToDevice, host.dataPtr(),
-              host.dataPtr() + fab.box().numPts(), fab.dataPtr());
-  }
-}
-
-void FillCoverageMask(iMultiFab& mask, BoxArray const& included) {
-  FillMask(mask, [&](BaseFab<int>& host, Hits& hits) {
-    MarkIntersections(host, included, 1, hits);
-  });
-}
-
-// Use the union of all shell segments, including those owned by other ranks.
-// A bit identifies an axis with two centered interface neighbors.
-void FillGradientMask(iMultiFab& mask, BoxArray const& shell,
-                      BoxArray const& covered) {
-  BaseFab<int> region(The_Cpu_Arena());
-  FillMask(mask, [&](BaseFab<int>& host, Hits& hits) {
-    auto const& box = host.box();
     region.resize(amrex::grow(box, 1), 1);
     region.setVal<RunOn::Host>(0);
     constexpr int interface_cell = 1, covered_cell = 2;
     MarkIntersections(region, shell, interface_cell, hits);
     MarkIntersections(region, covered, covered_cell, hits);
     for (BoxIterator it(box); it.ok(); ++it) {
+      if (region(it()) == covered_cell) {
+        host(it()) = detail::shell_covered;
+        continue;
+      }
       if (region(it()) != interface_cell)
         continue;
       int axes = 0, covered_faces = 0;
@@ -101,7 +88,10 @@ void FillGradientMask(iMultiFab& mask, BoxArray const& shell,
       if (covered_faces < 2)
         host(it()) = axes;
     }
-  });
+    // Finish the upload before resizing the host scratch for the next FAB.
+    Gpu::copy(Gpu::hostToDevice, host.dataPtr(), host.dataPtr() + box.numPts(),
+              fab.dataPtr());
+  }
 }
 
 } // namespace
@@ -210,8 +200,8 @@ CoarseFineInterface::CoarseFineInterface(LBM3D& coarse, LBM3D& fine,
   double const mapped = amrex::second();
 #endif
   m_coarse_shell.define(shell_boxes, shell_mapping, d3q19::ndir, 2);
-  m_coarse_gradient_mask.define(shell_boxes, shell_mapping, 1, 1);
-  FillGradientMask(m_coarse_gradient_mask, shell_boxes, coarse_covered);
+  m_shell_mask.define(shell_boxes, shell_mapping, 1, 1);
+  FillShellMask(m_shell_mask, shell_boxes, coarse_covered);
   m_restrict_shell_values.define(shell_boxes, shell_mapping, d3q19::ndir, 0);
   {
     Vector<detail::RestrictionCell> cells;
@@ -231,8 +221,6 @@ CoarseFineInterface::CoarseFineInterface(LBM3D& coarse, LBM3D& fine,
   }
   m_fine_first_step_snapshot.define(fine_shell, shell_mapping, d3q19::ndir, 0);
   m_fine_transfer_stage.define(fine_shell, shell_mapping, d3q19::ndir, 0);
-  m_fine_valid_mask.define(fine_shell, shell_mapping, 1, 2);
-  FillCoverageMask(m_fine_valid_mask, fine_boxes);
 
   m_exchange = std::make_unique<detail::CoarseFineExchange>(
       Access::State(fine), m_fine_transfer_stage, Access::State(coarse),
@@ -248,9 +236,7 @@ std::size_t CoarseFineInterface::FieldBytes() const {
   return LocalFabBytes(m_coarse_shell) +
          LocalFabBytes(m_fine_first_step_snapshot) +
          LocalFabBytes(m_fine_transfer_stage) +
-         LocalFabBytes(m_restrict_shell_values) +
-         LocalFabBytes(m_coarse_gradient_mask) +
-         LocalFabBytes(m_fine_valid_mask);
+         LocalFabBytes(m_restrict_shell_values) + LocalFabBytes(m_shell_mask);
 }
 
 } // namespace lbm3d

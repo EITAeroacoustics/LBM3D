@@ -16,6 +16,10 @@ namespace lbm3d {
 class LBM3D;
 
 namespace detail {
+// One bit per centered gradient axis, followed by complete fine coverage.
+inline constexpr int shell_covered = 1 << AMREX_SPACEDIM;
+inline constexpr int shell_gradient_axes = shell_covered - 1;
+
 struct BoundarySlot {
   int local_box, i, j, k, component;
 };
@@ -82,8 +86,7 @@ private:
   DistributionFab m_fine_first_step_snapshot;
   // Reuse this shell for half-step incoming and second-step outgoing values.
   DistributionFab m_fine_transfer_stage;
-  amrex::iMultiFab m_coarse_gradient_mask;
-  amrex::iMultiFab m_fine_valid_mask;
+  amrex::iMultiFab m_shell_mask;
   std::unique_ptr<detail::CoarseFineExchange> m_exchange;
   DistributionFab m_restrict_shell_values;
   // One address per local shell cell, shared by all 19 directions.

@@ -267,7 +267,8 @@ SOURCE = {
         "MpiProfile": "74 T76",
     },
     "Refinement": {
-        "CoarseFineInterface CoarseFineInterfacePlan CoarseFineStateAccess VolumetricTransfer CoarseFineExchange": COARSE_FINE,
+        "CoarseFineInterface CoarseFineInterfacePlan CoarseFineExchange": f"{COARSE_FINE} 81",
+        "CoarseFineStateAccess VolumetricTransfer": COARSE_FINE,
     },
     "IBM": {
         "ReflectedStorage": "81 34",
