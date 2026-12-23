@@ -336,11 +336,15 @@ int main(int argc, char* argv[]) {
     }
     std::vector<lbm3d::BodyRegion> bodies;
     std::optional<lbm3d::preprocess::EbSurface> surface;
+    std::vector<lbm3d::RefinedLevelInput> refined_levels;
     auto validate = [&] {
+      auto candidate_levels = grid.FineLevels();
       lbm3d::ValidateRefinedGrid(grid.Geom(0), grid.boxArray(0),
-                                 grid.FineLevels(), preprocess_case.boundary,
+                                 candidate_levels, preprocess_case.boundary,
                                  preprocess_case.uniform_body_force, has_stl,
                                  sponge);
+      if (!session.CheckOnly())
+        refined_levels = std::move(candidate_levels);
     };
     if (n_levels > 1)
       validate();
@@ -363,6 +367,9 @@ int main(int argc, char* argv[]) {
         for (int level = n_levels - 1; level > 0; --level) {
           auto const removed =
               lbm3d::preprocess::MarkSolidGuards(*surface, grid, level, guards);
+          // Release the validated layout before replacing any AMReX handles.
+          if (removed && !changed)
+            refined_levels.clear();
           changed |= grid.RetainBlocks(level, guards, removed);
         }
         resources.Report("solid_coarsen", phase_start);
@@ -399,7 +406,6 @@ int main(int argc, char* argv[]) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           force.x == 0.0 && force.y == 0.0 && force.z == 0.0,
           "Fixed refinement currently requires zero body force.");
-      auto const refined_levels = grid.FineLevels();
       lbm3d::preprocess::WriteLayout(config.layout_output, grid);
       // Keep the finest plans alive across the two writer callbacks.
       amrex::LayoutData<lbm3d::case_io::EbBlock> plan_layout;
