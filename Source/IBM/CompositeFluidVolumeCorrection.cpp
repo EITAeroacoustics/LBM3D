@@ -1,6 +1,7 @@
 #include "CompositeFluidVolumeCorrection.H"
 
 #include "SurfelGpuSampler.H"
+#include <BlockCellLookup.H>
 #include <GridQuery.H>
 #include <MassReduction.H>
 #include <PhysicalPopulations.H>
@@ -55,11 +56,12 @@ CompositeFluidVolumeCorrection::CompositeFluidVolumeCorrection(
     auto const& boxes = field.boxArray();
     auto const& mapping = field.DistributionMap();
     int const rank = amrex::ParallelDescriptor::MyProc();
-    grid::CellLookup lookup(boxes);
-    // SDK inputs may group cells independently of this partition. CellLookup
-    // reuses the last containing box. Resolve its local FAB just once per run.
+    grid::BlockCellLookup lookup(boxes);
+    // SDK inputs may group cells independently of this partition. The hint
+    // never determines ownership. Cache the local FAB by the actual owner.
     int previous = -1, local = -1;
     for (auto const& box : records) {
+      lookup.Bind(box.box_id);
       for (auto const& fluid : box.fluid_cells) {
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
             std::isfinite(fluid.volume) && fluid.volume >= 0.0 &&

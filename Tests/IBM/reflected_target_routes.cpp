@@ -277,7 +277,9 @@ void CheckImplicitPopulationRejected(TestMesh const& mesh, bool old_step_even) {
             mesh.geometry.CellSize(axis);
     volume *= mesh.geometry.CellSize(axis);
   }
-  lbm3d::SurfelBoxData surfel_box{box_id, {{cell, volume, centroid}}, {}};
+  // A local record can group fluid cells from another valid box.
+  int const hint = old_step_even ? state.IndexArray().back() : box_id;
+  lbm3d::SurfelBoxData surfel_box{hint, {{cell, volume, centroid}}, {}};
   std::vector<lbm3d::case_io::TransportSourceData> const sources;
   lbm3d::ibm::ReflectedTargetRoutes routes(sources, state.boxArray(),
                                            state.DistributionMap(),

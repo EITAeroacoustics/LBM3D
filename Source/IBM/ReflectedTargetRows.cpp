@@ -2,6 +2,7 @@
 
 #include "MpiOffsets.H"
 #include "ReflectedTargetRoutes.H"
+#include <BlockCellLookup.H>
 #include <GridQuery.H>
 #include <LatticeShift.H>
 
@@ -128,15 +129,17 @@ ReflectedTargetRows::ReflectedTargetRows(
   double const cell_volume =
       geometry.CellSize(0) * geometry.CellSize(1) * geometry.CellSize(2);
   grid::CellLookup lookup(boxes);
+  grid::BlockCellLookup fluid_lookup(boxes);
   std::map<CellIndex, double> local_fluid_volumes;
   for (auto const& box : local_surfel_boxes) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         box.box_id >= 0 && std::size_t(box.box_id) < boxes.size() &&
             mapping[box.box_id] == my_rank,
         "Reflected row fluid box must belong to this rank.");
+    fluid_lookup.Bind(box.box_id);
     for (auto const& fluid : box.fluid_cells) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          lookup.Owner(fluid.cell, mapping) == my_rank &&
+          fluid_lookup.FindOwner(fluid.cell, mapping) == my_rank &&
               local_fluid_volumes.emplace(fluid.cell, fluid.volume).second,
           "Reflected fluid volume must have one valid-cell owner.");
     }
