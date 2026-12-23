@@ -48,9 +48,13 @@ public:
   // The transport plan has a closed request set. Standalone clients
   // may additionally inspect any direction of locally owned cells.
   enum class LocalValues { All, Requested };
+  using Staging = lbm3d::detail::ExchangeStaging<double>;
+  // A supplied workspace must outlive this plan. Reuse its device buffer
+  // only on the unpack stream or after synchronizing that stream.
   ReflectedPopulationGather(DistributionFab const& distribution,
                             std::vector<DirectionRequest> requested_values,
-                            LocalValues local_values = LocalValues::All);
+                            LocalValues local_values = LocalValues::All,
+                            Staging* workspace = nullptr);
 
   std::vector<CellIndex> const& Cells() const noexcept { return m_cells; }
 
@@ -92,7 +96,9 @@ private:
   Plan m_odd, m_even;
   bool m_shared_phase = false;
   amrex::Gpu::DeviceVector<PostCollisionCellValues> m_values;
-  lbm3d::detail::ExchangeStaging<double> m_staging;
+  Staging m_staging;
+  Staging* m_workspace = nullptr;
+  Staging& Workspace() { return m_workspace ? *m_workspace : m_staging; }
 };
 
 } // namespace lbm3d::ibm

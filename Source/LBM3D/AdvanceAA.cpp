@@ -262,14 +262,17 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
     profile::StreamTimer const timer(&profile::Metrics::remote_collision_ms);
     launch_collision(&m_aa_plan->remote[parity]);
   } else {
-    bool const batched = correction != nullptr || sponge_strength != nullptr;
-    if (batched && !m_aa_plan->all_cells_built) {
+    bool const batched = correction || !m_aa_plan->sponge_patches.empty();
+    // A correction brackets the collision without changing its cell set.
+    // The fused whole-level launch needs no explicit groups, even for IBM.
+    bool const need_groups = batched && !m_aa_plan->fuse_small_boxes;
+    if (need_groups && !m_aa_plan->all_cells_built) {
       BuildAACellGroups();
     }
     profile::HostTimer const timer(&profile::Metrics::fallback_launch_s);
     profile::StreamTimer const batched_timer(&profile::Metrics::batched_ms,
                                              batched);
-    launch_collision(batched ? &m_aa_plan->all_cells : nullptr);
+    launch_collision(need_groups ? &m_aa_plan->all_cells : nullptr);
   }
 
   if (old_step_even) {

@@ -104,7 +104,11 @@ void LBM3D::InitData() {
   m_init_started = true;
   ValidateSpongeStrength();
   auto stencil = detail::MakePopulationStencil();
-  if (m_sponge_strength) {
+  // The sparse field is collective, but only ranks owning patches need
+  // sponge collisions. Keep global validation and rank-local planning apart.
+  bool const local_sponge =
+      m_sponge_strength && m_sponge_strength->local_size() != 0;
+  if (local_sponge) {
     m_sponge_reference.resize(d3q19::ndir);
     auto* values = m_sponge_reference.data();
     auto const ref = m_equilibrium_sponge;
@@ -123,7 +127,8 @@ void LBM3D::InitData() {
   // The distribution owns its box layout; exchange plans keep derived tags.
   m_grid_layout = {};
   m_aa_plan = std::make_unique<detail::AAWorkPlan>();
-  BuildSpongePatchPlan();
+  if (local_sponge)
+    BuildSpongePatchPlan();
   // Whole-level fusion uses the same size boundary as split interiors.
   // Keep the direct Array4 path when any local box is large.
   auto const& indices = m_distribution.IndexArray();
@@ -131,7 +136,7 @@ void LBM3D::InitData() {
   constexpr Long max_groups =
       detail::aa_regular_box_cells / detail::aa_group_size;
   m_aa_plan->fuse_small_boxes =
-      !m_sponge_strength && indices.size() > 1 &&
+      !local_sponge && indices.size() > 1 &&
       Long(indices.size()) * max_groups < std::numeric_limits<int>::max() &&
       std::all_of(
           indices.begin(), indices.end(),

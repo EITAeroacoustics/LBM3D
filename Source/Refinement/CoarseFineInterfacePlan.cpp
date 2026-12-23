@@ -44,8 +44,8 @@ Long CoveredCells(BoxArray const& boxes, Box const& bounds) {
 
 using Hits = std::vector<std::pair<int, Box>>;
 
-void MarkIntersections(BaseFab<int>& dst, BoxArray const& boxes, int value,
-                       Hits& hits) {
+void MarkIntersections(BaseFab<unsigned char>& dst, BoxArray const& boxes,
+                       unsigned char value, Hits& hits) {
   hits.clear();
   boxes.intersections(dst.box(), hits);
   for (auto const& hit : hits)
@@ -57,38 +57,35 @@ void MarkIntersections(BaseFab<int>& dst, BoxArray const& boxes, int value,
 void FillShellMask(detail::ShellMask& mask, BoxArray const& shell,
                    BoxArray const& covered) {
   BaseFab<unsigned char> host(The_Cpu_Arena());
-  BaseFab<int> region(The_Cpu_Arena());
+  BaseFab<unsigned char> region(The_Cpu_Arena());
   Hits hits;
   for (MFIter mfi(mask, false); mfi.isValid(); ++mfi) {
     auto& fab = mask[mfi];
     auto const& box = fab.box();
     host.resize(box, 1);
-    host.setVal<RunOn::Host>(0);
     region.resize(amrex::grow(box, 1), 1);
     region.setVal<RunOn::Host>(0);
-    constexpr int interface_cell = 1, covered_cell = 2;
+    constexpr unsigned char interface_cell = 1, covered_cell = 2;
     MarkIntersections(region, shell, interface_cell, hits);
     MarkIntersections(region, covered, covered_cell, hits);
     for (BoxIterator it(box); it.ok(); ++it) {
-      if (region(it()) == covered_cell) {
-        host(it()) = detail::shell_covered;
+      auto const tag = region(it());
+      if (tag != interface_cell) {
+        host(it()) = tag == covered_cell ? detail::shell_covered : 0;
         continue;
       }
-      if (region(it()) != interface_cell)
-        continue;
       int axes = 0, covered_faces = 0;
       for (int axis = 0; axis < 3; ++axis) {
         auto minus = it(), plus = it();
         --minus[axis];
         ++plus[axis];
-        if (region(minus) == interface_cell && region(plus) == interface_cell)
+        auto const left = region(minus), right = region(plus);
+        if (left == interface_cell && right == interface_cell)
           axes |= 1 << axis;
-        covered_faces +=
-            (region(minus) == covered_cell) + (region(plus) == covered_cell);
+        covered_faces += (left == covered_cell) + (right == covered_cell);
       }
       // Uniform split at reentrant corners and one-cell gaps.
-      if (covered_faces < 2)
-        host(it()) = axes;
+      host(it()) = covered_faces < 2 ? axes : 0;
     }
     // Finish the upload before resizing the host scratch for the next FAB.
     Gpu::copy(Gpu::hostToDevice, host.dataPtr(), host.dataPtr() + box.numPts(),

@@ -181,7 +181,7 @@ struct ReflectedTransportCorrection::Impl {
     }
     std::vector<case_io::EbBlock>().swap(transport_boxes);
     even_routes = std::make_unique<ReflectedTargetRoutes>(
-        sources, boxes, mapping, geometry, true, &route_workspace);
+        sources, boxes, mapping, geometry, true, &exchange_workspace);
     std::map<CellIndex, ReflectedPopulationGather::DirectionMask> source_masks;
     {
       ReflectedRowInputs inputs(sources, surfel_boxes, *even_routes, boxes,
@@ -190,7 +190,7 @@ struct ReflectedTransportCorrection::Impl {
           inputs, *even_routes, boxes, mapping, geometry, true);
       even_routes->ReleaseHostTargets();
       odd_routes = std::make_unique<ReflectedTargetRoutes>(
-          *even_routes, boxes, mapping, geometry, route_workspace);
+          *even_routes, boxes, mapping, geometry, exchange_workspace);
       odd_rows = std::make_unique<ReflectedTargetRows>(
           inputs, *odd_routes, boxes, mapping, geometry, false);
       odd_routes->ReleaseHostTargets();
@@ -224,7 +224,7 @@ struct ReflectedTransportCorrection::Impl {
         "Reflected transport field layout must match the planned routes.");
     gather = std::make_unique<ReflectedPopulationGather>(
         distribution, std::move(needed_values),
-        ReflectedPopulationGather::LocalValues::Requested);
+        ReflectedPopulationGather::LocalValues::Requested, &exchange_workspace);
     {
       detail::ReflectedSampleIndex const samples(gather->Cells());
       gpu = std::make_unique<ReflectedPopulationGpu>(
@@ -266,7 +266,9 @@ struct ReflectedTransportCorrection::Impl {
   std::vector<case_io::TransportSourceData> sources;
   std::vector<case_io::GradientStencilData> gradients;
   std::vector<ReflectedPopulationGather::DirectionRequest> needed_values;
-  lbm3d::detail::ExchangeStaging<double> route_workspace;
+  // Gather completes host transfers and unpacks on the route stream.
+  // Apply consumes routed masses before the next gather reuses this storage.
+  lbm3d::detail::ExchangeStaging<double> exchange_workspace;
   std::unique_ptr<ReflectedTargetRoutes> even_routes;
   std::unique_ptr<ReflectedTargetRoutes> odd_routes;
   std::unique_ptr<ReflectedTargetRows> even_rows;
@@ -309,8 +311,8 @@ ReflectedTransportCorrection::StorageBytes() const {
   bytes.host += detail::PayloadBytes(state.body_loads);
   state.gather->AddStorage(bytes);
   state.gpu->AddStorage(bytes);
-  bytes.device += state.route_workspace.DeviceBytes();
-  bytes.pinned += state.route_workspace.PinnedBytes();
+  bytes.device += state.exchange_workspace.DeviceBytes();
+  bytes.pinned += state.exchange_workspace.PinnedBytes();
   state.even_routes->AddStorage(bytes);
   state.odd_routes->AddStorage(bytes);
   state.even_writer->AddStorage(bytes);

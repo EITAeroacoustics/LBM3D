@@ -123,32 +123,48 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
                                        DistributionFab const& coarse_shell) {
   auto const& valid = level.boxArray();
   auto const& exterior = shell.boxArray();
-  // Every local endpoint has its valid origin at most two cells away.
-  // Enumerate only those candidates, preserving the same global order on peers.
-  std::vector<int> candidates(level.IndexArray().begin(),
-                              level.IndexArray().end());
-  // Nested endpoint searches must not invalidate the current crossing.
+  // A two-step route may start or end on this rank. Keep only the
+  // candidate origins, in global box order on both peers.
+  std::vector<int> candidates;
   Hits hits, endpoints;
-  for (int index : shell.IndexArray()) {
-    hits.clear();
-    valid.intersections(amrex::grow(exterior[index], 2), hits);
-    for (auto const& hit : hits)
-      candidates.push_back(hit.first);
-  }
-  std::sort(candidates.begin(), candidates.end());
-  candidates.erase(std::unique(candidates.begin(), candidates.end()),
-                   candidates.end());
+  auto find_candidates = [&](DistributionFab const& origins,
+                             DistributionFab const& neighbors) {
+    candidates.assign(origins.IndexArray().begin(), origins.IndexArray().end());
+    if (candidates.size() == origins.boxArray().size())
+      return;
+    for (int index : neighbors.IndexArray()) {
+      hits.clear();
+      origins.boxArray().intersections(
+          amrex::grow(neighbors.boxArray()[index], 2), hits);
+      for (auto const& hit : hits)
+        if (origins.localindex(hit.first) < 0)
+          candidates.push_back(hit.first);
+    }
+    std::sort(candidates.begin(), candidates.end());
+    candidates.erase(std::unique(candidates.begin(), candidates.end()),
+                     candidates.end());
+  };
+  find_candidates(level, shell);
   Builder snapshot, crossing;
-  for (int q = 1; q < d3q19::ndir; ++q) {
-    IntVect const shift(AMREX_D_DECL(d3q19::cx[q], d3q19::cy[q], d3q19::cz[q]));
-    for (int i : candidates) {
-      Box shifted = valid[i];
-      shifted.shift(shift);
-      SortedIntersections(exterior, shifted, hits);
-      for (auto const& [middle, region] : hits) {
+  for (int i : candidates) {
+    // One query covers all D3Q19 shifts. Both endpoints clip in the
+    // same global origin, shell box and direction order.
+    Box const origin = valid[i];
+    SortedIntersections(exterior, amrex::grow(origin, 1), hits);
+    for (auto const& [middle, overlap] : hits) {
+      for (int q = 1; q < d3q19::ndir; ++q) {
+        IntVect const shift(d3q19::cx[q], d3q19::cy[q], d3q19::cz[q]);
+        Box const region = amrex::shift(origin, shift) & overlap;
+        if (!region.ok())
+          continue;
         crossing.Add(region, q, false, i, middle, level, shell);
         Box end = region;
         end.shift(shift);
+        // Most normal links end inside the same disjoint shell box.
+        if (exterior[middle].contains(end)) {
+          snapshot.Add(region, q, false, i, middle, level, shell);
+          continue;
+        }
         Long assigned = 0;
         // C outside: restriction reads the first population at C. C inside:
         // the interpolation job at B forwards it into C only at full time.
@@ -161,6 +177,10 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
           snapshot.Add(b, q, false, i, target, level, shell);
           assigned += part.numPts();
         }
+        // Exterior and valid coverage are disjoint. Only an incomplete
+        // exterior cover can have a reentry endpoint.
+        if (assigned == region.numPts())
+          continue;
         SortedIntersections(valid, end, endpoints);
         for (auto const& hit : endpoints) {
           Box b = hit.second;
@@ -212,19 +232,7 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
   // For a shell cell B the shifted AA destination is A=B-e_q.
   // The same reverse copy as FullIncoming writes A,opposite[q].
   Builder shifted, coarse;
-  // Only enumerate shell segments within reach of a local endpoint.
-  candidates.assign(coarse_shell.IndexArray().begin(),
-                    coarse_shell.IndexArray().end());
-  for (int i : parent.IndexArray()) {
-    hits.clear();
-    coarse_shell.boxArray().intersections(amrex::grow(parent.boxArray()[i], 2),
-                                          hits);
-    for (auto const& hit : hits)
-      candidates.push_back(hit.first);
-  }
-  std::sort(candidates.begin(), candidates.end());
-  candidates.erase(std::unique(candidates.begin(), candidates.end()),
-                   candidates.end());
+  find_candidates(coarse_shell, parent);
   for (int index : candidates) {
     auto const region = coarse_shell.boxArray()[index];
     SortedIntersections(parent.boxArray(), amrex::grow(region, 2), hits);

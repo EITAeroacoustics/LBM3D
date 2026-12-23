@@ -4,7 +4,6 @@
 #include <AMReX_GpuAtomic.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
-#include <algorithm>
 #include <type_traits>
 #include <Smagorinsky.H>
 #include <iomanip>
@@ -36,7 +35,6 @@ public:
         ny <= std::numeric_limits<int>::max() / columns,
         "Planar profile exceeds the MPI reduction count.");
     m_host.resize(ny * columns);
-    m_device.resize(m_host.size());
     Record(solver);
   }
 
@@ -123,9 +121,8 @@ private:
     if (m_last == solver.Step())
       return;
     using namespace amrex;
-    std::fill(m_host.begin(), m_host.end(), 0.);
-    Gpu::copy(Gpu::hostToDevice, m_host.begin(), m_host.end(),
-              m_device.begin());
+    // DeviceVector::assign completes the fill before MFIter changes streams.
+    m_device.assign(m_host.size(), 0.);
     auto const reader = solver.MakePhysicalPopulationReader();
     reader.WithRelaxation(solver.RelaxationTime(), [&](auto relaxation) {
       Collect(solver, reader, relaxation);

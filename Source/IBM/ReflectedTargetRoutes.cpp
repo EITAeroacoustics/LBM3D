@@ -198,12 +198,9 @@ void ReflectedTargetRoutes::BindSlots(amrex::BoxArray const& boxes,
     m_target_routes.push_back(route_at(index));
   }
   m_receive_count = receive_offsets.back();
-  auto& buffers = Workspace();
-  buffers.Define(std::max(buffers.send.size(), m_send_indices.size()),
-                 std::max(buffers.receive.size(), m_receive_count));
   lbm3d::detail::CopyToDevice(m_target_sources, m_device_target_sources);
   lbm3d::detail::CopyToDevice(m_send_indices, m_device_send_indices);
-  m_exchange.Define(send_offsets, receive_offsets);
+  m_exchange.Define(send_offsets, receive_offsets, Workspace());
 }
 
 void ReflectedTargetRoutes::ReleaseRouteRecords() {

@@ -36,24 +36,22 @@ void AppendAACellGroups(std::vector<detail::AACellGroup>& groups,
 
 std::vector<std::vector<detail::LocalSpongePatch>>
 LocalSpongePatches(DistributionFab const& distribution,
-                   MultiFab const* strength) {
-  if (!strength)
-    return {};
+                   MultiFab const& strength) {
   std::vector<std::vector<detail::LocalSpongePatch>> patches(
       distribution.local_size());
   auto const& boxes = distribution.boxArray();
   auto const& mapping = distribution.DistributionMap();
   SpongeParentLookup parents(boxes);
-  for (MFIter mfi(*strength, false); mfi.isValid(); ++mfi) {
+  for (MFIter mfi(strength, false); mfi.isValid(); ++mfi) {
     Box const& cells = mfi.validbox();
     int const parent = parents.Find(cells);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        mapping[parent] == strength->DistributionMap()[mfi.index()],
+        mapping[parent] == strength.DistributionMap()[mfi.index()],
         "Sparse sponge patch must belong to one local distribution box.");
     // GPU array handles use each MultiFab's local index, not the global box
     // index. Keep both indices in the group after confirming the same owner.
     int const local_box = distribution.localindex(parent);
-    patches[local_box].push_back({cells, strength->localindex(mfi.index())});
+    patches[local_box].push_back({cells, mfi.LocalIndex()});
   }
   return patches;
 }
@@ -83,8 +81,8 @@ void AppendSplitGroups(std::vector<detail::AACellGroup>& regular,
 
 void LBM3D::BuildSpongePatchPlan() {
   m_aa_plan->sponge_patches =
-      LocalSpongePatches(m_distribution, m_sponge_strength.get());
-  if (!m_has_body_force || !m_sponge_strength) {
+      LocalSpongePatches(m_distribution, *m_sponge_strength);
+  if (!m_has_body_force) {
     return;
   }
   std::vector<int> offsets{0};
