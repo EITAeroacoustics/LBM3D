@@ -28,6 +28,11 @@ using namespace amrex;
 using Key = EbSurface::Key;
 struct Crossing {
   Key line;
+  int change;
+  double coordinate;
+};
+// Once routed, the map owns the line key for all its hits.
+struct LineHit {
   double coordinate;
   int change;
 };
@@ -164,7 +169,7 @@ void SampleAxis(Triangle const& triangle, int axis, IntVect const& lo,
            std::uint64_t(axis) * 83492791u) %
           send.size();
       AppendRecord(send[owner],
-                   Crossing{{axis, i, j}, position, owned ? -sign : 0});
+                   Crossing{{axis, i, j}, owned ? -sign : 0, position});
     }
   }
 }
@@ -267,10 +272,11 @@ EbSurface PrepareFile(EbSurfaceInput const& input,
     }
     Sample(face.geometry, sends);
   }
-  std::map<Key, std::vector<Crossing>> lines;
+  std::map<Key, std::vector<LineHit>> lines;
   all_ranks.ExchangeAndVisit<Crossing>(
-      std::move(sends),
-      [&](auto const& item, int) { lines[item.line].push_back(item); });
+      std::move(sends), [&](Crossing const& item, int) {
+        lines[item.line].push_back({item.coordinate, item.change});
+      });
   sends.resize(all_ranks.Slots());
   GridOwners owners;
   PODVector<std::size_t> last_span;
