@@ -79,8 +79,19 @@ amrex::Vector<double> Costs(std::string const& directory,
   amrex::BoxArray covered;
   if (weights[0] != 0 && level + 1 < LevelCount(package))
     covered = amrex::coarsen(LevelBoxes(package, level + 1), 2);
-  // The nested strip query must not invalidate the shifted-face hits.
+  // The shifted interior is already covered by the source box. Only
+  // its adjacent layer can contribute exposed faces, even for a clipped hit.
   grid::Hits faces, overlaps;
+  auto exposed = [&](amrex::BoxArray const& layout, amrex::Box const& source,
+                     int d, int sign) {
+    auto const layer =
+        sign < 0 ? amrex::adjCellLo(source, d) : amrex::adjCellHi(source, d);
+    auto count = layer.numPts();
+    grid::Intersections(layout, layer, overlaps);
+    for (auto const& overlap : overlaps)
+      count -= overlap.second.numPts();
+    return count;
+  };
   for (int b = 0; b < boxes.size(); ++b) {
     auto const box = boxes[b];
     if (weights[0] == 0 || (level == 0 && covered.empty())) {
@@ -91,23 +102,13 @@ amrex::Vector<double> Costs(std::string const& directory,
     // Number of exposed cell faces at either side of a refinement interface.
     for (int d = 0; d < 3; ++d)
       for (int sign : {-1, 1}) {
-        auto shifted = amrex::shift(box, d, sign);
-        if (level > 0) {
-          interface_cells += box.numPts();
-          grid::Intersections(boxes, shifted, faces);
-          for (auto const& hit : faces)
-            interface_cells -= hit.second.numPts();
-        }
+        if (level > 0)
+          interface_cells += exposed(boxes, box, d, sign);
         if (covered.empty())
           continue;
-        grid::Intersections(covered, shifted, faces);
-        for (auto const& hit : faces) {
-          auto strip = amrex::shift(hit.second, d, -sign);
-          interface_cells += strip.numPts();
-          grid::Intersections(covered, strip, overlaps);
-          for (auto const& overlap : overlaps)
-            interface_cells -= overlap.second.numPts();
-        }
+        grid::Intersections(covered, amrex::shift(box, d, sign), faces);
+        for (auto const& hit : faces)
+          interface_cells += exposed(covered, hit.second, d, -sign);
       }
     cost[b] = box.numPts() + weights[0] * interface_cells;
   }
