@@ -1,4 +1,4 @@
-#include <GridQuery.H>
+#include "LocalBoxJobs.H"
 #include <AMReX_BLProfiler.H>
 #include "ReflectedTargetWriter.H"
 
@@ -13,7 +13,6 @@
 #include <AMReX_GpuLaunch.H>
 #include <AMReX_GpuAtomic.H>
 #include <AMReX_Math.H>
-#include <AMReX_ParallelDescriptor.H>
 
 #include <algorithm>
 #include <cmath>
@@ -30,9 +29,6 @@ ReflectedTargetWriter::ReflectedTargetWriter(
     ReflectedTargetRows const& rows,
     std::vector<case_io::CellIndex> const& sample_cells,
     DistributionFab const& distribution, std::size_t route_count) {
-  auto const& boxes = distribution.boxArray();
-  auto const& mapping = distribution.DistributionMap();
-  int const rank = amrex::ParallelDescriptor::MyProc();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       route_count <= std::size_t(std::numeric_limits<int>::max()) &&
           sample_cells.size() <= std::size_t(std::numeric_limits<int>::max()),
@@ -41,25 +37,21 @@ ReflectedTargetWriter::ReflectedTargetWriter(
   for (std::size_t index = 0; index < sample_cells.size(); ++index) {
     cell_indices.emplace(sample_cells[index], static_cast<int>(index));
   }
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      rows.Rows().size() <= std::size_t(std::numeric_limits<int>::max()),
-      "Too many reflected slots for GPU writer indices.");
-  std::vector<ImplicitRequest> requests;
-  std::map<std::pair<int, int>, int> implicit_indices;
-  std::map<int, std::vector<SlotJob>> by_box;
-  grid::CellLookup lookup(boxes);
+  detail::LocalBoxJobs order(distribution, rows.Rows().size());
   for (auto const& row : rows.Rows()) {
-    amrex::IntVect const slot(
-        AMREX_D_DECL(row.slot_cell[0], row.slot_cell[1], row.slot_cell[2]));
-    int const box_id = lookup.Find(slot);
+    bool const local = order.Add(row.slot_cell);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        box_id >= 0 && mapping[box_id] == rank && row.first_route >= 0 &&
-            row.end_route >= row.first_route &&
+        local && row.first_route >= 0 && row.end_route >= row.first_route &&
             std::size_t(row.end_route) <= route_count,
         "Reflected target row must own one valid AA slot and route range.");
-    SlotJob job;
+  }
+  std::vector<ImplicitRequest> requests;
+  std::map<std::pair<int, int>, int> implicit_indices;
+  m_target_boxes = order.Upload(m_jobs, [&](SlotJob& job, std::size_t index,
+                                            int local) {
+    auto const& row = rows.Rows()[index];
     job.slot_cell = row.slot_cell;
-    job.local_box = distribution.localindex(box_id);
+    job.local_box = local;
     job.slot_component = row.slot_component;
     job.first_route = row.first_route;
     job.end_route = row.end_route;
@@ -79,15 +71,7 @@ ReflectedTargetWriter::ReflectedTargetWriter(
       }
       job.implicit_sample_index = entry->second;
     }
-    by_box[box_id].push_back(job);
-  }
-  std::vector<SlotJob> ordered;
-  for (auto const& entry : by_box) {
-    auto const& jobs = entry.second;
-    ordered.insert(ordered.end(), jobs.begin(), jobs.end());
-  }
-  m_target_boxes = by_box.size();
-  m_jobs.Upload(ordered);
+  });
   m_device_requests.Upload(requests);
   m_route_count = route_count;
   m_sample_count = sample_cells.size();

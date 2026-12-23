@@ -1,4 +1,4 @@
-#include <GridQuery.H>
+#include "LocalBoxJobs.H"
 #include "PostCollisionCellSampler.H"
 #include <PhysicalPopulations.H>
 
@@ -7,8 +7,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <limits>
-#include <map>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -61,41 +59,22 @@ PostCollisionCellSampler::PostCollisionCellSampler(
 }
 
 void PostCollisionCellSampler::Bind(Slots const* slots, std::size_t stored) {
-  auto const& distribution = m_distribution;
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      m_cells.size() <= std::size_t(std::numeric_limits<int>::max()),
-      "Too many postcollision sample cells for 32-bit GPU indices.");
-
-  auto const& boxes = distribution.boxArray();
-  auto const& mapping = distribution.DistributionMap();
-  int const rank = amrex::ParallelDescriptor::MyProc();
-  std::map<int, std::vector<std::size_t>> by_box;
-  grid::CellLookup lookup(boxes);
-  for (std::size_t index = 0; index < m_cells.size(); ++index) {
-    auto const& cell = m_cells[index];
-    amrex::IntVect const coordinate(AMREX_D_DECL(cell[0], cell[1], cell[2]));
-    int const box_id = lookup.Find(coordinate);
+  detail::LocalBoxJobs order(m_distribution, m_cells.size());
+  for (auto const& cell : m_cells) {
+    bool const local = order.Add(cell);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        box_id >= 0 && mapping[box_id] == rank,
-        "Postcollision sample cell=(" + std::to_string(cell[0]) + "," +
-            std::to_string(cell[1]) + "," + std::to_string(cell[2]) +
-            ") must belong to one valid box on rank " + std::to_string(rank) +
-            "; check the current grid mapping and "
-            "transport requests.");
-    by_box[box_id].push_back(index);
+        local, "Postcollision sample cell=(" + std::to_string(cell[0]) + "," +
+                   std::to_string(cell[1]) + "," + std::to_string(cell[2]) +
+                   ") must belong to one valid box on rank " +
+                   std::to_string(amrex::ParallelDescriptor::MyProc()) +
+                   "; check the current grid mapping and "
+                   "transport requests.");
   }
-
-  std::vector<detail::PostCollisionJob> jobs;
-  jobs.reserve(m_cells.size());
-  for (auto const& [box, cell_indices] : by_box) {
-    int const local_box = distribution.localindex(box);
-    for (std::size_t index : cell_indices) {
-      auto const& cell = m_cells[index];
-      int const slot = slots ? slots->at(cell) : static_cast<int>(index);
-      jobs.push_back({cell, local_box, slot});
-    }
-  }
-  m_jobs.Upload(jobs);
+  order.Upload(m_jobs, [&](auto& job, std::size_t index, int local) {
+    auto const& cell = m_cells[index];
+    int const slot = slots ? slots->at(cell) : static_cast<int>(index);
+    job = {cell, local, slot};
+  });
   m_device_values.resize(stored);
 }
 

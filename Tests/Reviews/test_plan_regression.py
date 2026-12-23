@@ -613,6 +613,19 @@ class SelectionTest(unittest.TestCase):
             )
         self.assertIn("fwh-p4-r0", regression.plan([], full=True)["additional"])
 
+    def test_local_box_job_consumers(self):
+        shared = regression.plan(["Source/IBM/LocalBoxJobs.H"])
+        consumers = regression.plan(
+            [
+                "Source/IBM/PostCollisionCellSampler.cpp",
+                "Source/IBM/ReflectedTargetWriter.cpp",
+            ]
+        )
+        self.assertFalse(shared["unmapped"] or consumers["unmapped"])
+        for group in ("jobs", "additional"):
+            self.assertEqual(set(shared[group]), set(consumers[group]))
+        self.assertEqual(shared["arguments"], consumers["arguments"])
+
     def test_peer_exchange_consumers(self):
         shared = regression.plan(["Source/Case/PeerExchange.H"])
         consumers = regression.plan(

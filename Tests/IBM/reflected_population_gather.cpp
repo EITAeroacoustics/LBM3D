@@ -5,6 +5,7 @@
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
 #include <PostCollisionCellSampler.H>
+#include <LocalBoxJobs.H>
 #include <ReflectedPopulationGather.H>
 
 #include <AMReX.H>
@@ -36,11 +37,42 @@ lbm3d::CaseDefinition InitialCase(bool forced) {
   return definition;
 }
 
+// Visit local boxes backwards twice. The output must be grouped in increasing
+// FAB order, with each box's original request order and first-use IDs intact.
+void CheckLocalOrder(lbm3d::DistributionFab const& state) {
+  int const n = state.local_size();
+  lbm3d::ibm::detail::LocalBoxJobs order(state, 2 * n);
+  for (int pass = 0; pass < 2; ++pass)
+    for (int i = n - 1; i >= 0; --i) {
+      auto const box = state.boxArray()[state.IndexArray()[i]];
+      bool const local =
+          order.Add({box.smallEnd(0), box.smallEnd(1), box.smallEnd(2)});
+      AMREX_ALWAYS_ASSERT(local);
+    }
+  lbm3d::detail::BoundaryPlan<int> plan;
+  int next = 0;
+  auto boxes = order.Upload(plan, [&](int& job, std::size_t index, int local) {
+    AMREX_ALWAYS_ASSERT(index == std::size_t(next) &&
+                        local == n - 1 - next % n);
+    job = next++;
+  });
+  AMREX_ALWAYS_ASSERT(boxes == std::size_t(n) && next == 2 * n);
+  std::vector<int> ids(plan.size());
+  if (n)
+    amrex::Gpu::copy(amrex::Gpu::deviceToHost, plan.data(),
+                     plan.data() + plan.size(), ids.begin());
+  for (int i = 0; i < n; ++i)
+    AMREX_ALWAYS_ASSERT(ids[2 * i] == n - 1 - i &&
+                        ids[2 * i + 1] == 2 * n - 1 - i);
+}
+
 void CheckGather(TestMesh const& mesh, bool forced) {
   lbm3d::LBM3D solver(0.06, {}, InitialCase(forced), mesh.geometry,
                       mesh.layout);
   solver.InitData();
   auto const& state = solver.DistributionState();
+  if (!forced)
+    CheckLocalOrder(state);
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const rank = amrex::ParallelDescriptor::MyProc();
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
