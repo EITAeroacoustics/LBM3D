@@ -1,6 +1,7 @@
 // Independent consumer: two frames, empty ranks, no solver or IBM dependency.
 #include <AMReX.H>
 #include <mpi.h>
+#include <span>
 #include "MeshFile.H"
 
 int main(int argc, char** argv) {
@@ -51,6 +52,18 @@ int main(int argc, char** argv) {
                    if (owner)
                      emit(step + 0.25);
                  });
+      // Only the owner supplies a batch. Empty ranks still participate
+      // in both collective writes, including on the appended frame.
+      struct Sample {
+        double rho, ux, uy, uz;
+      } value{step + 1., 2., -3., 4. + step};
+      bool pending = owner;
+      file.MomentFields(GridFields{}, cells, [&]() -> std::span<Sample const> {
+        if (!pending)
+          return {};
+        pending = false;
+        return {&value, 1};
+      });
       file.Publish();
       if (step == 0)
         first = encoding.data();

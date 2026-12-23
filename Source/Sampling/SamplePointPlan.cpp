@@ -355,16 +355,18 @@ BuildPointBatches(std::vector<LBM3D const*> const& levels,
   cells.reserve(owned.size());
   positions.reserve(owned.size());
   amrex::Box box;
+  int previous_box = -1;
   for (auto const& point : owned) {
     auto& level = batches[point.level];
-    if (level.empty() || level.back().box != point.box) {
-      box = levels[point.level]->DistributionState().boxArray()[point.box];
-      int local =
-          levels[point.level]->DistributionState().localindex(point.box);
+    if (level.empty() || previous_box != point.box) {
+      previous_box = point.box;
+      auto const& state = levels[point.level]->DistributionState();
+      box = state.boxArray()[point.box];
+      int const local = state.localindex(point.box);
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           local >= 0, "Sample point owner must hold its grid block.");
-      level.push_back({point.box, local, static_cast<int>(cells.size()), 0,
-                       amrex::BoxIndexer(box)});
+      level.push_back(
+          {local, static_cast<int>(cells.size()), 0, amrex::BoxIndexer(box)});
     }
     ++level.back().count;
     cells.push_back({box.index(
@@ -385,7 +387,7 @@ void LaunchPointSampling(LBM3D const& solver,
   auto const physical = solver.MakePhysicalPopulationReader();
   for (auto const& batch : batches) {
     int const local_box = batch.local_box;
-    auto const field = distribution[batch.box].const_array();
+    auto const field = distribution.atLocalIdx(local_box).const_array();
 
     amrex::ParallelFor(batch.count, [=] AMREX_GPU_DEVICE(int index) noexcept {
       int const position = batch.first + index;

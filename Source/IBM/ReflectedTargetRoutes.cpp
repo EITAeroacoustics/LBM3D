@@ -70,7 +70,8 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const my_rank = amrex::ParallelDescriptor::MyProc();
   grid::CellLookup lookup(boxes);
-  std::vector<std::vector<int>> by_rank(ranks);
+  std::vector<int> local_indices;
+  detail::RankedRecords<int> remote;
   std::vector<case_io::TransportSourceData const*> sorted_sources;
   sorted_sources.reserve(local_sources.size());
   std::size_t route_count = 0;
@@ -118,20 +119,16 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
                              *target, index, my_rank, geometry, old_step_even);
       int const owner = lookup.Owner(route.slot_cell, mapping);
       m_source_routes.push_back(route);
-      by_rank[owner].push_back(index);
+      if (owner == my_rank)
+        local_indices.push_back(index);
+      else
+        remote.emplace_back(owner, index);
     }
   }
   m_source_count = m_source_routes.size();
   // Local routes never enter the MPI payload.
-  std::vector<int> local_indices;
-  local_indices.swap(by_rank[my_rank]);
-  std::vector<int> send_offsets(ranks + 1);
-  for (int rank = 0; rank < ranks; ++rank) {
-    send_offsets[rank + 1] =
-        send_offsets[rank] + static_cast<int>(by_rank[rank].size());
-    m_send_indices.insert(m_send_indices.end(), by_rank[rank].begin(),
-                          by_rank[rank].end());
-  }
+  auto const send_offsets = detail::GroupByRank(
+      std::move(remote), m_send_indices, sizeof(ReflectedTargetRoute));
   std::vector<ReflectedTargetRoute> send_routes;
   send_routes.reserve(m_send_indices.size());
   for (int index : m_send_indices) {

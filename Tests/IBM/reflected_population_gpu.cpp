@@ -329,6 +329,20 @@ void CheckOrderAndBadInputs() {
     throw std::runtime_error("Missing thin-cell route was accepted.");
   }
 
+  for (auto duplicates : {cells, reversed_cells}) {
+    duplicates.push_back(cells.back());
+    rejected = false;
+    try {
+      lbm3d::ibm::ReflectedPopulationGpu invalid(sources, gradients,
+                                                 duplicates);
+    } catch (std::invalid_argument const& error) {
+      rejected = std::string(error.what())
+                     .find("Duplicate reflected population sample cell") !=
+                 std::string::npos;
+    }
+    AMREX_ALWAYS_ASSERT(rejected);
+  }
+
   auto missing_neighbor_cells = SampleCells({sources[0]});
   CellIndex const missing_neighbor = Offset(sources[0].source_cell, 2);
   missing_neighbor_cells.erase(std::find(missing_neighbor_cells.begin(),

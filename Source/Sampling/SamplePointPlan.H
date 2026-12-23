@@ -37,7 +37,6 @@ struct DeviceCell {
 };
 
 struct BoxBatch {
-  int box;
   int local_box;
   int first = 0;
   int count = 0;

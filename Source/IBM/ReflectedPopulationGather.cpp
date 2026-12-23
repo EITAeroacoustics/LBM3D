@@ -38,7 +38,7 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   // Exchange the union and the even subset in the same setup message.
   constexpr int width = 5;
   std::vector<std::array<int, 2>> masks;
-  std::vector<std::size_t> local_positions, remote_positions;
+  std::vector<int> local_positions, remote_positions;
   std::sort(requested_values.begin(), requested_values.end(),
             [](DirectionRequest const& left, DirectionRequest const& right) {
               return std::tie(left.cell, left.direction) <
@@ -68,22 +68,17 @@ ReflectedPopulationGather::ReflectedPopulationGather(
       "Too many reflected population samples for MPI_Alltoallv.");
 
   grid::CellLookup lookup(boxes);
-  std::vector<std::vector<std::size_t>> by_rank(ranks);
+  detail::RankedRecords<int> remote;
   for (std::size_t index = 0; index < m_cells.size(); ++index) {
     int const owner = lookup.Owner(m_cells[index], mapping);
     if (owner == my_rank) {
-      local_positions.push_back(index);
+      local_positions.push_back(static_cast<int>(index));
     } else {
-      by_rank[owner].push_back(index);
+      remote.emplace_back(owner, static_cast<int>(index));
     }
   }
-  std::vector<int> outgoing_offsets(ranks + 1);
-  for (int rank = 0; rank < ranks; ++rank) {
-    outgoing_offsets[rank + 1] =
-        outgoing_offsets[rank] + static_cast<int>(by_rank[rank].size());
-    remote_positions.insert(remote_positions.end(), by_rank[rank].begin(),
-                            by_rank[rank].end());
-  }
+  auto const outgoing_offsets =
+      detail::GroupByRank(std::move(remote), remote_positions, components);
   std::vector<int> send_cells(width * remote_positions.size());
   for (std::size_t index = 0; index < remote_positions.size(); ++index) {
     std::size_t const position = remote_positions[index];
@@ -105,7 +100,7 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   // directions. Local and imported rows have disjoint writers.
   PostCollisionCellSampler::Slots indices;
   for (auto position : local_positions)
-    indices.emplace(m_cells[position], -1 - static_cast<int>(position));
+    indices.emplace(m_cells[position], -1 - position);
   std::vector<int> incoming_slots;
   incoming_slots.reserve(incoming_offsets.back());
   int exports = 0;
@@ -131,8 +126,7 @@ ReflectedPopulationGather::ReflectedPopulationGather(
       for (int i = outgoing_offsets[rank]; i < outgoing_offsets[rank + 1];
            ++i) {
         auto const position = remote_positions[i];
-        AppendDirections(unpack, static_cast<int>(position),
-                         masks[position][phase]);
+        AppendDirections(unpack, position, masks[position][phase]);
       }
       send_offsets[rank + 1] = static_cast<int>(pack.size());
       receive_offsets[rank + 1] = static_cast<int>(unpack.size());

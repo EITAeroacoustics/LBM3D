@@ -11,6 +11,7 @@
 #include <AMReX_BoxArray.H>
 #include <AMReX_BoxList.H>
 #include <AMReX_DistributionMapping.H>
+#include <AMReX_FabArrayBase.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuContainers.H>
 #include <AMReX_GpuLaunch.H>
@@ -39,7 +40,7 @@ namespace lbm3d {
 struct MomentGrid {
   amrex::BoxArray patches;
   amrex::DistributionMapping mapping;
-  std::vector<int> selected_to_original, original_to_selected;
+  std::vector<int> selected_to_original;
 };
 
 struct DeviceCentroids {
@@ -69,6 +70,7 @@ struct MomentFrame::Storage {
   int step = -1;
   OutputMask const* mask = nullptr;
   int level = -1;
+  std::vector<int> local_sources;
   std::vector<std::size_t> starts;
   amrex::Gpu::DeviceVector<amrex::Long> excluded;
   DeviceCentroids staging;
@@ -91,8 +93,10 @@ void MomentFrame::AddStorage(SampleStorage& bytes,
   for (int i = 0; i < work.field.local_size(); ++i)
     bytes.device += work.field.atLocalIdx(i).nBytes();
   bytes.pinned += CapacityBytes(work.host);
-  bytes.host +=
-      CapacityBytes(work.starts, work.samples, plan.tables, plan.facets);
+  bytes.host += CapacityBytes(work.starts, work.samples, work.local_sources,
+                              plan.tables, plan.facets, plan.local_patches);
+  if (plan.grid)
+    bytes.host += CapacityBytes(plan.grid->selected_to_original);
   for (auto const& t : plan.tables) {
     bytes.host += CapacityBytes(t.starts, t.weights);
     bytes.host +=
@@ -113,7 +117,7 @@ constexpr int density_ghost_cells = surface_ghost_cells;
 
 // Convert valid-box indices to offsets in the grown density component once.
 // The device list lives through all MFIter streams and the halo exchange.
-void BindShell(MomentFrame::Storage& work,
+void BindShell(MomentFrame::Storage& work, amrex::FabArrayBase const& source,
                std::shared_ptr<MomentGrid const> const& grid,
                OutputMask const& mask, int level, int components) {
   if (work.grid == grid && work.mask == &mask && work.level == level &&
@@ -124,8 +128,13 @@ void BindShell(MomentFrame::Storage& work,
                     density_ghost_cells);
   std::vector<amrex::Long> offsets;
   work.starts.assign(1, 0);
+  work.local_sources.clear();
+  work.local_sources.reserve(work.field.local_size());
   for (int patch : work.field.IndexArray()) {
     auto const id = grid->selected_to_original[patch];
+    int const local = source.localindex(id);
+    AMREX_ALWAYS_ASSERT(local >= 0);
+    work.local_sources.push_back(local);
     auto const& valid = grid->patches[patch];
     auto const grown = amrex::grow(valid, density_ghost_cells);
     for (auto const& entry : mask.Entries(level, id))
@@ -152,8 +161,7 @@ void FillMomentShell(Source const& solver, OutputMask const& mask,
     else
       return solver.DistributionState();
   }();
-  BindShell(work, plan.grid, mask, finest_level, N);
-  auto const& selected_to_original = plan.grid->selected_to_original;
+  BindShell(work, distribution, plan.grid, mask, finest_level, N);
   auto& rho = work.field;
   rho.setVal(std::numeric_limits<double>::quiet_NaN());
   auto const physical = [&]() {
@@ -164,8 +172,8 @@ void FillMomentShell(Source const& solver, OutputMask const& mask,
   }();
   auto const original_arrays = distribution.const_arrays();
   for (amrex::MFIter mfi(rho, false); mfi.isValid(); ++mfi) {
-    int const original_box = selected_to_original[mfi.index()];
-    int const original_local_box = distribution.localindex(original_box);
+    auto const local = mfi.LocalIndex();
+    int const original_local_box = work.local_sources[local];
     auto const field = original_arrays[original_local_box];
     auto const output = rho[mfi].array();
     if constexpr (direct) {
@@ -186,7 +194,6 @@ void FillMomentShell(Source const& solver, OutputMask const& mask,
         }
       });
     }
-    auto const local = mfi.LocalIndex();
     auto const start = work.starts[local];
     auto const count = work.starts[local + 1] - start;
     if (count) {
@@ -284,11 +291,12 @@ template <int N>
 std::string CheckCentroids(amrex::MultiFab const& field,
                            SurfaceSamplingPlan const& plan,
                            std::span<double const> values) {
-  for (auto const& box : plan.facets) {
+  for (std::size_t i = 0; i < plan.facets.size(); ++i) {
+    auto const& box = plan.facets[i];
     for (auto const& facet : box.facets) {
       if (values[0] < 0) {
-        int patch = plan.grid->original_to_selected[box.box_id];
-        auto iv = field[patch].box().atOffset(int(-values[0]) - 1);
+        auto const& fab = field.atLocalIdx(plan.local_patches[i]);
+        auto iv = fab.box().atOffset(int(-values[0]) - 1);
         return support::Location(plan.label, box, facet) +
                " invalid fluid support (" + std::to_string(iv[0]) + "," +
                std::to_string(iv[1]) + "," + std::to_string(iv[2]) + ")";
@@ -304,23 +312,38 @@ std::string CheckCentroids(amrex::MultiFab const& field,
 }
 } // namespace
 
-static std::shared_ptr<MomentGrid const>
-MakeGrid(std::vector<int> const& needed, amrex::BoxArray const& boxes,
-         amrex::DistributionMapping const& mapping) {
+static void BindGrid(std::span<SurfaceSamplingPlan* const> plans,
+                     std::vector<int> needed, amrex::BoxArray const& boxes,
+                     amrex::DistributionMapping const& mapping) {
   auto grid = std::make_shared<MomentGrid>();
   amrex::BoxList selected;
   amrex::Vector<int> owners;
-  grid->original_to_selected.assign(boxes.size(), -1);
   for (int i = 0; i < boxes.size(); ++i)
     if (needed[i]) {
-      grid->original_to_selected[i] = int(owners.size());
       grid->selected_to_original.push_back(i);
       selected.push_back(boxes[i]);
       owners.push_back(mapping[i]);
     }
   grid->patches = amrex::BoxArray(std::move(selected));
   grid->mapping = amrex::DistributionMapping(std::move(owners));
-  return grid;
+
+  // Reuse the consumed selection for the reverse lookup during binding.
+  // The AMReX layout supplies the same local order as the moment MultiFab.
+  amrex::FabArrayBase const layout(grid->patches, grid->mapping, 1, 0);
+  std::fill(needed.begin(), needed.end(), -1);
+  int local = 0;
+  for (int patch : layout.IndexArray())
+    needed[grid->selected_to_original[patch]] = local++;
+  for (auto* plan : plans) {
+    plan->grid = grid;
+    plan->local_patches.resize(plan->facets.size());
+    for (std::size_t i = 0; i < plan->facets.size(); ++i) {
+      auto const& box = plan->facets[i];
+      int const slot = box.facets.empty() ? -1 : needed[box.box_id];
+      AMREX_ALWAYS_ASSERT(box.facets.empty() || slot >= 0);
+      plan->local_patches[i] = slot;
+    }
+  }
 }
 
 void ShareMomentGrid(std::vector<SurfaceSamplingPlan*> const& plans,
@@ -332,9 +355,7 @@ void ShareMomentGrid(std::vector<SurfaceSamplingPlan*> const& plans,
   for (auto plan : plans)
     for (int i : plan->grid->selected_to_original)
       needed[i] = 1;
-  auto grid = MakeGrid(needed, boxes, mapping);
-  for (auto plan : plans)
-    plan->grid = grid;
+  BindGrid(plans, std::move(needed), boxes, mapping);
 }
 
 SurfaceSamplingPlan MakeSurfaceSamplingPlan(
@@ -347,13 +368,13 @@ SurfaceSamplingPlan MakeSurfaceSamplingPlan(
   plan.label = std::move(label) + " level=" + std::to_string(level);
   plan.facets = std::move(facets);
   auto layout = support::NeededBoxes(boxes, plan.facets, !prepared);
-  plan.grid = MakeGrid(layout.needed, boxes, mapping);
   if (!prepared) {
     std::string error;
     prepared = support::Build(geom, boxes, mapping, mask, level, plan.facets,
                               plan.label, all_bodies, search, layout, error);
     support::CheckRanks(error);
   }
+  BindGrid(std::array{&plan}, std::move(layout.needed), boxes, mapping);
   AMREX_ALWAYS_ASSERT(prepared->size() == plan.facets.size());
   plan.tables.reserve(prepared->size());
   for (auto& table : *prepared) {
@@ -408,9 +429,9 @@ SampleFields(int step, MomentFrame::Storage& work,
       continue;
     if (count > capacity - used)
       flush();
-    int patch = plan.grid->original_to_selected[local[i].box_id];
-    SubmitCentroids<N>(work.field[patch], int(local[i].facets.size()),
-                       plan.tables[i], work.staging, work.device.data() + used);
+    auto const& fab = work.field.atLocalIdx(plan.local_patches[i]);
+    SubmitCentroids<N>(fab, int(local[i].facets.size()), plan.tables[i],
+                       work.staging, work.device.data() + used);
     used += count;
   }
   flush();

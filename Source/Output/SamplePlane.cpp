@@ -11,8 +11,7 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
                       std::vector<amrex::BoxArray> const& covered, int axis,
                       int index, std::string const& path,
                       OutputMask const& mask, PlanePlan& plan,
-                      PlaneWorkspace& work, FieldReadback& readback,
-                      int first_step) {
+                      FieldReadback& readback, int first_step) {
   BL_PROFILE("LBM.WriteNativePlane");
   std::vector<PlaneLevelView> views;
   std::vector<PlaneCell> cells;
@@ -52,16 +51,16 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
       }
     }
     std::size_t capacity = 0;
-    std::size_t samples = 0;
+    std::size_t samples = 0, visible = 0;
     for (auto const& tile : plan.tiles) {
       auto n = std::size_t(tile.box.numPts());
       samples += n;
       capacity = std::max(capacity, n);
-      plan.visible += n - std::count(tile.kinds.begin(), tile.kinds.end(), 1);
+      visible += n - std::count(tile.kinds.begin(), tile.kinds.end(), 1);
     }
     // Static rows follow the same visible tile order as the dynamic moments.
     // Only tiles containing solid slots need a mask on subsequent gathers.
-    cells.reserve(plan.visible);
+    cells.reserve(visible);
     std::size_t masked = 0;
     for (auto& [level, local, box, kinds, fractions] : plan.tiles) {
       int const block = levels[level]->DistributionState().IndexArray()[local];
@@ -84,46 +83,48 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
     }
     // At most 64K samples per batch unless a single tile is larger.
     constexpr std::size_t batch_limit = 64 * 1024;
-    work.batch_size =
-        std::max({work.batch_size, capacity, std::min(samples, batch_limit)});
-    readback.Prepare(capacity, work.batch_size, masked);
+    plan.batch_size = std::max(capacity, std::min(samples, batch_limit));
+    readback.Prepare(capacity, plan.batch_size, masked);
   }
-  auto& moments = work.moments;
-  moments.clear();
-  moments.reserve(plan.visible);
-  // Keep the AA reader frame-local. The stream consumes each device
-  // tile before reuse, while host destinations are disjoint until the wait.
-  for (std::size_t first = 0; first < plan.tiles.size();) {
-    std::size_t end = first, offset = 0;
-    while (end < plan.tiles.size()) {
-      auto const& tile = plan.tiles[end];
-      if (tile.box.numPts() > work.batch_size - offset)
-        break;
-      auto const& solver = *levels[tile.level];
-      auto const* kinds = readback.UploadAsync(tile.kinds);
-      readback.GatherAsync(solver.DistributionState(),
-                           solver.MakePhysicalPopulationReader(), tile.local,
-                           tile.box, kinds, offset);
-      offset += tile.box.numPts();
-      ++end;
+  std::size_t first = 0;
+  auto next = [&]() -> std::span<Moments const> {
+    while (first < plan.tiles.size()) {
+      std::size_t end = first, offset = 0;
+      while (end < plan.tiles.size()) {
+        auto const& tile = plan.tiles[end];
+        if (tile.box.numPts() > plan.batch_size - offset)
+          break;
+        auto const& solver = *levels[tile.level];
+        auto const* kinds = readback.UploadAsync(tile.kinds);
+        readback.GatherAsync(solver.DistributionState(),
+                             solver.MakePhysicalPopulationReader(), tile.local,
+                             tile.box, kinds, offset);
+        offset += tile.box.numPts();
+        ++end;
+      }
+      AMREX_ALWAYS_ASSERT(end > first);
+      amrex::Gpu::streamSynchronize();
+      // Compact forward only after all transfers to this batch complete.
+      // An entirely solid batch is not the end of the frame.
+      auto* data = readback.host.data();
+      std::size_t used = 0;
+      offset = 0;
+      for (; first < end; ++first) {
+        auto const& tile = plan.tiles[first];
+        auto const count = std::size_t(tile.box.numPts());
+        if (tile.kinds.empty() && used == offset)
+          used += count;
+        else
+          for (std::size_t q = 0; q < count; ++q)
+            if (tile.kinds.empty() || tile.kinds[q] != 1)
+              data[used++] = data[offset + q];
+        offset += count;
+      }
+      if (used)
+        return {data, used};
     }
-    AMREX_ALWAYS_ASSERT(end > first);
-    amrex::Gpu::streamSynchronize();
-    offset = 0;
-    for (; first < end; ++first) {
-      auto const& tile = plan.tiles[first];
-      auto const count = tile.box.numPts();
-      auto const* samples = readback.host.data() + offset;
-      if (tile.kinds.empty())
-        moments.insert(moments.end(), samples, samples + count);
-      else
-        for (amrex::Long q = 0; q < count; ++q)
-          if (tile.kinds[q] != 1)
-            moments.push_back(samples[q]);
-      offset += count;
-    }
-  }
-  AMREX_ALWAYS_ASSERT(moments.size() == plan.visible);
+    return {};
+  };
   PlaneMeshView mesh{views,
                      covered,
                      cells,
@@ -131,7 +132,6 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
                      index,
                      levels.front()->Time(),
                      levels.front()->Step()};
-  WritePlaneXdmf(path, mesh, moments, plan.layout, first_step,
-                 readback.encoding);
+  WritePlaneXdmf(path, mesh, next, plan.layout, first_step, readback.encoding);
 }
 } // namespace lbm3d

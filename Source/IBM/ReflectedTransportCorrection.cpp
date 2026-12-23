@@ -4,6 +4,7 @@
 
 #include "ReflectedPopulationGather.H"
 #include "ReflectedPopulationGpu.H"
+#include "ReflectedSampleIndex.H"
 #include "ReflectedStorage.H"
 #include "ReflectedTargetRoutes.H"
 #include "ReflectedTargetRows.H"
@@ -221,23 +222,25 @@ struct ReflectedTransportCorrection::Impl {
         "Reflected transport field layout must match the planned routes.");
     gather = std::make_unique<ReflectedPopulationGather>(
         distribution, std::move(needed_values));
-    gpu = std::make_unique<ReflectedPopulationGpu>(
-        std::move(sources), std::move(gradients), gather->Cells());
-    if (collect_loads)
-      gpu->ReserveLoads();
-    CheckRouteOrder(*gpu, *even_routes);
-    CheckRouteOrder(*gpu, *odd_routes);
-    gpu->ReleaseRouteMetadata();
-    even_writer = std::make_unique<ReflectedTargetWriter>(
-        *even_rows, gather->Cells(), distribution,
-        even_routes->TargetRoutes().size());
-    even_rows.reset();
-    even_routes->ReleaseRouteRecords();
-    odd_writer = std::make_unique<ReflectedTargetWriter>(
-        *odd_rows, gather->Cells(), distribution,
-        odd_routes->TargetRoutes().size());
-    odd_rows.reset();
-    odd_routes->ReleaseRouteRecords();
+    {
+      detail::ReflectedSampleIndex const samples(gather->Cells());
+      gpu = std::make_unique<ReflectedPopulationGpu>(
+          std::move(sources), std::move(gradients), samples);
+      if (collect_loads)
+        gpu->ReserveLoads();
+      CheckRouteOrder(*gpu, *even_routes);
+      CheckRouteOrder(*gpu, *odd_routes);
+      gpu->ReleaseRouteMetadata();
+      even_writer = std::make_unique<ReflectedTargetWriter>(
+          *even_rows, samples, distribution,
+          even_routes->TargetRoutes().size());
+      even_rows.reset();
+      even_routes->ReleaseRouteRecords();
+      odd_writer = std::make_unique<ReflectedTargetWriter>(
+          *odd_rows, samples, distribution, odd_routes->TargetRoutes().size());
+      odd_rows.reset();
+      odd_routes->ReleaseRouteRecords();
+    }
     gather->ReleaseCellMetadata();
   }
 

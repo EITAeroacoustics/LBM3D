@@ -332,15 +332,16 @@ class SelectionTest(unittest.TestCase):
                 self.assertLessEqual(tasks, set(plan["jobs"]) | set(plan["additional"]))
 
     def test_reflected_exchange(self):
-        shared = regression.plan(["Source/IBM/ReflectedExchange.H"])
         consumers = regression.plan(
             [
                 "Source/IBM/ReflectedPopulationGather.H",
                 "Source/IBM/ReflectedTargetRoutes.H",
             ]
         )
-        for group in ("jobs", "additional"):
-            self.assertEqual(set(shared[group]), set(consumers[group]))
+        for name in ("ReflectedExchange", "ReflectedSampleIndex"):
+            shared = regression.plan([f"Source/IBM/{name}.H"])
+            for group in ("jobs", "additional"):
+                self.assertEqual(set(shared[group]), set(consumers[group]))
 
     def test_population_messages(self):
         shared = regression.plan(["Source/LBM3D/PopulationMessages.H"])

@@ -3,6 +3,7 @@
 #include "MeshLayout.H"
 #include <Moments.H>
 #include <span>
+#include <functional>
 #include <memory>
 #include <vector>
 #include <AMReX_Box.H>
@@ -59,8 +60,11 @@ struct PlaneMeshView {
   double time;
   int coarse_step;
 };
+// Each nonempty batch is borrowed until the next read. Empty ends the
+// frame. Sampling and file collectives may have different batch sizes.
+using PlaneSamples = std::function<std::span<Moments const>()>;
 void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
-                    std::span<Moments const> values, MeshLayout& layout_plan,
+                    PlaneSamples const& samples, MeshLayout& layout_plan,
                     int first_step, FieldBuffer<double>& encoding);
 // Borrowed for one synchronous write. Geometry is on the finest level,
 // while the published step follows the synchronized coarse clock.

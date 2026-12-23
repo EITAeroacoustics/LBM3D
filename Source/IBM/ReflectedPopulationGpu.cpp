@@ -1,4 +1,5 @@
 #include "ReflectedPopulationGpu.H"
+#include "ReflectedSampleIndex.H"
 
 #include <BodyLookup.H>
 #include <D3Q19.H>
@@ -13,7 +14,6 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <map>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -51,6 +51,13 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
     std::vector<case_io::TransportSourceData> sources,
     std::vector<case_io::GradientStencilData> gradients,
     std::vector<CellIndex> const& cells)
+    : ReflectedPopulationGpu(std::move(sources), std::move(gradients),
+                             detail::ReflectedSampleIndex(cells)) {}
+
+ReflectedPopulationGpu::ReflectedPopulationGpu(
+    std::vector<case_io::TransportSourceData> sources,
+    std::vector<case_io::GradientStencilData> gradients,
+    detail::ReflectedSampleIndex const& cells)
     : m_cell_count(cells.size()) {
   static_assert(std::is_trivially_copyable_v<SourceJob>);
   static_assert(std::is_trivially_copyable_v<NeighborJob>);
@@ -58,23 +65,17 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
   static_assert(std::is_trivially_copyable_v<ReflectedSourceMass>);
   static_assert(std::is_trivially_copyable_v<BodyLoadPartial>);
 
-  std::map<CellIndex, int> cell_indices;
-  for (CellIndex const& cell : cells) {
-    int const index = CheckedCount(cell_indices.size());
-    if (!cell_indices.emplace(cell, index).second) {
-      throw std::invalid_argument(
-          "Duplicate reflected population sample cell.");
-    }
-  }
+  if (!cells.Unique())
+    throw std::invalid_argument("Duplicate reflected population sample cell.");
   auto sample_index = [&](CellIndex const& cell) {
-    auto const found = cell_indices.find(cell);
-    if (found == cell_indices.end()) {
+    int const found = cells.Find(cell);
+    if (found < 0) {
       throw std::invalid_argument(
           "Reflected transport sample cell=(" + std::to_string(cell[0]) + "," +
           std::to_string(cell[1]) + "," + std::to_string(cell[2]) +
           ") is missing; check the source and gradient sample requests.");
     }
-    return found->second;
+    return found;
   };
   std::sort(gradients.begin(), gradients.end(),
             [](auto const& a, auto const& b) {
@@ -252,7 +253,6 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
   }
   decltype(sources)().swap(sources);
   decltype(gradients)().swap(gradients);
-  cell_indices.clear();
   CopyToDevice(jobs, m_jobs);
   CopyToDevice(neighbors, m_neighbors);
   CopyToDevice(volumes, m_route_volumes);

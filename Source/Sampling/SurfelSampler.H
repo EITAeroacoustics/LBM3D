@@ -32,6 +32,8 @@ struct SurfaceSamplingPlan {
   std::shared_ptr<MomentGrid const> grid;
   std::string label;
   std::vector<CentroidTable> tables;
+  // One local FAB index per facet block. Rebind when walls join a grid.
+  std::vector<int> local_patches;
   std::size_t local_facets = 0;
 };
 

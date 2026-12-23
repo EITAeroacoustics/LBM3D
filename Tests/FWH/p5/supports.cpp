@@ -187,11 +187,63 @@ void CheckReadback() {
   }
 }
 
+// Adding the low wall changes the high wall's local patch slot. Source
+// slots also differ from shell slots because the middle boxes are omitted.
+void CheckSharedGrid() {
+  using namespace lbm3d;
+  namespace pd = amrex::ParallelDescriptor;
+  amrex::Box domain(amrex::IntVect(0), amrex::IntVect(63, 7, 7));
+  amrex::Geometry geom(domain, amrex::RealBox({0., 0., 0.}, {64., 8., 8.}), 0,
+                       {0, 0, 0});
+  amrex::BoxArray boxes(domain);
+  boxes.maxSize(8);
+  amrex::Vector<int> owners;
+  for (int i = 0; i < boxes.size(); ++i)
+    owners.push_back(i % pd::NProcs());
+  amrex::DistributionMapping mapping(owners);
+  amrex::MultiFab field(boxes, mapping, 4, 0);
+  OutputMask mask;
+  auto make = [&](int id) {
+    std::vector<SurfelBoxData> local;
+    std::vector<SurfaceStencil> tables;
+    if (mapping[id] == pd::MyProc()) {
+      local.push_back({id, {}, {{}}});
+      auto& table = tables.emplace_back();
+      table.starts = {0, 1};
+      auto const box = boxes[id];
+      auto const grown = amrex::grow(box, surface_ghost_cells);
+      table.offsets = std::vector<int>{int(grown.index(box.smallEnd()))};
+      table.weights = {1.};
+    }
+    return MakeSurfaceSamplingPlan(geom, boxes, mapping, mask, 0,
+                                   std::move(local), "wall", nullptr,
+                                   SupportSearch::Standard, std::move(tables));
+  };
+  auto high = make(6), low = make(1);
+  MomentFrame frame;
+  MomentCost cost;
+  auto check = [&](SurfaceSamplingPlan const& plan, int id, int step) {
+    field.setVal(-1.);
+    for (int b : field.IndexArray())
+      for (int c = 0; c < 4; ++c)
+        field[b](field[b].box().smallEnd(), c) = 10. * step + b;
+    auto values = SampleRegionMoments(field, step, mask, 0, plan, cost, frame);
+    assert(values.size() == (mapping[id] == pd::MyProc() ? 4u : 0u));
+    for (double v : values)
+      assert(v == 10. * step + id);
+  };
+  check(high, 6, 1);
+  ShareMomentGrid({&high, &low}, boxes, mapping);
+  check(high, 6, 2);
+  check(low, 1, 2);
+}
+
 int main(int argc, char** argv) {
   amrex::Initialize(argc, argv);
   CheckSelection();
   CheckGeometryPeers();
   CheckReadback();
+  CheckSharedGrid();
   {
     using namespace lbm3d;
     using namespace lbm3d::support;
