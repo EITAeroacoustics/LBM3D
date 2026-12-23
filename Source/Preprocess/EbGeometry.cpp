@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <sstream>
 #include <stdexcept>
@@ -42,17 +43,16 @@ CellIndex Index(IntVect const& cell) { return {cell[0], cell[1], cell[2]}; }
   throw std::invalid_argument(out.str());
 }
 
-void CheckConnectivity(Box const& fine, Array4<EBCellFlag const> const& flags) {
+void CheckConnectivity(Box const& fine, Array4<EBCellFlag const> const& flags,
+                       int fluid_subcells) {
   std::array<bool, 512> seen{};
   std::array<IntVect, 512> queue;
-  int count = 0, fluid = 0;
+  int count = 0;
   for (BoxIterator it(fine); it.ok(); ++it) {
     if (!flags(it()).isCovered()) {
-      ++fluid;
-      if (count == 0) {
-        queue[count++] = it();
-        seen[fine.index(it())] = true;
-      }
+      queue[count++] = it();
+      seen[fine.index(it())] = true;
+      break;
     }
   }
 
@@ -67,7 +67,7 @@ void CheckConnectivity(Box const& fine, Array4<EBCellFlag const> const& flags) {
       }
     }
   }
-  if (count != fluid)
+  if (count != fluid_subcells)
     Reject(amrex::coarsen(fine.smallEnd(), fine.length(0)),
            "disconnected fluid regions");
 }
@@ -78,6 +78,7 @@ struct CellMeasure {
   case_io::TransportMoment fluid;
   bool regular = true;
   bool candidate = false;
+  std::uint16_t fluid_subcells = 0;
   int gradient_slot = -1;
 };
 
@@ -277,6 +278,8 @@ BuildTileSources(EBFArrayBoxFactory const& factory, MFIter const& it, int n,
       data.regular &= flag.isRegular();
       if (flag.isCovered())
         return;
+      // Connectivity counts noncovered flags, regardless of volume fraction.
+      ++data.fluid_subcells;
       double const fraction = eb.alpha(node);
       data.fluid.volume += fraction;
       for (int d = 0; d < 3; ++d) {
@@ -315,7 +318,8 @@ BuildTileSources(EBFArrayBoxFactory const& factory, MFIter const& it, int n,
         continue;
       if (!guards.Covers(cell))
         Reject(cell, "boundary outside finest support");
-      CheckConnectivity(refine(Box(cell, cell), n), eb.flags);
+      CheckConnectivity(refine(Box(cell, cell), n), eb.flags,
+                        measure(cell).fluid_subcells);
       plan.boundaries.push_back(Boundary(eb, cell, n, h, geometry, fluid));
     }
     if (measure(cell).candidate)
