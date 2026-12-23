@@ -36,5 +36,11 @@ void WriteSurfelSurfaceDensity(LBM3D const& finest,
                        finest.Step() >> package.surfel_level};
   WriteSurfaceXdmf(output_path, mesh, plan->sampling.facets, samples,
                    plan->layout, first_step, plan->encoding);
+  // Appended frames reference the first frame's geometry. Keep the
+  // facet order and diagnostic IDs, releasing only our native vertices.
+  if (mesh.coarse_step == first_step)
+    for (auto& box : plan->sampling.facets)
+      for (auto& facet : box.facets)
+        decltype(facet.vertices){}.swap(facet.vertices);
 }
 } // namespace lbm3d
