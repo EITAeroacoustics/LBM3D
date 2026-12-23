@@ -521,14 +521,28 @@ BaseFab<signed char> EbSurface::NodeSigns(Box const& domain) const {
     plane.setBig(axis, lo);
     LoopConcurrentOnCpu(plane, [&](IntVect node) noexcept {
       for (auto const& span : Overlaps(*this, Line(node, axis), lo, hi)) {
-        int const first = std::max(lo, int(std::ceil(span.lower)));
-        int const last = std::min(hi, int(std::floor(span.upper)));
-        for (int x = first; x <= last; ++x) {
-          node[axis] = x;
+        auto mark = [&](int coordinate) {
+          node[axis] = coordinate;
           auto& value = values(node);
           if (value < 0)
-            value = SpanSign(span, axis, x);
+            value = SpanSign(span, axis, coordinate);
+        };
+        if (axis != 0) {
+          // Transverse interiors leave the sign unchanged. Test the original
+          // endpoints so clipping cannot create a wall at the tile edge.
+          auto contact = [&](double point) {
+            if (point >= lo && point <= hi && int(point) == point)
+              mark(int(point));
+          };
+          contact(span.lower);
+          if (span.upper != span.lower)
+            contact(span.upper);
+          continue;
         }
+        int const first = int(std::ceil(std::max(double(lo), span.lower)));
+        int const last = int(std::floor(std::min(double(hi), span.upper)));
+        for (int x = first; x <= last; ++x)
+          mark(x);
       }
     });
   }
