@@ -181,6 +181,125 @@ class ReviewTest(unittest.TestCase):
         self.assertNotIn("14", plan["arguments"])
 
 
+class BatchReviewTest(unittest.TestCase):
+    plane = "Source/Output/SamplePlane.cpp"
+    volume = "Source/Output/VolumeOutput.cpp"
+    items = {"fields": [plane, volume], "rounds": [volume], "mask": [volume]}
+
+    def test_complete_diff_shared_paths_and_build_union(self):
+        paths = [self.plane, self.volume]
+        initial = regression.plan(paths)
+        plan = regression.plan(paths, review={"batch": {"items": self.items}})
+        self.assertEqual(
+            regression.build_batch(plan, []), regression.build_batch(initial, [])
+        )
+        batch = plan.pop("batch")
+        self.assertEqual(plan, initial)
+        self.assertEqual(batch["items"], self.items)
+        self.assertFalse(batch["split"] or batch["isolate"])
+        self.assertIn("field-io", plan["additional"])
+        self.assertIn("14", plan["jobs"])
+
+    def test_independent_checks_survive_dedup_and_reuse(self):
+        separate = {"rounds": {"82": "读回"}, "mask": {"82": "恢复"}}
+        review = {
+            "batch": {"items": self.items, "independent": separate},
+            "reuse": {"82": {"log": "old.log"}},
+        }
+        plan = regression.plan([self.plane, self.volume], review=review)
+        self.assertEqual(plan["batch"]["independent"], separate)
+        self.assertNotIn("82", plan["arguments"])
+        self.assertNotIn("82", plan["selection"]["reuse"])
+        self.assertIn("分项独立验证 rounds · 读回", plan["jobs"]["82"])
+        self.assertIn("分项独立验证 mask · 恢复", plan["jobs"]["82"])
+        build = regression.build_batch(plan, ["82"])
+        self.assertEqual(build["jobs"].count("82"), 1)
+        self.assertIn("--contract-solver", build["fixture_commands"]["82"])
+
+    def test_recheck_before_split_and_keep_original_failure(self):
+        paths = [self.plane, self.volume]
+        batch = {"items": self.items, "recheck": {"74": "耗时波动"}}
+        plan = regression.plan(paths, review={"batch": batch})
+        self.assertFalse(plan["batch"]["split"])
+        self.assertIn("74", plan["selection"]["required"])
+        self.assertIn("74run", plan["jobs"])
+        batch = {"items": self.items, "confirmed": {"74": "复测确认"}}
+        review = {
+            "batch": batch,
+            "failed": {"long": "漂移"},
+            "pending": {"28": "缺资源"},
+        }
+        plan = regression.plan(paths, review=review)
+        self.assertEqual(plan["batch"]["isolate"], ["74", "long"])
+        self.assertEqual(plan["batch"]["split"], [["fields"], ["rounds", "mask"]])
+        self.assertIn("long", plan["selection"]["pending"])
+        self.assertIn("long", plan["jobs"])
+        self.assertNotIn("long", plan["deferred"])
+
+    def test_failed_single_item_and_unknown_path(self):
+        review = {
+            "batch": {"items": {"one": ["new.cpp"]}},
+            "failed": {"08": "数值不符"},
+        }
+        plan = regression.plan(["new.cpp"], review=review)
+        self.assertEqual(plan["batch"]["isolate"], ["08"])
+        self.assertFalse(plan["batch"]["split"])
+        self.assertNotIn("08", plan["arguments"])
+        self.assertIn("path:new.cpp", plan["selection"]["pending"])
+
+    def test_reject_incomplete_or_ambiguous_batch(self):
+        items = {"a": [self.plane]}
+        for batch in (
+            None,
+            {},
+            {"items": {"a": []}},
+            {"items": {"a": [1]}},
+            {"items": {"a": [self.volume]}},
+            {"items": self.items},
+            {"items": items, "omit": ["08"]},
+            {"items": items, "independent": {"other": {"08": "漂移"}}},
+            {"items": items, "independent": {"a": {}}},
+            {"items": items, "confirmed": {"08": ""}},
+            {"items": items, "recheck": {"unknown": "复测"}},
+            {"items": items, "recheck": {"74": "复测"}, "confirmed": {"74": "确认"}},
+        ):
+            with self.subTest(batch=batch), self.assertRaises(ValueError):
+                regression.plan([self.plane], review={"batch": batch})
+
+    def test_cli_batch_status_and_diagnostics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "review.json"
+            command = [
+                sys.executable,
+                "-B",
+                str(regression.ROOT / "Tools/plan_regression.py"),
+                "--paths",
+                self.plane,
+                self.volume,
+                "--review",
+                str(source),
+                "--build-for",
+            ]
+            for key, status, message in (
+                (None, 0, "整批验证"),
+                ("recheck", 2, "先交错复测"),
+                ("confirmed", 2, "建议拆查"),
+                ("failed", 2, "按原场景定位"),
+            ):
+                review = {"batch": {"items": self.items}}
+                if key:
+                    target = review if key == "failed" else review["batch"]
+                    target[key] = {"74": "异常"}
+                source.write_text(json.dumps(review))
+                result = subprocess.run(command, capture_output=True, text=True)
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertIn(message, result.stdout)
+                self.assertIn("本批构建对应任务", result.stdout)
+                self.assertEqual(
+                    "建议拆查" in result.stdout, key in ("failed", "confirmed")
+                )
+
+
 class SelectionTest(unittest.TestCase):
     def test_layout_callback_and_spatial_contracts(self):
         for path, tasks in {

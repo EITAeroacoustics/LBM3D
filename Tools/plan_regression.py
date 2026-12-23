@@ -883,6 +883,77 @@ def file_digest(path: Path) -> str:
     return sha.hexdigest()
 
 
+def check_jobs(group: str, entries: dict) -> None:
+    if not isinstance(entries, dict):
+        raise ValueError(f"{group} 需要测试编号和依据")
+    for job, reason in entries.items():
+        if job not in JOBS and job not in EXTRA:
+            raise ValueError(f"未登记的测试 {job}")
+        if group == "reuse":
+            if not isinstance(reason, dict) or set(reason) != {
+                "log",
+                "sha256",
+                "basis",
+            }:
+                raise ValueError(f"复用 {job} 须给出 log、sha256、basis")
+            if not all(isinstance(v, str) and v.strip() for v in reason.values()):
+                raise ValueError(f"复用 {job} 缺少证据或依据")
+        elif not isinstance(reason, str) or not reason.strip():
+            raise ValueError(f"{group} 缺少 {job} 的依据")
+
+
+def batch_plan(changes: list[str], review: dict) -> dict:
+    """Annotate the entire diff. Item membership never filters the test plan."""
+    batch = review["batch"]
+    fields = {"items", "independent", "recheck", "confirmed"}
+    if not isinstance(batch, dict) or batch.keys() - fields:
+        raise ValueError("batch 只接受 items、independent、recheck 和 confirmed")
+    items = batch.get("items")
+    if not isinstance(items, dict) or not items:
+        raise ValueError("batch.items 需要分项编号及改动路径")
+    covered = set()
+    for name, paths in items.items():
+        if not name.strip() or not isinstance(paths, list) or not paths:
+            raise ValueError("每项需要编号和非空路径列表")
+        for path in paths:
+            if not isinstance(path, str) or relative_path(path) != path:
+                raise ValueError(f"分项 {name} 需要规范的仓库相对路径")
+            covered.add(path)
+    if mismatch := covered.symmetric_difference(changes):
+        raise ValueError("批次与完整差异不符，核对 " + "、".join(sorted(mismatch)))
+
+    independent = batch.get("independent", {})
+    if not isinstance(independent, dict) or independent.keys() - items.keys():
+        raise ValueError("independent 须按已有分项列出独立检查")
+    for name, jobs in independent.items():
+        check_jobs("独立检查", jobs)
+        if not jobs:
+            raise ValueError(f"分项 {name} 缺少独立检查")
+    recheck = batch.get("recheck", {})
+    confirmed = batch.get("confirmed", {})
+    check_jobs("recheck", recheck)
+    check_jobs("confirmed", confirmed)
+    isolate = sorted(confirmed.keys() | review.get("failed", {}).keys())
+    if set(isolate).intersection(recheck):
+        raise ValueError("同一任务不能同时要求交错复测和立即拆查")
+
+    # Keep dependent changes in one item. Split only after a failure or
+    # confirmed regression, without assuming either half must reproduce it.
+    split = []
+    if isolate and len(items) > 1:
+        names = list(items)
+        middle = len(names) // 2
+        split = [names[:middle], names[middle:]]
+    return {
+        "items": items,
+        "independent": independent,
+        "recheck": recheck,
+        "confirmed": confirmed,
+        "isolate": isolate,
+        "split": split,
+    }
+
+
 def read_review(path: Path, manifest: Path | None) -> dict:
     """Read the architect's decisions. No instruction can subtract a mapped job."""
 
@@ -896,28 +967,11 @@ def read_review(path: Path, manifest: Path | None) -> dict:
 
     review = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
     groups = {"require", "failed", "pending", "reuse"}
-    if not isinstance(review, dict) or review.keys() - groups - {"manifest_sha256"}:
-        raise ValueError(
-            "选测记录只接受 require、failed、pending、reuse 和 manifest_sha256"
-        )
+    allowed = groups | {"manifest_sha256", "batch"}
+    if not isinstance(review, dict) or review.keys() - allowed:
+        raise ValueError("选测记录只接受 " + "、".join(sorted(allowed)))
     for group in groups:
-        entries = review.get(group, {})
-        if not isinstance(entries, dict):
-            raise ValueError(f"{group} 需要测试编号和依据")
-        for job, reason in entries.items():
-            if job not in JOBS and job not in EXTRA:
-                raise ValueError(f"未登记的测试 {job}")
-            if group == "reuse":
-                if not isinstance(reason, dict) or set(reason) != {
-                    "log",
-                    "sha256",
-                    "basis",
-                }:
-                    raise ValueError(f"复用 {job} 须给出 log、sha256、basis")
-                if not all(isinstance(v, str) and v.strip() for v in reason.values()):
-                    raise ValueError(f"复用 {job} 缺少证据或依据")
-            elif not isinstance(reason, str) or not reason.strip():
-                raise ValueError(f"{group} 缺少 {job} 的依据")
+        check_jobs(group, review.get(group, {}))
     if review.get("reuse") or "manifest_sha256" in review:
         if manifest is None or review.get("manifest_sha256") != file_digest(manifest):
             raise ValueError("复用记录须绑定本次 --manifest 的 SHA-256")
@@ -1063,14 +1117,21 @@ def plan(
                 add(job, path)
     # Force complete jobs even when paths only requested a subset or disappeared.
     forced = set()
-    for key, label in (
-        ("failed", "未结失败"),
-        ("require", "影响补测"),
-        ("pending", "待验证"),
-    ):
-        for job, reason in review.get(key, {}).items():
+
+    def require(jobs: dict, label: str) -> None:
+        for job, reason in jobs.items():
             forced.add(job)
             add(job, f"{label} · {reason}")
+
+    require(review.get("failed", {}), "未结失败")
+    require(review.get("require", {}), "影响补测")
+    require(review.get("pending", {}), "待验证")
+    batch = batch_plan(changes, review) if "batch" in review else None
+    if batch:
+        for name, jobs in batch["independent"].items():
+            require(jobs, f"分项独立验证 {name}")
+        require(batch["recheck"], "交错复测")
+        require(batch["confirmed"], "确认退化，拆查")
     if unknown:
         for job in review.get("reuse", {}):
             forced.add(job)
@@ -1197,6 +1258,8 @@ def plan(
         "jobs": {job: why for job, why in reasons.items() if job in JOBS},
         "additional": {job: why for job, why in reasons.items() if job in EXTRA},
     }
+    if batch:
+        result["batch"] = batch
     result["selection"] = selection(result, review)
     return result
 
@@ -1404,6 +1467,19 @@ def show(result: dict, explain: bool) -> None:
         print(f"  复用 {name}  {proof['log']} · {proof['basis']}")
     for name, reason in decisions["pending"].items():
         print(f"  待验证 {name}  {reason}")
+    if "batch" in result:
+        group = result["batch"]
+        print("  整批验证  " + "、".join(group["items"]))
+        for name, jobs_for_item in group["independent"].items():
+            print(f"  另行独立验证 {name}  " + " ".join(jobs_for_item))
+        if group["recheck"]:
+            print("  先交错复测  " + " ".join(group["recheck"]))
+        if group["isolate"]:
+            print("  按原场景定位  " + " ".join(group["isolate"]))
+            if group["split"]:
+                halves = ["、".join(names) for names in group["split"]]
+                print("  建议拆查  " + " / ".join(halves) + "，两侧均正常时检查组合")
+            print("  修复或撤回后按最终完整差异重新选测")
     if "build_batch" in result:
         batch = result["build_batch"]
         print("  本批构建对应任务  " + (" ".join(batch["jobs"]) or "无"))
@@ -1471,7 +1547,7 @@ def main() -> int:
     parser.add_argument(
         "--review",
         type=Path,
-        help="快速回归选测记录 JSON，含补测、未结失败、待验证及复用依据",
+        help="快速回归选测记录 JSON，含补测、失败、待验证、复用及可选的批量验证与拆查",
     )
     parser.add_argument(
         "--build-for",
@@ -1501,6 +1577,9 @@ def main() -> int:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
         show(result, args.explain)
+    batch = result.get("batch")
+    if batch and (batch["isolate"] or batch["recheck"]):
+        return 2
     return 2 if result["unmapped"] or (review and review.get("pending")) else 0
 
 

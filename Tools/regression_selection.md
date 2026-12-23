@@ -189,7 +189,7 @@ python3 -B Tools/plan_regression.py --release
 
 ### 智能选测与交接
 
-开发或修复后先运行 `python3 -B Tools/plan_regression.py --explain`。按 [BE 规则](../Docs/BE-review.md)复核实际影响。工具只生成计划，不执行测试、不自动查找历史日志。原有 `jobs`、`additional`、子项和构建建议保留。新增 `selection` 给出本轮判断，`--json` 列出逐项依据。
+单项开发或整批候选就绪后先运行 `python3 -B Tools/plan_regression.py --explain`。按 [BE 规则](../Docs/BE-review.md)复核实际影响。工具只生成计划，不执行测试、不自动查找历史日志。原有 `jobs`、`additional`、子项和构建建议保留。新增 `selection` 给出本轮判断，`--json` 列出逐项依据。
 
 | 字段 | 如何使用 |
 |---|---|
@@ -231,6 +231,36 @@ python3 -B Tools/plan_regression.py --review "$REVIEW" --json
 ```
 
 清单不匹配时报错。日志缺失、为空或摘要变化时自动补测。复用不能移除已触发任务、前置或未结失败。摘要只验证文件身份，工具不判读日志中的通过条件。记录不接受直接跳过任务的指令。测试选择器本身的改动用 `python3 -B -m unittest Tests.Reviews.test_plan_regression` 验证。
+
+### 批量验证与异常拆查
+
+按 [BE 规则](../Docs/BE-review.md#批量验证与异常拆查)组批。只有需要保留分项关系或安排拆查时才需在 `--review` 记录中加 `batch`。下面模拟三项整改共享同一文件，第一项另有独立检查。
+
+```json
+{
+  "batch": {
+    "items": {
+      "fields": ["Source/Output/SamplePlane.cpp", "Source/Output/VolumeOutput.cpp"],
+      "rounds": ["Source/Output/VolumeOutput.cpp"],
+      "mask": ["Source/Output/VolumeOutput.cpp"]
+    },
+    "independent": {"fields": {"17": "单独核对终态采样"}}
+  }
+}
+```
+
+```sh
+# 模拟上述记录
+python3 -B Tools/plan_regression.py --paths Source/Output/SamplePlane.cpp Source/Output/VolumeOutput.cpp --review "$REVIEW" --build-for --explain
+# 实际组批以批前提交和整个当前候选为准
+python3 -B Tools/plan_regression.py --base "$BATCH_BASE" --review "$REVIEW" --build-for --json
+```
+
+- `items` 按记录顺序列可独立还原的单元，强依赖项合列。路径并集必须与完整差异一致。分项编号关联外部补丁、依赖及自查记录，工具只核对路径，不能识别同文件内的补丁边界。交互风险用顶层 `require` 补齐。
+- `batch.independent` 按分项列出须独立验证的任务和理由。另在对应候选执行并留证。整批仍保留这些任务，构建目标按配置合并。独立验证用的候选与整批候选相同时按等价证据去重。
+- 正确性失败用顶层 `failed`。性能或内存异常先在 `batch` 内加 `"recheck": {"74": "推进耗时异常，交错复测"}`。架构师核对实测后，确认退化则将该任务转入 `confirmed`，沿用任务编号与依据格式。未复现时留存两次证据并说明处置，未决项继续带入。工具不自动判断测量结果。AMReX 复用专项的 3% 只适用于整包前处理相对专项起点的累计耗时增幅。
+- `batch.isolate` 汇总失败与确认退化的任务。`split` 给出第一轮二分建议，单项直接定位。用隔离候选按相同输入复验两组，继续缩小异常组或检查组合影响。拆查只跑复现场景及必要前置，修复或撤回后更新分项，按原基线重新生成完整计划。
+- 分项独立检查、复测与拆查任务强制选入，保留前置和完整窗口。另附实际失败参数及复现命令。启用 `batch` 后，若仍有待复测或拆查的任务，工具输出计划并退出 2。计划不会改写源码、运行验证、批准提交或触发独立审查。
 
 ### 卡号与测试资源
 
