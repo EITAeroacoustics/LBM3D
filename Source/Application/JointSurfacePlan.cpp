@@ -1,6 +1,7 @@
 #include "JointSurfacePlan.H"
 #include "CheckpointBlocks.H"
 #include <AMReX_Gpu.H>
+#include <ArchiveCollectives.H>
 #include <GridQuery.H>
 #include <StagedTextFile.H>
 #include <InitialStateWriter.H>
@@ -13,7 +14,6 @@
 #include <SurfaceSupport.H>
 #include <algorithm>
 #include <cstdint>
-#include <cstdio>
 #include <iomanip>
 #include <limits>
 #include <set>
@@ -49,10 +49,7 @@ void Agree(std::string const& key, std::string const& error) {
   if (status == 0)
     throw std::runtime_error("surface_sampling joint state: rank mismatch");
   int const owner = pd::NProcs() - status;
-  char message[1024]{};
-  if (pd::MyProc() == owner)
-    std::snprintf(message, sizeof(message), "%s", error.c_str());
-  pd::Bcast(message, sizeof(message), owner);
+  auto const message = case_io::FailureMessage(owner, error);
   throw std::runtime_error("surface_sampling joint state: rank=" +
                            std::to_string(owner) + " " + message);
 }
