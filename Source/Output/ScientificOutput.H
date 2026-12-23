@@ -34,12 +34,11 @@ public:
 };
 struct SurfelBoxData;
 struct PlaneCell {
-  Moments value;
   int level;
   std::array<int, 3> iv{};
   int block = 0;
-  double fraction = 1.;
   unsigned char kind = 3;
+  double fraction = 1.;
 };
 void PublishSeries(std::string const& path);
 // Borrowed mesh metadata only. Order is coarse to fine; no field or AA
@@ -49,15 +48,17 @@ struct PlaneLevelView {
   amrex::BoxArray const& layout;
   amrex::DistributionMapping const& mapping;
 };
+// Levels and cell geometry are borrowed only on the first write.
 struct PlaneMeshView {
   std::span<PlaneLevelView const> levels;
   std::span<amrex::BoxArray const> covered;
+  std::span<PlaneCell const> cells;
   int axis, index;
   double time;
   int coarse_step;
 };
 void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
-                    std::span<PlaneCell const> cells, MeshLayout& layout_plan,
+                    std::span<Moments const> values, MeshLayout& layout_plan,
                     int first_step, FieldBuffer<double>& encoding);
 // Borrowed for one synchronous write. Geometry is on the finest level,
 // while the published step follows the synchronized coarse clock.
