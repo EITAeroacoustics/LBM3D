@@ -113,10 +113,14 @@ private:
   enum class TagUsage { Local, Send, Receive };
 
   struct Segment {
-    amrex::FabArrayBase::CopyComTag tag;
+    // Local FAB positions (-1 for the remote end) and destination-to-source
+    // translation from the AMReX tag, shared by all its clipped populations.
+    int src;
+    int dst;
+    amrex::IntVect shift;
     amrex::Box box;
-    int q = 0;
-    amrex::Long offset = 0;
+    int q;
+    amrex::Long offset;
   };
 
   // Built once from the grid layout; exchange calls only read this plan.
@@ -145,10 +149,10 @@ private:
   static void CheckReverseTargets(Plan const& plan, DistributionFab const& f);
 
   static void PrepareTags(
-      DistributionFab& f, std::vector<Segment> const& segments,
+      std::vector<Segment> const& segments,
       amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag>& device_tags,
-      amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeGroup>& device_groups,
-      TagUsage usage);
+      amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeGroup>&
+          device_groups);
   void
   CopySegments(std::vector<Segment> const& segments,
                amrex::Gpu::DeviceVector<lbm3d::detail::HaloExchangeTag> const&
@@ -160,7 +164,8 @@ private:
 
   static void AddTag(std::vector<Segment>& segments,
                      amrex::FabArrayBase::CopyComTag const& tag,
-                     amrex::Box const& dst_valid, amrex::Long& count);
+                     DistributionFab const& f, TagUsage usage,
+                     amrex::Long& count);
 
   static void BuildDependencies(AADependencyPlan& dependencies,
                                 Plan const& plan, DistributionFab const& f,
