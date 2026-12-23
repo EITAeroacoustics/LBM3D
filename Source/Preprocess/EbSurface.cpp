@@ -10,6 +10,7 @@
 #include <AMReX_BLassert.H>
 #include <AMReX_BoxIterator.H>
 #include <AMReX_Loop.H>
+#include <AMReX_PODVector.H>
 #include <AMReX_ParallelDescriptor.H>
 
 #include <algorithm>
@@ -181,18 +182,19 @@ void Sample(Triangle const& triangle, RecordBuffers& send) {
     SampleAxis(triangle, axis, lo, hi, send);
 }
 
-void Route(Key const& key, EbSpan span, BoxArray const& grids,
-           DistributionMapping const& mapping, int ratio, int guard,
-           GridOwners& owners, std::vector<int>& recipients) {
-  int const axis = key[0];
-  if (!guard &&
-      (axis != 0 || key[1] % ratio != ratio / 2 || key[2] % ratio != ratio / 2))
-    return;
-  // Both endpoints are inclusive. Coarsen cell indices so an exact upper
-  // boundary belongs to the cell on its high side, as in the guard check.
-  Box const interval(LineNode(key, span.lower), LineNode(key, span.upper));
-  owners.ForEach(grids, mapping, amrex::coarsen(interval, ratio), guard + 1,
-                 [&](int rank) { recipients.push_back(rank); });
+template <class Visit>
+void Route(Key const& line, Box const& interval, AmrMesh const& mesh, int scale,
+           GridOwners& owners, Visit visit) {
+  int const finest = mesh.finestLevel();
+  for (int level = 0; level <= finest; ++level) {
+    int const ratio = scale >> level;
+    int const guard = level == finest ? 6 : 0;
+    if (!guard && (line[0] != 0 || line[1] % ratio != ratio / 2 ||
+                   line[2] % ratio != ratio / 2))
+      continue;
+    owners.ForEach(mesh.boxArray(level), mesh.DistributionMap(level),
+                   amrex::coarsen(interval, ratio), guard + 1, visit);
+  }
 }
 } // namespace
 
@@ -271,28 +273,32 @@ EbSurface PrepareFile(EbSurfaceInput const& input,
       [&](auto const& item, int) { lines[item.line].push_back(item); });
   sends.resize(all_ranks.Slots());
   GridOwners owners;
-  std::vector<int> recipients;
+  PODVector<std::size_t> last_span;
+  last_span.resize(sends.size(), 0, GrowthStrategy::Exact);
+  std::size_t span_id = 0;
   for (auto& [line, hits] : lines) {
     std::sort(hits.begin(), hits.end(), [](auto const& a, auto const& b) {
       return a.coordinate < b.coordinate;
     });
     auto emit = [&](EbSpan span) {
-      for (double coordinate : {span.lower, span.upper}) {
-        auto const cell =
-            amrex::coarsen(LineNode(line, coordinate), subdivisions);
-        if (protection.CoveredBox(cell) < 0)
+      auto endpoint = [&](double coordinate) {
+        auto const node = LineNode(line, coordinate);
+        if (protection.CoveredBox(amrex::coarsen(node, subdivisions)) < 0)
           Unresolved(line, coordinate, "edge crossing outside finest guard");
-      }
-      recipients.clear();
-      for (int level = 0; level <= finest; ++level) {
-        Route(line, span, mesh.boxArray(level), mesh.DistributionMap(level),
-              scale >> level, level == finest ? 6 : 0, owners, recipients);
-      }
-      std::sort(recipients.begin(), recipients.end());
-      recipients.erase(std::unique(recipients.begin(), recipients.end()),
-                       recipients.end());
-      for (int rank : recipients)
-        AppendRecord(sends[rank], LineSpan{line, span});
+        return node;
+      };
+      // The closed interval includes the high-side cell at an exact boundary.
+      Box const interval{endpoint(span.lower), endpoint(span.upper)};
+      // One receive buffer holds all crossings. Each span consumes at least
+      // one record, so its ID cannot wrap before the buffer's byte count.
+      ++span_id;
+      auto send_once = [&](int rank) {
+        if (last_span[rank] != span_id) {
+          last_span[rank] = span_id;
+          AppendRecord(sends[rank], LineSpan{line, span});
+        }
+      };
+      Route(line, interval, mesh, scale, owners, send_once);
     };
     int winding = 0;
     double start = 0., last = -1.;
@@ -330,6 +336,7 @@ EbSurface PrepareFile(EbSurfaceInput const& input,
   // Packed spans own their endpoints. Release crossings before receiving
   // the local intervals and building the probe buffers.
   lines.clear();
+  last_span = PODVector<std::size_t>{};
   all_ranks.ExchangeAndVisit<LineSpan>(
       std::move(sends), [&](auto const& item, int) {
         result.lines[item.line].push_back(item.span);
