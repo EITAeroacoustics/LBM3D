@@ -123,7 +123,9 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
           "EB2 shared aperture or face centroid disagrees across cells.");
     pending.erase(position);
   };
-  RecordBuffers faces(slots), stencils(slots);
+  // Exchange clears each table. Reuse its outer capacity for faces,
+  // arrivals and requests, with a second table for stencils then replies.
+  RecordBuffers sends(slots), paired(slots);
   std::set<CellIndex> required;
   grid::BlockCellLookup cells(boxes);
   for (auto const& block : plans) {
@@ -146,7 +148,7 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
         if (peer == rank)
           verify_face(face);
         else
-          AppendRecord(faces[exchange.Slot(peer)], face);
+          AppendRecord(sends[exchange.Slot(peer)], face);
       }
     }
     for (auto const& gradient : block.gradients)
@@ -166,7 +168,7 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
       if (peer == rank)
         require_fluid(cell);
       else
-        AppendRecord(stencils[exchange.Slot(peer)], cell);
+        AppendRecord(paired[exchange.Slot(peer)], cell);
     }
   } catch (std::invalid_argument const&) {
     stencil_error = std::current_exception();
@@ -174,19 +176,19 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
   required.clear();
   {
     auto [face_bytes, stencil_bytes] =
-        exchange.PairedReceiveCounts(faces, stencils);
+        exchange.PairedReceiveCounts(sends, paired);
     exchange.ExchangeAndVisit<Face>(
-        std::move(faces), [&](auto const& face, int) { verify_face(face); },
+        std::move(sends), [&](auto const& face, int) { verify_face(face); },
         face_bytes);
     if (!pending.empty())
       throw std::invalid_argument("Missing neighbor on an EB2 partial face.");
     if (stencil_error)
       std::rethrow_exception(stencil_error);
     exchange.ExchangeAndVisit<CellIndex>(
-        std::move(stencils),
-        [&](auto const& cell, int) { require_fluid(cell); }, stencil_bytes);
+        std::move(paired), [&](auto const& cell, int) { require_fluid(cell); },
+        stencil_bytes);
   }
-  RecordBuffers sends(slots);
+  sends.resize(slots);
   std::map<Key, Row> rows;
   auto deliver = [&](Arrival const& entry) {
     auto& row = rows[entry.key];
@@ -247,7 +249,8 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
       std::move(sends), [&](auto const& entry, int) { deliver(entry); });
   // A missing replacement marker means the untouched predecessor streams
   // its entire volume. A straight flight preserves the cell-local moment.
-  RecordBuffers requests(slots), answers(slots);
+  sends.resize(slots);
+  paired.resize(slots);
   for (auto& [key, row] : rows) {
     if (row.explicit_predecessor)
       continue;
@@ -256,14 +259,14 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
     if (peer == rank)
       row.Add(moment(previous));
     else
-      AppendRecord(requests[exchange.Slot(peer)], key);
+      AppendRecord(sends[exchange.Slot(peer)], key);
   }
-  auto const reply_bytes = OneToOneReplyBytes<Key, Arrival>(requests);
+  auto const reply_bytes = OneToOneReplyBytes<Key, Arrival>(sends);
   exchange.ExchangeAndConsume(
-      std::move(requests), [&](ReceivedByteChunks const& incoming) {
+      std::move(sends), [&](ReceivedByteChunks const& incoming) {
         incoming.ForEachWithSlot<Key>([&](Key const& key, std::size_t slot,
                                           std::size_t count) {
-          auto& reply = answers[slot];
+          auto& reply = paired[slot];
           if (reply.empty())
             ReserveRecords<Arrival>(reply, count);
           auto const previous = Move(key.cell, d3q19::opposite[key.direction]);
@@ -271,7 +274,7 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
         });
       });
   exchange.ExchangeAndVisit<Arrival>(
-      std::move(answers), [&](auto const& entry, int) { deliver(entry); },
+      std::move(paired), [&](auto const& entry, int) { deliver(entry); },
       reply_bytes);
   for (auto const& [key, row] : rows) {
     try {

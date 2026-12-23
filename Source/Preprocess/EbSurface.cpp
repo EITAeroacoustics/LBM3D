@@ -255,20 +255,21 @@ EbSurface PrepareFile(EbSurfaceInput const& input,
                            base.CellSize(d)));
   }
   result.bounds = Box(lo, hi);
-  int const ranks = ParallelDescriptor::NProcs();
-  RecordBuffers samples(ranks);
+  // Exchange clears the slots after each phase. Reuse only the outer
+  // capacity for crossings, routed spans and wall probes.
+  RecordBuffers sends(all_ranks.Slots());
   for (auto& face : shard.triangles) {
     for (auto& point : face.geometry.vertices) {
       for (int d = 0; d < 3; ++d)
         point[d] = (point[d] - base.ProbLo(d)) * scale / base.CellSize(d);
     }
-    Sample(face.geometry, samples);
+    Sample(face.geometry, sends);
   }
   std::map<Key, std::vector<Crossing>> lines;
   all_ranks.ExchangeAndVisit<Crossing>(
-      std::move(samples),
+      std::move(sends),
       [&](auto const& item, int) { lines[item.line].push_back(item); });
-  RecordBuffers spans(ranks);
+  sends.resize(all_ranks.Slots());
   GridOwners owners;
   std::vector<int> recipients;
   for (auto& [line, hits] : lines) {
@@ -291,7 +292,7 @@ EbSurface PrepareFile(EbSurfaceInput const& input,
       recipients.erase(std::unique(recipients.begin(), recipients.end()),
                        recipients.end());
       for (int rank : recipients)
-        AppendRecord(spans[rank], LineSpan{line, span});
+        AppendRecord(sends[rank], LineSpan{line, span});
     };
     int winding = 0;
     double start = 0., last = -1.;
@@ -330,7 +331,7 @@ EbSurface PrepareFile(EbSurfaceInput const& input,
   // the local intervals and building the probe buffers.
   lines.clear();
   all_ranks.ExchangeAndVisit<LineSpan>(
-      std::move(spans), [&](auto const& item, int) {
+      std::move(sends), [&](auto const& item, int) {
         result.lines[item.line].push_back(item.span);
       });
   for (auto& [key, intervals] : result.lines) {
@@ -339,7 +340,7 @@ EbSurface PrepareFile(EbSurfaceInput const& input,
   }
   // Check inputs independently of EB2. A surface passing between two node
   // planes must not disappear merely because no axial ray hit its interior.
-  RecordBuffers probes(ranks);
+  sends.resize(all_ranks.Slots());
   grid::CellLookup lookup(fine_boxes);
   for (auto const& [key, intervals] : result.lines) {
     for (auto const& span : intervals) {
@@ -351,7 +352,7 @@ EbSurface PrepareFile(EbSurfaceInput const& input,
       if (id < 0)
         Unresolved(key, span.lower, "grazing chord outside finest coverage");
       if (fine_mapping[id] == ParallelDescriptor::MyProc())
-        AppendRecord(probes[fine_mapping[id]],
+        AppendRecord(sends[fine_mapping[id]],
                      std::array<int, 3>{node[0], node[1], node[2]});
     }
   }
@@ -384,14 +385,14 @@ EbSurface PrepareFile(EbSurfaceInput const& input,
       int const id = protection.CoveredBox(cell);
       if (id < 0)
         Unresolved(Line(node, 0), node[0], "surface outside finest guard");
-      AppendRecord(probes[fine_mapping[id]],
+      AppendRecord(sends[fine_mapping[id]],
                    std::array<int, 3>{node[0], node[1], node[2]});
     }
   }
   // Each owner must check its first copy, including local and grazing probes.
   recent.fill(-1);
   all_ranks.ExchangeAndVisit<std::array<int, 3>>(
-      std::move(probes), [&](auto const& coords, int) {
+      std::move(sends), [&](auto const& coords, int) {
         IntVect node(coords);
         if (repeated(node))
           return;
