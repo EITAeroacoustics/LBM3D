@@ -152,10 +152,8 @@ DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
   int const rank = amrex::ParallelDescriptor::MyProc();
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const root = amrex::ParallelDescriptor::IOProcessorNumber();
-  MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
   DistributedPoints points;
   auto& counts = points.owner_counts;
-  std::vector<int> byte_counts, byte_offsets;
   std::vector<OwnedPoint> outgoing;
   if (rank == root) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -178,15 +176,24 @@ DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
       int const owner = levels[point.level].mapping[point.box];
       outgoing[next[owner]++] = {point.cell, point.level, point.box, position};
     }
-    byte_counts = counts;
-    peer_layout::ScaleCounts(byte_counts, byte_offsets, record_bytes);
   }
-  int local_count = 0;
-  amrex::ParallelDescriptor::Scatter(&local_count, 1, counts.data(), 1, root);
-  points.local.resize(local_count);
-  BL_MPI_REQUIRE(MPI_Scatterv(
-      outgoing.data(), byte_counts.data(), byte_offsets.data(), MPI_BYTE,
-      points.local.data(), local_count * record_bytes, MPI_BYTE, root, comm));
+  if (ranks == 1) {
+    // The only owner already has the complete batch in CSV order.
+    points.local = std::move(outgoing);
+  } else {
+    std::vector<int> byte_counts, byte_offsets;
+    if (rank == root) {
+      byte_counts = counts;
+      peer_layout::ScaleCounts(byte_counts, byte_offsets, record_bytes);
+    }
+    int local_count = 0;
+    amrex::ParallelDescriptor::Scatter(&local_count, 1, counts.data(), 1, root);
+    points.local.resize(local_count);
+    BL_MPI_REQUIRE(MPI_Scatterv(
+        outgoing.data(), byte_counts.data(), byte_offsets.data(), MPI_BYTE,
+        points.local.data(), local_count * record_bytes, MPI_BYTE, root,
+        amrex::ParallelDescriptor::Communicator()));
+  }
   if (mask.Enabled()) {
     // Only the owning rank looks up geometry. Reduce a single index once
     // so the root can report the original coordinates without another CSV read.
