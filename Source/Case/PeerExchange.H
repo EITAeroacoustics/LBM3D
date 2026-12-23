@@ -1,15 +1,15 @@
-#ifndef LBM3D_SURFACE_EXCHANGE_H_
-#define LBM3D_SURFACE_EXCHANGE_H_
+#ifndef LBM3D_PEER_EXCHANGE_H_
+#define LBM3D_PEER_EXCHANGE_H_
 
 #include <AMReX_ParallelDescriptor.H>
 #include <vector>
 
-namespace lbm3d::surface {
+namespace lbm3d {
 
-// Static remote ranges in doubles. One frame in flight per plan. All ranks
-// begin in the same order, including idle ranks. The caller owns both buffers
-// until the corresponding wait and may work on disjoint local rows meanwhile.
-struct SurfaceExchange {
+// Static ranges in doubles on the full AMReX communicator. One exchange in
+// flight per plan. All ranks begin in the same order, including idle ranks.
+// Each borrowed buffer stays valid and untouched until its matching wait.
+struct PeerExchange {
   struct Peer {
     int rank, offset, count;
   };
@@ -51,5 +51,5 @@ struct SurfaceExchange {
   }
 };
 
-} // namespace lbm3d::surface
+} // namespace lbm3d
 #endif

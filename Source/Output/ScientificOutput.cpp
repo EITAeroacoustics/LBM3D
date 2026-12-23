@@ -197,55 +197,54 @@ public:
 
 void WritePlaneFields(MeshFile& file, MeshRows const& faces,
                       std::span<PlaneLevelView const> levels,
-                      std::span<PlaneCell const> cells) {
+                      std::span<PlaneCell const> cells,
+                      std::span<Moments const> values) {
   GridFields const fields{};
-  file.Field(fields.fraction, faces, [&](auto emit) {
-    for (auto const& cell : cells)
-      emit(cell.fraction);
-  });
-  file.Field(fields.kind, faces, [&](auto emit) {
-    for (auto const& cell : cells)
-      emit(cell.kind);
-  });
-  file.Field(fields.valid, faces, [&](auto emit) {
-    for (auto const& cell : cells)
-      emit(cell.kind >= 2);
-  });
-  file.Field(fields.density, faces, [&](auto emit) {
-    for (auto const& cell : cells)
-      emit(cell.rho);
-  });
-  file.Field(fields.velocity, faces, [&](auto emit) {
-    for (auto const& cell : cells)
-      emit(cell.u[0], cell.u[1], cell.u[2]);
-  });
-  file.Field(fields.level, faces, [&](auto emit) {
-    for (auto const& cell : cells)
-      emit(cell.level);
-  });
-  file.Field(fields.width, faces, [&](auto emit) {
-    for (auto const& cell : cells)
-      emit(levels[cell.level].geometry.CellSize(0));
-  });
+  auto mask = [&](auto const& field, auto encode) {
+    file.Field(field, faces, [&](auto emit) {
+      for (auto const& cell : cells)
+        encode(cell, emit);
+    });
+  };
+  auto moments = [&](auto const& field, auto encode) {
+    file.Field(field, faces, [&](auto emit) {
+      for (auto const& value : values)
+        encode(value, emit);
+    });
+  };
+  auto geometry = [&](auto const& field, auto encode) {
+    file.Field(field, faces, [&](auto emit) {
+      for (auto const& cell : cells)
+        encode(cell.level, levels[cell.level].geometry, emit);
+    });
+  };
+  mask(fields.fraction, GridFields::Fraction);
+  mask(fields.kind, GridFields::Kind);
+  mask(fields.valid, GridFields::Valid);
+  moments(fields.density, GridFields::Density);
+  moments(fields.velocity, GridFields::Velocity);
+  geometry(fields.level, GridFields::Level);
+  geometry(fields.width, GridFields::Width);
 }
 
 } // namespace
 
 void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
-                    std::span<PlaneCell const> cells, MeshLayout& layout_plan,
+                    std::span<Moments const> values, MeshLayout& layout_plan,
                     int first_step, FieldBuffer<double>& encoding) {
-  auto const& [levels, covered, axis, index, time, step] = mesh;
+  auto const& [levels, covered, cells, axis, index, time, step] = mesh;
   BL_PROFILE("LBM.WritePlaneXdmf");
-  auto const& fine = levels.back().geometry;
-  int const offset = index - fine.Domain().smallEnd(axis);
-  int const u = (axis + 1) % 3, v = (axis + 2) % 3;
   SharedPoints unique;
   std::vector<Key> corners;
   std::vector<Count> ends;
-  AMREX_ALWAYS_ASSERT(levels.size() <= 31);
   auto& [points, mixed, faces] = layout_plan;
   if (!faces.total) {
     BL_PROFILE("LBM.BuildPlaneTopology");
+    AMREX_ALWAYS_ASSERT(!levels.empty() && levels.size() <= 31 &&
+                        cells.size() == values.size());
+    auto const& fine = levels.back().geometry;
+    int const offset = index - fine.Domain().smallEnd(axis);
+    int const u = (axis + 1) % 3, v = (axis + 2) % 3;
     corners.reserve(4 * cells.size());
     ends.reserve(cells.size());
     for (auto const& cell : cells) {
@@ -321,7 +320,7 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
           return key;
         });
   }
-  AMREX_ALWAYS_ASSERT(faces.local == static_cast<Count>(cells.size()));
+  AMREX_ALWAYS_ASSERT(faces.local == static_cast<Count>(values.size()));
   MeshFile file(path, time, step, "Plane", first_step, encoding);
   file.Topology(mixed, faces.total, [&](auto emit) {
     Count start = 0;
@@ -335,6 +334,7 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
   std::vector<Key>().swap(corners);
   std::vector<Count>().swap(ends);
   file.Points(points, [&](auto emit) {
+    auto const& fine = levels.back().geometry;
     unique.Owned([&](Key const& key) {
       Key x{};
       for (int d = 0; d < 3; ++d)
@@ -344,7 +344,7 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
     });
   });
   unique = {};
-  WritePlaneFields(file, faces, levels, cells);
+  WritePlaneFields(file, faces, levels, cells, values);
   file.Publish();
   amrex::Print() << "LBM_SAMPLE_PLANE path=" << path << " axis=" << axis
                  << " cells=" << faces.total << '\n';

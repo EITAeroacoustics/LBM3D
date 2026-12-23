@@ -79,6 +79,20 @@ class CheckpointSummaryTest(unittest.TestCase):
 
 
 class ResourceSummaryTest(unittest.TestCase):
+    def test_output_storage_by_owner(self):
+        lines = [
+            f"LBM_OUTPUT_STORAGE phase={phase} rank={r} host_bytes={h} pinned_bytes=0 device_bytes={d}"
+            for phase in ("grid", "surface", "probes")
+            for r, h, d in [(1, 0, 0), (0, 12, 8)]
+        ]
+        report = summarize(lines, 2)
+        self.assertEqual([r["phase"] for r in report], ["grid", "surface", "probes"])
+        for row in report:
+            self.assertEqual(row["metrics"]["host_bytes"]["rank_sum"], 12)
+            self.assertEqual(row["metrics"]["device_bytes"]["max_rank"], 0)
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            summarize(lines[:-1], 2)
+
     def test_gpu_observations_and_rank_payloads(self):
         lines = [
             "LBM_PAYLOAD phase=initialize rank=1 device_bytes=5 pinned_bytes=4 ibm_device_bytes=2",

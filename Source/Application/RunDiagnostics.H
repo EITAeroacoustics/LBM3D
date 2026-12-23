@@ -55,6 +55,7 @@ struct DiagnosticsConfig {
   };
 
   bool needs_mask = false;
+  bool report_storage = false;
   int series_interval = 0;
   int metrics_interval = 0;
   bool open_mass_balance = false;

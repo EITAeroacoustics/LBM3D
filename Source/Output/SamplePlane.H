@@ -29,8 +29,7 @@ struct PlanePlan {
 // Keep the plane batch limit independent of volume readback capacity.
 struct PlaneWorkspace {
   std::size_t batch_size = 0;
-  std::vector<PlaneCell> cells;
-  std::vector<PlaneLevelView> levels;
+  std::vector<Moments> moments;
 };
 
 // Output visible cells at their native refinement level.

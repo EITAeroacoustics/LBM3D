@@ -305,6 +305,15 @@ class SelectionTest(unittest.TestCase):
         for path, tasks in {
             "Source/LBM3D/CheckedRefinement.H": {"layout-limits", "T76", "thin"},
             "Source/LBM3D/CollectiveCallback.H": {"callback-mpi", "T16", "fwh-p5"},
+            "Source/LBM3D/MassReduction.H": {
+                "consumer",
+                "layout-limits",
+                "13",
+                "27",
+                "34",
+                "61-mixed-sponge",
+                "71",
+            },
             "Source/IBM/ReflectedStorage.H": {"81", "34"},
             "Source/Case/BodyLookup.H": {"bodies", "34", "71", "fwh-p4", "fwh-p5"},
             "Source/Case/GridQuery.H": {
@@ -603,6 +612,21 @@ class SelectionTest(unittest.TestCase):
                 "fwh-p4-r0", regression.plan(paths, core_only=True)["excluded"]
             )
         self.assertIn("fwh-p4-r0", regression.plan([], full=True)["additional"])
+
+    def test_peer_exchange_consumers(self):
+        shared = regression.plan(["Source/Case/PeerExchange.H"])
+        consumers = regression.plan(
+            [
+                "Source/IBM/ReflectedExchange.H",
+                "Source/Sampling/IntegrationSurfaceObserver.H",
+                "Source/Sampling/SolidSurface.H",
+                "Source/Sampling/SurfaceSupport.cpp",
+            ]
+        )
+        self.assertFalse(shared["unmapped"] or consumers["unmapped"])
+        for group in ("jobs", "additional"):
+            self.assertEqual(set(shared[group]), set(consumers[group]))
+        self.assertEqual(shared["arguments"], consumers["arguments"])
 
     def test_surface_exchange_consumers(self):
         jobs = regression.plan(["Source/Sampling/SurfaceExchange.H"])["additional"]
@@ -982,6 +1006,12 @@ class SelectionTest(unittest.TestCase):
                 plan = regression.plan([f"Source/LBM3D/{name}.H"])
                 self.assertFalse(plan["unmapped"])
                 self.assertLessEqual(jobs, plan["jobs"].keys())
+
+    def test_sampling_storage(self):
+        plan = regression.plan(["Source/Sampling/SampleStorage.H"])
+        self.assertFalse(plan["unmapped"])
+        self.assertLessEqual({"22", "67", "78", "80"}, plan["jobs"].keys())
+        self.assertIn("field-io", plan["additional"])
 
     def test_volume_and_series_select_field_io(self):
         for source in ("VolumeOutput.cpp", "ScientificOutput.H", "FieldReadback.H"):

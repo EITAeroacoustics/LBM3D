@@ -27,6 +27,17 @@ plane2.position = 16
 surface.output = surface
 """
 VOLUME = "volume.output = volume\n"
+# UniformFlow fixture with upper_corner and cell_counts both set to 384 352 8.
+SLAB = (
+    """plane.output = z
+plane.axis = z
+plane.position = 4
+plane2.output = x
+plane2.axis = x
+plane2.position = 192
+"""
+    + VOLUME
+)
 
 
 def update_digest(digest, dataset):
@@ -75,7 +86,58 @@ def frame_summary(times):
     }
 
 
-def measure(binary, package, root, label, ranks, launch, fields, sync=False, steps=30):
+def selection_trace(text, ranks, sizes):
+    """Verify each frame against the logical sizes of the closed datasets."""
+    traces = {name: [[] for _ in range(ranks)] for name in sizes}
+    for line in text.splitlines():
+        if not line.startswith("FIELD_TRACE "):
+            continue
+        row = dict(item.split("=", 1) for item in line.split()[1:])
+        name, rank = Path(row["file"]).name, int(row["rank"])
+        assert name in traces and 0 <= rank < ranks, line
+        counts = {
+            key: int(row[key])
+            for key in (
+                "writes",
+                "empty",
+                "segments",
+                "selection_bytes",
+                "min_segment_bytes",
+                "max_segment_bytes",
+            )
+        }
+        size, n = counts["selection_bytes"], counts["segments"]
+        low, high = counts["min_segment_bytes"], counts["max_segment_bytes"]
+        writes, empty = counts["writes"], counts["empty"]
+        assert writes > 0 and 0 <= empty <= writes and size == int(row["bytes"]), line
+        if writes == empty:
+            assert size == n == low == high == 0, line
+        else:
+            assert n >= writes - empty and 0 < low <= high, line
+            assert (n - 1) * low + high <= size <= (n - 1) * high + low, line
+        traces[name][rank].append(counts)
+    for name, by_rank in traces.items():
+        assert all(len(rows) == len(sizes[name]) for rows in by_rank), name
+        for step, frame in enumerate(zip(*by_rank, strict=True)):
+            assert len({row["writes"] for row in frame}) == 1, (name, step)
+            total = sum(row["selection_bytes"] for row in frame)
+            assert total == sizes[name][step], (name, step, total, sizes[name][step])
+    return traces
+
+
+def measure(
+    binary,
+    package,
+    root,
+    label,
+    ranks,
+    launch,
+    fields,
+    sync=False,
+    steps=30,
+    *,
+    trace=False,
+):
     import h5py
 
     reader = runpy.run_path(str(ROOT / "Postprocess/FWH/subfiles.py"))["archive"]
@@ -139,9 +201,12 @@ series.interval_steps = 1
         digest = hashlib.sha256()
         schema = hashlib.sha256()
         payload = 0
+        sizes = {}
         files = sorted(path.glob("*.h5"))
         assert len(files) == fields.count(".output = ")
         for file in files:
+            if trace:
+                sizes[file.name] = [0] * (steps + 1)
             assert file.with_suffix(".xdmf").is_file()
             with reader(file) as archive:
                 assert set(archive) == {f"Step_{i}" for i in range(steps + 1)}
@@ -149,6 +214,9 @@ series.interval_steps = 1
                 def collect(name, dataset):
                     nonlocal payload
                     if isinstance(dataset, h5py.Dataset):
+                        if trace:
+                            step = int(name.partition("/")[0].removeprefix("Step_"))
+                            sizes[file.name][step] += dataset.nbytes
                         if name.startswith(f"Step_{steps}/"):
                             payload += dataset.nbytes
                         entry = file.name, name, dataset.shape, dataset.dtype.str
@@ -157,6 +225,12 @@ series.interval_steps = 1
                         update_digest(digest, dataset)
 
                 archive.visititems(collect)
+        if trace:
+            return dict(
+                digest=digest.hexdigest(),
+                schema=schema.hexdigest(),
+                selections=selection_trace(text, ranks, sizes),
+            )
         summary = frame_summary(times)
         return dict(
             gpu_map=launch["gpu_maps"][str(ranks)],
@@ -212,9 +286,21 @@ def main():
         help="Override common MPI options for both programs, retaining rank placement",
     )
     parser.add_argument("--repeats", type=int, default=3)
-    parser.add_argument("--case", choices=("mesh", "volume", "all"), default="mesh")
+    parser.add_argument(
+        "--case",
+        choices=("mesh", "volume", "all", "slab"),
+        default="mesh",
+        help="slab requires a UniformFlow package with upper_corner and cell_counts both set to 384 352 8",
+    )
+    parser.add_argument(
+        "--trace",
+        type=Path,
+        help="Replay once per rank count with lbm3d_field_io_trace after all timed pairs",
+    )
     parser.add_argument("--steps", type=int, default=30)
     args = parser.parse_args()
+    if args.repeats < 1:
+        parser.error("--repeats must be positive")
     if args.steps < 11:
         parser.error("--steps must include 10 warmup steps and at least one sample")
     root = args.results.resolve()
@@ -224,7 +310,9 @@ def main():
     (root / "devices.txt").write_text(
         subprocess.check_output(["nvidia-smi", "-L"], text=True)
     )
-    fields = {"mesh": FIELDS, "volume": VOLUME, "all": FIELDS + VOLUME}[args.case]
+    fields = {"mesh": FIELDS, "volume": VOLUME, "all": FIELDS + VOLUME, "slab": SLAB}[
+        args.case
+    ]
     records = {}
     for ranks in args.ranks:
         for rep in range(args.repeats):
@@ -242,6 +330,11 @@ def main():
                     args.sync,
                     args.steps,
                 )
+                if args.case == "slab":
+                    assert (
+                        record["bytes_per_frame"]
+                        == (384 * 352 * 8 + 384 * 352 + 352 * 8) * 32
+                    )
                 records[label] = record
                 print(
                     label,
@@ -281,6 +374,26 @@ def main():
                 ],
                 flush=True,
             )
+
+    # Keep instrumented runs outside the production comparisons. Verify every
+    # dataset first, then retain per-file, per-rank, per-frame selection counts.
+    if args.trace:
+        for ranks in args.ranks:
+            label = f"r{ranks}-trace"
+            trace = measure(
+                args.trace.resolve(),
+                args.package.resolve(),
+                root,
+                label,
+                ranks,
+                launch,
+                fields,
+                steps=args.steps,
+                trace=True,
+            )
+            for key in ("digest", "schema"):
+                assert trace[key] == records[f"r{ranks}-0-candidate"][key], key
+            (root / f"{label}.json").write_text(json.dumps(trace, indent=2))
 
 
 if __name__ == "__main__":

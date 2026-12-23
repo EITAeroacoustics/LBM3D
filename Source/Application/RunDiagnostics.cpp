@@ -1,3 +1,4 @@
+#include <SampleStorage.H>
 #include "RunDiagnostics.H"
 #include "ScientificOutput.H"
 #include "OutputMask.H"
@@ -245,7 +246,8 @@ public:
   ProbeObserver(DiagnosticsConfig const& config, PreparedDiagnostics& prepared,
                 bool protect_files, std::string& segments)
       : m_groups(config.probe_groups), m_plans(std::move(prepared.probes)),
-        m_protect_files(protect_files), m_segments(segments) {}
+        m_protect_files(protect_files), m_segments(segments),
+        m_report_storage(config.report_storage) {}
 
   void Initialize(Levels const& levels) override {
     AMREX_ALWAYS_ASSERT(m_groups.size() == m_plans.size());
@@ -256,6 +258,19 @@ public:
           group.interval_steps, group.fields, m_protect_files));
     }
     m_plans.clear();
+    if (m_report_storage) {
+      SampleStorage bytes;
+      for (auto const& series : m_series)
+        series->AddStorage(bytes);
+      // One rank receives directly in pinned memory. Otherwise only
+      // the local download is pinned, and root gathers in pageable memory.
+      bytes.pinned = CapacityBytes(m_buffers.local);
+      if (amrex::ParallelDescriptor::NProcs() == 1)
+        bytes.pinned += CapacityBytes(m_buffers.received);
+      else
+        bytes.host += CapacityBytes(m_buffers.received);
+      bytes.Report("probes");
+    }
   }
 
   void AfterStep(Levels const& levels) override {
@@ -282,6 +297,7 @@ private:
   std::vector<DistributedPoints> m_plans;
   bool m_protect_files;
   std::string& m_segments;
+  bool m_report_storage;
   PointBuffers m_buffers;
   std::vector<std::unique_ptr<ProbeSeries>> m_series;
 };
@@ -323,6 +339,20 @@ struct RunDiagnostics::FieldPlan {
       volume_plan.Write(volume, levels, covered, mask, readback, first);
   }
 
+  void ReportStorage() const {
+    SampleStorage bytes;
+    bytes.host = CapacityBytes(planes, scratch.moments) +
+                 readback.encoding.CapacityBytes();
+    bytes.pinned = CapacityBytes(readback.host);
+    bytes.device = readback.DeviceCapacityBytes();
+    for (auto const& plane : planes) {
+      bytes.host += CapacityBytes(plane.workspace.tiles);
+      for (auto const& tile : plane.workspace.tiles)
+        bytes.host += CapacityBytes(tile.kinds, tile.fractions);
+    }
+    volume_plan.AddStorage(bytes);
+    bytes.Report("grid");
+  }
   void Publish() const {
     for (auto const& plane : planes)
       PublishSeries(plane.request.path);
@@ -459,6 +489,8 @@ RunDiagnostics::AfterStep(FixedHierarchyDriver const& hierarchy) {
 void RunDiagnostics::FinishFields(std::vector<amrex::BoxArray> const& covered) {
   if (m_fields && !SeriesEnabled()) {
     m_fields->Write(m_levels, covered, m_mask, -1);
+    if (m_config.report_storage)
+      m_fields->ReportStorage();
     m_fields.reset();
   }
   if (!m_config.sample_points_input.empty())
@@ -471,8 +503,11 @@ int RunDiagnostics::WriteFrame(std::vector<amrex::BoxArray> const& covered) {
   AMREX_ALWAYS_ASSERT(SeriesEnabled() && step > m_last_frame);
   if (m_first_frame < 0)
     m_first_frame = step;
-  if (m_fields)
+  if (m_fields) {
     m_fields->Write(m_levels, covered, m_mask, m_first_frame);
+    if (m_config.report_storage && step == m_first_frame)
+      m_fields->ReportStorage();
+  }
   m_last_frame = step;
   amrex::Print() << "LBM_SERIES coarse_step=" << step
                  << " time=" << m_levels.front()->Time() << '\n';

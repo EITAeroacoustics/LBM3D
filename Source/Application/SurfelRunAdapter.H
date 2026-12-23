@@ -26,6 +26,7 @@ struct SurfaceOptions {
   bool check_points;
   int load_interval;
   std::string density_path;
+  bool report_storage = false;
 };
 struct LoadedCasePackage;
 struct SurfelBoxData;
@@ -81,6 +82,7 @@ private:
   std::string m_surface_density_path;
   OutputMask const* m_mask;
   std::unique_ptr<SurfaceOutputPlan> m_surface;
+  bool m_report_storage;
   int m_load_interval = 0;
   int m_mass_step = -1;
   double m_missing_mass = 0.;

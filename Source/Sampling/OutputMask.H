@@ -95,20 +95,26 @@ public:
   }
 
   // Write in AMReX box order directly into the caller's host storage.
+  // An empty fraction span requests only the solid exclusion mask. In this
+  // mode all positive volumes are valid, including partially filled cells.
   // Return true if any slot must be excluded from physical sampling.
   static bool FillSlice(std::span<Entry const> entries, amrex::Box const& valid,
                         amrex::Box const& region, std::span<std::uint8_t> kinds,
                         std::span<double> fractions) {
-    AMREX_ALWAYS_ASSERT(kinds.size() == std::size_t(region.numPts()) &&
-                        fractions.size() == kinds.size());
+    AMREX_ALWAYS_ASSERT(
+        kinds.size() == std::size_t(region.numPts()) &&
+        (fractions.empty() || fractions.size() == kinds.size()));
     std::fill(kinds.begin(), kinds.end(), 3);
     std::fill(fractions.begin(), fractions.end(), 1.);
     bool solid = false;
     for (auto const& cell : entries) {
+      if (fractions.empty() && cell.fraction > 0.)
+        continue;
       auto const iv = valid.atOffset(cell.offset);
       if (region.contains(iv)) {
         auto const q = region.index(iv);
-        fractions[q] = cell.fraction;
+        if (!fractions.empty())
+          fractions[q] = cell.fraction;
         kinds[q] = cell.fraction > 0. ? 2 : 1;
         solid |= kinds[q] == 1;
       }

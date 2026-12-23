@@ -34,6 +34,28 @@ struct GridFields {
                         FieldLifetime::Static};
   FieldDescriptor width{"cell_width", H5T_NATIVE_DOUBLE, 1,
                         FieldLifetime::Static};
+
+  // Select one column at a time from a cell. Each layout controls traversal,
+  // masking and file order, but neither reinterprets the physical moments.
+  static constexpr auto Density = [](auto const& m, auto emit) { emit(m.rho); };
+  static constexpr auto Velocity = [](auto const& m, auto emit) {
+    emit(m.ux, m.uy, m.uz);
+  };
+  static constexpr auto Fraction = [](auto const& mask, auto emit) {
+    emit(mask.fraction);
+  };
+  static constexpr auto Kind = [](auto const& mask, auto emit) {
+    emit(mask.kind);
+  };
+  static constexpr auto Valid = [](auto const& mask, auto emit) {
+    emit(mask.kind >= 2);
+  };
+  static constexpr auto Level = [](int lev, auto const&, auto emit) {
+    emit(lev);
+  };
+  static constexpr auto Width = [](int, auto const& geometry, auto emit) {
+    emit(geometry.CellSize(0));
+  };
 };
 
 class ScientificFile {

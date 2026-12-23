@@ -5,6 +5,7 @@
 #include <InitialMacroWriter.H>
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
+#include <MassReduction.H>
 #include <MetricReduction.H>
 #include <PhysicalStateDiagnosticsPlan.H>
 #include <RefinementBoxLimits.H>
@@ -16,6 +17,7 @@
 #include <AMReX_ParallelContext.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <mpi.h>
+#include <array>
 #include <climits>
 #include <limits>
 #include <memory>
@@ -49,8 +51,19 @@ void SubgroupMetrics() {
   lbm3d::detail::ReduceMetrics(MPI_SUM, totals);
   lbm3d::detail::ReduceMetric(MPI_MIN, first);
   lbm3d::detail::ReduceMetric(MPI_SUM, count);
+  // Interleave full-case integrals with context-local diagnostics. Include
+  // a contribution from the last global rank only, even when groups differ.
+  Real const ranks = pd::NProcs();
+  Real volume = 1;
+  std::array<Real, 4> flux{Real(pd::MyProc()), 1., -1.,
+                           pd::MyProc() == pd::NProcs() - 1 ? 1. : 0.};
+  lbm3d::detail::SumCaseIntegral(volume);
+  lbm3d::detail::SumCaseIntegral(flux);
   context::pop();
   BL_MPI_REQUIRE(MPI_Comm_free(&comm));
+  Check(volume == ranks && flux[0] == ranks * (ranks - 1) / 2 &&
+            flux[1] == ranks && flux[2] == -ranks && flux[3] == 1.,
+        "case integrals must include all AMReX ranks");
   Check(totals[0] == Real(group + 1) * n &&
             totals[1] == Real(n) * (n - 1) / 2 && first == group &&
             count == ((1ULL << 40) + group) * n,
@@ -178,6 +191,11 @@ void Diagnose(int step) {
   LBM3D solver(.02, {}, def, geom, {boxes, owners, false});
   solver.InitData();
   Check(CheckPhysicalState(solver).Valid(), "valid sparse state");
+  Real const mass = solver.TotalMass();
+  ParallelContext::push(MPI_COMM_SELF);
+  Real const nested_mass = solver.TotalMass();
+  ParallelContext::pop();
+  Check(mass > 0 && nested_mass == mass, "global sparse mass in subcontext");
   auto put = [&](IntVect cell, int q, float value) {
     // Interior +x and -x links use the opposite slot at the upstream cell
     // after an odd number of completed steps.

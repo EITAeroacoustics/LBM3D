@@ -4,7 +4,7 @@
 #include "ReflectedStorage.H"
 #include "MpiOffsets.H"
 #include <MpiProfile.H>
-#include <AMReX_ParallelDescriptor.H>
+#include <PeerExchange.H>
 #include <algorithm>
 
 namespace lbm3d::ibm::detail {
@@ -12,61 +12,47 @@ namespace lbm3d::ibm::detail {
 // Rank offsets come from the static owner exchange on Communicator().
 // One in-flight transfer per plan. Borrow pinned buffers only through Finish.
 class ReflectedExchange {
-  struct Range {
-    int rank, offset, count;
-  };
-  std::vector<Range> send, receive;
-  std::vector<amrex::ParallelDescriptor::Message> requests;
+  PeerExchange peers;
   int tag = 0;
 
-  static void Bind(std::vector<Range>& peers, std::vector<int> const& offsets) {
+  static void Bind(std::vector<PeerExchange::Peer>& ranges,
+                   std::vector<int> const& offsets) {
     CheckMpiOffsets(offsets, 1);
     for (std::size_t r = 0; r + 1 < offsets.size(); ++r) {
       int count = offsets[r + 1] - offsets[r];
       if (count)
-        peers.push_back({static_cast<int>(r), offsets[r], count});
+        ranges.push_back({static_cast<int>(r), offsets[r], count});
     }
   }
 
 public:
   void Define(std::vector<int> const& outgoing,
               std::vector<int> const& incoming) {
-    Bind(send, outgoing);
-    Bind(receive, incoming);
-    requests.reserve(receive.size() + send.size());
+    Bind(peers.sends, outgoing);
+    Bind(peers.receives, incoming);
+    peers.Reserve();
   }
 
   void AddStorage(ReflectedStorage& bytes) const {
-    bytes.host += PayloadBytes(send, receive, requests);
+    bytes.host += PayloadBytes(peers.sends, peers.receives, peers.messages);
   }
 
-  std::size_t SendPeers() const { return send.size(); }
-  std::size_t ReceivePeers() const { return receive.size(); }
+  std::size_t SendPeers() const { return peers.sends.size(); }
+  std::size_t ReceivePeers() const { return peers.receives.size(); }
   int MaxSendCount() const {
     int peak = 0;
-    for (auto const& peer : send)
+    for (auto const& peer : peers.sends)
       peak = std::max(peak, peer.count);
     return peak;
   }
 
-  void Begin(double* incoming) {
-    namespace pd = amrex::ParallelDescriptor;
-    // Empty ranks must advance the tag sequence as well.
-    tag = pd::SeqNum();
-    requests.clear();
-    for (auto p : receive)
-      requests.push_back(pd::Arecv(incoming + p.offset, p.count, p.rank, tag,
-                                   pd::Communicator()));
-  }
+  void Begin(double* incoming) { tag = peers.Begin(incoming); }
 
   void Finish(double* outgoing) {
-    namespace pd = amrex::ParallelDescriptor;
-    for (auto p : send)
-      requests.push_back(pd::Asend(outgoing + p.offset, p.count, p.rank, tag,
-                                   pd::Communicator()));
+    peers.Send(outgoing, tag);
     profile::HostTimer const wait(&profile::Metrics::ibm_wait_s);
-    for (auto& request : requests)
-      request.wait();
+    peers.WaitReceives();
+    peers.WaitSends();
   }
 };
 } // namespace lbm3d::ibm::detail

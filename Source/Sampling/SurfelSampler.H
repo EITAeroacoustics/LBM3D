@@ -14,6 +14,7 @@
 #include <vector>
 
 namespace lbm3d {
+struct SampleStorage;
 class LBM3D;
 class OutputMask;
 // Each local box has one packed CSR table. Offsets index the identically
@@ -65,6 +66,7 @@ struct MomentFrame {
   MomentFrame(MomentFrame const&) = delete;
   MomentFrame& operator=(MomentFrame const&) = delete;
   void Begin();
+  void AddStorage(SampleStorage& bytes, SurfaceSamplingPlan const& plan) const;
   struct Storage;
   std::unique_ptr<Storage> const storage;
 };

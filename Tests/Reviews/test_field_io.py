@@ -23,6 +23,31 @@ class FieldDigestTest(unittest.TestCase):
             self.assertEqual(stats["max_ms"], count * 1000)
             self.assertEqual(stats["mean_ms"], (count + 1) * 500)
 
+    def test_file_selection_trace(self):
+        a = (
+            "FIELD_TRACE rank=0 file=volume.h5 writes=2 empty=0 bytes=64 "
+            "segments=3 selection_bytes=64 min_segment_bytes=8 max_segment_bytes=32\n"
+        )
+        b = (
+            "FIELD_TRACE rank=1 file=volume.h5 writes=2 empty=2 bytes=0 "
+            "segments=0 selection_bytes=0 min_segment_bytes=0 max_segment_bytes=0\n"
+        )
+        log = b + a + a + b
+        sizes = {"volume.h5": [64, 64]}
+        trace = bench.selection_trace(log, 2, sizes)["volume.h5"]
+        self.assertEqual(trace[0][1]["segments"], 3)
+        self.assertEqual(trace[1][0]["empty"], 2)
+        for invalid in (
+            log[: -len(b)],
+            log.replace("segments=3", "segments=1"),
+            log.replace("empty=2", "empty=1"),
+            log.replace("selection_bytes=64", "selection_bytes=63"),
+        ):
+            with self.assertRaises(AssertionError):
+                bench.selection_trace(invalid, 2, sizes)
+        with self.assertRaises(AssertionError):
+            bench.selection_trace(log, 2, {"volume.h5": [56, 72]})
+
     def test_complete_rows_and_short_tail(self):
         for rows, width in ((0, 8), (1, 8), (9, 256 * 1024), (2, (1 << 20) + 1)):
             with self.subTest(rows=rows, width=width):

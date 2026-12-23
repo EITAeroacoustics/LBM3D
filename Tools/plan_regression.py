@@ -159,6 +159,8 @@ COARSE_FINE = f"{REFINEMENT} diag shear density 34 74 T76"
 ROUTES = "routes1 routes2 routes3 routes4"
 SPHERE = "61-base 61-side-symmetry 61-sparse-sponge 61-mixed-sponge"
 REFLECTION = f"{ROUTES} 33 34 71 73 61-sparse-sponge"
+REFLECTED_EXCHANGE = f"bodies {REFLECTION} {SPHERE} 74 T76"
+SURFACE_EXCHANGE = "67 82@probes fwh-p3 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4"
 FAR_FIELD = "far_field_response-1 far_field_response-2 far_field_response-4"
 OPEN_FACES = f"19@inlet,far-field 21 23@inlet,far-field 24 83@inlet user@boundary {SPHERE} {FAR_FIELD}"
 EQUILIBRIUM = "equilibrium_sponge_response-1 equilibrium_sponge_response-2 equilibrium_sponge_response-4"
@@ -195,8 +197,10 @@ SOURCE = {
         "RunPlan run": "08 10 17 22 27 34 75 80 81 82 83 user installed T84 verify@sphere fwh-p3 fwh-p4 fwh-planar",
     },
     "Sampling": {
+        "SampleStorage": f"{FIELDS} {PROBE_SERIES} 67 82@probes field-io fwh-p4 fwh-p5",
         "SurfelSampler CentroidFit SurfaceSupport CentroidBudget": "67 73 78 80 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
-        "SurfaceExchange": "67 82@probes fwh-p3 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
+        # Keep selection for the old header when a baseline diff deletes it.
+        "SurfaceExchange": SURFACE_EXCHANGE,
         "SolidSurface": "67 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
         "IntegrationBox IntegrationCylinder IntegrationSurfaceObserver": "82@probes fwh-p3 fwh-p4",
         "SurfaceData": "82@probes fwh-p3 fwh-p4 fwh-p4-r4",
@@ -237,6 +241,7 @@ SOURCE = {
             f"08 10 11 15 17 22 {REFINEMENT} 34 T76 {RESTART} "
             "82@control 83@control user@control consumer fwh-p5 T16 callback-mpi"
         ),
+        "MassReduction": f"consumer layout-limits 13 27 31 33 34 71 82 {SPHERE}",
         "PopulationMessages": f"08 11 18 21 74 81 T76 T16 {REFINEMENT} diag shear density 34",
         "HaloExchange HaloExchangePlan": "08 11 18 21 31 74 81 T76 T16",
         "AAWorkPlan AdvanceAA Collision Distribution Equilibrium Moments": CORE,
@@ -265,7 +270,7 @@ SOURCE = {
     },
     "IBM": {
         "ReflectedStorage": "81 34",
-        "ReflectedExchange": f"bodies {REFLECTION} {SPHERE} 74 T76",
+        "ReflectedExchange": REFLECTED_EXCHANGE,
         "ReflectedTargetRoutes ReflectedTargetRows ReflectedTargetWriter SurfelGrid MpiOffsets": f"{REFLECTION} {SPHERE} T76",
         "ReflectedPopulationGather ReflectedPopulationGpu ReflectedTransportCorrection PostCollisionCellSampler": f"bodies {REFLECTION} 74 T76",
         "CompositeFluidVolumeCorrection": "27 31 33 34 71 82",
@@ -281,6 +286,8 @@ SOURCE = {
         "BlockArchive Hdf5Archive Subfiles Subfiling": f"15 33 34 62 70 83 {RESTART} {FIELDS}",
     },
     "Case": {
+        # SurfaceSupport also builds geometry for the CPU package writer.
+        "PeerExchange": f"{REFLECTED_EXCHANGE} {SURFACE_EXCHANGE} 78 80",
         "PeerCounts": (
             "stl-contract 33 34 58 67 69 70 71 72 73 78 80 "
             "fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4 fwh-p5"
@@ -854,6 +861,7 @@ def affected(path: str) -> str | None:
                     "CentroidBudget",
                     "SolidSurface",
                     "SurfaceExchange",
+                    "PeerExchange",
                 }:
                     jobs += " fwh-p5"
                 return jobs

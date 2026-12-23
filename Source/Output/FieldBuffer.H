@@ -23,6 +23,7 @@ public:
     return m_values.data();
   }
 
+  std::size_t CapacityBytes() const { return m_values.capacity() * sizeof(T); }
   T const* data() const { return m_values.data(); }
 };
 } // namespace lbm3d

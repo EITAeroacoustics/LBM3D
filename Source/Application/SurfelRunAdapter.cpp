@@ -1,3 +1,4 @@
+#include <SampleStorage.H>
 #include "SurfelRunAdapter.H"
 #include "OutputMask.H"
 #include "RunDiagnostics.H"
@@ -75,7 +76,7 @@ SurfaceOptions ReadSurfaceOptions(LoadedCasePackage const& package,
   }
 
   return {check_only, diagnostics.HasProbes(), load_interval,
-          diagnostics.surface_path};
+          diagnostics.surface_path, diagnostics.report_storage};
 }
 
 std::unique_ptr<SurfelRunAdapter>
@@ -101,6 +102,7 @@ SurfelRunAdapter::SurfelRunAdapter(
     SurfaceOptions const& options)
     : m_directory(std::move(directory)), m_package(package),
       m_surface_density_path(options.density_path), m_mask(mask),
+      m_report_storage(options.report_storage),
       m_load_interval(options.load_interval) {
   if (options.check_only && !options.check_points)
     return;
@@ -232,10 +234,18 @@ void SurfelRunAdapter::AfterStep(std::vector<LBM3D const*> const& levels,
 
 void SurfelRunAdapter::WriteFrame(LBM3D const& finest, int first_step,
                                   CentroidBudget* budget) {
-  if (!m_surface_density_path.empty())
+  if (!m_surface_density_path.empty()) {
+    bool const report = m_report_storage && !m_surface;
     WriteSurfelSurfaceDensity(finest, m_package, m_directory, *m_mask,
                               m_surface, m_surface_density_path, first_step,
                               budget);
+    if (report) {
+      SampleStorage bytes;
+      m_surface->frame.AddStorage(bytes, m_surface->sampling);
+      bytes.host += m_surface->encoding.CapacityBytes();
+      bytes.Report("surface");
+    }
+  }
 }
 
 void SurfelRunAdapter::Finish(std::vector<LBM3D const*> const& levels,

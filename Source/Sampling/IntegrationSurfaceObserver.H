@@ -2,7 +2,7 @@
 #define LBM3D_INTEGRATION_SURFACE_OBSERVER_H_
 
 #include "IntegrationBox.H"
-#include "SurfaceExchange.H"
+#include <PeerExchange.H>
 #include "SamplePointPlan.H"
 #include <LBM3D.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -47,7 +47,7 @@ class IntegrationSurfaceSampler {
   std::vector<int> row_index;
   std::vector<Stencil> source_terms;
   std::vector<Values> rows;
-  SurfaceExchange peers;
+  PeerExchange peers;
   int local_offset = 0;
   std::vector<int> send_index;
   std::vector<OwnedPoint> owned;
@@ -688,7 +688,7 @@ public:
           row_index.capacity() * sizeof(int) +
           send_index.capacity() * sizeof(int) +
           (peers.receives.capacity() + peers.sends.capacity()) *
-              sizeof(SurfaceExchange::Peer) +
+              sizeof(PeerExchange::Peer) +
           peers.messages.capacity() * sizeof(pd::Message);
       auto const device_bytes = cells.capacity() * sizeof(points::DeviceCell) +
                                 device.capacity() * sizeof(amrex::Real);
@@ -697,6 +697,11 @@ public:
                         << " reads=" << cells.size()
                         << " send_peers=" << peers.sends.size()
                         << " recv_peers=" << peers.receives.size()
+                        << " pinned_bytes="
+                        << (incoming->get_allocator().arena() ==
+                                    amrex::The_Pinned_Arena()
+                                ? incoming->capacity() * sizeof(double)
+                                : 0)
                         << " remote_bytes=" << outgoing.size() * sizeof(double)
                         << " local_rows=" << local_rows
                         << " local_runs=" << local_runs.size()

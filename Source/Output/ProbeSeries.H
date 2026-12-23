@@ -9,6 +9,7 @@
 #include <vector>
 
 namespace lbm3d {
+struct SampleStorage;
 
 class LBM3D;
 struct DistributedPoints;
@@ -26,6 +27,7 @@ public:
               int interval_steps, std::vector<std::string> const& fields,
               bool protect_files);
   ~ProbeSeries();
+  void AddStorage(SampleStorage& bytes) const;
   static void
   RecordCoarseStep(std::vector<std::unique_ptr<ProbeSeries>> const& groups,
                    int coarse_step, amrex::Real coarse_dt);

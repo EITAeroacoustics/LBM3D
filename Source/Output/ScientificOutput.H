@@ -1,6 +1,7 @@
 #ifndef LBM3D_SCIENTIFIC_OUTPUT_H_
 #define LBM3D_SCIENTIFIC_OUTPUT_H_
 #include "MeshLayout.H"
+#include <Moments.H>
 #include <span>
 #include <memory>
 #include <vector>
@@ -14,6 +15,7 @@ class DistributionMapping;
 } // namespace amrex
 
 namespace lbm3d {
+struct SampleStorage;
 class LBM3D;
 class OutputMask;
 struct FieldReadback;
@@ -26,6 +28,7 @@ class VolumePlan {
 public:
   VolumePlan();
   ~VolumePlan();
+  void AddStorage(SampleStorage& bytes) const;
   // Collective, synchronous. Reuse only for the same hierarchy and mask.
   void Write(std::string const& path, std::vector<LBM3D const*> const& levels,
              std::vector<amrex::BoxArray> const& covered,
@@ -33,12 +36,11 @@ public:
 };
 struct SurfelBoxData;
 struct PlaneCell {
-  double rho, u[3];
   int level;
   std::array<int, 3> iv{};
   int block = 0;
-  double fraction = 1.;
   unsigned char kind = 3;
+  double fraction = 1.;
 };
 void PublishSeries(std::string const& path);
 // Borrowed mesh metadata only. Order is coarse to fine; no field or AA
@@ -48,15 +50,17 @@ struct PlaneLevelView {
   amrex::BoxArray const& layout;
   amrex::DistributionMapping const& mapping;
 };
+// Levels and cell geometry are borrowed only on the first write.
 struct PlaneMeshView {
   std::span<PlaneLevelView const> levels;
   std::span<amrex::BoxArray const> covered;
+  std::span<PlaneCell const> cells;
   int axis, index;
   double time;
   int coarse_step;
 };
 void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
-                    std::span<PlaneCell const> cells, MeshLayout& layout_plan,
+                    std::span<Moments const> values, MeshLayout& layout_plan,
                     int first_step, FieldBuffer<double>& encoding);
 // Borrowed for one synchronous write. Geometry is on the finest level,
 // while the published step follows the synchronized coarse clock.

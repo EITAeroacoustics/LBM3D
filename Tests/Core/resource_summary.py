@@ -46,6 +46,7 @@ def summarize(lines, ranks):
             (
                 "LBM_RESOURCE ",
                 "LBM_PAYLOAD ",
+                "LBM_OUTPUT_STORAGE ",
                 "LBM_CHECKPOINT_BUFFER ",
                 "LBM_LAYOUT ",
                 "LBM_STORAGE rank=",
@@ -70,7 +71,7 @@ def summarize(lines, ranks):
                 raise ValueError(f"incomplete GPU observation in {phase}")
             if devices.setdefault(rank, device) != device:
                 raise ValueError(f"GPU changed for rank {rank}")
-        elif name == "LBM_PAYLOAD":
+        elif name in ("LBM_PAYLOAD", "LBM_OUTPUT_STORAGE"):
             window = "init" if phase in ("initialize", "restore") else "run"
         index = 0
         if name == "FWH_BATCH":

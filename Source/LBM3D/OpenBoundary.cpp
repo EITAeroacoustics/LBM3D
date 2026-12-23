@@ -3,7 +3,7 @@
 #include "LBM3D.H"
 #include "AAWorkPlan.H"
 #include <AMReX_Reduce.H>
-#include <AMReX_ParallelDescriptor.H>
+#include "MassReduction.H"
 #include <optional>
 #include "Equilibrium.H"
 #include "PhysicalPopulations.H"
@@ -139,7 +139,7 @@ void OpenBoundary::SampleSponge(PhysicalPopulationReader reader,
 
 OpenMassTotals OpenBoundary::TakeMass(double volume) {
   AMREX_ALWAYS_ASSERT(m_mass);
-  double sums[4]{};
+  std::array<double, 4> sums{};
   if (m_mass->sums) {
     auto& totals = *m_mass->sums;
     if (!m_faces.empty()) {
@@ -152,7 +152,7 @@ OpenMassTotals OpenBoundary::TakeMass(double volume) {
       sums[3] = amrex::get<0>(totals.absorption.value());
     m_mass->sums.reset();
   }
-  ParallelDescriptor::ReduceRealSum(sums, 4);
+  detail::SumCaseIntegral(sums);
   return {volume * sums[0], volume * sums[1], volume * sums[2],
           volume * sums[3]};
 }

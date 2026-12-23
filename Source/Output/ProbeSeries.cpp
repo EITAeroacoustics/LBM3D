@@ -1,3 +1,4 @@
+#include <SampleStorage.H>
 #include <AMReX_BLProfiler.H>
 #include "ProbeSeries.H"
 #include "PointGather.H"
@@ -190,6 +191,14 @@ ProbeSeries::ProbeSeries(std::vector<LBM3D const*> levels,
                                     fields, protect_files)) {}
 
 ProbeSeries::~ProbeSeries() = default;
+
+void ProbeSeries::AddStorage(SampleStorage& bytes) const {
+  auto const& p = *m_impl;
+  bytes.device += CapacityBytes(p.device_cells, p.device_values);
+  bytes.host += CapacityBytes(p.all_points, p.sample_events, p.batches);
+  for (auto const& level : p.batches)
+    bytes.host += CapacityBytes(level);
+}
 
 void ProbeSeries::RecordCoarseStep(
     std::vector<std::unique_ptr<ProbeSeries>> const& groups, int coarse_step,
