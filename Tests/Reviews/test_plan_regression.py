@@ -346,6 +346,9 @@ class SelectionTest(unittest.TestCase):
                 "field-io",
             },
             "Source/Solver/PhysicalStateDiagnostics.cpp": {"layout-limits", "fwh-p5"},
+            "Source/Solver/CompositeMetrics.cpp": {"composite-force"},
+            "Source/Solver/MetricReduction.H": {"composite-force"},
+            "Tests/Core/composite_force_contract.cpp": {"composite-force"},
             "Source/Input/StagedTextFile.H": {"T77", "75", "probe-fault"},
             "Tests/Preprocess/compare_spatial.py": {"67", "70", "stl-contract"},
         }.items():

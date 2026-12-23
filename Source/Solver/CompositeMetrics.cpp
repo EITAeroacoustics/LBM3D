@@ -130,6 +130,11 @@ CompositeMoments detail::ComputeCompositeMoments(
   auto const local_speed_sq = -minima[2];
   detail::ReduceMetrics(MPI_SUM, totals);
   detail::ReduceMetrics(MPI_MIN, minima);
+  // Empty ranks and covered cells leave min_f at the reduction identity.
+  // Invalid cells contribute zero. A finite density rules out all 19
+  // positive populations being Real::max(), even with FP64 storage.
+  if (minima[1] == neutral)
+    return {};
   CompositeMoments result{totals[0], {totals[1], totals[2], totals[3]},
                           totals[4], minima[0],
                           minima[1], std::sqrt(-3. * minima[2])};

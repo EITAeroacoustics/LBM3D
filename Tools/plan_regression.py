@@ -61,6 +61,7 @@ P3_COMMANDS = {
     "history": "python3 -B Tests/FWH/check_p3_history.py --preprocess <preprocess> --build <cuda-build> --hdf5 <parallel-hdf5-prefix>",
 }
 EXTRA = {
+    "composite-force": "运行 1、2 秩 lbm3d_composite_force_contract，核对体积力、全空子域和全覆盖粗格",
     "layout-limits": "CPU_AMREX=<CPU前缀> bash Tests/Core/layout_limits.sh",
     "callback-mpi": "CPU_AMREX=<CPU前缀> bash Tests/Core/collective_callback_contract.sh",
     "tgv-unit": "python3 -B -m unittest discover -s Benchmarks/TGV3D -p T08_gpu_smoke_unit.py",
@@ -226,8 +227,8 @@ SOURCE = {
         "RunControl": "08 10 17@state 22 75 82@control,paths,restart 83@control user@control callback-mpi T16",
         "SingleLevelDriver": "08 10 17@state 22 75@single 82@control callback-mpi T16",
         "FixedHierarchyDriver": f"10 17@state 22 {REFINEMENT} 34 75@refined 82@restart T76 callback-mpi T16",
-        "MetricReduction": "08 11 17 27 structure 31 34 78 82@probes layout-limits fwh-p5",
-        "CompositeMetrics CompositeMetricsPlan CoveredCellPlan": "17@state 27 structure 31 34 78 82@probes",
+        "MetricReduction": "composite-force 08 11 17 27 structure 31 34 78 82@probes layout-limits fwh-p5",
+        "CompositeMetrics CompositeMetricsPlan CoveredCellPlan": "composite-force 17@state 27 structure 31 34 78 82@probes",
         "PhysicalStateDiagnostics PhysicalStateDiagnosticsPlan": "08 17 27 34 layout-limits fwh-p5",
         "SolverParameters": CORE + " 10 smaginput",
     },
@@ -463,7 +464,7 @@ SCRIPTS = {
     "Benchmarks/ChannelWMLES/ChannelProfile.H": "channel",
     "Benchmarks/ChannelWMLES/ChannelFlux.H": "channel",
     "Benchmarks/TGV3D/TaylorGreenVortex.H": "08 15 27 installed@TGV3D,RefinedTGV",
-    "Tests/Core/composite_force_contract.cpp": "build vol",
+    "Tests/Core/composite_force_contract.cpp": "composite-force",
     "Tests/Core/multiface_sponge_response.cpp": "build 65",
     "Tests/Core/oblique_sponge_response.cpp": "build 65",
     "Tests/IBM/population_gradient_plan.cpp": "gradient-contract",
@@ -1095,6 +1096,7 @@ def plan(
             "verify-state",
             "build",
             "probe-fault",
+            "composite-force",
             "gradient-contract",
             "stl-contract",
             "mesh-contract",
@@ -1369,6 +1371,7 @@ _BUILD_TARGETS = {
         key: {"GPU": "lbm3d_reflected_target_routes_contract"} for key in ROUTES.split()
     },
     "75": _CONTRACT,
+    "composite-force": {"GPU": "lbm3d_composite_force_contract"},
     "T77": {"GPU": "lbm3d_solver_contract"},
     "78write": _CONTRACT,
     "78": {"GPU": "exaflow"},
