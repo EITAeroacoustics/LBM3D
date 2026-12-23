@@ -279,7 +279,8 @@ SOURCE = {
         "SurfelGpuSampler": "34 67 71 78 80",
     },
     "CaseIO": {
-        "SurfaceSupportArchive RecordView": "67 70 78 80 fwh-p4@native",
+        "SurfaceSupportArchive": "67 70 78 80 fwh-p4@native",
+        "RecordView": f"67 70 78 80 fwh-p4@native {RESTART}",
         "CasePackage CasePackagePrivate CasePackageWriter PackageManifest": f"bodies 15 19 23 24 {REFINEMENT} 33 34 62 70 83 user@boundary",
         "SpongePackage SpongePackageWriter": "15 24 62 61-sparse-sponge 61-mixed-sponge 83",
         "EbPackage EbPackageWriter": "33 34 58 70 71 83@manifest T76",

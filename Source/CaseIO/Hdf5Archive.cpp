@@ -339,9 +339,10 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
 
   // Bound the staging buffer even when a single FAB exceeds one batch.
   std::vector<std::pair<std::size_t, Word>> batches;
-  // A view consumer expands each record while the input is still live.
-  // Limit aggregation only. Keep the existing large-record transfer size.
-  Word const group_limit = view ? 1024 * 1024 : batch_bytes;
+  // Package record views expand their input while it is still live.
+  // State views retain the original AA transfer schedule and size limit.
+  Word const group_limit =
+      view && kind == Payload::Records ? 1024 * 1024 : batch_bytes;
   Word staging_bytes = 0;
   for (std::size_t i = 0; i < rows.size();) {
     auto first = i;
@@ -644,12 +645,13 @@ namespace {
 Word Hdf5Archive(StateStorage storage, std::string const& path,
                  amrex::FabArrayBase const& layout, BlockBytes const& bytes,
                  Encode const& encode, Decode const& decode, Word identity,
-                 StatePacking const* packing = nullptr) {
+                 StatePacking const* packing = nullptr,
+                 RecordView const& view = {}) {
   return TransferArchive(path, Payload::State,
                          storage == StateStorage::Hdf5Float ? H5T_NATIVE_FLOAT
                                                             : H5T_NATIVE_DOUBLE,
                          layout.DistributionMap(), layout.IndexArray(), bytes,
-                         encode, decode, identity, nullptr, packing);
+                         encode, decode, identity, nullptr, packing, view);
 }
 } // namespace
 
@@ -658,6 +660,13 @@ void ReadStateArchive(StateStorage storage, Word identity,
                       amrex::FabArrayBase const& layout,
                       BlockBytes const& bytes, Decode const& decode) {
   Hdf5Archive(storage, path, layout, bytes, {}, decode, identity);
+}
+
+void ReadStateViews(StateStorage storage, Word identity,
+                    std::string const& path, amrex::FabArrayBase const& layout,
+                    BlockBytes const& bytes, RecordView const& consume) {
+  AMREX_ALWAYS_ASSERT(consume);
+  Hdf5Archive(storage, path, layout, bytes, {}, {}, identity, nullptr, consume);
 }
 
 Word WriteStateArchive(StateStorage storage, std::string const& path,

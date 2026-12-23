@@ -1164,6 +1164,9 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(set(grid["additional"]), {"sphere-layout-unit"})
 
     def test_archive_change_selects_checkpoint_and_field_checks(self):
+        view = regression.plan(["Source/CaseIO/RecordView.H"])
+        self.assertLessEqual({"75", "82", "fault"}, view["jobs"].keys())
+        self.assertIn("T77", view["additional"])
         for unit in ("BlockArchive", "Hdf5Archive", "Subfiles", "Subfiling"):
             with self.subTest(unit=unit):
                 plan = regression.plan([f"Source/CaseIO/{unit}.cpp"])
