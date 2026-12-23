@@ -430,7 +430,7 @@ int main(int argc, char* argv[]) {
                            amrex::Geometry const& level_geometry,
                            amrex::BoxArray const* covered_by_child) {
           auto stage_start = resources.Start();
-          auto fluid = lbm3d::preprocess::BuildEbGeometry(
+          auto fluid_layout = lbm3d::preprocess::BuildEbGeometry(
               *surface, n_levels - 1 - level, boxes, mapping, level_geometry,
               covered_by_child, plans);
           // The writer visits levels coarse to fine. The final geometry and
@@ -440,6 +440,7 @@ int main(int argc, char* argv[]) {
           resources.Report("eb_geometry", stage_start, -1, level);
           if (!covered_by_child) {
             stage_start = resources.Start();
+            auto const fluid = lbm3d::preprocess::LocalEbBlocks(fluid_layout);
             auto peers = lbm3d::preprocess::EbNeighborRanks(
                 boxes, mapping, plans, level_geometry);
             lbm3d::preprocess::AuditEbTransport(boxes, mapping, level_geometry,
@@ -450,6 +451,9 @@ int main(int argc, char* argv[]) {
                 std::move(peers.sample));
             resources.Report("transport_audit", stage_start, -1, level);
             stage_start = resources.Start();
+          }
+          auto fluid = lbm3d::preprocess::TakeEbBlocks(std::move(fluid_layout));
+          if (!covered_by_child) {
             std::vector<lbm3d::SurfaceStencil> tables;
             bool const prepared_surface = lbm3d::support::Precompute(
                 level_geometry, boxes, mapping, level, fluid, tables);

@@ -4,10 +4,33 @@
 #include "EbSurface.H"
 #include <EbTransportData.H>
 #include <SurfelData.H>
+#include <AMReX_LayoutData.H>
+#include <cstddef>
+#include <span>
+#include <utility>
+#include <vector>
 
 namespace lbm3d::preprocess {
 
-std::vector<SurfelBoxData>
+// Borrow the local slots in IndexArray order until the layout is released.
+template <typename Block>
+std::span<Block const> LocalEbBlocks(amrex::LayoutData<Block> const& blocks) {
+  return {blocks.data(), static_cast<std::size_t>(blocks.local_size())};
+}
+
+// The package writer owns a vector. Transfer each block's variable-length
+// storage and release the layout before the writer starts using it.
+template <typename Block>
+std::vector<Block> TakeEbBlocks(amrex::LayoutData<Block>&& blocks) {
+  auto owner = std::move(blocks);
+  std::vector<Block> result;
+  result.reserve(owner.local_size());
+  for (int slot = 0; slot < owner.local_size(); ++slot)
+    result.push_back(std::move(owner.data()[slot]));
+  return result;
+}
+
+amrex::LayoutData<SurfelBoxData>
 BuildEbGeometry(EbSurface const& surface, int levels_to_finest,
                 amrex::BoxArray const& boxes,
                 amrex::DistributionMapping const& mapping,

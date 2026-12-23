@@ -9,7 +9,6 @@
 #include <AMReX_BoxIterator.H>
 #include <AMReX_Loop.H>
 #include <AMReX_LUSolver.H>
-#include <AMReX_FabArrayBase.H>
 #include <AMReX_MultiCutFab.H>
 #include <AMReX_MultiFab.H>
 #include <AMReX_ParallelContext.H>
@@ -371,7 +370,7 @@ void BuildTile(Box const& tile, EbSurface const& surface,
 
 } // namespace
 
-std::vector<SurfelBoxData>
+amrex::LayoutData<SurfelBoxData>
 BuildEbGeometry(EbSurface const& surface, int levels_to_finest,
                 BoxArray const& boxes, DistributionMapping const& mapping,
                 Geometry const& geometry, BoxArray const* covered,
@@ -380,13 +379,13 @@ BuildEbGeometry(EbSurface const& surface, int levels_to_finest,
   int const ratio =
       CheckedEbScale(geometry.Domain(), levels_to_finest, surface.subdivisions);
   auto const active = EbTransportRegion(amrex::coarsen(surface.bounds, ratio));
-  std::vector<SurfelBoxData> output;
-  // BuildTile uses its own MFIter inside MPI_COMM_SELF. Obtain the local
-  // indices without opening a nested iterator or allocating a field.
+  // BuildTile uses its own MFIter inside MPI_COMM_SELF. Traverse local
+  // slots directly so the outer layout needs no nested iterator.
+  LayoutData<SurfelBoxData> output(boxes, mapping);
   EbSolidCenters centers(surface, ratio);
-  FabArrayBase const layout(boxes, mapping, 1, 0);
-  for (int id : layout.IndexArray()) {
-    auto& block = output.emplace_back();
+  for (int slot = 0; slot < output.local_size(); ++slot) {
+    int const id = output.IndexArray()[slot];
+    auto& block = output.data()[slot];
     block.box_id = id;
     auto const region = boxes[id] & active;
     if (covered) {

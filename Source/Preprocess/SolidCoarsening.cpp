@@ -21,8 +21,9 @@ void InspectFinest(EbSurface const& surface, AmrMesh const& mesh,
   auto const& mapping = mesh.DistributionMap(finest);
   auto const& geometry = mesh.Geom(finest);
   std::vector<case_io::EbBlock> plans;
-  auto const fluid =
+  auto const layout =
       BuildEbGeometry(surface, 0, boxes, mapping, geometry, nullptr, plans);
+  auto const fluid = LocalEbBlocks(layout);
   if (!keep) {
     AuditEbTransport(boxes, mapping, geometry, fluid, plans,
                      EbAuditRouting::GeneratedNeighbors);
