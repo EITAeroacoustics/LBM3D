@@ -1,5 +1,6 @@
 #include "SurfaceSupportArchive.H"
 #include "BlockArchive.H"
+#include "OwnedRecordIndex.H"
 #include "RecordView.H"
 #include <bit>
 #include <algorithm>
@@ -161,11 +162,10 @@ void WriteSurfaceSupport(std::string const& directory, int level,
                          amrex::DistributionMapping const& mapping,
                          std::vector<SurfelBoxData> const& facets,
                          std::vector<SurfaceStencil> const& tables) {
-  std::vector<std::size_t> local(boxes.size(), facets.size());
-  for (std::size_t i = 0; i < facets.size(); ++i)
-    local.at(facets[i].box_id) = i;
+  auto const slots =
+      OwnedRecordIndex(boxes, mapping, facets, InvalidRecord::Throw);
   WriteArchive(directory + name, mapping, [&](int id) {
-    auto i = local.at(id);
+    auto const i = slots.at(id);
     auto const& block = facets.at(i);
     auto const& table = tables.at(i);
     Check(table.starts.size() == block.facets.size() + 1);

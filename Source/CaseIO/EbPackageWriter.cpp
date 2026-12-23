@@ -5,6 +5,7 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
 #include "BlockArchive.H"
+#include "OwnedRecordIndex.H"
 #include <sstream>
 #include <LatticeShift.H>
 #include <climits>
@@ -129,20 +130,14 @@ static void WriteEbBlocks(std::string const& directory, int level,
   mpi::ReduceIntMax(failed);
   if (failed)
     throw std::runtime_error("Cannot write EB2 work counts.");
-  std::vector<case_io::EbBlock const*> records(boxes.size());
-  for (auto const& block : plans) {
-    AMREX_ALWAYS_ASSERT(block.box_id >= 0 && block.box_id < boxes.size() &&
-                        mapping[block.box_id] == mpi::MyProc() &&
-                        !records[block.box_id]);
-    records[block.box_id] = &block;
-  }
+  auto const slots = case_io::OwnedRecordIndex(boxes, mapping, plans);
   try {
     case_io::WriteArchive(directory + "/EB2", mapping, [&](int id) {
-      if (!records[id])
+      if (slots[id] == plans.size())
         throw std::runtime_error("Missing EB2 block.");
       std::ostringstream stream;
       case_io::detail::EbBlockCodec codec(stream);
-      codec.Transfer(*records[id], level, subdivisions, geometry, boxes);
+      codec.Transfer(plans[slots[id]], level, subdivisions, geometry, boxes);
       return std::move(stream).str();
     });
   } catch (std::exception const& error) {

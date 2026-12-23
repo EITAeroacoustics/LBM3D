@@ -1,6 +1,7 @@
 #include "SurfelBoxWriter.H"
 #include "SurfelPackagePrivate.H"
 #include "BlockArchive.H"
+#include "OwnedRecordIndex.H"
 #include <sstream>
 #include <iomanip>
 
@@ -8,8 +9,6 @@
 #include <AMReX_ParallelDescriptor.H>
 
 #include <algorithm>
-#include <cstddef>
-#include <exception>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -70,45 +69,23 @@ void WriteSurfelBoxes(std::string const& directory,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(write_threads > 0,
                                    "Surfel box writer needs a host thread.");
   int const rank = amrex::ParallelDescriptor::MyProc();
-  std::vector<SurfelBoxData const*> owned_boxes;
-  owned_boxes.reserve(local_boxes.size());
-  for (SurfelBoxData const& box : local_boxes) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        box.box_id >= 0 && box.box_id < boxes.size() &&
-            mapping[box.box_id] == rank,
-        "Surfel box records must be owned by the writing rank.");
-    owned_boxes.push_back(&box);
-  }
-  std::sort(owned_boxes.begin(), owned_boxes.end(),
-            [](SurfelBoxData const* a, SurfelBoxData const* b) {
-              return a->box_id < b->box_id;
-            });
-  std::size_t position = 0;
-  for (int box_id = 0; box_id < boxes.size(); ++box_id) {
-    if (mapping[box_id] == rank) {
+  auto const slots = case_io::OwnedRecordIndex(boxes, mapping, local_boxes);
+  for (int id = 0; id < boxes.size(); ++id)
+    if (mapping[id] == rank)
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          position < owned_boxes.size() &&
-              owned_boxes[position]->box_id == box_id,
+          slots[id] != local_boxes.size(),
           "Every locally owned grid box needs one Surfel box record.");
-      ++position;
-    }
-  }
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      position == owned_boxes.size(),
-      "Surfel box records must be unique and owned by the writing rank.");
-  int write_facets = std::any_of(
-      owned_boxes.begin(), owned_boxes.end(),
-      [](SurfelBoxData const* box) { return !box->facets.empty(); });
+  int write_facets =
+      std::any_of(local_boxes.begin(), local_boxes.end(),
+                  [](SurfelBoxData const& box) { return !box.facets.empty(); });
   amrex::ParallelDescriptor::ReduceIntMax(write_facets);
-  std::vector<SurfelBoxData const*> records(boxes.size());
-  for (auto box : owned_boxes)
-    records[box->box_id] = box;
   case_io::WriteArchive(
       directory + "/Surfels", mapping,
-      [&](int id) { return WriteBox(*records[id]); }, write_threads);
+      [&](int id) { return WriteBox(local_boxes[slots[id]]); }, write_threads);
   if (write_facets)
     case_io::WriteArchive(
         directory + "/SurfelFacets", mapping,
-        [&](int id) { return WriteFacets(*records[id]); }, write_threads);
+        [&](int id) { return WriteFacets(local_boxes[slots[id]]); },
+        write_threads);
 }
 } // namespace lbm3d

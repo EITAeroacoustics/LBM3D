@@ -599,6 +599,11 @@ class SelectionTest(unittest.TestCase):
         sampler = regression.plan(["Source/Sampling/SurfelSampler.cpp"])
         self.assertLessEqual({"67", "73", "78", "80"}, sampler["jobs"].keys())
 
+    def test_owned_record_index(self):
+        plan = regression.plan(["Source/CaseIO/OwnedRecordIndex.H"])
+        self.assertLessEqual({"33", "58", "67", "70", "78", "80"}, plan["jobs"].keys())
+        self.assertLessEqual({"T76", "fwh-p4"}, plan["additional"].keys())
+
     def test_surface_support_lifecycle(self):
         for path in (
             "Sampling/SurfaceSupport.cpp",

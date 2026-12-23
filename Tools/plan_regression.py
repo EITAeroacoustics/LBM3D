@@ -281,6 +281,7 @@ SOURCE = {
         "SurfaceSupportArchive RecordView": "67 70 78 80 fwh-p4@native",
         "CasePackage CasePackagePrivate CasePackageWriter PackageManifest": f"bodies 15 19 23 24 {REFINEMENT} 33 34 62 70 83 user@boundary",
         "SpongePackage SpongePackageWriter": "15 24 62 61-sparse-sponge 61-mixed-sponge 83",
+        "OwnedRecordIndex": "33 34 58 67 70 71 78 80 83@manifest T76 fwh-p4@native",
         "EbPackage EbPackageWriter": "33 34 58 70 71 83@manifest T76",
         "EbBlockCodec SurfelBoxWriter SurfelPackage SurfelPackagePrivate": "33 34 58 70 71 83@manifest",
         "MemoryInputBuffer": "15 33 34 70 83",
