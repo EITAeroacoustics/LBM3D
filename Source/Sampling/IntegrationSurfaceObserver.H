@@ -369,26 +369,34 @@ private:
           error = describe(row) + "invalid interpolation moments";
     }
     Check(error);
-    auto comm = pd::Communicator();
+    // Only merged faces reuse the hash buckets for per-face read counts.
+    bool const merge = !routing.supplies.peers.empty();
+    if (merge)
+      unique.clear();
+    else
+      CellIndex{}.swap(unique);
     peer_layout::ExchangeCounts(requests_per_rank, supplies_per_rank);
     int const ni =
         peer_layout::ScaleCounts(requests_per_rank, request_offsets, 4);
     int const no =
         peer_layout::ScaleCounts(supplies_per_rank, supply_offsets, 4);
-    std::vector<int> request(ni), supply(no), cursor = request_offsets;
-    for (auto const& key : cells) {
-      auto& offset = cursor[layer.mapping[key[0]]];
-      std::copy(key.begin(), key.end(), request.begin() + offset);
-      offset += 4;
+    std::vector<int> supply;
+    {
+      std::vector<int> request(ni), cursor = request_offsets;
+      for (auto const& key : cells) {
+        auto& offset = cursor[layer.mapping[key[0]]];
+        std::copy(key.begin(), key.end(), request.begin() + offset);
+        offset += 4;
+      }
+      std::vector<Cell>().swap(cells);
+      supply.resize(no);
+      BL_MPI_REQUIRE(MPI_Alltoallv(
+          request.data(), requests_per_rank.data(), request_offsets.data(),
+          MPI_INT, supply.data(), supplies_per_rank.data(),
+          supply_offsets.data(), MPI_INT, pd::Communicator()));
     }
-    std::vector<Cell>().swap(cells);
-    BL_MPI_REQUIRE(MPI_Alltoallv(request.data(), requests_per_rank.data(),
-                                 request_offsets.data(), MPI_INT, supply.data(),
-                                 supplies_per_rank.data(),
-                                 supply_offsets.data(), MPI_INT, comm));
     // Different output ranks can request the same cell. Read it once on
     // its owner, then fan out in the original MPI request order.
-    unique.clear();
     for (int r = 0; r < nr && error.empty(); ++r) {
       for (int i = supply_offsets[r];
            i < supply_offsets[r] + supplies_per_rank[r]; i += 4) {
@@ -407,7 +415,7 @@ private:
           }
           owned.push_back({{iv[0], iv[1], iv[2]}, level, id, entry->second});
         }
-        if (!routing.supplies.peers.empty())
+        if (merge)
           unique.try_emplace(iv, 0);
         int slot = routing.supplies.Slot(r, iv);
         if (slot == int(routing.reads[r].size()))
@@ -415,8 +423,7 @@ private:
       }
     }
     Check(error);
-    int const reads =
-        int(routing.supplies.peers.empty() ? owned.size() : unique.size());
+    int const reads = int(merge ? unique.size() : owned.size());
     return {ni / 4, (ni - requests_per_rank[rank]) / 4, reads};
   }
 
