@@ -204,9 +204,18 @@ void ReflectedTargetRoutes::ReleaseRouteRecords() {
   std::vector<ReflectedTargetRoute>().swap(m_target_routes);
 }
 
+void ReflectedTargetRoutes::ReleaseHostPlan() {
+  ReleaseRouteRecords();
+  std::vector<int>().swap(m_send_indices);
+  std::vector<int>().swap(m_target_sources);
+  m_host_released = true;
+}
+
 std::vector<double> const&
 ReflectedTargetRoutes::Route(double const* source_masses,
                              std::size_t source_count) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !m_host_released, "Reflected host routing plan has been released.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       source_count == m_source_count,
       "Reflected route masses must match source route order.");

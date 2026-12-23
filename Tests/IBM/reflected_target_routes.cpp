@@ -106,6 +106,7 @@ void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
   auto const received = routes.Route(masses.data(), masses.size());
   AMREX_ALWAYS_ASSERT(received.size() == routes.TargetRoutes().size());
   int local_count = 0;
+  std::size_t sent = masses.size();
   for (std::size_t index = 0; index < received.size(); ++index) {
     auto const& address = routes.TargetRoutes()[index];
     AMREX_ALWAYS_ASSERT(received[index] == 1000.0 +
@@ -126,6 +127,8 @@ void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
     auto const hits = state.boxArray().intersections(amrex::Box(iv, iv));
     AMREX_ALWAYS_ASSERT(hits.size() == 1 &&
                         state.DistributionMap()[hits.front().first] == rank);
+    if (address.source_rank == rank)
+      --sent;
     ++local_count;
   }
   int global_count = local_count;
@@ -137,22 +140,6 @@ void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
   AMREX_ALWAYS_ASSERT(routes.SourceRoutes().empty() &&
                       routes.TargetRoutes().empty());
   AMREX_ALWAYS_ASSERT(routes.Route(masses.data(), masses.size()) == expected);
-  amrex::Gpu::DeviceVector<double> source(masses.size()),
-      target_values(expected.size());
-  amrex::Gpu::copy(amrex::Gpu::hostToDevice, masses.begin(), masses.end(),
-                   source.begin());
-  auto const routed = routes.RouteDevice(source);
-  AMREX_ALWAYS_ASSERT(routed.size == expected.size());
-  auto* output = target_values.data();
-  amrex::ParallelFor(
-      static_cast<int>(routed.size),
-      [=] AMREX_GPU_DEVICE(int i) noexcept { output[i] = routed[i]; });
-  std::vector<double> actual(expected.size());
-  amrex::Gpu::streamSynchronize();
-  if (!actual.empty())
-    amrex::Gpu::copy(amrex::Gpu::deviceToHost, target_values.begin(),
-                     target_values.end(), actual.begin());
-  AMREX_ALWAYS_ASSERT(actual == expected);
 
   // Rank 0 sends to rank 1 only. Idle ranks must consume the same tag
   // before the next exchange involving every rank.
@@ -176,6 +163,33 @@ void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
     }
     AMREX_ALWAYS_ASSERT(routes.Route(masses.data(), masses.size()) == expected);
   }
+
+  lbm3d::ibm::detail::ReflectedStorage before, after;
+  routes.AddStorage(before);
+  routes.ReleaseHostPlan();
+  routes.AddStorage(after);
+  std::size_t const released =
+      (sent + expected.size()) * sizeof(int) + expected.size() * sizeof(double);
+  AMREX_ALWAYS_ASSERT(before.host == after.host + released &&
+                      before.device == after.device &&
+                      before.pinned == after.pinned);
+
+  amrex::Gpu::DeviceVector<double> source(masses.size()),
+      target_values(expected.size());
+  amrex::Gpu::copy(amrex::Gpu::hostToDevice, masses.begin(), masses.end(),
+                   source.begin());
+  auto const routed = routes.RouteDevice(source);
+  AMREX_ALWAYS_ASSERT(routed.size == expected.size());
+  auto* output = target_values.data();
+  amrex::ParallelFor(
+      static_cast<int>(routed.size),
+      [=] AMREX_GPU_DEVICE(int i) noexcept { output[i] = routed[i]; });
+  std::vector<double> actual(expected.size());
+  amrex::Gpu::streamSynchronize();
+  if (!actual.empty())
+    amrex::Gpu::copy(amrex::Gpu::deviceToHost, target_values.begin(),
+                     target_values.end(), actual.begin());
+  AMREX_ALWAYS_ASSERT(actual == expected);
 }
 
 void CheckOneWayVolumeQueries() {

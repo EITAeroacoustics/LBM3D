@@ -239,11 +239,11 @@ struct ReflectedTransportCorrection::Impl {
           *even_rows, samples, distribution,
           even_routes->TargetRoutes().size());
       even_rows.reset();
-      even_routes->ReleaseRouteRecords();
+      even_routes->ReleaseHostPlan();
       odd_writer = std::make_unique<ReflectedTargetWriter>(
           *odd_rows, samples, distribution, odd_routes->TargetRoutes().size());
       odd_rows.reset();
-      odd_routes->ReleaseRouteRecords();
+      odd_routes->ReleaseHostPlan();
     }
     gather->ReleaseCellMetadata();
   }

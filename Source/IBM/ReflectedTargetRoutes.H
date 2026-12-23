@@ -69,9 +69,12 @@ public:
     return m_target_routes;
   }
 
-  // Route records are needed to build and verify the target rows. The
-  // per-step exchange only needs the indices and offsets derived from them.
+  // Retain both Route and RouteDevice after building and verifying the rows.
   void ReleaseRouteRecords();
+
+  // Production uses only RouteDevice after the final host volume audit.
+  // Also releases the route records. Route is no longer available.
+  void ReleaseHostPlan();
 
   // Static volume audit and host reference. Runtime masses use RouteDevice.
   std::vector<double> const& Route(double const* source_masses,
@@ -99,14 +102,15 @@ private:
                  amrex::Geometry const& geometry);
   void ExchangeMasses();
   bool const m_even;
+  bool m_host_released = false;
   detail::ReflectedExchange m_exchange;
   amrex::Gpu::DeviceVector<int> m_device_send_indices;
   amrex::Gpu::DeviceVector<int> m_device_target_sources;
   lbm3d::detail::ExchangeStaging<double> m_staging;
   std::vector<ReflectedTargetRoute> m_source_routes;
   std::vector<ReflectedTargetRoute> m_target_routes;
-  // Still needed after the route records are released.
   std::size_t m_source_count{};
+  // Host reference only after the device index copies complete.
   std::vector<int> m_send_indices;
   std::vector<int> m_target_sources;
   std::vector<double> m_target_masses;
