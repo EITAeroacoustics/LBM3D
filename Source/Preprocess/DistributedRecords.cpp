@@ -56,7 +56,7 @@ void RecordExchangeWorkspace::DiscoverCounts(RecordBuffers const& first,
                                 receive_.data(), width, MPI_UINT64_T, comm));
     return;
   }
-  ExchangePeerCounts(peers_->size() - 1, width, [&](auto visit) {
+  ExchangePeerCounts(peers_->size() - 1, width, requests_, [&](auto visit) {
     for (std::size_t slot = 0; slot < peers_->size(); ++slot)
       visit((*peers_)[slot], send_.data() + width * slot,
             receive_.data() + width * slot);
