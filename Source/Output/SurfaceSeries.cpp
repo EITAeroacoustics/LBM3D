@@ -816,6 +816,20 @@ class Series final : public Receiver {
       solid |= bool(b.polygons);
       seed = Append(seed, GeometryRows(file, b, read, Context()));
     }
+    // A restored parent still needs all generators for the child. Only
+    // release them once every surface has written its geometry.
+    if (!read) {
+      for (auto& b : boxes) {
+        b.node = {};
+        b.panel = {};
+        if (b.polygons) {
+          // Keep only the body ID for XDMF. Never clear shared rows.
+          auto header = std::make_shared<PolygonRows>();
+          header->body = b.polygons->body;
+          b.polygons = std::move(header);
+        }
+      }
+    }
     return solid && pd::IOProcessor() ? seed : 0;
   }
   void Restore(bool copy) {
@@ -831,8 +845,7 @@ class Series final : public Receiver {
       Schema(temp, boxes, window, 0, false, signature, dt);
       stage.Claim();
       out.Append(temp);
-      for (auto const& b : boxes)
-        GeometryRows(out, b, false, Context());
+      Geometry(out, false);
       write += pd::second() - start;
     }
     std::array<I, block> boundaries, steps;
