@@ -242,9 +242,8 @@ EbTransportView::EbTransportView(amrex::EBFArrayBoxFactory const& factory,
     m_centroid = factory.getCentroid().const_array(tile);
   }
   auto const halo = EbTransportRegion(m_valid, subdivisions);
-  m_cut_index.resize(halo, 1);
-  auto const indices = m_cut_index.array();
-  // Assign deterministic slots before fitting independent cut cells.
+  // Validate the entire halo. Only cut cells ever look up a weight slot.
+  amrex::Box cut_bounds;
   amrex::PODVector<IntVect> cuts;
   for (amrex::BoxIterator it(halo); it.ok(); ++it) {
     auto const& cell = it();
@@ -261,12 +260,25 @@ EbTransportView::EbTransportView(amrex::EBFArrayBoxFactory const& factory,
     if (cuts.size() >= std::numeric_limits<int>::max()) {
       InvalidCell(cell, "too many cut cells in transport tile");
     }
-    indices(cell) = static_cast<int>(cuts.size());
+    amrex::Box const point(cell, cell);
+    if (cuts.empty())
+      cut_bounds = point;
+    else
+      cut_bounds.minBox(point);
     cuts.push_back(cell);
   }
+  m_valid.coarsen(subdivisions);
+  if (cuts.empty())
+    return;
+
+  // Each cut occurs once. Its halo traversal position fixes the slot
+  // independently of the order in which workers fit the weights.
+  m_cut_index.resize(cut_bounds, 1);
+  auto const indices = m_cut_index.array();
   m_cut_weights.resize(cuts.size(), amrex::GrowthStrategy::Exact);
   ParallelGeometry(cuts.size(), GeometryWorkerCount(), [&](std::size_t i) {
     auto const& cell = cuts[i];
+    indices(cell) = static_cast<int>(i);
     Point3 center{};
     for (int d = 0; d < 3; ++d) {
       center[d] = m_centroid(cell, d);
@@ -276,7 +288,6 @@ EbTransportView::EbTransportView(amrex::EBFArrayBoxFactory const& factory,
     }
     m_cut_weights[i] = FitWeights(cell, m_fraction(cell), center);
   });
-  m_valid.coarsen(subdivisions);
 }
 
 std::array<double, 8> EbTransportView::Weights(IntVect const& cell) const {
