@@ -6,6 +6,7 @@
 #include <LBM3D.H>
 #include <PostCollisionCellSampler.H>
 #include <LocalBoxJobs.H>
+#include <MpiOffsets.H>
 #include <ReflectedPopulationGather.H>
 
 #include <AMReX.H>
@@ -18,6 +19,7 @@
 #include <array>
 #include <cstring>
 #include <map>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -64,6 +66,32 @@ void CheckLocalOrder(lbm3d::DistributionFab const& state) {
   for (int i = 0; i < n; ++i)
     AMREX_ALWAYS_ASSERT(ids[2 * i] == n - 1 - i &&
                         ids[2 * i + 1] == 2 * n - 1 - i);
+}
+
+void CheckRankOrder() {
+  // Interleave first and last destinations. Their values must remain in
+  // descending order. Intermediate ranks have no records.
+  int const ranks = amrex::ParallelDescriptor::NProcs();
+  lbm3d::ibm::detail::RankedRecords<int> records;
+  for (int pass : {1, 0})
+    for (int r = ranks - 1; r >= 0; --r)
+      if (r == 0 || r == ranks - 1)
+        records.emplace_back(r, 2 * r + pass);
+  std::vector<int> values;
+  auto offsets =
+      lbm3d::ibm::detail::GroupByRank(std::move(records), values, 19);
+  AMREX_ALWAYS_ASSERT(offsets.size() == std::size_t(ranks) + 1 &&
+                      offsets.front() == 0 &&
+                      values.size() == std::size_t(offsets.back()));
+  for (int r = 0; r < ranks; ++r) {
+    int const i = offsets[r];
+    if (r == 0 || r == ranks - 1) {
+      AMREX_ALWAYS_ASSERT(offsets[r + 1] == i + 2 && values[i] == 2 * r + 1 &&
+                          values[i + 1] == 2 * r);
+    } else {
+      AMREX_ALWAYS_ASSERT(offsets[r + 1] == i);
+    }
+  }
 }
 
 void CheckGather(TestMesh const& mesh, bool forced) {
@@ -215,6 +243,7 @@ int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   {
     auto const mesh = ReadTestMesh();
+    CheckRankOrder();
     CheckGather(mesh, false);
     CheckGather(mesh, true);
   }

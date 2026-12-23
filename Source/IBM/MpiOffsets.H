@@ -8,11 +8,41 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <limits>
 #include <span>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace lbm3d::ibm::detail {
+
+// Cache each destination at its only ownership lookup. Consume this flat
+// staging list before exchanging payloads, preserving input order within
+// each rank. Width bounds the later exchange, offsets remain in records.
+template <class T> using RankedRecords = std::vector<std::pair<int, T>>;
+
+template <class T>
+std::vector<int> GroupByRank(RankedRecords<T> records, std::vector<T>& values,
+                             int width) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      records.size() <= std::size_t(std::numeric_limits<int>::max()) &&
+          peer_layout::Fits(0, static_cast<int>(records.size()), width),
+      "Reflected exchange exceeds MPI count range.");
+  std::vector<int> cursor(amrex::ParallelDescriptor::NProcs());
+  for (auto const& entry : records) {
+    AMREX_ALWAYS_ASSERT(std::size_t(entry.first) < cursor.size());
+    ++cursor[entry.first];
+  }
+  std::vector<int> offsets;
+  offsets.reserve(cursor.size() + 1);
+  int const total = peer_layout::ScaleCounts(cursor, offsets, 1);
+  cursor = offsets;
+  offsets.push_back(total);
+  values.resize(total);
+  for (auto const& [rank, value] : records)
+    values[cursor[rank]++] = value;
+  return offsets;
+}
 
 inline void CheckMpiOffsets(std::vector<int> const& offsets, int stride) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(

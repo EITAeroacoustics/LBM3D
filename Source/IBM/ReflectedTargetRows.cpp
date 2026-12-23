@@ -65,26 +65,13 @@ template <typename T> struct ReceivedRecords {
 };
 
 template <typename T>
-ReceivedRecords<T>
-ExchangeRecords(std::vector<std::vector<T>> const& outgoing) {
-  int const ranks = amrex::ParallelDescriptor::NProcs();
-  std::vector<int> send_offsets(ranks + 1);
-  for (int rank = 0; rank < ranks; ++rank) {
-    std::size_t const next =
-        std::size_t(send_offsets[rank]) + outgoing[rank].size();
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        next <= std::size_t(std::numeric_limits<int>::max() / sizeof(T)),
-        "Reflected target row exchange exceeds MPI count range.");
-    send_offsets[rank + 1] = static_cast<int>(next);
-  }
+ReceivedRecords<T> ExchangeRecords(detail::RankedRecords<T> outgoing) {
+  std::vector<T> send_values;
+  auto send_offsets =
+      detail::GroupByRank(std::move(outgoing), send_values, sizeof(T));
   auto receive_offsets = detail::ReceiveOffsets(
       send_offsets, sizeof(T),
       "Received reflected target rows exceed MPI count range.");
-  std::vector<T> send_values;
-  send_values.reserve(send_offsets.back());
-  for (auto const& part : outgoing) {
-    send_values.insert(send_values.end(), part.begin(), part.end());
-  }
   return {detail::ExchangePayload(send_values, send_offsets, receive_offsets),
           std::move(send_offsets), std::move(receive_offsets)};
 }
@@ -182,7 +169,7 @@ ReflectedTargetRows::ReflectedTargetRows(
     candidate_rows.insert({route.target_cell, route.outgoing_direction});
   }
 
-  std::vector<std::vector<RowKey>> row_messages(ranks);
+  detail::RankedRecords<RowKey> row_messages;
   for (RowKey const& key : candidate_rows) {
     int const target_owner = lookup.FindOwner(key.target, mapping);
     if (target_owner < 0) {
@@ -201,9 +188,10 @@ ReflectedTargetRows::ReflectedTargetRows(
           "Positive reflected target lacks a valid AA slot.");
       continue;
     }
-    row_messages[owner].push_back(key);
+    row_messages.emplace_back(owner, key);
   }
-  auto const received_rows = ExchangeRecords(row_messages).values;
+  candidate_rows.clear();
+  auto const received_rows = ExchangeRecords(std::move(row_messages)).values;
   std::map<SlotKey, RowKey> row_keys;
   for (RowKey const& key : received_rows) {
     SlotKey slot;
@@ -255,7 +243,7 @@ ReflectedTargetRows::ReflectedTargetRows(
     }
   }
 
-  std::vector<std::vector<VolumeQuery>> queries(ranks);
+  detail::RankedRecords<VolumeQuery> queries;
   AMREX_ALWAYS_ASSERT(m_rows.size() <=
                       std::size_t(std::numeric_limits<int>::max()));
   std::vector<int> expected_replies(m_rows.size());
@@ -294,7 +282,7 @@ ReflectedTargetRows::ReflectedTargetRows(
     if (owner == my_rank)
       apply_reply(lookup_volume(query));
     else
-      queries[owner].push_back(query);
+      queries.emplace_back(owner, query);
   };
   for (std::size_t index = 0; index < m_rows.size(); ++index) {
     auto& row = m_rows[index];
@@ -316,7 +304,7 @@ ReflectedTargetRows::ReflectedTargetRows(
       }
     }
   }
-  auto const received_queries = ExchangeRecords(queries);
+  auto const received_queries = ExchangeRecords(std::move(queries));
   // One reply per query in sender order. Reverse the record offsets even on
   // idle ranks and scale them by the reply width inside ExchangePayload.
   std::vector<VolumeReply> replies;
