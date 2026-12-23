@@ -12,10 +12,19 @@
 
 namespace lbm3d::preprocess {
 
-// Borrow the local slots in IndexArray order until the layout is released.
+namespace detail {
+// One contiguous range in IndexArray order for construction, borrowing
+// and transfer. Preserve the constness of the layout's data pointer.
+template <typename Layout> auto EbBlockSlots(Layout& layout) {
+  return std::span(layout.data(),
+                   static_cast<std::size_t>(layout.local_size()));
+}
+} // namespace detail
+
+// Borrow the local slots until the layout is released.
 template <typename Block>
 std::span<Block const> LocalEbBlocks(amrex::LayoutData<Block> const& blocks) {
-  return {blocks.data(), static_cast<std::size_t>(blocks.local_size())};
+  return detail::EbBlockSlots(blocks);
 }
 
 // The package writer owns a vector. Transfer each block's variable-length
@@ -23,10 +32,11 @@ std::span<Block const> LocalEbBlocks(amrex::LayoutData<Block> const& blocks) {
 template <typename Block>
 std::vector<Block> TakeEbBlocks(amrex::LayoutData<Block>&& blocks) {
   auto owner = std::move(blocks);
+  auto const slots = detail::EbBlockSlots(owner);
   std::vector<Block> result;
-  result.reserve(owner.local_size());
-  for (int slot = 0; slot < owner.local_size(); ++slot)
-    result.push_back(std::move(owner.data()[slot]));
+  result.reserve(slots.size());
+  for (auto& block : slots)
+    result.push_back(std::move(block));
   return result;
 }
 

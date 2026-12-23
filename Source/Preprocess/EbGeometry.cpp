@@ -1,4 +1,5 @@
 #include <AMReX_BLProfiler.H>
+#include <AMReX_BLassert.H>
 #include "EbGeometry.H"
 #include "EbGuards.H"
 #include "EbTransport.H"
@@ -382,19 +383,28 @@ BuildEbGeometry(EbSurface const& surface, int levels_to_finest,
   // BuildTile uses its own MFIter inside MPI_COMM_SELF. Traverse local
   // slots directly so the outer layout needs no nested iterator.
   LayoutData<SurfelBoxData> output(boxes, mapping);
-  if (!covered)
+  auto const& ids = output.IndexArray();
+  auto const fluid = detail::EbBlockSlots(output);
+  std::span<case_io::EbBlock> transport;
+  if (!covered) {
     plans.define(boxes, mapping);
+    AMREX_ASSERT(plans.IndexArray() == ids);
+    transport = detail::EbBlockSlots(plans);
+  }
   EbSolidCenters centers(surface, ratio);
-  for (int slot = 0; slot < output.local_size(); ++slot) {
-    int const id = output.IndexArray()[slot];
-    auto& block = output.data()[slot];
+  for (std::size_t slot = 0; slot < fluid.size(); ++slot) {
+    // Even inactive boxes must keep their global ID for the writer.
+    int const id = ids[slot];
+    auto& block = fluid[slot];
     block.box_id = id;
+    if (!covered)
+      transport[slot].box_id = id;
     auto const region = boxes[id] & active;
+    if (!region.ok())
+      continue;
     if (covered) {
       // All boundary cells must be on the finest level. Uncovered parent
       // cells can only be fully solid or fully fluid.
-      if (!region.ok())
-        continue;
       auto const visible = covered->complementIn(region);
       for (auto const& part : visible.data()) {
         for (BoxIterator it(part); it.ok(); ++it) {
@@ -410,15 +420,11 @@ BuildEbGeometry(EbSurface const& surface, int levels_to_finest,
                            region.index(IntVect(b.cell));
                   });
     } else {
-      auto& plan = plans.data()[slot];
-      plan.box_id = id;
-      if (!region.ok())
-        continue;
       LocalContext context;
       BoxList tiles(region);
       tiles.maxSize(64 / ratio);
       for (auto const& tile : tiles.data())
-        BuildTile(tile, surface, geometry, boxes, block, plan);
+        BuildTile(tile, surface, geometry, boxes, block, transport[slot]);
     }
   }
   return output;
