@@ -291,24 +291,30 @@ U GeometryRows(File const& f, QuadSurface const& b, bool read, U context) {
     int start = offset < 0 ? Start(total) : offset,
         n = length < 0 ? Count(total) : length;
     std::vector<T> values(n * width * scale);
-    for (int i = 0; i < n; ++i)
-      for (int c = 0; c < width * scale; ++c)
-        values[i * width * scale + c] = generate(i + start, c);
-    auto ref = read ? values : std::vector<T>{};
+    if (!read)
+      for (int i = 0; i < n; ++i)
+        for (int c = 0; c < width * scale; ++c)
+          values[i * width * scale + c] = generate(i + start, c);
     f.Rows(base + field, total * scale, start * scale, n * scale, width,
            values.data(), read);
-    if (read)
-      Check(ref == values, base + field + " parent geometry mismatch");
+    // Regenerate in row order on restore. Compare numerically, but hash
+    // the stored bits, including the sign of zero.
+    bool matches = true;
     U seed = Digest(base + field);
     for (int i = 0; i < n; ++i) {
       U hash = seed + start + i;
       for (int c = 0; c < width * scale; ++c) {
+        auto const& value = values[i * width * scale + c];
+        if (read && generate(i + start, c) != value)
+          matches = false;
         U word;
-        std::memcpy(&word, &values[i * width * scale + c], sizeof(word));
+        std::memcpy(&word, &value, sizeof(word));
         hash = Append(hash, word);
       }
       sum ^= Mix(hash);
     }
+    if (read)
+      Check(matches, base + field + " parent geometry mismatch");
   };
   if (b.polygons) {
     auto const& p = *b.polygons;
