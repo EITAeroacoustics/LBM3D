@@ -89,8 +89,7 @@ struct VolumeRegion {
   std::vector<Batch> batches;
   int rounds;
 };
-struct Sample {
-  Moments const& value;
+struct CellMask {
   double fraction = 1.;
   std::uint8_t kind = 3;
 };
@@ -235,8 +234,7 @@ class VolumeFile : public ScientificFile {
 
   template <class T, class Generate>
   void Write(Field const& field, Box const& region, Batch const& batch,
-             Workspace const& work, FieldBuffer<T>& encoding,
-             Generate generate) {
+             FieldBuffer<T>& encoding, Generate generate) {
     if (!Writes(field.lifetime))
       return;
     auto space = H5Dget_space(field.dataset);
@@ -262,12 +260,10 @@ class VolumeFile : public ScientificFile {
     auto* dest = buffer;
     for (auto const& run : batch.runs)
       for (int i = run.offset; i < run.offset + run.length; ++i) {
-        auto const& value = m_readback.host[i];
-        generate(batch.regular
-                     ? Sample{value}
-                     : Sample{value, work.fractions[i], work.flags[i]},
-                 dest);
-        dest += field.components;
+        generate(i, [&](auto... components) {
+          AMREX_ALWAYS_ASSERT(int(sizeof...(components)) == field.components);
+          ((*dest++ = static_cast<T>(components)), ...);
+        });
       }
     Check(dest == buffer + size);
     Check(H5Dwrite(field.dataset, field.type, memory, space,
@@ -352,24 +348,28 @@ public:
     for (int i = 0; i < rounds; ++i) {
       auto const& batch = i < int(batches.size()) ? batches[i] : empty;
       work.Gather(solver, level, batch, mask, m_readback);
-      Write(density, region, batch, work, values,
-            [](Sample const& s, double* v) { *v = s.value.rho; });
-      Write(velocity, region, batch, work, values,
-            [](Sample const& s, double* v) {
-              v[0] = s.value.ux;
-              v[1] = s.value.uy;
-              v[2] = s.value.uz;
-            });
-      Write(fraction, region, batch, work, values,
-            [](Sample const& s, double* v) { *v = s.fraction; });
-      Write(kind, region, batch, work, m_flags,
-            [](Sample const& s, std::uint8_t* v) { *v = s.kind; });
-      Write(valid, region, batch, work, m_flags,
-            [](Sample const& s, std::uint8_t* v) { *v = s.kind >= 2; });
-      Write(refinement, region, batch, work, m_levels,
-            [level](Sample const&, std::int32_t* v) { *v = level; });
-      Write(width, region, batch, work, values,
-            [dx](Sample const&, double* v) { *v = dx[0]; });
+      auto moments = [&](Field const& field, auto encode) {
+        Write(field, region, batch, values, [&](int index, auto emit) {
+          encode(m_readback.host[index], emit);
+        });
+      };
+      auto cell_mask = [&](Field const& field, auto& buffer, auto encode) {
+        Write(field, region, batch, buffer, [&](int index, auto emit) {
+          encode(batch.regular
+                     ? CellMask{}
+                     : CellMask{work.fractions[index], work.flags[index]},
+                 emit);
+        });
+      };
+      moments(density, GridFields::Density);
+      moments(velocity, GridFields::Velocity);
+      cell_mask(fraction, values, GridFields::Fraction);
+      cell_mask(kind, m_flags, GridFields::Kind);
+      cell_mask(valid, m_flags, GridFields::Valid);
+      Write(refinement, region, batch, m_levels,
+            [&](int, auto emit) { GridFields::Level(level, geom, emit); });
+      Write(width, region, batch, values,
+            [&](int, auto emit) { GridFields::Width(level, geom, emit); });
     }
     for (auto const* field : fields)
       if (field->dataset >= 0)

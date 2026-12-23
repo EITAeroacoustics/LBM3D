@@ -95,7 +95,7 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
       for (amrex::Long q = 0; q < box.numPts(); ++q) {
         auto iv = box.atOffset(q);
         auto const& m = readback.host[offset + q];
-        PlaneCell p{m.rho, {m.ux, m.uy, m.uz}, level};
+        PlaneCell p{m, level};
         p.iv = {iv[0], iv[1], iv[2]};
         p.block = block;
         if (!kinds.empty()) {

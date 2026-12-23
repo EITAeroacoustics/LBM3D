@@ -199,34 +199,31 @@ void WritePlaneFields(MeshFile& file, MeshRows const& faces,
                       std::span<PlaneLevelView const> levels,
                       std::span<PlaneCell const> cells) {
   GridFields const fields{};
-  file.Field(fields.fraction, faces, [&](auto emit) {
-    for (auto const& cell : cells)
-      emit(cell.fraction);
-  });
-  file.Field(fields.kind, faces, [&](auto emit) {
-    for (auto const& cell : cells)
-      emit(cell.kind);
-  });
-  file.Field(fields.valid, faces, [&](auto emit) {
-    for (auto const& cell : cells)
-      emit(cell.kind >= 2);
-  });
-  file.Field(fields.density, faces, [&](auto emit) {
-    for (auto const& cell : cells)
-      emit(cell.rho);
-  });
-  file.Field(fields.velocity, faces, [&](auto emit) {
-    for (auto const& cell : cells)
-      emit(cell.u[0], cell.u[1], cell.u[2]);
-  });
-  file.Field(fields.level, faces, [&](auto emit) {
-    for (auto const& cell : cells)
-      emit(cell.level);
-  });
-  file.Field(fields.width, faces, [&](auto emit) {
-    for (auto const& cell : cells)
-      emit(levels[cell.level].geometry.CellSize(0));
-  });
+  auto mask = [&](auto const& field, auto encode) {
+    file.Field(field, faces, [&](auto emit) {
+      for (auto const& cell : cells)
+        encode(cell, emit);
+    });
+  };
+  auto moments = [&](auto const& field, auto encode) {
+    file.Field(field, faces, [&](auto emit) {
+      for (auto const& cell : cells)
+        encode(cell.value, emit);
+    });
+  };
+  auto geometry = [&](auto const& field, auto encode) {
+    file.Field(field, faces, [&](auto emit) {
+      for (auto const& cell : cells)
+        encode(cell.level, levels[cell.level].geometry, emit);
+    });
+  };
+  mask(fields.fraction, GridFields::Fraction);
+  mask(fields.kind, GridFields::Kind);
+  mask(fields.valid, GridFields::Valid);
+  moments(fields.density, GridFields::Density);
+  moments(fields.velocity, GridFields::Velocity);
+  geometry(fields.level, GridFields::Level);
+  geometry(fields.width, GridFields::Width);
 }
 
 } // namespace

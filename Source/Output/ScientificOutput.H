@@ -1,6 +1,7 @@
 #ifndef LBM3D_SCIENTIFIC_OUTPUT_H_
 #define LBM3D_SCIENTIFIC_OUTPUT_H_
 #include "MeshLayout.H"
+#include <Moments.H>
 #include <span>
 #include <memory>
 #include <vector>
@@ -33,7 +34,7 @@ public:
 };
 struct SurfelBoxData;
 struct PlaneCell {
-  double rho, u[3];
+  Moments value;
   int level;
   std::array<int, 3> iv{};
   int block = 0;
