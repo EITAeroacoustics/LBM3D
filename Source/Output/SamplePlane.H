@@ -16,7 +16,7 @@ namespace lbm3d {
 class LBM3D;
 struct PlanePlan {
   struct Tile {
-    int level, block;
+    int level, local;
     amrex::Box box;
     std::vector<std::uint8_t> kinds;
     std::vector<double> fractions;

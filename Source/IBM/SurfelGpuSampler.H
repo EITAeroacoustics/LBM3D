@@ -18,8 +18,8 @@ class PhysicalPopulationReader;
 
 namespace lbm3d::ibm {
 
-struct SurfelSample {
-  double rho;
+struct WeightedSurfelSample {
+  double mass;
   std::array<double, 3> velocity;
 };
 
@@ -38,16 +38,17 @@ public:
   // Local FP64 sum with the fixed weights supplied at construction.
   double WeightedDensity(PhysicalPopulationReader const& physical) const;
 
-  // The returned samples remain valid until the next SampleMoments call.
-  std::vector<SurfelSample> const&
-  SampleMoments(PhysicalPopulationReader const& physical);
+  // Return mass and velocity in cell order until the next sample call.
+  // Only m_weights retains the missing volumes after construction.
+  std::vector<WeightedSurfelSample> const&
+  SampleMassVelocity(PhysicalPopulationReader const& physical);
 
 private:
   DistributionFab const& m_distribution;
   lbm3d::detail::BoundaryPlan<LocalSurfelCell> m_cells;
   amrex::Gpu::DeviceVector<double> m_weights;
-  amrex::Gpu::DeviceVector<SurfelSample> m_device_samples;
-  std::vector<SurfelSample> m_samples;
+  amrex::Gpu::DeviceVector<WeightedSurfelSample> m_device_samples;
+  std::vector<WeightedSurfelSample> m_samples;
 };
 
 } // namespace lbm3d::ibm

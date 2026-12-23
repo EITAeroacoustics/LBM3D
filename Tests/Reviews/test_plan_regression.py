@@ -613,6 +613,34 @@ class SelectionTest(unittest.TestCase):
             )
         self.assertIn("fwh-p4-r0", regression.plan([], full=True)["additional"])
 
+    def test_local_box_job_consumers(self):
+        shared = regression.plan(["Source/IBM/LocalBoxJobs.H"])
+        consumers = regression.plan(
+            [
+                "Source/IBM/PostCollisionCellSampler.cpp",
+                "Source/IBM/ReflectedTargetWriter.cpp",
+            ]
+        )
+        self.assertFalse(shared["unmapped"] or consumers["unmapped"])
+        for group in ("jobs", "additional"):
+            self.assertEqual(set(shared[group]), set(consumers[group]))
+        self.assertEqual(shared["arguments"], consumers["arguments"])
+
+    def test_peer_layout_consumers(self):
+        shared = regression.plan(["Source/Case/PeerLayout.H"])
+        consumers = regression.plan(
+            [
+                "Source/IBM/MpiOffsets.H",
+                "Source/Sampling/IntegrationSurfaceObserver.H",
+                "Source/Sampling/SolidSurface.H",
+                "Tests/Core/layout_limits.cpp",
+            ]
+        )
+        self.assertFalse(shared["unmapped"] or consumers["unmapped"])
+        for group in ("jobs", "additional"):
+            self.assertEqual(set(shared[group]), set(consumers[group]))
+        self.assertEqual(shared["arguments"], consumers["arguments"])
+
     def test_peer_exchange_consumers(self):
         shared = regression.plan(["Source/Case/PeerExchange.H"])
         consumers = regression.plan(
@@ -1014,11 +1042,19 @@ class SelectionTest(unittest.TestCase):
         self.assertIn("field-io", plan["additional"])
 
     def test_volume_and_series_select_field_io(self):
-        for source in ("VolumeOutput.cpp", "ScientificOutput.H", "FieldReadback.H"):
+        for source in (
+            "VolumeOutput.cpp",
+            "VolumeStrips.H",
+            "ScientificOutput.H",
+            "FieldReadback.H",
+        ):
             with self.subTest(source=source):
                 result = regression.plan([f"Source/Output/{source}"])
                 self.assertIn("field-io", result["additional"])
                 self.assertLessEqual({"78", "79", "80"}, result["jobs"].keys())
+
+        strips = regression.plan(["Source/Output/VolumeStrips.H"])
+        self.assertIn("layout-limits", strips["additional"])
 
     def test_field_fifo_requires_hooks(self):
         plan = regression.plan(["Source/CaseIO/Hdf5Archive.cpp"])

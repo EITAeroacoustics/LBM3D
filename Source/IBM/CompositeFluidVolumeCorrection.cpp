@@ -12,7 +12,6 @@
 #include <cmath>
 #include <limits>
 #include <string>
-#include <utility>
 
 namespace lbm3d::ibm {
 
@@ -49,8 +48,8 @@ CompositeFluidVolumeCorrection::CompositeFluidVolumeCorrection(
         count <= std::size_t(std::numeric_limits<int>::max()),
         "Too many Surfel diagnostic cells for 32-bit GPU request indices.");
 
-    Level data;
-    data.missing_volumes.reserve(count);
+    std::vector<double> missing_volumes;
+    missing_volumes.reserve(count);
     std::vector<LocalSurfelCell> cells;
     cells.reserve(count);
     auto const& boxes = field.boxArray();
@@ -83,13 +82,12 @@ CompositeFluidVolumeCorrection::CompositeFluidVolumeCorrection(
         cells.push_back({fluid.cell, local});
         double const missing =
             std::max(0.0, cell_volumes[level] - fluid.volume);
-        data.missing_volumes.push_back(missing);
+        missing_volumes.push_back(missing);
         m_missing_volume += missing;
       }
     }
-    data.sampler =
-        std::make_unique<SurfelGpuSampler>(field, cells, data.missing_volumes);
-    m_levels.push_back(std::move(data));
+    m_levels.push_back(
+        std::make_unique<SurfelGpuSampler>(field, cells, missing_volumes));
   }
   lbm3d::detail::SumCaseIntegral(m_missing_volume);
 }
@@ -103,7 +101,7 @@ double CompositeFluidVolumeCorrection::MissingFluidMass(
       "Composite fluid-volume density readers must match the levels.");
   double mass = 0.0;
   for (std::size_t level = 0; level < m_levels.size(); ++level) {
-    mass += m_levels[level].sampler->WeightedDensity(readers[level]);
+    mass += m_levels[level]->WeightedDensity(readers[level]);
   }
   lbm3d::detail::SumCaseIntegral(mass);
   return mass;
@@ -119,14 +117,11 @@ std::array<double, 3> CompositeFluidVolumeCorrection::MissingFluidMomentum(
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !readers[level].HasBodyForce(),
         "Composite missing-fluid lattice momentum requires zero body force.");
-    auto& data = m_levels[level];
-    auto const& samples = data.sampler->SampleMoments(readers[level]);
-    for (std::size_t index = 0; index < samples.size(); ++index) {
-      double const mass = data.missing_volumes[index] * samples[index].rho;
-      for (int axis = 0; axis < 3; ++axis) {
-        momentum[axis] += mass * samples[index].velocity[axis];
-      }
-    }
+    // Keep the original level, cell and component accumulation order.
+    for (auto const& sample :
+         m_levels[level]->SampleMassVelocity(readers[level]))
+      for (int axis = 0; axis < 3; ++axis)
+        momentum[axis] += sample.mass * sample.velocity[axis];
   }
   lbm3d::detail::SumCaseIntegral(momentum);
   return momentum;

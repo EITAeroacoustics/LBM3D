@@ -2,6 +2,7 @@
 #define LBM3D_SOLID_SURFACE_H_
 #include "SurfaceData.H"
 #include <PeerExchange.H>
+#include <PeerLayout.H>
 #include "SurfaceSupport.H"
 #include "SurfelSampler.H"
 #include <RefinementBoxLimits.H>
@@ -31,16 +32,10 @@ using I = std::int64_t;
 struct Exchange {
   std::vector<int> send, recv, from, to;
   explicit Exchange(std::vector<int> counts)
-      : send(std::move(counts)), recv(send.size()), from(send.size()),
-        to(send.size()) {
-    BL_MPI_REQUIRE(MPI_Alltoall(send.data(), 1, MPI_INT, recv.data(), 1,
-                                MPI_INT, pd::Communicator()));
-    auto prefix = [](auto const& n, auto& starts) {
-      AMREX_ALWAYS_ASSERT(std::accumulate(n.begin(), n.end(), I(0)) <= INT_MAX);
-      std::exclusive_scan(n.begin(), n.end(), starts.begin(), 0);
-    };
-    prefix(send, from);
-    prefix(recv, to);
+      : send(std::move(counts)), recv(send.size()) {
+    peer_layout::ExchangeCounts(send, recv);
+    peer_layout::ScaleCounts(send, from, 1);
+    peer_layout::ScaleCounts(recv, to, 1);
   }
   // Blocking exchange of disjoint double ranges in precomputed peer order.
   void Transfer(double const* data, double* result) const {

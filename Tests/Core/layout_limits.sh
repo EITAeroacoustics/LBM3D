@@ -9,7 +9,7 @@ export OMP_NUM_THREADS=1
 cd "$root"
 mpicxx -std=c++20 -O1 -fopenmp -ffunction-sections -fdata-sections \
   -DAMREX_SPACEDIM=3 -DLBM_DISTRIBUTION_FP32=1 -DLBM_ENABLE_TEST_HOOKS=0 \
-  -I"$CPU_AMREX/include" -ISource/{LBM3D,Model,Case,Preprocess,Solver,Refinement} \
+  -I"$CPU_AMREX/include" -ISource/{LBM3D,Model,Case,Preprocess,Solver,Refinement,Output} \
   Tests/Core/layout_limits.cpp Source/Solver/PhysicalStateDiagnostics.cpp \
   Source/Refinement/CoarseFineInterfacePlan.cpp \
   Source/LBM3D/{LBM3D,InitializeState,AAWorkPlan,HaloExchange,HaloExchangePlan,ChannelWall,ReflectingBoundary,OpenBoundary}.cpp \

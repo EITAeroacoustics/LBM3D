@@ -109,10 +109,89 @@ void CheckGeometryPeers() {
   assert(!prepared);
 }
 
+// Two small groups around an oversized box, in reverse box order. The
+// second rank owns no facets but must see the same first error and recover.
+void CheckReadback() {
+  using namespace lbm3d;
+  amrex::Box domain(amrex::IntVect(0), amrex::IntVect(47, 7, 7));
+  amrex::Geometry geom(domain, amrex::RealBox({0., 0., 0.}, {48., 8., 8.}), 0,
+                       {0, 0, 0});
+  amrex::BoxArray boxes(domain);
+  boxes.maxSize(8);
+  amrex::DistributionMapping mapping(amrex::Vector<int>(boxes.size(), 0));
+  amrex::MultiFab field(boxes, mapping, 4, 0);
+  OutputMask mask;
+  std::vector<SurfelBoxData> local;
+  std::vector<SurfaceStencil> tables;
+  if (!amrex::ParallelDescriptor::MyProc()) {
+    for (int b = 5; b >= 0; --b) {
+      int n = b == 2 ? 1025 : b == 3 ? 0 : b + 1;
+      local.push_back({b, {}, {}});
+      local.back().facets.resize(n);
+      auto& t = tables.emplace_back();
+      t.starts.resize(n + 1);
+      std::iota(t.starts.begin(), t.starts.end(), std::size_t{0});
+      t.weights.assign(n, 1.);
+      if (b % 2)
+        t.offsets.emplace<std::vector<std::uint16_t>>();
+      auto shell = amrex::grow(boxes[b], surface_ghost_cells);
+      std::visit(
+          [&](auto& v) {
+            for (int row = 0; row < n; ++row)
+              v.push_back(shell.index(boxes[b].atOffset(row % 2)));
+          },
+          t.offsets);
+    }
+  }
+  auto plan = MakeSurfaceSamplingPlan(
+      geom, boxes, mapping, mask, 0, std::move(local), "batch", nullptr,
+      SupportSearch::Standard, std::move(tables));
+  MomentCost cost;
+  MomentFrame frame;
+  for (int step : {1, 2, 3, 4}) {
+    if (step == 2)
+      CacheCentroids(plan, 128); // first narrow box only
+    if (step == 4)
+      CacheCentroids(plan, 1 << 20);
+    auto value = [step](int b, int row, int c) {
+      return 1000. * step + 100. * b + 10. * (row % 2) + c;
+    };
+    field.setVal(-1.);
+    if (step != 3)
+      for (int b : field.IndexArray())
+        for (int row : {0, 1})
+          for (int c = 0; c < 4; ++c)
+            field[b](boxes[b].atOffset(row), c) = value(b, row, c);
+    auto check = [&](std::span<double const> samples, int n) {
+      std::size_t i = 0;
+      for (auto const& box : plan.facets)
+        for (int row = 0; row < int(box.facets.size()); ++row)
+          for (int c = 0; c < n; ++c)
+            assert(samples[i++] == value(box.box_id, row, c));
+      assert(i == samples.size());
+    };
+    try {
+      auto samples =
+          SampleRegionMoments(field, step, mask, 0, plan, cost, frame);
+      assert(step != 3);
+      check(samples, 4);
+      check(SampleFields<1>(step, *frame.storage, plan, cost), 1);
+    } catch (std::runtime_error const& e) {
+      assert(step == 3);
+      std::string message = e.what();
+      assert(message.find("rank=0 batch level=0 box=5 subcell=0") !=
+             std::string::npos);
+      auto const x = std::to_string(boxes[5].smallEnd(0));
+      assert(message.ends_with("invalid fluid support (" + x + ",0,0) step=3"));
+    }
+  }
+}
+
 int main(int argc, char** argv) {
   amrex::Initialize(argc, argv);
   CheckSelection();
   CheckGeometryPeers();
+  CheckReadback();
   {
     using namespace lbm3d;
     using namespace lbm3d::support;

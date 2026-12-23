@@ -49,21 +49,16 @@ struct DeviceCentroids {
   amrex::Gpu::DeviceVector<std::uint16_t> narrow;
   bool compact = false;
   amrex::Gpu::DeviceVector<double> weights;
-  void Load(CentroidTable const& table, amrex::GrowthStrategy growth) {
-    auto upload = [growth](auto const& src, auto& dst) {
-      dst.resize(src.size(), growth);
-      amrex::Gpu::copy(amrex::Gpu::hostToDevice, src.begin(), src.end(),
-                       dst.begin());
-    };
-    upload(table.starts, starts);
+  template <class F> void Bind(CentroidTable const& table, F visit) {
+    visit(table.starts, starts);
     auto short_indices =
         std::get_if<std::vector<std::uint16_t>>(&table.offsets);
     compact = short_indices != nullptr;
     if (compact)
-      upload(*short_indices, narrow);
+      visit(*short_indices, narrow);
     else
-      upload(std::get<std::vector<int>>(table.offsets), offsets);
-    upload(table.weights, weights);
+      visit(std::get<std::vector<int>>(table.offsets), offsets);
+    visit(table.weights, weights);
   }
 };
 
@@ -233,7 +228,11 @@ std::size_t CacheCentroids(SurfaceSamplingPlan& plan, std::size_t budget) {
       continue;
     auto table = std::make_shared<DeviceCentroids>();
     // Static device capacities must fit the declared CSR budget.
-    table->Load(t, amrex::GrowthStrategy::Exact);
+    table->Bind(t, [](auto const& src, auto& dst) {
+      dst.resize(src.size(), amrex::GrowthStrategy::Exact);
+      amrex::Gpu::copy(amrex::Gpu::hostToDevice, src.begin(), src.end(),
+                       dst.begin());
+    });
     t.resident = std::move(table);
     // Upload is synchronous. Release the host CSR only for resident tables.
     decltype(t.starts){}.swap(t.starts);
@@ -260,45 +259,48 @@ void Reconstruct(int n, double* out, double const* field, amrex::Long stride,
 }
 
 template <int N>
-void SampleCentroids(amrex::MultiFab const& density, int selected,
-                     CentroidTable const& table, SurfelBoxData const& box,
-                     std::string const& name, std::string& error,
-                     MomentFrame::Storage& work, double* result) {
-  int n = int(box.facets.size());
+void SubmitCentroids(amrex::FArrayBox const& fab, int n,
+                     CentroidTable const& table, DeviceCentroids& staging,
+                     double* out) {
+  // The plan owns immutable host tables through readback. This stream
+  // finishes using the staging arrays before the next upload reuses them.
   if (!table.resident)
-    work.staging.Load(table, amrex::GrowthStrategy::Poisson);
-  auto const& device_table = table.resident ? *table.resident : work.staging;
+    staging.Bind(table, [](auto const& src, auto& dst) {
+      amrex::Gpu::copyAsync(amrex::Gpu::hostToDevice, src.begin(), src.end(),
+                            dst.begin());
+    });
+  auto const& device_table = table.resident ? *table.resident : staging;
   auto const* s = device_table.starts.data();
   auto const* w = device_table.weights.data();
-  auto const& fab = density[selected];
   auto const* field = fab.dataPtr();
   auto stride = fab.box().numPts();
-  auto& device = work.device;
-  device.resize(N * n);
-  auto* out = device.data();
   if (device_table.compact)
     Reconstruct<N>(n, out, field, stride, device_table.narrow.data(), w, s);
   else
     Reconstruct<N>(n, out, field, stride, device_table.offsets.data(), w, s);
-  auto& host = work.host;
-  host.resize(device.size());
-  amrex::Gpu::copy(amrex::Gpu::deviceToHost, device.begin(), device.end(),
-                   host.begin());
-  // Gpu::copy above blocks until the host range is ready.
-  for (int i = 0; i < n && error.empty(); ++i) {
-    if (host[N * i] < 0) {
-      auto iv = fab.box().atOffset(int(-host[N * i]) - 1);
-      error = support::Location(name, box, box.facets[i]) +
-              " invalid fluid support (" + std::to_string(iv[0]) + "," +
-              std::to_string(iv[1]) + "," + std::to_string(iv[2]) + ")";
-    } else {
+}
+
+template <int N>
+std::string CheckCentroids(amrex::MultiFab const& field,
+                           SurfaceSamplingPlan const& plan,
+                           std::span<double const> values) {
+  for (auto const& box : plan.facets) {
+    for (auto const& facet : box.facets) {
+      if (values[0] < 0) {
+        int patch = plan.grid->original_to_selected[box.box_id];
+        auto iv = field[patch].box().atOffset(int(-values[0]) - 1);
+        return support::Location(plan.label, box, facet) +
+               " invalid fluid support (" + std::to_string(iv[0]) + "," +
+               std::to_string(iv[1]) + "," + std::to_string(iv[2]) + ")";
+      }
       for (int c = 0; c < N; ++c)
-        if (!std::isfinite(host[N * i + c]) || (!c && host[N * i] <= 0))
-          error = support::Location(name, box, box.facets[i]) +
-                  " invalid reconstructed field";
+        if (!std::isfinite(values[c]) || (!c && values[0] <= 0))
+          return support::Location(plan.label, box, facet) +
+                 " invalid reconstructed field";
+      values = values.subspan(N);
     }
   }
-  std::copy(host.begin(), host.end(), result);
+  return {};
 }
 } // namespace
 
@@ -368,18 +370,52 @@ SampleFields(int step, MomentFrame::Storage& work,
   double start = amrex::second();
   auto const& local = plan.facets;
   auto& samples = work.samples;
-  std::string error;
   samples.resize(N * plan.local_facets);
-  std::size_t offset = 0;
+  // Keep whole boxes together. Each side needs at most 32 KiB or the
+  // largest single box, whichever is greater. Never resize in flight.
+  auto capacity = std::min<std::size_t>(4096, samples.size());
+  auto grow = [](auto& dst, std::size_t size, amrex::GrowthStrategy growth) {
+    if (dst.size() < size) {
+      dst.clear();
+      dst.resize(size, growth);
+    }
+  };
   for (std::size_t i = 0; i < local.size(); ++i) {
-    if (local[i].facets.empty())
-      continue;
-    int patch = plan.grid->original_to_selected[local[i].box_id];
-    SampleCentroids<N>(work.field, patch, plan.tables[i], local[i], plan.label,
-                       error, work, samples.data() + offset);
-    offset += N * local[i].facets.size();
+    auto const count = N * local[i].facets.size();
+    capacity = std::max(capacity, count);
+    if (count && !plan.tables[i].resident)
+      work.staging.Bind(plan.tables[i], [&](auto const& src, auto& dst) {
+        grow(dst, src.size(), amrex::GrowthStrategy::Poisson);
+      });
   }
+  grow(work.device, capacity, amrex::GrowthStrategy::Exact);
+  grow(work.host, capacity, amrex::GrowthStrategy::Exact);
+
+  std::size_t offset = 0, used = 0;
+  auto flush = [&]() {
+    if (!used)
+      return;
+    amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, work.device.begin(),
+                          work.device.begin() + used, work.host.begin());
+    amrex::Gpu::streamSynchronize();
+    std::copy_n(work.host.begin(), used, samples.data() + offset);
+    offset += used;
+    used = 0;
+  };
+  for (std::size_t i = 0; i < local.size(); ++i) {
+    auto const count = N * local[i].facets.size();
+    if (!count)
+      continue;
+    if (count > capacity - used)
+      flush();
+    int patch = plan.grid->original_to_selected[local[i].box_id];
+    SubmitCentroids<N>(work.field[patch], int(local[i].facets.size()),
+                       plan.tables[i], work.staging, work.device.data() + used);
+    used += count;
+  }
+  flush();
   AMREX_ALWAYS_ASSERT(offset == samples.size());
+  auto error = CheckCentroids<N>(work.field, plan, samples);
   if (!error.empty())
     error += " step=" + std::to_string(step);
   support::CheckRanks(error);

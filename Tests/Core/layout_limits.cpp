@@ -7,9 +7,11 @@
 #include <LBM3D.H>
 #include <MassReduction.H>
 #include <MetricReduction.H>
+#include <PeerLayout.H>
 #include <PhysicalStateDiagnosticsPlan.H>
 #include <RefinementBoxLimits.H>
 #include <SurfaceStencil.H>
+#include <VolumeStrips.H>
 
 #include <AMReX.H>
 #include <AMReX_BoxIterator.H>
@@ -23,6 +25,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string_view>
+#include <vector>
 
 namespace {
 using namespace amrex;
@@ -34,6 +37,50 @@ void Check(bool pass, char const* label) {
     ++failures;
     Print() << "FAIL " << label << '\n';
   }
+}
+
+void VolumeWindows() {
+  namespace pd = amrex::ParallelDescriptor;
+  Box const region(IntVect(-64, -32, 4), IntVect(63, 31, 67));
+  BoxArray boxes(region);
+  boxes.maxSize(IntVect(64, 32, 64));
+  Vector<int> ranks;
+  int const last = pd::NProcs() - 1;
+  for (int i = 0; i < boxes.size(); ++i)
+    ranks.push_back(boxes[i].smallEnd(0) < 0 ? 0 : last);
+  auto plan = volume::PlanStrips(boxes, DistributionMapping(ranks), region);
+  bool const active = last && (pd::MyProc() == 0 || pd::MyProc() == last);
+  Check(plan.size() == (active ? 2u : 0u),
+        "only strip participants retain windows");
+  if (plan.size() == 2) {
+    Check(plan[0].writer == 0 && plan[1].writer == last,
+          "balance equally split strips");
+    Check(plan[0].round == 0 && plan[1].round == 1 &&
+              plan[0].box.numPts() == volume::capacity &&
+              plan[1].box.numPts() == volume::capacity &&
+              plan[0].box.smallEnd() == region.smallEnd() &&
+              plan[1].box.bigEnd() == region.bigEnd(),
+          "bounded complete rows");
+  }
+  for (int i = 0; i < boxes.size(); ++i)
+    ranks[i] = boxes[i].smallEnd(1) < 0 ? 0 : last;
+  Check(volume::PlanStrips(boxes, DistributionMapping(ranks), region).empty(),
+        "keep complete rows local");
+  if (pd::NProcs() != 4)
+    return;
+  // Pair 0/1, then 1/2, then 0/2. Rank 0 skips the middle round.
+  Box const chain(IntVect(0), IntVect(127, 95, 63));
+  BoxArray parts(chain);
+  parts.maxSize(IntVect(64, 32, 64));
+  ranks.clear();
+  for (int i = 0; i < parts.size(); ++i)
+    ranks.push_back((parts[i].smallEnd(1) / 32 + parts[i].smallEnd(0) / 64) %
+                    3);
+  plan = volume::PlanStrips(parts, DistributionMapping(ranks), chain);
+  Check(plan.size() == (pd::MyProc() == 3 ? 0u : 2u),
+        "sparse strip participation");
+  if (pd::MyProc() == 0 && plan.size() == 2)
+    Check(plan[0].round == 0 && plan[1].round == 2, "strip round gap");
 }
 
 void SubgroupMetrics() {
@@ -51,6 +98,18 @@ void SubgroupMetrics() {
   lbm3d::detail::ReduceMetrics(MPI_SUM, totals);
   lbm3d::detail::ReduceMetric(MPI_MIN, first);
   lbm3d::detail::ReduceMetric(MPI_SUM, count);
+  // Full-case exchange across subgroups. Only rank zero sends and only the
+  // last rank receives. One rank exercises self, four include idle ranks.
+  std::vector<int> send(pd::NProcs()), receive(send.size()), positions;
+  if (pd::MyProc() == 0)
+    send.back() = 3;
+  peer_layout::ExchangeCounts(send, receive);
+  int const expected = pd::MyProc() == pd::NProcs() - 1 ? 12 : 0;
+  Check(peer_layout::ScaleCounts(receive, positions, 4) == expected &&
+            receive.front() == expected && positions.front() == 0 &&
+            (positions.size() == 1 || positions.back() == expected),
+        "global peer counts and empty ranges");
+
   // Interleave full-case integrals with context-local diagnostics. Include
   // a contribution from the last global rank only, even when groups differ.
   Real const ranks = pd::NProcs();
@@ -79,6 +138,24 @@ template <class Test> bool Rejected(Test test, std::string_view reason) {
     return true;
   }
   return false;
+}
+
+void PeerLimits() {
+  static_assert(!peer_layout::Fits(0, 1, 0));
+  std::vector<int> counts{INT_MAX / 4 - 1, 0, 1}, positions;
+  Check(peer_layout::ScaleCounts(counts, positions, 4) == INT_MAX / 4 * 4 &&
+            positions[1] == counts[0] && positions[2] == counts[0] &&
+            counts[1] == 0 && counts[2] == 4,
+        "last valid peer displacement");
+  for (auto values :
+       {std::vector<int>{INT_MAX / 4, 1}, std::vector<int>{0, -1}})
+    Check(Rejected([&] { peer_layout::ScaleCounts(values, positions, 4); },
+                   "MPI count or displacement"),
+          "invalid peer count");
+  std::vector<int> ranks(ParallelDescriptor::NProcs());
+  Check(Rejected([&] { peer_layout::ExchangeCounts(ranks, {}); },
+                 "one slot per rank"),
+        "missing receive slots");
 }
 
 void GhostWidths() {
@@ -243,6 +320,8 @@ int main(int argc, char** argv) {
   amrex::SetErrorHandler(
       [](char const* error) { throw std::runtime_error(error); });
   SubgroupMetrics();
+  VolumeWindows();
+  PeerLimits();
   GhostWidths();
   Scales();
   Diagnose(2);
