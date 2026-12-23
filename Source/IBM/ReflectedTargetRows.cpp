@@ -215,19 +215,21 @@ ReflectedTargetRows::ReflectedTargetRows(
     row_messages.emplace_back(owner, key);
   }
   candidate_rows.clear();
-  auto const received_rows = ExchangeRecords(std::move(row_messages)).values;
   std::map<SlotKey, RowKey> row_keys;
-  for (RowKey const& key : received_rows) {
-    SlotKey slot;
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        MakeSlot(key, geometry, old_step_even, slot) &&
-            lookup.Owner(slot.first, mapping) == my_rank,
-        "Reflected target row reached the wrong AA slot owner.");
-    auto const [entry, inserted] = row_keys.emplace(slot, key);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        inserted || (entry->second.target == key.target &&
-                     entry->second.direction == key.direction),
-        "Two reflected target rows address the same AA slot.");
+  {
+    auto const received_rows = ExchangeRecords(std::move(row_messages)).values;
+    for (RowKey const& key : received_rows) {
+      SlotKey slot;
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          MakeSlot(key, geometry, old_step_even, slot) &&
+              lookup.Owner(slot.first, mapping) == my_rank,
+          "Reflected target row reached the wrong AA slot owner.");
+      auto const [entry, inserted] = row_keys.emplace(slot, key);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          inserted || (entry->second.target == key.target &&
+                       entry->second.direction == key.direction),
+          "Two reflected target rows address the same AA slot.");
+    }
   }
 
   std::size_t route_index = 0;
@@ -255,6 +257,7 @@ ReflectedTargetRows::ReflectedTargetRows(
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       route_index == explicit_routes.size(),
       "Reflected target route lacks a target row.");
+  row_keys.clear();
 
   // Route() reuses its per-step buffer, so consume these static volumes now.
   auto const& routed_volumes = target_routes.Route(source_route_volumes.data(),
@@ -268,8 +271,12 @@ ReflectedTargetRows::ReflectedTargetRows(
   detail::RankedRecords<VolumeQuery> queries;
   AMREX_ALWAYS_ASSERT(m_rows.size() <=
                       std::size_t(std::numeric_limits<int>::max()));
-  std::vector<int> expected_replies(m_rows.size());
-  std::vector<int> seen_replies(m_rows.size());
+  // Each mask needs one bit per query kind (target and predecessor).
+  struct ReplyMasks {
+    unsigned char expected{};
+    unsigned char seen{};
+  };
+  std::vector<ReplyMasks> masks(m_rows.size());
   auto const lookup_volume = [&](VolumeQuery const& query) {
     auto const found = local_fluid_volumes.find(query.cell);
     double const volume =
@@ -286,10 +293,10 @@ ReflectedTargetRows::ReflectedTargetRows(
         "Invalid reflected target volume reply.");
     auto& row = m_rows[reply.row_index];
     int const bit = reply.kind == 0 ? 1 : 2;
+    auto& seen = masks[reply.row_index].seen;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        (seen_replies[reply.row_index] & bit) == 0,
-        "Duplicate reflected target volume reply.");
-    seen_replies[reply.row_index] |= bit;
+        (seen & bit) == 0, "Duplicate reflected target volume reply.");
+    seen |= bit;
     if (reply.kind == 0) {
       row.target_volume = reply.volume;
     } else if (!reply.explicit_source && reply.volume > 0.0) {
@@ -300,7 +307,7 @@ ReflectedTargetRows::ReflectedTargetRows(
   // Resolve rank-local volume queries immediately. Remote and local rows
   // share the exact same reply validation and closure audit.
   auto const request_volume = [&](int owner, VolumeQuery const& query) {
-    expected_replies[query.row_index] |= 1 << query.kind;
+    masks[query.row_index].expected |= 1 << query.kind;
     if (owner == my_rank)
       apply_reply(lookup_volume(query));
     else
@@ -342,7 +349,7 @@ ReflectedTargetRows::ReflectedTargetRows(
   for (std::size_t index = 0; index < m_rows.size(); ++index) {
     auto const& row = m_rows[index];
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        seen_replies[index] == expected_replies[index],
+        masks[index].seen == masks[index].expected,
         "Reflected target row lacks a volume or predecessor reply.");
     double const total = row.explicit_volume + row.implicit_volume;
     if (!std::isfinite(row.target_volume) || row.target_volume < 0.0 ||
