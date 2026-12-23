@@ -3,6 +3,7 @@
 
 #include "BoundaryPlan.H"
 #include <AMReX_GpuContainers.H>
+#include <AMReX_Geometry.H>
 #include <AMReX_Periodicity.H>
 
 #include <D3Q19.H>
@@ -26,7 +27,8 @@ using SurfaceGroup = BoundaryGroup<SurfacePatch>;
 // A symmetry face exchanges only the four outgoing tangential diagonals.
 class ReflectingBoundary {
 public:
-  ReflectingBoundary(DistributionFab& distribution, amrex::Box const& domain,
+  ReflectingBoundary(DistributionFab& distribution,
+                     amrex::Geometry const& geometry,
                      BoundaryConditions const& boundary);
 
   // Apply after HaloExchange::Finish. A step begun at an even index writes

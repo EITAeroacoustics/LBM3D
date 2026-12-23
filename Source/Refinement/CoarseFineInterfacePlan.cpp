@@ -165,10 +165,7 @@ CoarseFineInterface::CoarseFineInterface(
 #endif
   if (Access::HasExtrapolation(coarse)) {
     auto const& geom = coarse.DomainGeometry();
-    Box sources = geom.Domain();
-    for (int d = 0; d < 3; ++d)
-      if (geom.isPeriodic(d))
-        sources.grow(d, 1);
+    auto const sources = geom.growPeriodicDomain(1);
     auto& state = Access::State(coarse);
     std::vector<detail::BoundarySlot> slots;
     for (MFIter mfi(state, false); mfi.isValid(); ++mfi) {

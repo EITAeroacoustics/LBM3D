@@ -15,10 +15,7 @@ void VisitOddBoundaryLinks(amrex::Box const& box, amrex::Geometry const& geom,
                            Visit visit) {
   if (geom.isAllPeriodic())
     return;
-  auto inner = geom.Domain();
-  for (int d = 0; d < 3; ++d)
-    if (!geom.isPeriodic(d))
-      inner.grow(d, -1);
+  auto const inner = geom.growNonPeriodicDomain(-1);
   amrex::BoxList faces;
   if (inner.ok())
     faces = amrex::boxDiff(box, inner);

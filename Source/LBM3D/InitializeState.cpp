@@ -19,7 +19,6 @@
 #include <AMReX_MultiFab.H>
 #include <AMReX_ParReduce.H>
 #include <AMReX_ParallelDescriptor.H>
-#include <AMReX_Periodicity.H>
 #include <AMReX_Print.H>
 
 #include <D3Q19.H>
@@ -219,22 +218,18 @@ void LBM3D::DefineState(detail::PopulationStaging* workspace) {
                  << " f_bytes=" << sizeof(Population)
                  << " f_representation=" << population_representation
                  << " macro_ncomp=0 macro_ngrow=0\n";
-  IntVect period(0);
   bool has_reflecting_face = false;
   for (int d = 0; d < 3; ++d) {
-    if (m_boundary.lo[d] == BoundaryCondition::Periodic) {
-      period[d] = m_geometry.Domain().length(d);
-    }
     has_reflecting_face |= IsReflectingBoundary(m_boundary.lo[d]) ||
                            IsReflectingBoundary(m_boundary.hi[d]);
   }
   m_halo_exchange = std::make_unique<HaloExchange>(
-      m_distribution, Periodicity(period), workspace);
+      m_distribution, m_geometry.periodicity(), workspace);
   if (m_channel_wall) {
     m_channel_wall->Define(m_distribution, m_geometry.Domain(), m_dt);
   } else if (has_reflecting_face) {
     m_reflecting_boundary = std::make_unique<ReflectingBoundary>(
-        m_distribution, m_geometry.Domain(), m_boundary);
+        m_distribution, m_geometry, m_boundary);
   }
   if (HasOpenBoundary(m_boundary)) {
     m_open_boundary = std::make_unique<OpenBoundary>(
