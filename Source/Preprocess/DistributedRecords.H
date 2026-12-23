@@ -9,7 +9,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <functional>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -106,11 +105,11 @@ public:
 
   // Sorting requires aligned, mutable records in sender order. Validate
   // each sender separately, even if the concatenated byte count is valid.
-  // Project directly into the final storage when sorting needs derived keys.
-  template <class Record, class Result = Record, class Project = std::identity>
+  // Project each record and its MPI sender directly into the final storage.
+  template <class Record, class Result = Record, class Project>
   amrex::PODVector<Result> ExchangeAndCollect(RecordBuffers&& outgoing,
                                               char const* incomplete,
-                                              Project project = {}) {
+                                              Project project) {
     amrex::PODVector<Result> records;
     ExchangeAndConsume(
         std::move(outgoing), [&](ReceivedByteChunks const& incoming) {
@@ -121,7 +120,9 @@ public:
           records.resize(count, amrex::GrowthStrategy::Exact);
           auto next = records.begin();
           incoming.ForEach<Record>(
-              [&](Record const& record, int) { *next++ = project(record); },
+              [&](Record const& record, int sender) {
+                *next++ = project(record, sender);
+              },
               incomplete);
         });
     return records;

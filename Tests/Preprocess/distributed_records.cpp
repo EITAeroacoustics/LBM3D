@@ -91,6 +91,24 @@ void CheckNeighbors(int rank, int ranks) {
       },
       sizes);
   AMREX_ALWAYS_ASSERT(visits == 0);
+
+  // Collect in sender order, including self on rank zero. At four ranks,
+  // slots 0, 1, 2 identify senders 0, 2, 3. All other ranks receive nothing.
+  struct Tagged {
+    int value;
+    int sender;
+  };
+  RecordBuffers outgoing(peers.size());
+  if (peers.front() == 0)
+    AppendRecord(outgoing[exchange.Slot(0)], 100 + rank);
+  auto const tagged = exchange.ExchangeAndCollect<int, Tagged>(
+      std::move(outgoing), "Incomplete tagged record.",
+      [](int value, int sender) { return Tagged{value, sender}; });
+  AMREX_ALWAYS_ASSERT(tagged.size() == (rank == 0 ? peers.size() : 0));
+  for (std::size_t i = 0; i < tagged.size(); ++i) {
+    AMREX_ALWAYS_ASSERT(tagged[i].sender == peers[i]);
+    AMREX_ALWAYS_ASSERT(tagged[i].value == 100 + peers[i]);
+  }
 }
 
 } // namespace

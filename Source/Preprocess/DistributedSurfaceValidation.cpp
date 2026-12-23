@@ -26,12 +26,20 @@ namespace {
 // shard stays in place throughout the exchange, even for sparse 64-bit IDs.
 using FacetSlot = std::uint32_t;
 
-struct EdgeRecord {
+// Each shard sends its own edges directly. The sender identifies the facet
+// owner until sorting mixes records from different shards.
+struct EdgeWire {
   Point3 lower;
   Point3 upper;
   FacetSlot slot;
-  int facet_rank;
   bool forward;
+};
+
+struct EdgeRecord {
+  EdgeWire edge;
+  int facet_rank;
+
+  auto Endpoints() const { return std::tie(edge.lower, edge.upper); }
 };
 
 struct Neighbor {
@@ -81,19 +89,17 @@ std::pair<amrex::PODVector<EdgeRecord>, RecordCounts>
 ExchangeEdges(std::vector<SurfaceTriangle> const& local_triangles,
               RecordExchangeWorkspace& all_ranks) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
-  int const rank = amrex::ParallelDescriptor::MyProc();
   RecordBuffers outgoing(ranks);
   for (FacetSlot slot = 0; slot < local_triangles.size(); ++slot) {
     auto const& vertices = local_triangles[slot].geometry.vertices;
     for (int edge = 0; edge < 3; ++edge) {
       Point3 const& from = vertices[edge];
       Point3 const& to = vertices[(edge + 1) % 3];
-      EdgeRecord record{};
+      EdgeWire record{};
       record.forward = from < to;
       record.lower = record.forward ? from : to;
       record.upper = record.forward ? to : from;
       record.slot = slot;
-      record.facet_rank = rank;
       int const owner =
           static_cast<int>(HashEdge(record.lower, record.upper) % ranks);
       AppendRecord(outgoing[owner], record);
@@ -101,12 +107,15 @@ ExchangeEdges(std::vector<SurfaceTriangle> const& local_triangles,
   }
   // CheckTopology rejects invalid edge pairs collectively before
   // RouteNeighbors returns exactly one neighbor per original edge record.
-  auto reply_bytes = OneToOneReplyBytes<EdgeRecord, NeighborRecord>(outgoing);
-  auto edges = all_ranks.ExchangeAndCollect<EdgeRecord>(
-      std::move(outgoing), "Incomplete distributed STL edge record.");
+  auto reply_bytes = OneToOneReplyBytes<EdgeWire, NeighborRecord>(outgoing);
+  auto edges = all_ranks.ExchangeAndCollect<EdgeWire, EdgeRecord>(
+      std::move(outgoing), "Incomplete distributed STL edge record.",
+      [](EdgeWire const& edge, int sender) {
+        return EdgeRecord{edge, sender};
+      });
   std::sort(edges.begin(), edges.end(),
             [](EdgeRecord const& a, EdgeRecord const& b) {
-              return std::tie(a.lower, a.upper) < std::tie(b.lower, b.upper);
+              return a.Endpoints() < b.Endpoints();
             });
   return {std::move(edges), std::move(reply_bytes)};
 }
@@ -123,15 +132,16 @@ void CheckTopology(amrex::PODVector<EdgeRecord> const& edges,
     local_points.reserve(edges.size());
     for (std::size_t first = 0; first < edges.size();) {
       std::size_t last = first + 1;
-      while (last < edges.size() && edges[first].lower == edges[last].lower &&
-             edges[first].upper == edges[last].upper) {
+      while (last < edges.size() &&
+             edges[first].Endpoints() == edges[last].Endpoints()) {
         ++last;
       }
       ++local_edges;
-      if (last - first != 2 || edges[first].forward == edges[first + 1].forward)
+      auto const& edge = edges[first].edge;
+      if (last - first != 2 || edge.forward == edges[first + 1].edge.forward)
         invalid_edge = 1;
-      local_points.push_back(edges[first].lower);
-      local_points.push_back(edges[first].upper);
+      local_points.push_back(edge.lower);
+      local_points.push_back(edge.upper);
       first = last;
     }
     std::sort(local_points.begin(), local_points.end());
@@ -144,7 +154,8 @@ void CheckTopology(amrex::PODVector<EdgeRecord> const& edges,
     }
   }
   auto points = all_ranks.ExchangeAndCollect<Point3>(
-      std::move(outgoing), "Incomplete distributed STL vertex record.");
+      std::move(outgoing), "Incomplete distributed STL vertex record.",
+      [](Point3 const& point, int) { return point; });
   std::sort(points.begin(), points.end());
   auto const vertices =
       std::unique(points.begin(), points.end()) - points.begin();
@@ -167,12 +178,10 @@ void CheckTopology(amrex::PODVector<EdgeRecord> const& edges,
 RecordBuffers RouteNeighbors(amrex::PODVector<EdgeRecord> edges) {
   RecordBuffers outgoing(amrex::ParallelDescriptor::NProcs());
   for (std::size_t first = 0; first < edges.size(); first += 2) {
-    EdgeRecord const& a = edges[first];
-    EdgeRecord const& b = edges[first + 1];
-    AppendRecord(outgoing[a.facet_rank],
-                 NeighborRecord{a.slot, {b.slot, b.facet_rank}});
-    AppendRecord(outgoing[b.facet_rank],
-                 NeighborRecord{b.slot, {a.slot, a.facet_rank}});
+    auto const& [a, rank_a] = edges[first];
+    auto const& [b, rank_b] = edges[first + 1];
+    AppendRecord(outgoing[rank_a], NeighborRecord{a.slot, {b.slot, rank_b}});
+    AppendRecord(outgoing[rank_b], NeighborRecord{b.slot, {a.slot, rank_a}});
   }
   return outgoing;
 }

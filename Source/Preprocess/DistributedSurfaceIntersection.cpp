@@ -109,7 +109,7 @@ RouteCandidates(StlShard const& shard, SpatialBins const& bins,
   }
   return all_ranks.ExchangeAndCollect<RoutedFacet, Candidate>(
       std::move(outgoing), "Incomplete STL intersection candidate.",
-      [](RoutedFacet const& facet) {
+      [](RoutedFacet const& facet, int) {
         return Candidate{facet.bin_id, facet.triangle,
                          FacetBounds(facet.triangle.geometry)};
       });
