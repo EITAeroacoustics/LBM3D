@@ -243,7 +243,8 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
                      Encode const& encode, Decode const& decode, Word identity,
                      amrex::MultiFab const* field = nullptr,
                      StatePacking const* packing = nullptr,
-                     RecordView const& view = {}) {
+                     RecordView const& view = {},
+                     RecordBatch batch = RecordBatch::Standard) {
   BL_PROFILE("LBM.Hdf5Archive");
   bool const write_field = field && !decode && !view;
   bool write = write_field || packing || static_cast<bool>(encode);
@@ -339,10 +340,8 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
 
   // Bound the staging buffer even when a single FAB exceeds one batch.
   std::vector<std::pair<std::size_t, Word>> batches;
-  // Package record views expand their input while it is still live.
-  // Field and state views retain their original transfer schedules.
   Word const group_limit =
-      view && kind == Payload::Records ? 1024 * 1024 : batch_bytes;
+      batch == RecordBatch::SurfaceSupport ? 1024 * 1024 : batch_bytes;
   Word staging_bytes = 0;
   for (std::size_t i = 0; i < rows.size();) {
     auto first = i;
@@ -758,20 +757,12 @@ void WriteArchive(std::string const& path,
       encode, {}, 0);
 }
 
-void ReadArchive(std::string const& path,
-                 amrex::DistributionMapping const& mapping,
-                 Decode const& decode) {
-  auto ids = Owned(mapping);
-  TransferArchive(path, Payload::Records, H5T_NATIVE_UCHAR, mapping, ids, {},
-                  {}, decode, 0);
-}
-
 void ReadRecordViews(std::string const& path,
                      amrex::DistributionMapping const& mapping,
-                     RecordView const& consume) {
+                     RecordView const& consume, RecordBatch batch) {
   auto ids = Owned(mapping);
   TransferArchive(path, Payload::Records, H5T_NATIVE_UCHAR, mapping, ids, {},
-                  {}, {}, 0, nullptr, nullptr, consume);
+                  {}, {}, 0, nullptr, nullptr, consume, batch);
 }
 
 // A surface or slice may request just one local box, with no matching call on

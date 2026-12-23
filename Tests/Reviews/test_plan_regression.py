@@ -1170,7 +1170,12 @@ class SelectionTest(unittest.TestCase):
 
     def test_archive_change_selects_checkpoint_and_field_checks(self):
         view = regression.plan(["Source/CaseIO/RecordView.H"])
-        self.assertLessEqual({"75", "82", "fault"}, view["jobs"].keys())
+        self.assertLessEqual(
+            {"15", "34", "61-mixed-sponge", "75", "82", "fault"}, view["jobs"].keys()
+        )
+        stream = regression.plan(["Source/CaseIO/MemoryInputBuffer.H"])
+        self.assertLessEqual({"34", "67"}, stream["jobs"].keys())
+        self.assertIn("fwh-p4", stream["additional"])
         self.assertIn("T77", view["additional"])
         for unit in ("BlockArchive", "Hdf5Archive", "Subfiles", "Subfiling"):
             with self.subTest(unit=unit):

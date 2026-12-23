@@ -282,12 +282,12 @@ SOURCE = {
     },
     "CaseIO": {
         "SurfaceSupportArchive": "67 70 78 80 fwh-p4@native",
-        "RecordView": f"67 70 78 80 fwh-p4@native {RESTART}",
+        "RecordView": f"15 33 34 61-mixed-sponge 67 70 78 80 fwh-p4@native {RESTART}",
         "CasePackage CasePackagePrivate CasePackageWriter PackageManifest": f"bodies 15 19 23 24 {REFINEMENT} 33 34 62 70 83 user@boundary",
         "SpongePackage SpongePackageWriter": "15 24 62 61-sparse-sponge 61-mixed-sponge 83",
         "EbPackage EbPackageWriter": "33 34 58 70 71 83@manifest T76",
         "EbBlockCodec SurfelBoxWriter SurfelPackage SurfelPackagePrivate": "33 34 58 70 71 83@manifest",
-        "MemoryInputBuffer": "15 33 34 70 83",
+        "MemoryInputBuffer": "15 33 34 67 70 83 fwh-p4@native",
         "BlockArchive Hdf5Archive Subfiles Subfiling": f"15 33 34 62 70 83 {RESTART} {FIELDS}",
     },
     "Case": {

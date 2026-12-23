@@ -54,9 +54,6 @@ void ReadStateViews(StateStorage storage, std::uint64_t identity,
 // and immutable until this blocking call returns.
 void WriteField(std::string const& path, amrex::MultiFab const& field);
 void ReadField(std::string const& path, amrex::MultiFab& field);
-void ReadArchive(std::string const& path,
-                 amrex::DistributionMapping const& mapping,
-                 std::function<void(int, std::string const&)> const& decode);
 void WriteArchive(std::string const& path,
                   amrex::DistributionMapping const& mapping,
                   std::function<std::string(int)> const& encode,
