@@ -433,31 +433,24 @@ public:
         refinement{schema.level}, width{schema.width};
     Field* fields[] = {&density, &velocity,   &fraction, &kind,
                        &valid,   &refinement, &width};
-    auto create = H5Pcreate(H5P_DATASET_CREATE);
-    Check(create >= 0 && H5Pset_fill_time(create, H5D_FILL_TIME_NEVER) >= 0);
+    auto create = DatasetProperties();
     for (auto* entry : fields) {
       auto& field = *entry;
       bool vector = field.components == 3;
       hsize_t dims[] = {hsize_t(n[2]), hsize_t(n[1]), hsize_t(n[0]),
                         hsize_t(field.components)};
+      std::span<hsize_t const> shape{dims, vector ? 4u : 3u};
       if (Writes(field.lifetime)) {
-        auto space = H5Screate_simple(vector ? 4 : 3, dims, nullptr);
-        Check(space >= 0);
-        field.dataset = H5Dcreate2(group, field.name, field.type, space,
-                                   H5P_DEFAULT, create, H5P_DEFAULT);
-        Check(field.dataset >= 0 && H5Sclose(space) >= 0);
+        hid_t space;
+        field.dataset =
+            CreateDataset(group, field.name, field.type, shape, create, space);
+        Check(H5Sclose(space) >= 0);
       }
       m_grid << "<Attribute Center=\"Cell\" Name=\"" << field.name
              << "\" AttributeType=\"" << (vector ? "Vector" : "Scalar")
-             << "\"><DataItem Format=\"HDF\" NumberType=\""
-             << (field.type == H5T_NATIVE_DOUBLE  ? "Float"
-                 : field.type == H5T_NATIVE_UINT8 ? "UInt"
-                                                  : "Int")
-             << "\" Precision=\"" << H5Tget_size(field.type)
-             << "\" Dimensions=\"" << n[2] << " " << n[1] << " " << n[0]
-             << (vector ? " 3" : "") << "\">" << m_data.filename().string()
-             << ":/" << Prefix(field.lifetime) << name << "/" << field.name
-             << "</DataItem></Attribute>\n";
+             << "\">";
+      DataItem(field.name, field.type, field.lifetime, shape, name);
+      m_grid << "</Attribute>\n";
     }
     Check(H5Pclose(create) >= 0);
     m_grid << "</Grid>\n";

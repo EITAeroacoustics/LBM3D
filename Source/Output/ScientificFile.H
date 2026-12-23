@@ -6,7 +6,9 @@
 #include <hdf5.h>
 #include <filesystem>
 #include <iomanip>
+#include <span>
 #include <string>
+#include <string_view>
 
 namespace lbm3d {
 enum class FieldLifetime { Static, PerFrame };
@@ -87,6 +89,41 @@ protected:
   void Check(bool ok) const {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(ok, "Parallel scientific output failed: " +
                                              m_data.string());
+  }
+
+  hid_t DatasetProperties() const {
+    auto create = H5Pcreate(H5P_DATASET_CREATE);
+    Check(create >= 0 && H5Pset_fill_time(create, H5D_FILL_TIME_NEVER) >= 0);
+    return create;
+  }
+
+  // The layout owns both handles. Mesh batches reuse the file space while
+  // volume batches build independent unions of tile selections.
+  hid_t CreateDataset(hid_t group, char const* name, hid_t type,
+                      std::span<hsize_t const> shape, hid_t create,
+                      hid_t& space) const {
+    space = H5Screate_simple(int(shape.size()), shape.data(), nullptr);
+    Check(space >= 0);
+    auto dataset =
+        H5Dcreate2(group, name, type, space, H5P_DEFAULT, create, H5P_DEFAULT);
+    Check(dataset >= 0);
+    return dataset;
+  }
+
+  void DataItem(std::string_view name, hid_t type, FieldLifetime lifetime,
+                std::span<hsize_t const> shape, std::string_view group = {}) {
+    m_grid << "<DataItem Format=\"HDF\" NumberType=\""
+           << (type == H5T_NATIVE_DOUBLE  ? "Float"
+               : type == H5T_NATIVE_UINT8 ? "UInt"
+                                          : "Int")
+           << "\" Precision=\"" << H5Tget_size(type) << "\" Dimensions=\""
+           << shape.front();
+    for (auto n : shape.subspan(1))
+      m_grid << " " << n;
+    m_grid << "\">" << m_data.filename().string() << ":/" << Prefix(lifetime);
+    if (!group.empty())
+      m_grid << group << "/";
+    m_grid << name << "</DataItem>";
   }
 
 public:

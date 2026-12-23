@@ -15,17 +15,14 @@ class MeshFile : public ScientificFile {
     int components;
 
   public:
-    Dataset(MeshFile& owner, std::string const& name, MeshRows const& rows,
-            int n, hid_t kind)
-        : file(owner), type(kind), components(n) {
-      hsize_t dims[] = {hsize_t(rows.total), hsize_t(components)};
-      space = H5Screate_simple(components == 1 ? 1 : 2, dims, nullptr);
-      auto create = H5Pcreate(H5P_DATASET_CREATE);
-      file.Check(space >= 0 && create >= 0 &&
-                 H5Pset_fill_time(create, H5D_FILL_TIME_NEVER) >= 0);
-      dataset = H5Dcreate2(file.m_frame, name.c_str(), type, space, H5P_DEFAULT,
-                           create, H5P_DEFAULT);
-      file.Check(dataset >= 0 && H5Pclose(create) >= 0);
+    Dataset(MeshFile& owner, std::string const& name,
+            std::span<hsize_t const> shape, hid_t kind)
+        : file(owner), type(kind),
+          components(shape.size() == 1 ? 1 : int(shape.back())) {
+      auto create = file.DatasetProperties();
+      dataset = file.CreateDataset(file.m_frame, name.c_str(), type, shape,
+                                   create, space);
+      file.Check(H5Pclose(create) >= 0);
     }
     Dataset(Dataset const&) = delete;
     Dataset& operator=(Dataset const&) = delete;
@@ -82,21 +79,6 @@ class MeshFile : public ScientificFile {
            << "\">";
   }
 
-  template <class T>
-  void DataItem(std::string const& name, MeshRows const& rows, int components,
-                hid_t type, FieldLifetime lifetime) {
-    m_grid << "<DataItem Format=\"HDF\" NumberType=\""
-           << (type == H5T_NATIVE_DOUBLE  ? "Float"
-               : type == H5T_NATIVE_UINT8 ? "UInt"
-                                          : "Int")
-           << "\" Precision=\"" << sizeof(T) << "\" Dimensions=\""
-           << rows.total;
-    if (components > 1)
-      m_grid << " " << components;
-    m_grid << "\">" << m_data.filename().string() << ":/" << Prefix(lifetime)
-           << name << "</DataItem>\n";
-  }
-
 public:
   using ScientificFile::ScientificFile;
   MeshFile(std::string const& path, double time, int step,
@@ -109,8 +91,10 @@ public:
   void Array(std::string const& name, MeshRows const& rows, int components,
              hid_t type, Generate generate,
              FieldLifetime lifetime = FieldLifetime::Static) {
+    hsize_t dims[] = {hsize_t(rows.total), hsize_t(components)};
+    std::span<hsize_t const> shape{dims, components == 1 ? 1u : 2u};
     if (Writes(lifetime)) {
-      Dataset dataset(*this, name, rows, components, type);
+      Dataset dataset(*this, name, shape, type);
       constexpr std::int64_t capacity = 131072;
       FieldBuffer<T> temporary;
       auto* storage = &temporary;
@@ -129,7 +113,8 @@ public:
           },
           [&](auto offset, auto n) { dataset.Write(offset, n, buffer); });
     }
-    DataItem<T>(name, rows, components, type, lifetime);
+    DataItem(name, type, lifetime, shape);
+    m_grid << "\n";
   }
 
   // Encode both columns from a single pass through borrowed sample batches.
@@ -144,11 +129,12 @@ public:
     auto open = [&](FieldDescriptor const& field, int components) {
       Check(field.components == components && field.type == H5T_NATIVE_DOUBLE &&
             field.lifetime == FieldLifetime::PerFrame);
+      hsize_t dims[] = {hsize_t(rows.total), hsize_t(components)};
+      std::span<hsize_t const> shape{dims, components == 1 ? 1u : 2u};
       BeginField(field);
-      DataItem<double>(field.name, rows, field.components, field.type,
-                       field.lifetime);
-      m_grid << "</Attribute>\n";
-      return Dataset(*this, field.name, rows, components, field.type);
+      DataItem(field.name, field.type, field.lifetime, shape);
+      m_grid << "\n</Attribute>\n";
+      return Dataset(*this, field.name, shape, field.type);
     };
     auto scalar = open(fields.density, 1);
     auto vector = open(fields.velocity, 3);
