@@ -123,7 +123,14 @@ class SolidSurface {
   std::vector<size_t> send_order;
   std::vector<Values> rows;
   I first = 0;
-  std::shared_ptr<std::vector<Panel> const> reference;
+  // Solid vertices and connectivity belong to PolygonRows. Archive rows
+  // are contiguous, so only the reference frame data need to be stored.
+  struct ReferencePanel {
+    Point center, normal;
+    double area;
+  };
+  static_assert(sizeof(ReferencePanel) == 7 * sizeof(double));
+  std::shared_ptr<std::vector<ReferencePanel> const> reference;
 
 public:
   SolidSurface(std::string id, int lev, std::vector<SurfelBoxData> input)
@@ -225,7 +232,7 @@ public:
     }
     auto poly = std::make_shared<PolygonRows>();
     poly->body = body;
-    auto panels = std::make_shared<std::vector<Panel>>(rows.size());
+    auto panels = std::make_shared<std::vector<ReferencePanel>>(rows.size());
     std::vector<size_t> location(rows.size(), SIZE_MAX);
     for (size_t k = 0; k < input.size();) {
       auto slot = I(input[k]) - first;
@@ -249,7 +256,6 @@ public:
     for (size_t i = 0; i < location.size(); ++i) {
       auto k = location[i];
       auto& p = (*panels)[i];
-      p.row = first + i;
       p.area = input[k + 2];
       std::copy_n(input.data() + k + 3, 3, p.center.begin());
       std::copy_n(input.data() + k + 6, 3, p.normal.begin());
@@ -268,12 +274,11 @@ public:
       }
     }
     reference = panels;
-    return {
-        name,  total,
-        nodes, {},
-        {},    {},
-        {},    [panels, start = first](I i) {return panels->at(i-start); },
-        poly};
+    auto panel = [panels, start = first](I i) {
+      auto const& p = panels->at(i - start);
+      return Panel{i, p.center, p.normal, p.area, {}, {}};
+    };
+    return {name, total, nodes, {}, {}, {}, {}, std::move(panel), poly};
   }
   void Prepare(amrex::Geometry const& geom, amrex::BoxArray const& boxes,
                amrex::DistributionMapping const& mapping,
