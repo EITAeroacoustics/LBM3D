@@ -27,6 +27,8 @@
 #include <array>
 #include <cmath>
 #include <iomanip>
+#include <limits>
+#include <span>
 #include <utility>
 
 namespace lbm3d {
@@ -194,38 +196,40 @@ void SurfelRunAdapter::AfterStep(std::vector<LBM3D const*> const& levels,
   }
   if (m_load_interval > 0) {
     if (step % m_load_interval == 0) {
-      // All body torques and the independent total use LBM_IBM_MOMENT_CENTER.
-      auto loads = m_reflected->LocalBodyLoads();
-      if (!loads.empty()) {
-        amrex::ParallelDescriptor::ReduceRealSum(
-            loads.data(), static_cast<int>(loads.size()));
-        for (double& value : loads) {
-          value /= levels.front()->TimeStep();
-          if (!std::isfinite(value))
-            throw std::runtime_error("Nonfinite named IBM load");
-        }
-        for (std::size_t b = 0; b < m_package.bodies.size(); ++b) {
-          auto const* f = loads.data() + 6 * b;
-          amrex::Print() << std::setprecision(17)
-                         << "LBM_IBM_BODY_LOAD step=" << step
-                         << " body=" << m_package.bodies[b].name
-                         << " force=" << f[0] << ',' << f[1] << ',' << f[2]
-                         << " torque=" << f[3] << ',' << f[4] << ',' << f[5]
-                         << '\n';
-        }
+      // A sole body uses the total's source order and moment center. For
+      // multiple bodies append the independently accumulated total.
+      auto const& named = m_reflected->LocalBodyLoads();
+      auto const force = m_reflected->AccumulatedLocalBodyImpulse();
+      auto const torque = m_reflected->AccumulatedLocalBodyTorqueImpulse();
+      std::array<double, 6> total{force[0],  force[1],  force[2],
+                                  torque[0], torque[1], torque[2]};
+      std::span<double> loads(total);
+      std::vector<double> packed;
+      if (named.size() > total.size()) {
+        if (named.size() > std::numeric_limits<int>::max() - total.size())
+          throw std::overflow_error("Too many IBM loads for MPI reduction");
+        packed.reserve(named.size() + total.size());
+        packed.insert(packed.end(), named.begin(), named.end());
+        packed.insert(packed.end(), total.begin(), total.end());
+        loads = packed;
       }
-      if (loads.size() == 6) {
-        // A single body already uses the independently ordered total.
-        PrintIbmLoad(step, loads.data());
-      } else {
-        auto const& f = m_reflected->AccumulatedLocalBodyImpulse();
-        auto const& t = m_reflected->AccumulatedLocalBodyTorqueImpulse();
-        double total[6]{f[0], f[1], f[2], t[0], t[1], t[2]};
-        amrex::ParallelDescriptor::ReduceRealSum(total, 6);
-        for (double& value : total)
-          value /= levels.front()->TimeStep();
-        PrintIbmLoad(step, total);
+      amrex::ParallelDescriptor::ReduceRealSum(loads.data(),
+                                               static_cast<int>(loads.size()));
+      for (double& value : loads)
+        value /= levels.front()->TimeStep();
+      for (double value : loads.first(named.size()))
+        if (!std::isfinite(value))
+          throw std::runtime_error("Nonfinite named IBM load");
+      for (std::size_t b = 0; b < m_package.bodies.size(); ++b) {
+        auto const* f = loads.data() + 6 * b;
+        amrex::Print() << std::setprecision(17)
+                       << "LBM_IBM_BODY_LOAD step=" << step
+                       << " body=" << m_package.bodies[b].name
+                       << " force=" << f[0] << ',' << f[1] << ',' << f[2]
+                       << " torque=" << f[3] << ',' << f[4] << ',' << f[5]
+                       << '\n';
       }
+      PrintIbmLoad(step, loads.last<6>().data());
       m_reflected->ResetAccumulatedLoad();
     }
     m_reflected->SetCollectLoads(step % m_load_interval == m_load_interval - 1);
