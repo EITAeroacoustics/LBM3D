@@ -123,12 +123,13 @@ struct EbTileGeometry {
 // its centre. Invert that midpoint, using the EB2 level set for the open
 // endpoint. Shared edges use the same global lattice address on every rank.
 SurfelFacetData MakeFacet(EbTileGeometry const& eb, IntVect const& node,
-                          Geometry const& geometry, int n) {
+                          CellIndex const& parent, Geometry const& geometry,
+                          int n) {
   auto const& domain = eb.domain;
   auto const& phi = eb.phi;
   SurfelFacetData facet{};
   facet.subcell_id = domain.index(node);
-  facet.surfel_cell = Index(coarsen(node, n));
+  facet.surfel_cell = parent;
   auto& points = facet.vertices;
   for (int axis = 0; axis < 3; ++axis) {
     facet.normal[axis] = -eb.normal(node, axis);
@@ -179,12 +180,12 @@ SurfelFacetData MakeFacet(EbTileGeometry const& eb, IntVect const& node,
 }
 
 case_io::EbBoundary Boundary(EbTileGeometry const& eb, IntVect const& cell,
-                             int n, double h, Geometry const& geometry,
-                             SurfelBoxData& block) {
+                             Box const& children, double h,
+                             Geometry const& geometry, SurfelBoxData& block) {
   case_io::EbBoundary data;
   data.cell = Index(cell);
-  auto const origin = cell * n;
-  Box const children = refine(Box(cell, cell), n);
+  auto const& origin = children.smallEnd();
+  int const n = children.length(0);
   for (BoxIterator sub(children); sub.ok(); ++sub) {
     auto const& node = sub();
     if (!eb.flags(node).isSingleValued())
@@ -193,7 +194,7 @@ case_io::EbBoundary Boundary(EbTileGeometry const& eb, IntVect const& cell,
       Reject(cell, "missing EB2 boundary data");
     double const area = eb.area(node, 0) * h * h;
     if (area > 0.)
-      block.facets.push_back(MakeFacet(eb, node, geometry, n));
+      block.facets.push_back(MakeFacet(eb, node, data.cell, geometry, n));
     data.area += area;
     for (int d = 0; d < 3; ++d) {
       data.centroid[d] +=
@@ -215,8 +216,8 @@ case_io::EbBoundary Boundary(EbTileGeometry const& eb, IntVect const& cell,
       Reject(cell, "missing EB2 face area fraction");
     for (int side = 0; side < 2; ++side) {
       int const face = 2 * axis + side;
-      auto plane = children;
-      plane.setRange(axis, origin[axis] + side * n);
+      auto const plane =
+          side == 0 ? bdryLo(children, axis) : bdryHi(children, axis);
       double weight = 0.;
       for (BoxIterator sub(plane); sub.ok(); ++sub) {
         double const fraction = eb.aperture[axis](sub(), 0);
@@ -318,9 +319,10 @@ BuildTileSources(EBFArrayBoxFactory const& factory, MFIter const& it, int n,
         continue;
       if (!guards.Covers(cell))
         Reject(cell, "boundary outside finest support");
-      CheckConnectivity(refine(Box(cell, cell), n), eb.flags,
-                        measure(cell).fluid_subcells);
-      plan.boundaries.push_back(Boundary(eb, cell, n, h, geometry, fluid));
+      Box const children = refine(Box(cell, cell), n);
+      CheckConnectivity(children, eb.flags, measure(cell).fluid_subcells);
+      plan.boundaries.push_back(
+          Boundary(eb, cell, children, h, geometry, fluid));
     }
     if (measure(cell).candidate)
       candidates.push_back(cell);
