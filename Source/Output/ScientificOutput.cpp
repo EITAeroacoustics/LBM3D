@@ -4,6 +4,7 @@
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Geometry.H>
+#include <functional>
 #include <map>
 #include <set>
 #include <cmath>
@@ -104,7 +105,10 @@ class SharedPoints {
   std::map<int, std::set<Key>> m_peers;
 
 public:
-  void Add(Key key, Count block) {
+  // Map insertions preserve references. Number fills the slots in place,
+  // including remote IDs, before topology emission releases the corners.
+  using Corner = std::reference_wrapper<Count const>;
+  Corner Add(Key key, Count block) {
     for (auto& x : key) {
       AMREX_ALWAYS_ASSERT(std::isfinite(x));
       if (x == 0)
@@ -112,6 +116,7 @@ public:
     }
     auto& entry = m_entries.try_emplace(key, Entry{block}).first->second;
     entry.block = std::min(entry.block, block);
+    return std::cref(entry.id);
   }
   void Share(Key const& key, int peer) {
     if (peer != mpi::MyProc())
@@ -183,11 +188,12 @@ public:
           entry.id = values[i];
         }
   }
-  Count Id(Key const& key) const {
-    Count id = m_entries.at(key).id;
+  static Count Id(Corner corner) {
+    Count id = corner.get();
     AMREX_ALWAYS_ASSERT(id >= 0);
     return id;
   }
+  Count Id(Key const& key) const { return Id(std::cref(m_entries.at(key).id)); }
   template <class F> void Owned(F f) const {
     for (auto const& [key, entry] : m_entries)
       if (entry.owned)
@@ -228,7 +234,7 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
   auto const& [levels, covered, cells, axis, index, time, step] = mesh;
   BL_PROFILE("LBM.WritePlaneXdmf");
   SharedPoints unique;
-  std::vector<Key> corners;
+  std::vector<SharedPoints::Corner> corners;
   std::vector<Count> ends;
   auto& [points, mixed, faces] = layout_plan;
   if (!faces.total) {
@@ -250,8 +256,7 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
       // are exact integer indices within the finest IntVect domain.
       lo[axis] = offset;
       auto add = [&](Key const& key) {
-        unique.Add(key, (Count(lev) << 32) + cell.block);
-        corners.push_back(key);
+        corners.push_back(unique.Add(key, (Count(lev) << 32) + cell.block));
       };
       int edge = 0;
       for (int corner : {0, 1, 3, 2}) {
@@ -322,7 +327,7 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
         emit(unique.Id(corners[start++]));
     }
   });
-  std::vector<Key>().swap(corners);
+  decltype(corners){}.swap(corners);
   std::vector<Count>().swap(ends);
   file.Points(points, [&](auto emit) {
     auto const& fine = levels.back().geometry;
