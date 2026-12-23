@@ -16,6 +16,47 @@ if not __debug__:
     raise RuntimeError("Verification requires enabled Python assertions")
 
 
+# T81 uses FP32 population storage, including the Halo and interface messages.
+POPULATION_BYTES = 4
+
+
+def check_staging(payloads, halos, ranks, levels):
+    # The plan reports compact/generic counts for rank 0. In a two-rank
+    # run its only peer has the same paired D3Q19 traffic.
+    assert len(halos) == levels, halos
+    halo_peak = 0
+    for plan in halos:
+        sent = int(plan["rank0_send_values"].split("/")[0])
+        received = int(plan["rank0_recv_values"].split("/")[0])
+        assert sent == received and sent >= 0, plan
+        halo_peak = max(halo_peak, sent * POPULATION_BYTES)
+    if ranks == 1:
+        assert halo_peak == 0, halos
+
+    for row in payloads:
+        device = int(row["halo_device_bytes"])
+        pinned = int(row["halo_pinned_bytes"])
+        # FixedHierarchyDriver lends L0 storage to all finer levels and
+        # interfaces. Only the owner reports the shared allocations.
+        assert int(row["interface_device_buffer_bytes"]) == 0, row
+        assert int(row["interface_pinned_buffer_bytes"]) == 0, row
+        if ranks == 1 or int(row["level"]) > 0:
+            assert device == pinned == 0, row
+            continue
+
+        assert device % POPULATION_BYTES == pinned % POPULATION_BYTES == 0, row
+        # Device storage covers the larger direction. The remainder of
+        # the pinned total is the smaller direction, also used by Halo.
+        smaller = pinned - device
+        assert 0 <= smaller <= device, row
+        if levels == 1:
+            assert smaller == device, row
+        if ranks == 2 or int(row["rank"]) == 0:
+            assert smaller >= halo_peak, (row, halo_peak)
+            if levels == 1:
+                assert device == halo_peak, (row, halo_peak)
+
+
 def check_resource_windows(records, ranks):
     devices = set()
     for rank in range(ranks):
@@ -78,6 +119,7 @@ def check_accounting(log, ranks, levels, executing, sponge=False):
         return
     assert any(int(row["ibm_device_bytes"]) for row in totals) == sponge, totals
     check_resource_windows(records("LBM_RESOURCE"), ranks)
+    check_staging(payloads, records("LBM_HALO_EXCHANGE"), ranks, levels)
     for rank in range(ranks):
         rows = [row for row in payloads if int(row["rank"]) == rank]
         assert sorted(int(row["level"]) for row in rows) == list(range(levels)), log
@@ -110,16 +152,6 @@ def check_accounting(log, ranks, levels, executing, sponge=False):
             if not sponge:
                 assert int(row["ibm_host_bytes"]) == int(row["ibm_pinned_bytes"]) == 0
         for row in rows:
-            # D3Q19 crossings are paired. Interface buffers instead take
-            # independent directional maxima across several transfer phases.
-            assert 2 * int(row["halo_device_bytes"]) == int(row["halo_pinned_bytes"]), (
-                row
-            )
-            device = int(row["interface_device_buffer_bytes"])
-            pinned = int(row["interface_pinned_buffer_bytes"])
-            assert 0 <= device <= pinned <= 2 * device, row
-            if ranks == 1 or int(row["level"]) == levels - 1:
-                assert pinned == 0, row
             if int(row["level"]) == levels - 1:
                 assert (
                     int(row["interface_field_bytes"]) == int(row["odd_link_bytes"]) == 0
@@ -274,7 +306,7 @@ def main():
                 check=True,
                 timeout=120,
             )
-            expected = (16 // ranks) * (width + 2) ** 3 * 19 * 4
+            expected = (16 // ranks) * (width + 2) ** 3 * 19 * POPULATION_BYTES
             macro_bytes = (16 // levels // ranks) * width**3 * 4 * 8
             check(folder, ranks, mode, expected, levels - 1, macro_bytes)
             if name == "UniformFlow":

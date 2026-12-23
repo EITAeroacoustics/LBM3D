@@ -52,7 +52,7 @@
 | [`LBM3D/AdvanceAA.cpp`](LBM3D/AdvanceAA.cpp) | AA 物理方向读写、编码、工作分组和 Halo 调度，零强度格点走常规碰撞 |
 | [`LBM3D/Collision.H`](LBM3D/Collision.H) | AA 和 IBM 采样共用的格点碰撞准备、局部松弛时间及逐方向 BGK 和源项计算 |
 | `LBM3D/HaloExchangePlan.cpp`、`HaloExchange.cpp`、`HaloExchange.H` | 前者从 AMReX 通信标签建立紧凑分量和 AA 依赖计划；后者执行每步的打包、主机暂存、MPI 收发及本地拷贝 |
-| `LBM3D/PopulationMessages.H` | Halo 和粗细层交换共享分段规则。两者与 IBM 入射、反射路由共用同一暂存区类型，分别按 Population 和 double 分配。每个交换对象独立持有工作区，主机锁页收发区分离。发送数据复制到主机完成后，接收可复用同一设备区。旧版 per_space 字段保留收发容量之和，实际设备容量取两者最大值，分别由 `HaloDeviceBytes()`、`InterfaceDeviceBytes(parent)` 查询。 |
+| `LBM3D/PopulationMessages.H` | Halo 和粗细层交换共享分段规则。两者与 IBM 入射、反射路由共用同一暂存区类型，分别按 Population 和 double 分配。独立求解器持有自己的工作区。固定层级由每个 rank 的 L0 Halo 持有共享暂存，各细层 Halo 和粗细层交换按执行顺序借用。收发完成后才能复用，消息长度仍由各自计划确定。容量与记账规则见[通信暂存记账](#通信暂存记账)。 |
 | `LBM3D/ChannelWall.*` | 单层 x/z 周期平行板的可选 Spalding 壁面，采样与应力交换独立于 AA 碰撞。见[通道试验](../Benchmarks/ChannelWMLES/README.md) |
 | `LBM3D/ReflectingBoundary.*` | 反射链接计划、AA 奇偶步的静止无滑移回弹与镜面对称反射 |
 | `LBM3D/SpecularSource.H` | 对称面斜向反射的切向源格位置与开放交线归属判定；两个边界模块共用 |
@@ -429,6 +429,12 @@ mpirun -np 4 exaflow --config resume.inputs
 此预算只约束分布函数数据本身。它不包括内存对齐、Arena 预留、Halo、层间暂存、稀疏几何与诊断，不能保证整项作业不发生 OOM。多 rank 共用一块 GPU 时需在各 rank 之间划分预算。默认精度的单层与两层检查见 [T81](../Tests/Core/T81_population_budget.py)。
 
 加权分区只在 I/O rank 建立逐块代价向量，并调用 AMReX 划分块。固定 Surfel 案例最细层仍通过 CaseIO 的 `ReadEbWork(directory, package, consume)` 逐行校验和累加几何代价。应用层先通知所有 rank 是否成功，失败时发送错误文本，成功时只广播最终的块归属表（每块一个 `int`）。各 rank 保留 AMReX 所需的全局块映射，非 I/O rank 无需建立逐块代价向量和分区排序临时表。单层 SFC 和背包分区仍按已有 FAB 内存占用进行 rank 排序，此步骤只涉及进程数规模的信息。
+
+#### 通信暂存记账
+
+`LBM_STORAGE` 按持有者记录交换暂存。固定层级在 L0 的 `halo_device_bytes`、`halo_pinned_bytes` 中各计一次。细层的这两项和各层的 `interface_device_buffer_bytes`、`interface_pinned_buffer_bytes` 均为零。界面场和计划仍按层单独统计。借用期间工作区须保持有效，前一阶段的 MPI 请求和设备访问结束后，下一阶段才能覆盖对应数据。
+
+对同一工作区，设各阶段最大发送和接收容量分别为 S、R 字节。主机锁页收发区分离，`halo_per_space` 和 `exchange_per_space` 按各自持有的锁页收发容量之和记账。设备区在发送数据复制到主机后可供接收复用，设备容量为 `max(S, R)`。独立 Halo 的 D3Q19 收发成对，锁页容量等于设备容量的两倍。分层交换允许方向峰值不同。[T81](../Tests/Core/T81_population_budget.py) 还用各层 Halo 计划的实际通信量核对容量下限。单进程或没有远端交换的进程无需通信暂存。这些暂存均不计入 AA 分布函数预算。
 
 #### locality_sfc
 
