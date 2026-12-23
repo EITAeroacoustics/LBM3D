@@ -142,7 +142,7 @@ struct Transfers {
     auto rounds = (entries.size() + batch_boxes - 1) / batch_boxes;
     auto space = H5Dget_space(dataset);
     Require(space >= 0, name);
-    for (int round = 0; round < rounds; ++round) {
+    for (int round = 0; !failed && round < rounds; ++round) {
       auto first = std::min(entries.size(), round * batch_boxes);
       auto end = std::min(entries.size(), first + batch_boxes);
       Require(H5Sselect_none(space) >= 0, name);
@@ -181,7 +181,7 @@ struct Transfers {
         check(true);
       Move(dataset, H5T_NATIVE_INT64, space, bounds.size(), bounds.data(),
            write);
-      if (!write)
+      if (!write && !failed)
         check(false);
     }
     failed |= H5Sclose(space) < 0;
@@ -405,7 +405,9 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
     writeback.Start(name);
   std::string block;
   FieldBatch field_batch;
-  for (int round = 0; round < rounds; ++round) {
+  // Payload transfers are independent. Stop locally on the first error,
+  // but keep the metadata, identity and close sequence common to all ranks.
+  for (int round = 0; !io.failed && round < rounds; ++round) {
     Require(H5Sselect_none(space) >= 0, name);
     auto [first, skip] = batches[round];
     std::size_t end =
@@ -441,8 +443,11 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
         buffer.resize(length);
     }
     io.peak = std::max(io.peak, length);
-    if (!write && !direct)
+    if (!write && !direct) {
       io.Move(data, type, space, length / width, buffer.data(), false);
+      if (io.failed)
+        break;
+    }
     Word cursor = 0;
     try {
       for (auto i = first; i < end; ++i) {
@@ -485,10 +490,12 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
               block.resize(row[3]);
             if (block.size() != row[3])
               throw std::runtime_error("Incomplete archive block");
-            if (direct)
+            if (direct) {
               io.Move(data, type, space, count / width, block.data() + skip,
                       false);
-            else
+              if (io.failed)
+                break;
+            } else
               std::memcpy(block.data() + skip, buffer.data() + cursor, count);
             record = block;
           }
@@ -506,8 +513,11 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
     } catch (std::exception const& error) {
       amrex::AllPrint() << error.what() << '\n';
       io.failed = 1;
+    } catch (...) {
+      amrex::AllPrint() << "Archive callback failed for " << name << '\n';
+      io.failed = 1;
     }
-    if (write && !direct)
+    if (!io.failed && write && !direct)
       io.Move(data, type, space, length / width, buffer.data(), true);
     if (!io.failed && writeback.active && !writeback.Submit())
       io.failed = 1;
