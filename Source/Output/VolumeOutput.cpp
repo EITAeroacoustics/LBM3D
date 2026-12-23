@@ -1,3 +1,4 @@
+#include <SampleStorage.H>
 #include "FieldBuffer.H"
 #include "ScientificOutput.H"
 #include "FieldReadback.H"
@@ -406,6 +407,21 @@ struct VolumePlan::Storage {
 };
 VolumePlan::VolumePlan() = default;
 VolumePlan::~VolumePlan() = default;
+
+void VolumePlan::AddStorage(SampleStorage& bytes) const {
+  if (!storage)
+    return;
+  bytes.pinned += CapacityBytes(storage->work.flags);
+  bytes.host += CapacityBytes(storage->regions);
+  for (auto const& region : storage->regions) {
+    bytes.host += CapacityBytes(region.batches);
+    for (auto const& batch : region.batches) {
+      bytes.host += CapacityBytes(batch.tiles, batch.runs);
+      for (auto const& tile : batch.tiles)
+        bytes.host += CapacityBytes(tile.covered);
+    }
+  }
+}
 
 void VolumePlan::Write(std::string const& path,
                        std::vector<LBM3D const*> const& levels,

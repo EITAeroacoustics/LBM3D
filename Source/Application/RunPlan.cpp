@@ -141,6 +141,7 @@ RunConfig ReadRunConfig(LoadedCasePackage const& package,
       {},
       session.Enabled(),
       session.CheckOnly()};
+  config.diagnostics.report_storage = config.resources.Enabled();
   auto& checkpoint = config.checkpoint;
   amrex::ParmParse("restart").query("path", checkpoint.restart);
   amrex::ParmParse pp("checkpoint");

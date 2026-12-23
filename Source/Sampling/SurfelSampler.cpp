@@ -1,3 +1,4 @@
+#include <SampleStorage.H>
 #include "CentroidFit.H"
 #include "SurfelSampler.H"
 #include "OutputMask.H"
@@ -83,6 +84,33 @@ struct MomentFrame::Storage {
 MomentFrame::MomentFrame() : storage(std::make_unique<Storage>()) {}
 MomentFrame::~MomentFrame() = default;
 void MomentFrame::Begin() { storage->owner = nullptr; }
+
+void MomentFrame::AddStorage(SampleStorage& bytes,
+                             SurfaceSamplingPlan const& plan) const {
+  auto const& work = *storage;
+  auto add = [&](DeviceCentroids const& t) {
+    bytes.device += CapacityBytes(t.starts, t.offsets, t.narrow, t.weights);
+  };
+  add(work.staging);
+  bytes.device += CapacityBytes(work.device, work.excluded);
+  for (int i = 0; i < work.field.local_size(); ++i)
+    bytes.device += work.field.atLocalIdx(i).nBytes();
+  bytes.pinned += CapacityBytes(work.host);
+  bytes.host +=
+      CapacityBytes(work.starts, work.samples, plan.tables, plan.facets);
+  for (auto const& t : plan.tables) {
+    bytes.host += CapacityBytes(t.starts, t.weights);
+    bytes.host +=
+        std::visit([](auto const& v) { return CapacityBytes(v); }, t.offsets);
+    if (t.resident)
+      add(*t.resident);
+  }
+  for (auto const& b : plan.facets) {
+    bytes.host += CapacityBytes(b.facets);
+    for (auto const& face : b.facets)
+      bytes.host += CapacityBytes(face.vertices);
+  }
+}
 
 namespace {
 

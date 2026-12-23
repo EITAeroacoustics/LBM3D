@@ -15,6 +15,7 @@ class DistributionMapping;
 } // namespace amrex
 
 namespace lbm3d {
+struct SampleStorage;
 class LBM3D;
 class OutputMask;
 struct FieldReadback;
@@ -27,6 +28,7 @@ class VolumePlan {
 public:
   VolumePlan();
   ~VolumePlan();
+  void AddStorage(SampleStorage& bytes) const;
   // Collective, synchronous. Reuse only for the same hierarchy and mask.
   void Write(std::string const& path, std::vector<LBM3D const*> const& levels,
              std::vector<amrex::BoxArray> const& covered,

@@ -195,6 +195,7 @@ SOURCE = {
         "RunPlan run": "08 10 17 22 27 34 75 80 81 82 83 user installed T84 verify@sphere fwh-p3 fwh-p4 fwh-planar",
     },
     "Sampling": {
+        "SampleStorage": f"{FIELDS} {PROBE_SERIES} 67 82@probes field-io fwh-p4 fwh-p5",
         "SurfelSampler CentroidFit SurfaceSupport CentroidBudget": "67 73 78 80 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
         "SurfaceExchange": "67 82@probes fwh-p3 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
         "SolidSurface": "67 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",

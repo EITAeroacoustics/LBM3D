@@ -29,6 +29,10 @@ struct FieldReadback {
     grow(m_kind, kinds);
   }
 
+  std::size_t DeviceCapacityBytes() const {
+    return m_device.capacity() * sizeof(Moments) + m_kind.capacity();
+  }
+
   // Planes upload a tile. Volumes upload a batch and pass its tile spans.
   // The input must remain valid until the writer waits for this stream.
   std::uint8_t const* UploadAsync(std::span<std::uint8_t const> kinds) {

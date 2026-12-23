@@ -697,6 +697,11 @@ public:
                         << " reads=" << cells.size()
                         << " send_peers=" << peers.sends.size()
                         << " recv_peers=" << peers.receives.size()
+                        << " pinned_bytes="
+                        << (incoming->get_allocator().arena() ==
+                                    amrex::The_Pinned_Arena()
+                                ? incoming->capacity() * sizeof(double)
+                                : 0)
                         << " remote_bytes=" << outgoing.size() * sizeof(double)
                         << " local_rows=" << local_rows
                         << " local_runs=" << local_runs.size()

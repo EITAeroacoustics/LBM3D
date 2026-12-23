@@ -983,6 +983,12 @@ class SelectionTest(unittest.TestCase):
                 self.assertFalse(plan["unmapped"])
                 self.assertLessEqual(jobs, plan["jobs"].keys())
 
+    def test_sampling_storage(self):
+        plan = regression.plan(["Source/Sampling/SampleStorage.H"])
+        self.assertFalse(plan["unmapped"])
+        self.assertLessEqual({"22", "67", "78", "80"}, plan["jobs"].keys())
+        self.assertIn("field-io", plan["additional"])
+
     def test_volume_and_series_select_field_io(self):
         for source in ("VolumeOutput.cpp", "ScientificOutput.H", "FieldReadback.H"):
             with self.subTest(source=source):
