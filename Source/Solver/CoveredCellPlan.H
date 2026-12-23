@@ -1,11 +1,11 @@
 #ifndef LBM3D_COVERED_CELL_PLAN_H_
 #define LBM3D_COVERED_CELL_PLAN_H_
 
+#include <DeviceTable.H>
 #include <Distribution.H>
 
 #include <AMReX_BoxArray.H>
 #include <AMReX_BoxList.H>
-#include <AMReX_Gpu.H>
 #include <AMReX_GpuContainers.H>
 
 #include <utility>
@@ -59,14 +59,8 @@ public:
       }
       offsets[local_box + 1] = static_cast<amrex::Long>(regions.size());
     }
-    m_regions.resize(regions.size());
-    m_offsets.resize(offsets.size());
-    if (!regions.empty()) {
-      amrex::Gpu::copy(amrex::Gpu::hostToDevice, regions.begin(), regions.end(),
-                       m_regions.begin());
-    }
-    amrex::Gpu::copy(amrex::Gpu::hostToDevice, offsets.begin(), offsets.end(),
-                     m_offsets.begin());
+    detail::CopyToDevice(regions, m_regions);
+    detail::CopyToDevice(offsets, m_offsets);
   }
 
   DeviceView View() const noexcept {

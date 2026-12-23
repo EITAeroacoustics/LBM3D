@@ -27,16 +27,6 @@ inline amrex::GpuArray<unsigned, 6> FaceMasks() {
   return masks;
 }
 
-// Sparse lists already have checked 32-bit slot indices. A job consumes
-// one thread, preserving source, request and writer ordering.
-template <class Job, class F>
-void SubmitBoundaryJobs(Job const* jobs, int count, F const& work) {
-  if (count)
-    amrex::ParallelFor(count, [=] AMREX_GPU_DEVICE(int index) noexcept {
-      work(jobs[index], index);
-    });
-}
-
 // Each rank uploads one ordered list per independent stage. The owning
 // boundary retains responsibility for AA parity, dependencies and MPI fences.
 template <class Job> class BoundaryPlan {
@@ -50,7 +40,12 @@ public:
 
   // Sparse IBM jobs own individual slots, never padded cells.
   template <class F> void Submit(F const& work) const {
-    SubmitBoundaryJobs(data(), static_cast<int>(size()), work);
+    auto const* jobs = data();
+    if (!empty())
+      amrex::ParallelFor(static_cast<int>(size()),
+                         [=] AMREX_GPU_DEVICE(int index) noexcept {
+                           work(jobs[index], index);
+                         });
   }
 
 private:

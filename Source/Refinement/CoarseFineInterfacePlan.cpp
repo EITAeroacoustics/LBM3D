@@ -165,10 +165,7 @@ CoarseFineInterface::CoarseFineInterface(
 #endif
   if (Access::HasExtrapolation(coarse)) {
     auto const& geom = coarse.DomainGeometry();
-    Box sources = geom.Domain();
-    for (int d = 0; d < 3; ++d)
-      if (geom.isPeriodic(d))
-        sources.grow(d, 1);
+    auto const sources = geom.growPeriodicDomain(1);
     auto& state = Access::State(coarse);
     std::vector<detail::BoundarySlot> slots;
     for (MFIter mfi(state, false); mfi.isValid(); ++mfi) {
@@ -181,12 +178,8 @@ CoarseFineInterface::CoarseFineInterface(
             }
           });
     }
-    if (!slots.empty()) {
-      m_boundary_slots.resize(slots.size());
-      m_boundary_values.resize(slots.size());
-      Gpu::copy(Gpu::hostToDevice, slots.begin(), slots.end(),
-                m_boundary_slots.begin());
-    }
+    detail::CopyToDevice(slots, m_boundary_slots);
+    m_boundary_values.resize(slots.size());
   }
   // Include internal holes as well as the outer interface. AMReX simplifies
   // the union, so bound the resulting slabs by the parent-scale patch size.

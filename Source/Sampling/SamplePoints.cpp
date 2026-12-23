@@ -72,11 +72,8 @@ void WriteSamplePointBatch(std::vector<LBM3D const*> const& levels,
       output << ',' << index;
     }
     for (int axis = 0; axis < 3; ++axis) {
-      output << ','
-             << geometry.ProbLo(axis) +
-                    (point.cell[axis] - geometry.Domain().smallEnd(axis) +
-                     0.5) *
-                        geometry.CellSize(axis);
+      int const relative = point.cell[axis] - geometry.Domain().smallEnd(axis);
+      output << ',' << geometry.CellCenter(relative, axis);
     }
     for (auto value : gather.Values(buffers, position, 0))
       output << ',' << value;

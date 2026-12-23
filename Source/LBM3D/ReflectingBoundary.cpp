@@ -33,22 +33,16 @@ TangentSlot(Array const& surface, int normal, GpuArray<int, 3> const& x,
 } // namespace
 
 ReflectingBoundary::ReflectingBoundary(DistributionFab& distribution,
-                                       Box const& domain,
+                                       Geometry const& geometry,
                                        BoundaryConditions const& boundary)
-    : m_distribution(distribution) {
+    : m_distribution(distribution), m_periodicity(geometry.periodicity()) {
+  auto const& domain = geometry.Domain();
   for (int axis = 0; axis < 3; ++axis) {
     m_domain_lo[axis] = domain.smallEnd(axis);
     m_domain_hi[axis] = domain.bigEnd(axis);
     m_face_conditions[2 * axis] = boundary.lo[axis];
     m_face_conditions[2 * axis + 1] = boundary.hi[axis];
   }
-  IntVect periodic_length(0);
-  for (int axis = 0; axis < 3; ++axis) {
-    if (boundary.lo[axis] == BoundaryCondition::Periodic) {
-      periodic_length[axis] = domain.length(axis);
-    }
-  }
-  m_periodicity = Periodicity(periodic_length);
   for (int q = 0; q < d3q19::ndir; ++q) {
     m_cx[q] = d3q19::cx[q];
     m_cy[q] = d3q19::cy[q];
@@ -73,7 +67,6 @@ ReflectingBoundary::ReflectingBoundary(DistributionFab& distribution,
   // of the distribution halo and occupy area, rather than volume, storage.
   for (int face_id = 0; face_id < 6; ++face_id) {
     int const axis = face_id / 2;
-    bool const high = face_id % 2 != 0;
     if (!IsSpecular(m_face_conditions[face_id])) {
       continue;
     }
@@ -85,12 +78,7 @@ ReflectingBoundary::ReflectingBoundary(DistributionFab& distribution,
                                    component] =
           outgoing_directions[1 + component];
     }
-    Box face = domain;
-    if (high) {
-      face.setSmall(axis, domain.bigEnd(axis));
-    } else {
-      face.setBig(axis, domain.smallEnd(axis));
-    }
+    auto const face = detail::BoundaryFace(domain, face_id);
     BoxList face_boxes;
     std::vector<int> parent_boxes;
     auto plan = std::make_unique<SpecularFace>();
@@ -139,8 +127,7 @@ ReflectingBoundary::ReflectingBoundary(DistributionFab& distribution,
     for (int face = 0; face < 6; ++face) {
       if (!IsReflectingBoundary(m_face_conditions[face]))
         continue;
-      auto const cells =
-          boxes[mfi.index()] & detail::BoundaryFace(domain, face);
+      auto const cells = mfi.validbox() & detail::BoundaryFace(domain, face);
       if (cells.ok())
         faces.push_back(cells);
     }

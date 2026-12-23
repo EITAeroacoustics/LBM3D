@@ -4,6 +4,7 @@
 #include "ReflectedStorage.H"
 #include "PostCollisionCellSampler.H"
 
+#include <BoundaryPlan.H>
 #include <ReflectedTransportData.H>
 
 #include <AMReX_Geometry.H>
@@ -184,7 +185,7 @@ private:
   std::size_t m_planned_bodies = 0;
   bool m_same_load_chunks = false;
   bool m_loads_valid = false;
-  amrex::Gpu::DeviceVector<SourceJob> m_jobs;
+  lbm3d::detail::BoundaryPlan<SourceJob> m_jobs;
   amrex::Gpu::DeviceVector<NeighborJob> m_neighbors;
   amrex::Gpu::DeviceVector<double> m_route_volumes;
   std::array<amrex::Gpu::DeviceVector<double>, 3> m_route_moments;
@@ -198,7 +199,8 @@ private:
   using Failure = unsigned long long;
   amrex::Gpu::DeviceVector<Failure> m_first_failure;
   amrex::Gpu::DeviceVector<int> m_body_indices;
-  amrex::Gpu::DeviceVector<LoadRange> m_body_chunks, m_body_ranges;
+  lbm3d::detail::BoundaryPlan<LoadRange> m_body_chunks;
+  amrex::Gpu::DeviceVector<LoadRange> m_body_ranges;
   amrex::Gpu::DeviceVector<BodyLoadPartial> m_body_totals;
   amrex::Gpu::PinnedVector<BodyLoadPartial> m_host_bodies;
   amrex::Gpu::DeviceVector<BodyLoadPartial> m_load_partials;

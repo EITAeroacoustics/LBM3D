@@ -3,6 +3,7 @@
 
 #include "ReflectedStorage.H"
 #include "MpiOffsets.H"
+#include <BoundaryPlan.H>
 #include <MpiProfile.H>
 #include <PeerExchange.H>
 #include <PopulationMessages.H>
@@ -34,9 +35,7 @@ public:
     Bind(peers.receives, incoming);
     peers.Reserve();
     // Serialized plans may share capacity. Their message spans stay private.
-    buffers.Define(
-        std::max(buffers.send.size(), std::size_t(outgoing.back())),
-        std::max(buffers.receive.size(), std::size_t(incoming.back())));
+    buffers.Grow(outgoing.back(), incoming.back());
   }
 
   void AddStorage(ReflectedStorage& bytes) const {
@@ -53,6 +52,24 @@ public:
   }
 
   void Begin(double* incoming) { tag = peers.Begin(incoming); }
+
+  // Only the current plan's prefix is live in the shared workspace. Finish
+  // may post MPI sends as soon as this stream's device copy completes.
+  template <class Job, class Read>
+  static void Pack(lbm3d::detail::BoundaryPlan<Job> const& plan,
+                   lbm3d::detail::ExchangeStaging<double>& buffers,
+                   Read const& read) {
+    if (plan.empty())
+      return;
+    auto* packed = buffers.device.data();
+    plan.Submit([=] AMREX_GPU_DEVICE(Job const& job, int i) noexcept {
+      packed[i] = read(job);
+    });
+    amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, buffers.device.begin(),
+                          buffers.device.begin() + plan.size(),
+                          buffers.send.begin());
+    amrex::Gpu::streamSynchronize();
+  }
 
   void Finish(double* outgoing) {
     peers.Send(outgoing, tag);

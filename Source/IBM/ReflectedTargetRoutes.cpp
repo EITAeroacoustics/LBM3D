@@ -13,7 +13,6 @@
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Geometry.H>
-#include <AMReX_GpuLaunch.H>
 #include <AMReX_ParallelDescriptor.H>
 
 #include <algorithm>
@@ -217,7 +216,7 @@ void ReflectedTargetRoutes::BindSlots(amrex::BoxArray const& boxes,
   }
   m_receive_count = receive_offsets.back();
   lbm3d::detail::CopyToDevice(m_target_sources, m_device_target_sources);
-  lbm3d::detail::CopyToDevice(m_send_indices, m_device_send_indices);
+  m_device_send_indices.Upload(m_send_indices);
   m_exchange.Define(send_offsets, receive_offsets, Workspace());
 }
 
@@ -305,19 +304,11 @@ RoutedMassView ReflectedTargetRoutes::RouteDevice(
     m_exchange.Begin(Workspace().receive.data());
   }
   auto const* masses = source.data();
-  if (!m_device_send_indices.empty()) {
-    auto const* indices = m_device_send_indices.data();
-    auto* packed = Workspace().device.data();
-    amrex::ParallelFor(static_cast<int>(m_device_send_indices.size()),
-                       [=] AMREX_GPU_DEVICE(int index) noexcept {
-                         packed[index] = masses[indices[index]];
-                       });
-    amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, Workspace().device.begin(),
-                          Workspace().device.begin() +
-                              m_device_send_indices.size(),
-                          Workspace().send.begin());
-    amrex::Gpu::streamSynchronize();
-  }
+  detail::ReflectedExchange::Pack(
+      m_device_send_indices, Workspace(),
+      [=] AMREX_GPU_DEVICE(int slot) noexcept -> double {
+        return masses[slot];
+      });
   {
     profile::HostTimer const timer(&profile::Metrics::route_mpi_s);
     profile::HostTimer const parity(phase);

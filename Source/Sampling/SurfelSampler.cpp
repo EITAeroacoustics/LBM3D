@@ -170,19 +170,16 @@ void FillMomentShell(Source const& solver, OutputMask const& mask,
     else
       return solver.MakePhysicalPopulationReader();
   }();
-  auto const original_arrays = distribution.const_arrays();
   for (amrex::MFIter mfi(rho, false); mfi.isValid(); ++mfi) {
-    auto const local = mfi.LocalIndex();
-    int const original_local_box = work.local_sources[local];
-    auto const field = original_arrays[original_local_box];
-    auto const output = rho[mfi].array();
+    int const original_local_box = work.local_sources[mfi.LocalIndex()];
+    auto const& source = distribution.atLocalIdx(original_local_box);
+    auto& shell = rho[mfi];
+    auto const output = shell.array();
     if constexpr (direct) {
-      amrex::ParallelFor(mfi.validbox(),
-                         [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-                           for (int n = 0; n < N; ++n)
-                             output(i, j, k, n) = field(i, j, k, n);
-                         });
+      auto const& valid = mfi.validbox();
+      shell.copy<amrex::RunOn::Device>(source, valid, 0, valid, 0, N);
     } else {
+      auto const field = source.const_array();
       amrex::ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE(int i, int j,
                                                               int k) noexcept {
         auto const m = physical.ReadMoments(field, original_local_box, i, j, k);
@@ -194,11 +191,12 @@ void FillMomentShell(Source const& solver, OutputMask const& mask,
         }
       });
     }
+    auto const local = mfi.LocalIndex();
     auto const start = work.starts[local];
     auto const count = work.starts[local + 1] - start;
     if (count) {
       auto const* offsets = work.excluded.data() + start;
-      auto* values = rho[mfi].dataPtr();
+      auto* values = shell.dataPtr();
       double const invalid = std::numeric_limits<double>::quiet_NaN();
       amrex::ParallelFor(count,
                          [=] AMREX_GPU_DEVICE(std::size_t index) noexcept {

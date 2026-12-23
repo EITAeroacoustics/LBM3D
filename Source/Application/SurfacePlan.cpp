@@ -49,9 +49,7 @@ public:
   };
   std::vector<Rotor> rotors;
   int hierarchy_region = 0;
-  amrex::BoxArray boxes;
-  amrex::DistributionMapping mapping;
-  amrex::Geometry geometry;
+  surface::WallGrid grid;
   OutputMask const* mask = nullptr;
 
   void Synchronize(Levels const& levels, bool initial) {
@@ -86,12 +84,7 @@ public:
         if (initial) {
           auto const& layout = field->DistributionState();
           auto const& geom = field->DomainGeometry();
-          if (layout.boxArray() != boxes ||
-              layout.DistributionMap() != mapping ||
-              geom.Domain() != geometry.Domain() ||
-              !std::equal(geom.ProbLo(), geom.ProbLo() + 3,
-                          geometry.ProbLo()) ||
-              !std::equal(geom.ProbHi(), geom.ProbHi() + 3, geometry.ProbHi()))
+          if (!grid.SameGrid(layout, geom))
             throw std::runtime_error(r.body +
                                      " sampling grid or partition mismatch");
           rotor.field = field;
@@ -451,9 +444,8 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
     if (regions)
       observer->BindRegions(*regions);
     observer->hierarchy_region = package.hierarchy_region;
-    observer->boxes = grid.back().boxes;
-    observer->mapping = grid.back().mapping;
-    observer->geometry = grid.back().geometry;
+    observer->grid = {grid.back().geometry, grid.back().boxes,
+                      grid.back().mapping};
   }
   observer->mask = &prepared.mask;
   observer->window = window;
@@ -518,8 +510,7 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
                 r, checkpoint.StartStep(), grid.front().geometry.CellSize(0));
             auto const& field = state.level->DistributionState();
             invalid = state.velocity != r.velocity ||
-                      field.boxArray() != grid.back().boxes ||
-                      field.DistributionMap() != grid.back().mapping;
+                      !observer->grid.SamePartition(field);
           } catch (std::exception const&) {
             invalid = 1;
           }

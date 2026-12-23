@@ -3,6 +3,7 @@
 
 #include "ReflectedStorage.H"
 #include "ReflectedExchange.H"
+#include <BoundaryPlan.H>
 #include <PopulationMessages.H>
 #include <ReflectedTransportData.H>
 #include <AMReX_GpuContainers.H>
@@ -132,7 +133,7 @@ private:
   bool const m_even;
   bool m_host_released = false;
   detail::ReflectedExchange m_exchange;
-  amrex::Gpu::DeviceVector<int> m_device_send_indices;
+  lbm3d::detail::BoundaryPlan<int> m_device_send_indices;
   amrex::Gpu::DeviceVector<int> m_device_target_sources;
   Staging m_staging;
   Staging* m_workspace = nullptr;

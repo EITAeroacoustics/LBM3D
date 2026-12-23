@@ -1,6 +1,7 @@
 #include "JointSurfacePlan.H"
 #include "CheckpointBlocks.H"
 #include <AMReX_Gpu.H>
+#include <ArchiveCollectives.H>
 #include <GridQuery.H>
 #include <StagedTextFile.H>
 #include <InitialStateWriter.H>
@@ -13,7 +14,6 @@
 #include <SurfaceSupport.H>
 #include <algorithm>
 #include <cstdint>
-#include <cstdio>
 #include <iomanip>
 #include <limits>
 #include <set>
@@ -49,10 +49,7 @@ void Agree(std::string const& key, std::string const& error) {
   if (status == 0)
     throw std::runtime_error("surface_sampling joint state: rank mismatch");
   int const owner = pd::NProcs() - status;
-  char message[1024]{};
-  if (pd::MyProc() == owner)
-    std::snprintf(message, sizeof(message), "%s", error.c_str());
-  pd::Bcast(message, sizeof(message), owner);
+  auto const message = case_io::FailureMessage(owner, error);
   throw std::runtime_error("surface_sampling joint state: rank=" +
                            std::to_string(owner) + " " + message);
 }
@@ -126,7 +123,8 @@ void CheckMomentStorage(std::vector<RegionMoments> const& views) {
     ranges.reserve(count);
   for (auto const& v : views) {
     auto const& field = *v.data;
-    for (int id : field.IndexArray()) {
+    for (int local = 0; local < field.local_size(); ++local) {
+      int const id = field.IndexArray()[local];
       auto invalid = [&](char const* reason) {
         return std::runtime_error(std::string(reason) + " in region " +
                                   std::to_string(v.id) + " box " +
@@ -134,7 +132,7 @@ void CheckMomentStorage(std::vector<RegionMoments> const& views) {
       };
       if (!field.defined(id))
         throw invalid("missing FAB");
-      auto const& fab = field[id];
+      auto const& fab = field.atLocalIdx(local);
       if (fab.nComp() != field.nComp() || fab.box() != field.fabbox(id) ||
           !DeviceReadable(fab))
         throw invalid("invalid or GPU-inaccessible FAB");
@@ -176,21 +174,18 @@ std::string Unseal(JointState const& state, std::string const& record) {
 } // namespace
 struct JointSurfacePlan::Wall {
   CaseRegion region;
-  amrex::BoxArray boxes;
-  amrex::DistributionMapping mapping;
-  amrex::Geometry geometry;
+  WallGrid grid;
   OutputMask mask;
   SolidSurface sampler;
   MomentFrame frame;
   Motion motion;
   // Local construction only. Describe and Prepare must wait for Agree.
   Wall(RegionGrid& g, std::vector<FacetProjection> projections)
-      : region(g.region), boxes(g.boxes), mapping(g.mapping),
-        geometry(g.geometry),
+      : region(g.region), grid{g.geometry, g.boxes, g.mapping},
         sampler(region.body, region.field_level, std::move(g.facets),
                 std::move(projections)) {
-    auto const error =
-        mask.TryAddLevel(region.field_level, geometry, boxes, g.fluid);
+    auto const error = mask.TryAddLevel(region.field_level, grid.geometry,
+                                        grid.boxes, g.fluid);
     if (!error.empty())
       throw std::runtime_error(region.body + " " + error);
     auto const& m = region.motion;
@@ -299,9 +294,9 @@ JointSurfacePlan::JointSurfacePlan(std::string path, SamplingWindow schedule,
              << " " << std::quoted(r.facet_identity) << " "
              << std::quoted(r.support_identity);
     out.region_binding = identity.str();
-    w.sampler.Prepare(g.geometry, w.boxes, w.mapping, w.mask, r.body, nullptr,
-                      SupportSearch::VisibleThreeCellRetry);
-    w.sampler.CheckRegion(w.boxes, g.valid);
+    w.sampler.Prepare(g.geometry, w.grid.boxes, w.grid.mapping, w.mask, r.body,
+                      nullptr, SupportSearch::VisibleThreeCellRetry);
+    w.sampler.CheckRegion(w.grid.boxes, g.valid);
   }
   sink = MakeSeries(path, window, dt, std::move(geometry), initial.step,
                     initial.step != 0, history,
@@ -340,8 +335,7 @@ void JointSurfacePlan::Sample(JointState const& state,
       r.ValidateClock(state.step, dt, v.step, v.dt, v.time, v.angle);
       if (v.state != state.domains.at(r.id) || v.level != r.field_level ||
           v.velocity != r.velocity || v.data->nComp() != 4 ||
-          v.data->boxArray() != p->boxes ||
-          v.data->DistributionMap() != p->mapping)
+          !p->grid.SamePartition(*v.data))
         throw std::runtime_error(r.body +
                                  " field identity, frame or layout mismatch");
     }
@@ -474,11 +468,7 @@ void JointSurfacePlan::Publish(MultiRegionDriver const& driver,
         samples.push_back(&s);
       auto const& data = s.level->DistributionState();
       auto const& geom = s.level->DomainGeometry();
-      if (s.velocity != p->region.velocity || data.boxArray() != p->boxes ||
-          data.DistributionMap() != p->mapping ||
-          geom.Domain() != p->geometry.Domain() ||
-          !std::equal(geom.ProbLo(), geom.ProbLo() + 3, p->geometry.ProbLo()) ||
-          !std::equal(geom.ProbHi(), geom.ProbHi() + 3, p->geometry.ProbHi()))
+      if (s.velocity != p->region.velocity || !p->grid.SameGrid(data, geom))
         throw std::runtime_error(s.name + " joint layout or frame mismatch");
     }
   } catch (std::exception const& e) {

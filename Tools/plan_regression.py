@@ -259,7 +259,7 @@ SOURCE = {
         "BoundaryPlan": f"{REFLECTING_FACES} {OPEN_FACES} {REFLECTION} bodies 74 T76",
         "DeviceTable": (
             f"{CORE} {COARSE_FINE} {REFLECTING_FACES} {OPEN_FACES} {REFLECTION} "
-            "bodies 22 82@segments user@probes"
+            "bodies 22 82@segments user@probes composite-force 78"
         ),
         "ReflectingBoundary SpecularSource": REFLECTING_FACES,
         "OddBoundaryLinks": f"{REFLECTING_FACES} {CHECKPOINT_IO}",
