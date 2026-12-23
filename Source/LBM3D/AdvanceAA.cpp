@@ -155,10 +155,12 @@ void LaunchAA(DistributionFab& distribution, Relaxation relaxation,
     }
     return;
   }
-  for (auto const& region : batch->regular_boxes) {
-    LaunchRegularBox<Even, Forced>(distribution.array(region.global_box),
-                                   region.cells, relaxation, force_impulse,
-                                   sponge);
+  if (!batch->regular_boxes.empty()) {
+    auto const states = distribution.arrays();
+    for (auto const& region : batch->regular_boxes) {
+      LaunchRegularBox<Even, Forced>(states[region.local_box], region.cells,
+                                     relaxation, force_impulse, sponge);
+    }
   }
   LaunchAABatchedImpl<Even, Forced, false>(distribution, batch->regular.data(),
                                            batch->regular.size(), relaxation,

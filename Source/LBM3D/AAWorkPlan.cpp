@@ -148,13 +148,15 @@ void LBM3D::BuildAARegionGroups(int parity, int interior_stream_count) {
       AppendSplitGroups(remote, remote_absorbed, box, local_box,
                         patches[local_box]);
     }
+    // Stream assignment uses the global box ID. Both launch paths address
+    // the distribution's Array4 table by local FAB position.
     int const stream = global_box % interior_stream_count;
     for (Box const& box : regions.after_remote_cells) {
       // Large regular regions amortize one kernel launch. Keep thin
       // fragments and boxes with sponge patches in the grouped kernels.
       if (patches[local_box].empty() &&
           box.numPts() >= detail::aa_regular_box_cells) {
-        interior[stream].regular_boxes.push_back({global_box, box});
+        interior[stream].regular_boxes.push_back({local_box, box});
       } else {
         AppendSplitGroups(after[stream], after_absorbed[stream], box, local_box,
                           patches[local_box]);
