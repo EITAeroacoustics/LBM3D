@@ -283,10 +283,13 @@ amrex::PODVector<double> ExchangeGeometry(GeometryPeers& peers) {
   }
   CheckRanks(total > INT_MAX ? "geometry halo send exceeds MPI count" : "");
 
-  ExchangePeerCounts(peers.size() - peers.count(rank), 1, [&](auto visit) {
-    for (auto& [dest, peer] : peers)
-      visit(dest, &peer.out, &peer.in);
-  });
+  // Count requests finish before the payload reuses their storage.
+  PeerExchange exchange;
+  ExchangePeerCounts(peers.size() - peers.count(rank), 1, exchange.messages,
+                     [&](auto visit) {
+                       for (auto& [dest, peer] : peers)
+                         visit(dest, &peer.out, &peer.in);
+                     });
 
   std::size_t incoming = 0;
   for (auto const& [dest, peer] : peers)
@@ -295,7 +298,6 @@ amrex::PODVector<double> ExchangeGeometry(GeometryPeers& peers) {
                                 : "");
   // Each interval is filled by the self copy or a completed receive.
   amrex::PODVector<double> recv(incoming);
-  PeerExchange exchange;
   int offset = 0;
   // Preserve the original source-rank order, including local records.
   for (auto& [dest, peer] : peers) {

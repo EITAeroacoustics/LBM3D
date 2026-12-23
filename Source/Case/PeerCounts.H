@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <vector>
 
 namespace lbm3d {
 
@@ -37,12 +36,6 @@ void ExchangePeerCounts(std::size_t remote_count, int width, Requests& requests,
   for (auto& request : requests)
     request.wait();
   requests.clear();
-}
-
-template <typename ForEach>
-void ExchangePeerCounts(std::size_t remote_count, int width, ForEach for_each) {
-  std::vector<amrex::ParallelDescriptor::Message> requests;
-  ExchangePeerCounts(remote_count, width, requests, for_each);
 }
 
 } // namespace lbm3d
