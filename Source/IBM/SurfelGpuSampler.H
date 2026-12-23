@@ -23,10 +23,6 @@ struct SurfelSample {
   std::array<double, 3> velocity;
 };
 
-struct SurfelRequest {
-  std::array<int, 3> source_cell;
-};
-
 struct LocalSurfelCell {
   std::array<int, 3> cell;
   int box;
@@ -36,8 +32,8 @@ struct LocalSurfelCell {
 class SurfelGpuSampler {
 public:
   SurfelGpuSampler(DistributionFab const& distribution,
-                   std::vector<SurfelRequest> const& requests,
-                   std::span<double const> weights = {});
+                   std::vector<LocalSurfelCell> const& cells,
+                   std::span<double const> weights);
 
   // Local FP64 sum with the fixed weights supplied at construction.
   double WeightedDensity(PhysicalPopulationReader const& physical) const;

@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <string>
 #include <utility>
 
 namespace lbm3d::ibm {
@@ -38,24 +40,54 @@ CompositeFluidVolumeCorrection::CompositeFluidVolumeCorrection(
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         layout_error.empty(), "Composite fluid-volume correction level " +
                                   std::to_string(level) + ": " + layout_error);
-    std::vector<SurfelRequest> requests;
+    auto const& records = local_boxes_by_level[level];
+    std::size_t count = 0;
+    for (auto const& box : records)
+      count += box.fluid_cells.size();
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        count <= std::size_t(std::numeric_limits<int>::max()),
+        "Too many Surfel diagnostic cells for 32-bit GPU request indices.");
+
     Level data;
-    for (auto const& box : local_boxes_by_level[level]) {
+    data.missing_volumes.reserve(count);
+    std::vector<LocalSurfelCell> cells;
+    cells.reserve(count);
+    auto const& boxes = field.boxArray();
+    auto const& mapping = field.DistributionMap();
+    int const rank = amrex::ParallelDescriptor::MyProc();
+    grid::CellLookup lookup(boxes);
+    // SDK inputs may group cells independently of this partition. CellLookup
+    // reuses the last containing box. Resolve its local FAB just once per run.
+    int previous = -1, local = -1;
+    for (auto const& box : records) {
       for (auto const& fluid : box.fluid_cells) {
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
             std::isfinite(fluid.volume) && fluid.volume >= 0.0 &&
                 fluid.volume <= cell_volumes[level] *
                                     (1.0 + max_fluid_volume_excess_fraction),
             "Refined fluid-cell volume is outside the level cell volume.");
-        requests.push_back({fluid.cell});
+        int const owner = lookup.Find(fluid.cell);
+        if (local < 0 || previous != owner) {
+          AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+              owner >= 0 && mapping[owner] == rank,
+              "Surfel sample cell=(" + std::to_string(fluid.cell[0]) + "," +
+                  std::to_string(fluid.cell[1]) + "," +
+                  std::to_string(fluid.cell[2]) +
+                  ") must belong to one valid box on rank " +
+                  std::to_string(rank) +
+                  "; check the fluid-cell records and current grid mapping.");
+          previous = owner;
+          local = field.localindex(owner);
+        }
+        cells.push_back({fluid.cell, local});
         double const missing =
             std::max(0.0, cell_volumes[level] - fluid.volume);
         data.missing_volumes.push_back(missing);
         m_missing_volume += missing;
       }
     }
-    data.sampler = std::make_unique<SurfelGpuSampler>(field, requests,
-                                                      data.missing_volumes);
+    data.sampler =
+        std::make_unique<SurfelGpuSampler>(field, cells, data.missing_volumes);
     m_levels.push_back(std::move(data));
   }
   amrex::ParallelDescriptor::ReduceRealSum(m_missing_volume);

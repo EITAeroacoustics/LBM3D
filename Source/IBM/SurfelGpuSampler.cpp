@@ -1,16 +1,11 @@
-#include <GridQuery.H>
 #include "SurfelGpuSampler.H"
 #include <PhysicalPopulations.H>
 
 #include <AMReX.H>
-#include <AMReX_BoxArray.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_Reduce.H>
-#include <AMReX_ParallelDescriptor.H>
 
 #include <cstddef>
-#include <limits>
-#include <string>
 #include <type_traits>
 #include <vector>
 
@@ -31,37 +26,13 @@ ReadDensity(amrex::Array4<Population const> const& stored,
 } // namespace
 
 SurfelGpuSampler::SurfelGpuSampler(DistributionFab const& distribution,
-                                   std::vector<SurfelRequest> const& requests,
+                                   std::vector<LocalSurfelCell> const& cells,
                                    std::span<double const> weights)
     : m_distribution(distribution) {
   static_assert(std::is_trivially_copyable_v<LocalSurfelCell> &&
                 std::is_trivially_copyable_v<SurfelSample>);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      requests.size() <= std::size_t(std::numeric_limits<int>::max()),
-      "Too many Surfel diagnostic cells for 32-bit GPU request indices.");
-  auto const& boxes = distribution.boxArray();
-  auto const& mapping = distribution.DistributionMap();
-  int const rank = amrex::ParallelDescriptor::MyProc();
-  AMREX_ALWAYS_ASSERT(weights.empty() || weights.size() == requests.size());
-  // Keep request order for both point samples and volume weights. A local
-  // FAB index lets one launch span all the sparse cells on this level.
-  std::vector<LocalSurfelCell> local;
-  local.reserve(requests.size());
-  grid::CellLookup lookup(boxes);
-  for (int request = 0; request < requests.size(); ++request) {
-    auto const& cell = requests[request].source_cell;
-    amrex::IntVect const index(AMREX_D_DECL(cell[0], cell[1], cell[2]));
-    int const box_id = lookup.Find(index);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        box_id >= 0 && mapping[box_id] == rank,
-        "Surfel sample cell=(" + std::to_string(cell[0]) + "," +
-            std::to_string(cell[1]) + "," + std::to_string(cell[2]) +
-            ") must belong to one valid box on rank " + std::to_string(rank) +
-            "; check the fluid-cell records and "
-            "current grid mapping.");
-    local.push_back({cell, distribution.localindex(box_id)});
-  }
-  m_cells.Upload(local);
+  AMREX_ALWAYS_ASSERT(weights.size() == cells.size());
+  m_cells.Upload(cells);
   if (!weights.empty()) {
     m_weights.resize(weights.size());
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, weights.begin(), weights.end(),
