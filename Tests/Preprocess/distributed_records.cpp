@@ -124,6 +124,40 @@ void CheckNeighbors(int rank, int ranks) {
   }
 }
 
+// The last rank sends to itself and rank zero, but receives only from
+// itself. Repeat with known counts, then an oversized self allocation.
+void CheckSelfTransfer(int rank, int ranks) {
+  using namespace lbm3d::preprocess;
+  RecordExchangeWorkspace exchange;
+  for (int phase = 0; phase < 3; ++phase) {
+    RecordBuffers outgoing(ranks);
+    ReserveRecords<int>(outgoing[rank], phase == 2 ? 2 : 1);
+    AppendRecord(outgoing[rank], rank);
+    auto const* local = outgoing[rank].data();
+    if (rank == ranks - 1)
+      AppendRecord(outgoing[0], rank);
+    RecordCounts known;
+    if (phase != 0) {
+      known.resize(ranks, 0, amrex::GrowthStrategy::Exact);
+      known[rank] = sizeof(int);
+      if (rank == 0)
+        known[ranks - 1] = sizeof(int);
+    }
+    auto const received = exchange.Exchange(std::move(outgoing), known);
+    AMREX_ALWAYS_ASSERT(outgoing.empty());
+    if (rank != 0 && phase != 2)
+      AMREX_ALWAYS_ASSERT(received.bytes.data() == local);
+    AMREX_ALWAYS_ASSERT(received.bytes.capacity() == received.bytes.size());
+    int visits = 0;
+    received.ForEach<int>([&](int value, int sender) {
+      AMREX_ALWAYS_ASSERT(sender == (visits ? ranks - 1 : rank));
+      AMREX_ALWAYS_ASSERT(value == sender);
+      ++visits;
+    });
+    AMREX_ALWAYS_ASSERT(visits == (rank == 0 ? 2 : 1));
+  }
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -135,6 +169,8 @@ int main(int argc, char* argv[]) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
 
   CheckNeighbors(rank, ranks);
+  if (ranks > 1)
+    CheckSelfTransfer(rank, ranks);
 
   // Empty slots must not renumber the following nonempty segments.
   lbm3d::preprocess::ReceivedByteChunks const grouped{{1, 2, 3, 4, 5},
