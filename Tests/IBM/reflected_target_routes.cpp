@@ -195,17 +195,31 @@ void CheckOneWayVolumeQueries() {
   amrex::DistributionMapping const mapping(amrex::Vector<int>{left, 1 - left});
   std::vector<lbm3d::case_io::TransportSourceData> sources;
   if (pd::MyProc() == 0) {
-    for (int y : {1, 2}) {
+    for (int y : {2, 1}) {
       auto& source = sources.emplace_back();
       source.source_cell = {3, y, 1};
       source.incoming_direction = 1;
-      source.targets = {{{4, y, 1}, 1, {1., {0.5, 0.5, 0.5}}}};
+      // Distinct paths for one address contribute one routed volume.
+      source.targets = {{{4, y, 1}, 1, {0.25, {0.125, 0.125, 0.125}}},
+                        {{4, y, 1}, 1, {0.75, {0.375, 0.375, 0.375}}}};
     }
   }
+  lbm3d::ibm::ReflectedTargetRoutes even_routes(sources, boxes, mapping,
+                                                geometry, true);
+  lbm3d::ibm::ReflectedTargetRoutes odd_routes(even_routes, boxes, mapping,
+                                               geometry);
+  lbm3d::ibm::ReflectedRowInputs const inputs(sources, {}, even_routes, boxes,
+                                              mapping);
   for (bool even : {true, false}) {
-    lbm3d::ibm::ReflectedTargetRoutes routes(sources, boxes, mapping, geometry,
-                                             even);
-    lbm3d::ibm::ReflectedTargetRows rows(sources, {}, routes, boxes, mapping,
+    auto& routes = even ? even_routes : odd_routes;
+    AMREX_ALWAYS_ASSERT(routes.SourceRoutes().size() == sources.size());
+    for (int i = 0; i < static_cast<int>(sources.size()); ++i) {
+      auto const& route = routes.SourceRoutes()[i];
+      AMREX_ALWAYS_ASSERT(route.source_route_index == i &&
+                          route.source_cell[1] == i + 1 &&
+                          route.slot_cell[0] == (even ? 3 : 4));
+    }
+    lbm3d::ibm::ReflectedTargetRows rows(inputs, routes, boxes, mapping,
                                          geometry, even);
     int const owner = even ? 0 : 1;
     AMREX_ALWAYS_ASSERT(rows.Rows().size() ==

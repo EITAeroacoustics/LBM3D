@@ -34,44 +34,13 @@ bool Before(ReflectedTargetRoute const& left,
                   right.outgoing_direction);
 }
 
-ReflectedTargetRoute MakeRoute(case_io::CellIndex const& source_cell,
-                               int incoming_direction,
-                               case_io::TransportTargetData const& target,
-                               int source_route_index, int source_rank,
-                               amrex::Geometry const& geometry,
-                               bool old_step_even) {
-  ReflectedTargetRoute route;
-  route.source_cell = source_cell;
-  route.incoming_direction = incoming_direction;
-  route.target_cell = target.target_cell;
-  route.outgoing_direction = target.outgoing_direction;
-  route.source_route_index = source_route_index;
-  route.source_rank = source_rank;
-  route.slot_cell = target.target_cell;
-  if (old_step_even) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        ShiftCell(target.target_cell, target.outgoing_direction, -1, geometry,
-                  route.slot_cell),
-        "Reflected target even AA slot leaves the physical domain.");
-  }
-  route.slot_component = old_step_even
-                             ? d3q19::opposite[target.outgoing_direction]
-                             : target.outgoing_direction;
-  return route;
-}
-
-} // namespace
-
-ReflectedTargetRoutes::ReflectedTargetRoutes(
-    std::vector<case_io::TransportSourceData> const& local_sources,
-    amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
-    amrex::Geometry const& geometry, bool old_step_even)
-    : m_even(old_step_even) {
-  int const ranks = amrex::ParallelDescriptor::NProcs();
+std::vector<ReflectedTargetRoute>
+CanonicalRoutes(std::vector<case_io::TransportSourceData> const& local_sources,
+                amrex::BoxArray const& boxes,
+                amrex::DistributionMapping const& mapping) {
+  std::vector<ReflectedTargetRoute> routes;
   int const my_rank = amrex::ParallelDescriptor::MyProc();
   grid::CellLookup lookup(boxes);
-  std::vector<int> local_indices;
-  detail::RankedRecords<int> remote;
   std::vector<case_io::TransportSourceData const*> sorted_sources;
   sorted_sources.reserve(local_sources.size());
   std::size_t route_count = 0;
@@ -92,8 +61,9 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
               return std::tie(left->source_cell, left->incoming_direction) <
                      std::tie(right->source_cell, right->incoming_direction);
             });
+  std::vector<case_io::TransportTargetData const*> sorted_targets;
   for (auto const* source : sorted_sources) {
-    std::vector<case_io::TransportTargetData const*> sorted_targets;
+    sorted_targets.clear();
     sorted_targets.reserve(source->targets.size());
     for (auto const& target : source->targets) {
       sorted_targets.push_back(&target);
@@ -114,16 +84,60 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
                     }),
         sorted_targets.end());
     for (auto const* target : sorted_targets) {
-      int const index = static_cast<int>(m_source_routes.size());
-      auto route = MakeRoute(source->source_cell, source->incoming_direction,
-                             *target, index, my_rank, geometry, old_step_even);
-      int const owner = lookup.Owner(route.slot_cell, mapping);
-      m_source_routes.push_back(route);
-      if (owner == my_rank)
-        local_indices.push_back(index);
-      else
-        remote.emplace_back(owner, index);
+      int const index = static_cast<int>(routes.size());
+      auto& route = routes.emplace_back();
+      route.source_cell = source->source_cell;
+      route.incoming_direction = source->incoming_direction;
+      route.target_cell = target->target_cell;
+      route.outgoing_direction = target->outgoing_direction;
+      route.source_route_index = index;
+      route.source_rank = my_rank;
     }
+  }
+  return routes;
+}
+
+} // namespace
+
+ReflectedTargetRoutes::ReflectedTargetRoutes(
+    std::vector<case_io::TransportSourceData> const& local_sources,
+    amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
+    amrex::Geometry const& geometry, bool old_step_even)
+    : m_even(old_step_even),
+      m_source_routes(CanonicalRoutes(local_sources, boxes, mapping)) {
+  BindSlots(boxes, mapping, geometry);
+}
+
+ReflectedTargetRoutes::ReflectedTargetRoutes(
+    ReflectedTargetRoutes const& first, amrex::BoxArray const& boxes,
+    amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry)
+    : m_even(!first.m_even), m_source_routes(first.m_source_routes) {
+  AMREX_ALWAYS_ASSERT(m_source_routes.size() == first.m_source_count);
+  BindSlots(boxes, mapping, geometry);
+}
+
+void ReflectedTargetRoutes::BindSlots(amrex::BoxArray const& boxes,
+                                      amrex::DistributionMapping const& mapping,
+                                      amrex::Geometry const& geometry) {
+  int const ranks = amrex::ParallelDescriptor::NProcs();
+  int const my_rank = amrex::ParallelDescriptor::MyProc();
+  grid::CellLookup lookup(boxes);
+  std::vector<int> local_indices;
+  detail::RankedRecords<int> remote;
+  for (auto& route : m_source_routes) {
+    int const q = route.outgoing_direction;
+    route.slot_cell = route.target_cell;
+    if (m_even) {
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          ShiftCell(route.target_cell, q, -1, geometry, route.slot_cell),
+          "Reflected target even AA slot leaves the physical domain.");
+    }
+    route.slot_component = m_even ? d3q19::opposite[q] : q;
+    int const owner = lookup.Owner(route.slot_cell, mapping);
+    if (owner == my_rank)
+      local_indices.push_back(route.source_route_index);
+    else
+      remote.emplace_back(owner, route.source_route_index);
   }
   m_source_count = m_source_routes.size();
   // Local routes never enter the MPI payload.

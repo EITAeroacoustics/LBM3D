@@ -182,12 +182,16 @@ struct ReflectedTransportCorrection::Impl {
     std::vector<case_io::EbBlock>().swap(transport_boxes);
     even_routes = std::make_unique<ReflectedTargetRoutes>(
         sources, boxes, mapping, geometry, true);
-    odd_routes = std::make_unique<ReflectedTargetRoutes>(
-        sources, boxes, mapping, geometry, false);
-    even_rows = std::make_unique<ReflectedTargetRows>(
-        sources, surfel_boxes, *even_routes, boxes, mapping, geometry, true);
-    odd_rows = std::make_unique<ReflectedTargetRows>(
-        sources, surfel_boxes, *odd_routes, boxes, mapping, geometry, false);
+    odd_routes = std::make_unique<ReflectedTargetRoutes>(*even_routes, boxes,
+                                                         mapping, geometry);
+    {
+      ReflectedRowInputs const inputs(sources, surfel_boxes, *even_routes,
+                                      boxes, mapping);
+      even_rows = std::make_unique<ReflectedTargetRows>(
+          inputs, *even_routes, boxes, mapping, geometry, true);
+      odd_rows = std::make_unique<ReflectedTargetRows>(
+          inputs, *odd_routes, boxes, mapping, geometry, false);
+    }
     std::map<CellIndex, int> source_masks;
     for (auto const& source : sources) {
       source_masks[source.source_cell] |= 1 << source.incoming_direction;

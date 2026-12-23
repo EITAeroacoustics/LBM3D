@@ -32,7 +32,6 @@ namespace lbm3d::ibm {
 namespace {
 
 using CellIndex = case_io::CellIndex;
-using SourceKey = std::pair<CellIndex, int>;
 using RouteKey = std::tuple<CellIndex, int, CellIndex, int>;
 using SlotKey = std::pair<CellIndex, int>;
 
@@ -118,19 +117,13 @@ std::vector<double> SourceRouteVolumes(
 
 } // namespace
 
-ReflectedTargetRows::ReflectedTargetRows(
+ReflectedRowInputs::ReflectedRowInputs(
     std::vector<case_io::TransportSourceData> const& local_sources,
     std::vector<SurfelBoxData> const& local_surfel_boxes,
-    ReflectedTargetRoutes& target_routes, amrex::BoxArray const& boxes,
-    amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
-    bool old_step_even) {
-  int const ranks = amrex::ParallelDescriptor::NProcs();
+    ReflectedTargetRoutes const& routes, amrex::BoxArray const& boxes,
+    amrex::DistributionMapping const& mapping) {
   int const my_rank = amrex::ParallelDescriptor::MyProc();
-  double const cell_volume =
-      geometry.CellSize(0) * geometry.CellSize(1) * geometry.CellSize(2);
-  grid::CellLookup lookup(boxes);
   grid::BlockCellLookup fluid_lookup(boxes);
-  std::map<CellIndex, double> local_fluid_volumes;
   for (auto const& box : local_surfel_boxes) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         box.box_id >= 0 && std::size_t(box.box_id) < boxes.size() &&
@@ -144,16 +137,44 @@ ReflectedTargetRows::ReflectedTargetRows(
           "Reflected fluid volume must have one valid-cell owner.");
     }
   }
-  std::set<SourceKey> local_source_keys;
-  std::set<RowKey> candidate_rows;
+  grid::CellLookup lookup(boxes);
   for (auto const& source : local_sources) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         lookup.Owner(source.source_cell, mapping) == my_rank,
         "Reflected source must belong to this rank.");
-    int const q = source.incoming_direction;
-    local_source_keys.emplace(source.source_cell, q);
+    local_source_keys.emplace(source.source_cell, source.incoming_direction);
+  }
+  source_route_volumes =
+      SourceRouteVolumes(local_sources, routes.SourceRoutes());
+}
+
+ReflectedTargetRows::ReflectedTargetRows(
+    std::vector<case_io::TransportSourceData> const& local_sources,
+    std::vector<SurfelBoxData> const& local_surfel_boxes,
+    ReflectedTargetRoutes& target_routes, amrex::BoxArray const& boxes,
+    amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
+    bool old_step_even)
+    : ReflectedTargetRows(ReflectedRowInputs(local_sources, local_surfel_boxes,
+                                             target_routes, boxes, mapping),
+                          target_routes, boxes, mapping, geometry,
+                          old_step_even) {}
+
+ReflectedTargetRows::ReflectedTargetRows(
+    ReflectedRowInputs const& inputs, ReflectedTargetRoutes& target_routes,
+    amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
+    amrex::Geometry const& geometry, bool old_step_even) {
+  auto const& local_fluid_volumes = inputs.local_fluid_volumes;
+  auto const& local_source_keys = inputs.local_source_keys;
+  auto const& source_route_volumes = inputs.source_route_volumes;
+  int const ranks = amrex::ParallelDescriptor::NProcs();
+  int const my_rank = amrex::ParallelDescriptor::MyProc();
+  double const cell_volume =
+      geometry.CellSize(0) * geometry.CellSize(1) * geometry.CellSize(2);
+  grid::CellLookup lookup(boxes);
+  std::set<RowKey> candidate_rows;
+  for (auto const& [cell, q] : local_source_keys) {
     CellIndex successor{};
-    if (ShiftCell(source.source_cell, q, 1, geometry, successor)) {
+    if (ShiftCell(cell, q, 1, geometry, successor)) {
       candidate_rows.insert({successor, q});
     }
   }
@@ -235,8 +256,6 @@ ReflectedTargetRows::ReflectedTargetRows(
       route_index == explicit_routes.size(),
       "Reflected target route lacks a target row.");
 
-  auto const source_route_volumes =
-      SourceRouteVolumes(local_sources, target_routes.SourceRoutes());
   // Route() reuses its per-step buffer, so consume these static volumes now.
   auto const& routed_volumes = target_routes.Route(source_route_volumes.data(),
                                                    source_route_volumes.size());

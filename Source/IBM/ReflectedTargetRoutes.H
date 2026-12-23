@@ -54,6 +54,13 @@ public:
       amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
       amrex::Geometry const& geometry, bool old_step_even);
 
+  // Same layout and canonical source order, opposite AA phase. Build before
+  // the first plan releases its records. Slot ownership can change by phase.
+  ReflectedTargetRoutes(ReflectedTargetRoutes const& first,
+                        amrex::BoxArray const& boxes,
+                        amrex::DistributionMapping const& mapping,
+                        amrex::Geometry const& geometry);
+
   std::vector<ReflectedTargetRoute> const& SourceRoutes() const noexcept {
     return m_source_routes;
   }
@@ -87,6 +94,9 @@ public:
   }
 
 private:
+  void BindSlots(amrex::BoxArray const& boxes,
+                 amrex::DistributionMapping const& mapping,
+                 amrex::Geometry const& geometry);
   void ExchangeMasses();
   bool const m_even;
   detail::ReflectedExchange m_exchange;
