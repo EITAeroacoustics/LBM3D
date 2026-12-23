@@ -20,24 +20,33 @@ using Tile = CoarseFineExchange::Tile;
 using Hits = std::vector<std::pair<int, Box>>;
 using Groups = std::map<int, std::vector<Tile>>;
 
+// Both plans and every direction of an intersection use the same endpoints.
+struct Endpoints {
+  int level_local, shell_local, peer;
+
+  Endpoints(DistributionFab const& level, int i, DistributionFab const& shell,
+            int j) {
+    int const owner = level.DistributionMap()[i];
+    int const consumer = shell.DistributionMap()[j];
+    int const rank = ParallelDescriptor::MyProc();
+    level_local = owner == rank ? level.localindex(i) : -1;
+    shell_local = consumer == rank ? shell.localindex(j) : -1;
+    peer = owner == rank ? consumer : owner;
+  }
+
+  bool Involved() const { return level_local >= 0 || shell_local >= 0; }
+};
+
 struct Builder {
   Groups local, from_level, to_shell;
 
-  void Add(Box const& region, int q, bool reentry, int level_index,
-           int shell_index, DistributionFab const& level,
-           DistributionFab const& shell) {
-    int const owner = level.DistributionMap()[level_index];
-    int const consumer = shell.DistributionMap()[shell_index];
-    int const rank = ParallelDescriptor::MyProc();
-    if (owner != rank && consumer != rank)
+  void Add(Box const& region, int q, bool reentry, Endpoints const& pair) {
+    if (!pair.Involved())
       return;
-    auto& tiles = owner == consumer ? local[rank]
-                  : owner == rank   ? from_level[consumer]
-                                    : to_shell[owner];
+    auto& tiles = pair.level_local < 0   ? to_shell[pair.peer]
+                  : pair.shell_local < 0 ? from_level[pair.peer]
+                                         : local[pair.peer];
     auto const lo = region.smallEnd();
-    int const fine_local = owner == rank ? level.localindex(level_index) : -1;
-    int const shell_local =
-        consumer == rank ? shell.localindex(shell_index) : -1;
     Long const cells = region.numPts();
     for (Long first = 0; first < cells; first += tile_size) {
       tiles.push_back(
@@ -47,8 +56,8 @@ struct Builder {
            region.length(0),
            region.length(1),
            static_cast<int>(std::min<Long>(cells - first, tile_size)),
-           fine_local,
-           shell_local,
+           pair.level_local,
+           pair.shell_local,
            static_cast<unsigned char>(q),
            static_cast<unsigned char>(d3q19::opposite[q]),
            {static_cast<signed char>(d3q19::cx[q]),
@@ -152,17 +161,18 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
     Box const origin = valid[i];
     SortedIntersections(exterior, amrex::grow(origin, 1), hits);
     for (auto const& [middle, overlap] : hits) {
+      Endpoints const pair(level, i, shell, middle);
       for (int q = 1; q < d3q19::ndir; ++q) {
         IntVect const shift(d3q19::cx[q], d3q19::cy[q], d3q19::cz[q]);
         Box const region = amrex::shift(origin, shift) & overlap;
         if (!region.ok())
           continue;
-        crossing.Add(region, q, false, i, middle, level, shell);
+        crossing.Add(region, q, false, pair);
         Box end = region;
         end.shift(shift);
         // Most normal links end inside the same disjoint shell box.
         if (exterior[middle].contains(end)) {
-          snapshot.Add(region, q, false, i, middle, level, shell);
+          snapshot.Add(region, q, false, pair);
           continue;
         }
         Long assigned = 0;
@@ -174,7 +184,9 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
         for (auto const& [target, part] : endpoints) {
           Box b = part;
           b.shift(-shift);
-          snapshot.Add(b, q, false, i, target, level, shell);
+          snapshot.Add(b, q, false,
+                       target == middle ? pair
+                                        : Endpoints(level, i, shell, target));
           assigned += part.numPts();
         }
         // Exterior and valid coverage are disjoint. Only an incomplete
@@ -185,7 +197,7 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
         for (auto const& hit : endpoints) {
           Box b = hit.second;
           b.shift(-shift);
-          snapshot.Add(b, q, true, i, middle, level, shell);
+          snapshot.Add(b, q, true, pair);
           assigned += b.numPts();
         }
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -247,8 +259,8 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
       footprint[q] = amrex::grow(donors, 1);
     }
     for (auto const& [parent_index, overlap] : hits) {
-      if (parent.localindex(parent_index) < 0 &&
-          coarse_shell.localindex(index) < 0)
+      Endpoints const pair(parent, parent_index, coarse_shell, index);
+      if (!pair.Involved())
         continue;
       for (int q = 0; q < d3q19::ndir; ++q) {
         IntVect const shift(
@@ -258,14 +270,12 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
         // Enlarge by one axial neighbor for centered shell differences.
         Box needed = footprint[q] & overlap;
         if (needed.ok())
-          coarse.Add(needed, q, false, parent_index, index, parent,
-                     coarse_shell);
+          coarse.Add(needed, q, false, pair);
         Box sources = overlap;
         sources.shift(shift);
         sources &= region;
         if (sources.ok())
-          shifted.Add(sources, q, false, parent_index, index, parent,
-                      coarse_shell);
+          shifted.Add(sources, q, false, pair);
       }
     }
   }
