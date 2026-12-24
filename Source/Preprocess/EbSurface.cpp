@@ -85,8 +85,8 @@ int SpanSign(EbSpan const& span, int axis, int coordinate) {
   return axis == 0 ? 1 : -1;
 }
 
-// The caller clips the node to the surface bounds. Only the first EB2
-// classification reuses x spans. An x miss still needs both contact tests.
+// The caller clips nodes to the surface bounds. Wall probes and EB2 box
+// classification reuse x spans. An x miss still needs both contact tests.
 int NodeSign(EbSurface const& surface, IntVect const& node,
              EbXLineCursor* cursor = nullptr) {
   if (cursor) {
@@ -414,12 +414,17 @@ EbSurface PrepareFile(EbSurfaceInput const& input,
         IntVect node(coords);
         if (repeated(node))
           return;
-        bool fluid = false, solid = false;
         Box const neighborhood(node - IntVect(1), node + IntVect(2));
-        for (BoxIterator it(neighborhood); it.ok() && !(fluid && solid); ++it) {
-          int sign = result.Sign(it());
-          fluid |= sign < 0;
-          solid |= sign > 0;
+        auto const inside = neighborhood & result.bounds;
+        // Outside nodes are fluid. A wall contact alone cannot prove solid.
+        bool fluid = !result.bounds.contains(neighborhood), solid = false;
+        if (inside.ok()) {
+          EbXLineCursor cursor(result);
+          for (BoxIterator it(inside); it.ok() && !(fluid && solid); ++it) {
+            int const sign = NodeSign(result, it(), &cursor);
+            fluid |= sign < 0;
+            solid |= sign > 0;
+          }
         }
         if (!fluid || !solid)
           Unresolved(Line(node, 0), node[0], "unresolved wall or gap");
