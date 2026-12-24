@@ -80,8 +80,8 @@ void ChannelWall::Define(DistributionFab& state, Geometry const& geometry,
       Box sampled = surface;
       sampled.shift(1, offset);
       samples.clear();
-      if (offset == 0)
-        samples.emplace_back(target, surface);
+      if (offset == 0 || boxes[target].contains(sampled))
+        samples.emplace_back(target, sampled);
       else
         boxes.intersections(sampled, samples);
       for (auto const& [source, overlap] : samples) {
@@ -90,8 +90,13 @@ void ChannelWall::Define(DistributionFab& state, Geometry const& geometry,
         patches.push_back(patch);
         target_boxes.push_back(target);
         targets.push_back(owners[target]);
-        if (offset == 0)
-          continue; // Sampling on the wall reuses the target map.
+        // Only a sample in a different box needs a separate source map.
+        // Its preceding patches all use their target boxes.
+        if (source_boxes.empty()) {
+          if (source == target)
+            continue;
+          source_boxes.assign(target_boxes.begin(), target_boxes.end() - 1);
+        }
         if (owners[source] == owners[target]) {
           source_boxes.push_back(source);
         } else {
@@ -130,7 +135,7 @@ void ChannelWall::Define(DistributionFab& state, Geometry const& geometry,
     mapping.Upload(local);
   };
   map_faces(m_stress, target_boxes, m_target);
-  if (m_layer != 1)
+  if (!source_boxes.empty())
     map_faces(m_stress, source_boxes, m_source);
   if (m_remote)
     map_faces(m_outgoing, remote_boxes, m_remote_source);
@@ -210,7 +215,7 @@ void ChannelWall::Sample(DistributionFab const& state,
       stress(i, j, k, 1) = scale * value.uz;
     });
   };
-  sample(m_stress, m_layer == 1 ? m_target.data() : m_source.data());
+  sample(m_stress, m_source.empty() ? m_target.data() : m_source.data());
   if (m_remote)
     sample(m_outgoing, m_remote_source.data());
   // AA may start on several streams and immediately overwrite old samples.
