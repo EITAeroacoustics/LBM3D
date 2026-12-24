@@ -24,6 +24,9 @@ struct SurfelBoxData;
 namespace lbm3d::ibm {
 
 class ReflectedTargetRoutes;
+namespace detail {
+struct LocalReflectedSources;
+}
 
 // Host setup shared by AA phases with the same layout and canonical source
 // order. Destroy once both row plans have completed their volume audits.
@@ -33,6 +36,10 @@ struct ReflectedRowInputs {
       std::vector<SurfelBoxData> const& local_surfel_boxes,
       ReflectedTargetRoutes const& routes, amrex::BoxArray const& boxes,
       amrex::DistributionMapping const& mapping);
+
+  ReflectedRowInputs(detail::LocalReflectedSources const& local,
+                     std::vector<SurfelBoxData> const& local_surfel_boxes,
+                     ReflectedTargetRoutes const& routes);
 
   // Moving successors are phase independent. Explicit routes are owned by
   // the phase-specific AA slot rank and must be overlaid separately.

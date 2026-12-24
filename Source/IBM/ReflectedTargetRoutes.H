@@ -23,6 +23,18 @@ namespace detail {
 // The correction owns these records. Keep every path and preserve the
 // accumulation order of equal targets through the volume audit and limiting.
 void OrderReflectedSources(std::vector<case_io::TransportSourceData>& sources);
+
+// Borrow the checked records and their layout only during static setup.
+// Both route and row construction use this exact source/owner pairing.
+struct LocalReflectedSources {
+  LocalReflectedSources(
+      std::vector<case_io::TransportSourceData> const& sources,
+      amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping);
+
+  std::vector<case_io::TransportSourceData> const& records;
+  amrex::BoxArray const& boxes;
+  amrex::DistributionMapping const& mapping;
+};
 } // namespace detail
 
 // Non-owning view in canonical target order. All pointers must belong to
@@ -70,6 +82,10 @@ public:
       amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
       amrex::Geometry const& geometry, bool old_step_even,
       Staging* workspace = nullptr);
+
+  ReflectedTargetRoutes(detail::LocalReflectedSources const& local,
+                        amrex::Geometry const& geometry, bool old_step_even,
+                        Staging* workspace = nullptr);
 
   // Same layout and canonical source order, opposite AA phase. Build before
   // the first plan releases its records. Slot ownership can change by phase.

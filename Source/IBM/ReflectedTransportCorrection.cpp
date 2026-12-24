@@ -161,13 +161,13 @@ struct ReflectedTransportCorrection::Impl {
     }
     std::vector<case_io::EbBlock>().swap(transport_boxes);
     detail::OrderReflectedSources(sources);
-    even_routes = std::make_unique<ReflectedTargetRoutes>(
-        sources, boxes, mapping, geometry, true, &exchange_workspace);
+    detail::LocalReflectedSources const local(sources, boxes, mapping);
+    even_routes = std::make_unique<ReflectedTargetRoutes>(local, geometry, true,
+                                                          &exchange_workspace);
     std::map<CellIndex, ReflectedPopulationGather::DirectionMask> source_masks;
     {
       BL_PROFILE("LBM.ReflectedTransportCorrection::Rows");
-      ReflectedRowInputs inputs(sources, surfel_boxes, *even_routes, boxes,
-                                mapping);
+      ReflectedRowInputs inputs(local, surfel_boxes, *even_routes);
       auto const candidates = inputs.BaseCandidates(geometry, boxes, mapping);
       even_rows = std::make_unique<ReflectedTargetRows>(
           inputs, *even_routes, boxes, mapping, geometry, true, candidates);

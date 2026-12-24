@@ -124,7 +124,17 @@ ReflectedRowInputs::ReflectedRowInputs(
     std::vector<case_io::TransportSourceData> const& local_sources,
     std::vector<SurfelBoxData> const& local_surfel_boxes,
     ReflectedTargetRoutes const& routes, amrex::BoxArray const& boxes,
-    amrex::DistributionMapping const& mapping) {
+    amrex::DistributionMapping const& mapping)
+    : ReflectedRowInputs(
+          detail::LocalReflectedSources(local_sources, boxes, mapping),
+          local_surfel_boxes, routes) {}
+
+ReflectedRowInputs::ReflectedRowInputs(
+    detail::LocalReflectedSources const& local,
+    std::vector<SurfelBoxData> const& local_surfel_boxes,
+    ReflectedTargetRoutes const& routes) {
+  auto const& boxes = local.boxes;
+  auto const& mapping = local.mapping;
   int const my_rank = amrex::ParallelDescriptor::MyProc();
   grid::BlockCellLookup fluid_lookup(boxes);
   std::size_t fluid_count = 0;
@@ -145,17 +155,10 @@ ReflectedRowInputs::ReflectedRowInputs(
           "Reflected fluid volume must have one valid-cell owner.");
     }
   }
-  grid::CellLookup lookup(boxes);
-  for (auto const& source : local_sources) {
-    auto const [it, inserted] = source_masks.try_emplace(source.source_cell);
-    if (inserted)
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          lookup.Owner(source.source_cell, mapping) == my_rank,
-          "Reflected source must belong to this rank.");
-    it->second.Add(source.incoming_direction);
-  }
+  for (auto const& source : local.records)
+    source_masks[source.source_cell].Add(source.incoming_direction);
   source_route_volumes =
-      SourceRouteVolumes(local_sources, routes.SourceRoutes());
+      SourceRouteVolumes(local.records, routes.SourceRoutes());
 }
 
 ReflectedRowInputs::Candidates ReflectedRowInputs::BaseCandidates(
