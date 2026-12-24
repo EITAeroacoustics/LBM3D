@@ -3,9 +3,11 @@
 #include "Checkpoint.H"
 #include "RunDiagnostics.H"
 #include <SurfaceSeries.H>
-#include <SurfelPackage.H>
+#include <SurfelPackagePrivate.H>
 #include <SolidSurface.H>
 #include <SurfaceSupport.H>
+#include <SurfaceSupportArchive.H>
+#include <optional>
 #include <BodyLookup.H>
 #include <GridQuery.H>
 #include <algorithm>
@@ -539,14 +541,20 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
         throw std::runtime_error("duplicate surface_sampling body " + body +
                                  " surfaces " + selected.at(body) + " and " +
                                  id);
+      bool const multi = package.bodies.size() > 1;
+      // A single fixed body is its own complete occluder set. Native
+      // output still needs the original blocks, including empty ones.
+      bool const take_geometry = !multi && !moving && !run.initial_facets;
+      std::optional<std::vector<SurfaceStencil>> support;
       if (selected.size() == 1) {
-        auto const& domain = grid.back().geometry.Domain();
+        auto const& finest = grid.back();
+        auto const& domain = finest.geometry.Domain();
         int const n = package.eb_subdivisions;
         auto const fine = surface::CheckedSubcellDomain(domain, n);
-        source = ReadRefinedSurfelFacetBoxes(directory, package,
-                                             grid.back().mapping);
+        case_io::RecordLayout const partition(finest.mapping);
+        source =
+            case_io::ReadRefinedSurfelFacetBoxes(directory, package, partition);
         grid::BodyLookup lookup(package.bodies);
-        bool const multi = package.bodies.size() > 1;
         int invalid = !lookup.IsDisjoint();
         projections.resize(multi ? package.bodies.size() : 1);
         if (multi)
@@ -562,7 +570,7 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
             if (owner < 0 ||
                 (package.bodies.size() == 1 &&
                  !package.bodies.front().support.contains(cell)) ||
-                !grid.back().boxes[block.box_id].contains(cell) ||
+                !finest.boxes[block.box_id].contains(cell) ||
                 sub >= std::uint64_t(fine.numPts()) ||
                 amrex::coarsen(fine.atOffset(sub), n) != cell ||
                 !seen.insert(sub).second ||
@@ -585,11 +593,16 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
           throw std::runtime_error(
               "invalid solid facet identity, ownership, normal or geometry: " +
               id);
+        if (take_geometry && package.has_native_support) {
+          // Read and validate the entire partition before moving any facets.
+          // The archive checks row counts, so both filters preserve alignment.
+          support = case_io::ReadSurfaceSupport(directory, package.surfel_level,
+                                                finest.geometry, finest.boxes,
+                                                partition, source);
+          std::erase_if(*support,
+                        [](auto const& t) { return t.starts.size() == 1; });
+        }
       }
-      // A single fixed body is its own complete occluder set. Native
-      // output still needs the original blocks, including empty ones.
-      bool const take_geometry =
-          facets_by_body.empty() && !moving && !run.initial_facets;
       std::vector<SurfelBoxData> local;
       if (facets_by_body.empty()) {
         for (auto& box : source)
@@ -626,7 +639,7 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
                     take_geometry ? nullptr : &source,
                     rotor ? SupportSearch::VisibleThreeCellRetry
                           : SupportSearch::Standard,
-                    moving ? nullptr : &fixed_needed);
+                    moving ? nullptr : &fixed_needed, std::move(support));
       observer->walls.push_back(std::move(wall));
       continue;
     }

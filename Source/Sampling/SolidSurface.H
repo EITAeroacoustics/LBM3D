@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <array>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -388,10 +389,11 @@ public:
                OutputMask const& mask, std::string const& body,
                std::vector<SurfelBoxData> const* all,
                SupportSearch search = SupportSearch::Standard,
-               std::vector<int>* selection = nullptr) {
+               std::vector<int>* selection = nullptr,
+               std::optional<std::vector<SurfaceStencil>> prepared = {}) {
     plan = MakeSurfaceSamplingPlan(
         geom, boxes, mapping, mask, level, std::move(local),
-        name + " body=" + body, all, search, {}, selection,
+        name + " body=" + body, all, search, std::move(prepared), selection,
         projections.empty() ? nullptr : &projections);
     std::vector<FacetProjection>().swap(projections);
     // Describe has already copied the archive geometry into PolygonRows.
