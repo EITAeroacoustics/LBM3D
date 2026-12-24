@@ -77,6 +77,25 @@ void SortedIntersections(BoxArray const& boxes, Box const& region, Hits& hits) {
             [](auto const& a, auto const& b) { return a.first < b.first; });
 }
 
+// During the reverse search, retain the origin and its local neighbor.
+template <typename Visit>
+void RemoteNeighbors(DistributionFab const& origins,
+                     DistributionFab const& neighbors, Hits& hits,
+                     Visit visit) {
+  if (origins.IndexArray().size() == origins.boxArray().size())
+    return;
+  auto const& owners = origins.DistributionMap();
+  int const rank = ParallelDescriptor::MyProc();
+  for (int index : neighbors.IndexArray()) {
+    hits.clear();
+    origins.boxArray().intersections(
+        amrex::grow(neighbors.boxArray()[index], 2), hits);
+    for (auto const& hit : hits)
+      if (owners[hit.first] != rank)
+        visit(hit.first, index);
+  }
+}
+
 enum class Operation { Local, Pack, Unpack };
 
 template <Operation Op>
@@ -138,34 +157,17 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
   // candidate origins, in global box order on both peers.
   Vector<int> candidates;
   Hits hits, endpoints;
-  auto find_candidates =
-      [&](DistributionFab const& origins,
-          DistributionFab const& neighbors) -> Vector<int> const& {
-    auto const& local = origins.IndexArray();
-    if (local.size() == origins.boxArray().size())
-      return local;
-    candidates.clear();
-    auto const& owners = origins.DistributionMap();
-    int const rank = ParallelDescriptor::MyProc();
-    for (int index : neighbors.IndexArray()) {
-      hits.clear();
-      origins.boxArray().intersections(
-          amrex::grow(neighbors.boxArray()[index], 2), hits);
-      for (auto const& hit : hits)
-        if (owners[hit.first] != rank)
-          candidates.push_back(hit.first);
-    }
-    // The AMReX index array is already ordered when no peer contributes.
-    if (candidates.empty())
-      return local;
+  RemoteNeighbors(level, shell, hits,
+                  [&](int i, int) { candidates.push_back(i); });
+  auto const& local = level.IndexArray();
+  if (!candidates.empty()) {
     candidates.insert(candidates.end(), local.begin(), local.end());
     std::sort(candidates.begin(), candidates.end());
     candidates.erase(std::unique(candidates.begin(), candidates.end()),
                      candidates.end());
-    return candidates;
-  };
+  }
   Builder snapshot, crossing;
-  for (int i : find_candidates(level, shell)) {
+  for (int i : candidates.empty() ? local : candidates) {
     // One query covers all D3Q19 shifts. Both endpoints clip in the
     // same global origin, shell box and direction order.
     Box const origin = valid[i];
@@ -216,6 +218,7 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
       }
     }
   }
+  Vector<int>().swap(candidates);
   auto upload = [](Groups& groups, Batch& batch) {
     // Local batches and single-peer transfers already have a contiguous
     // upload. Only multiple peers need concatenation in rank order.
@@ -254,9 +257,34 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
   // For a shell cell B the shifted AA destination is A=B-e_q.
   // The same reverse copy as FullIncoming writes A,opposite[q].
   Builder shifted, coarse;
-  for (int index : find_candidates(coarse_shell, parent)) {
+  // A remote shell only needs this rank's parents. Merge these pairs
+  // with local shells in global shell order, then global parent order.
+  std::vector<std::pair<int, int>> remote;
+  RemoteNeighbors(coarse_shell, parent, hits,
+                  [&](int i, int j) { remote.emplace_back(i, j); });
+  std::sort(remote.begin(), remote.end());
+  remote.erase(std::unique(remote.begin(), remote.end()), remote.end());
+  auto const& shells = coarse_shell.IndexArray();
+  auto own = shells.begin();
+  auto next = remote.begin();
+  while (own != shells.end() || next != remote.end()) {
+    bool const is_remote =
+        next != remote.end() && (own == shells.end() || next->first < *own);
+    int const index = is_remote ? next->first : *own++;
     auto const region = coarse_shell.boxArray()[index];
-    SortedIntersections(parent.boxArray(), amrex::grow(region, 2), hits);
+    auto const neighborhood = amrex::grow(region, 2);
+    if (is_remote) {
+      // The reverse hit clips the shell, not the parent. Reclip the
+      // original parent against the expanded shell for both AA plans.
+      hits.clear();
+      do {
+        int const j = next->second;
+        hits.emplace_back(j, parent.boxArray()[j] & neighborhood);
+        ++next;
+      } while (next != remote.end() && next->first == index);
+    } else {
+      SortedIntersections(parent.boxArray(), neighborhood, hits);
+    }
     // The footprint depends on the shell and direction, not the parent
     // intersection. Rest never streams or uses a gradient.
     std::array<Box, d3q19::ndir> footprint;
@@ -288,6 +316,7 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
       }
     }
   }
+  std::vector<std::pair<int, int>>().swap(remote);
   m_shell_cells = LocalValidCells(coarse_shell);
   build(shifted, m_shifted);
   build(coarse, m_coarse);
