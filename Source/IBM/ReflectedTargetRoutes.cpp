@@ -129,6 +129,9 @@ void detail::OrderReflectedSources(
 bool ReflectedSlot(case_io::CellIndex const& target, int q,
                    amrex::Geometry const& geometry, bool even,
                    case_io::CellIndex& cell, int& component) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      q >= 0 && q < d3q19::ndir,
+      "Reflected target has an invalid D3Q19 direction.");
   cell = target;
   component = even ? d3q19::opposite[q] : q;
   return !even || ShiftCell(target, q, -1, geometry, cell);

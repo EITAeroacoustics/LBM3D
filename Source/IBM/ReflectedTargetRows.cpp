@@ -289,38 +289,25 @@ ReflectedTargetRows::ReflectedTargetRows(
         row_messages.emplace_back(owner, key);
     }
   };
-  // Only discovery uses the union. Keep every route for the volume audit.
-  auto visit_targets = [&](auto visit) {
-    for (std::size_t i = 0; i < explicit_routes.size();) {
-      auto const& target = explicit_routes[i].target_cell;
-      ReflectedPopulationGather::DirectionMask directions;
-      do {
-        directions.Add(explicit_routes[i].outgoing_direction);
-        ++i;
-      } while (i < explicit_routes.size() &&
-               explicit_routes[i].target_cell == target);
-      visit(target, directions.Bits());
-    }
-  };
   if (old_step_even) {
-    // Predecessor order can separate directions of the same target.
-    std::map<CellIndex, int> extra;
-    visit_targets([&](CellIndex const& target, int missing) {
-      auto const it =
-          std::lower_bound(candidates.begin(), candidates.end(), target,
-                           [](auto const& entry, CellIndex const& cell) {
-                             return entry.target < cell;
-                           });
-      if (it != candidates.end() && it->target == target)
-        missing &= ~it->directions.Bits();
-      if (missing)
-        extra[target] |= missing;
-    });
+    // Explicit slots already belong to this rank. Merge them after the
+    // distributed base proposals arrive, without routing them a second time.
     for (auto const& [target, mask, owner] : candidates)
       propose(target, mask.Bits(), owner);
-    for (auto const& [target, bits] : extra)
-      propose(target, bits, lookup.FindOwner(target, mapping));
   } else {
+    // Only discovery uses the union. Keep every route for the volume audit.
+    auto visit_targets = [&](auto visit) {
+      for (std::size_t i = 0; i < explicit_routes.size();) {
+        auto const& target = explicit_routes[i].target_cell;
+        ReflectedPopulationGather::DirectionMask directions;
+        do {
+          directions.Add(explicit_routes[i].outgoing_direction);
+          ++i;
+        } while (i < explicit_routes.size() &&
+                 explicit_routes[i].target_cell == target);
+        visit(target, directions.Bits());
+      }
+    };
     // Odd slots are physical targets. BindSlots already checked that all
     // explicit targets are local. Merge both ordered sequences on the fly.
     auto base = candidates.begin();
@@ -414,9 +401,41 @@ ReflectedTargetRows::ReflectedTargetRows(
     std::sort(even_keys.begin(), even_keys.end(), by_slot);
     even_keys.erase(std::unique(even_keys.begin(), even_keys.end(), same_slot),
                     even_keys.end());
-    m_rows.reserve(even_keys.size());
-    for (auto const& [slot, key] : even_keys)
+    auto explicit_slot = [&](std::size_t i) {
+      auto const& route = explicit_routes[i];
+      return SlotKey{route.slot_cell, route.slot_component};
+    };
+    // Count only missing slots, so many paths into one slot do not inflate
+    // the retained row capacity. Both input sequences are in slot order.
+    auto base = even_keys.begin();
+    std::size_t count = even_keys.size();
+    for (std::size_t i = 0; i < explicit_routes.size();) {
+      auto const slot = explicit_slot(i);
+      while (base != even_keys.end() && base->first < slot)
+        ++base;
+      count += base == even_keys.end() || base->first != slot;
+      do {
+        ++i;
+      } while (i < explicit_routes.size() && explicit_slot(i) == slot);
+    }
+    m_rows.reserve(count);
+    auto append_explicit = [&] {
+      auto const& route = explicit_routes[route_index];
+      AMREX_ALWAYS_ASSERT(route.slot_component ==
+                          d3q19::opposite[route.outgoing_direction]);
+      append_row(explicit_slot(route_index),
+                 {route.target_cell, route.outgoing_direction});
+    };
+    for (auto const& [slot, key] : even_keys) {
+      while (route_index < explicit_routes.size() &&
+             explicit_slot(route_index) < slot)
+        append_explicit();
+      // Equal slots consume every physical path, checking the row key.
       append_row(slot, key);
+    }
+    while (route_index < explicit_routes.size())
+      append_explicit();
+    AMREX_ALWAYS_ASSERT(m_rows.size() == count);
     decltype(even_keys)().swap(even_keys);
   } else {
     // Only the incoming proposals can break the local target order.
@@ -540,7 +559,7 @@ ReflectedTargetRows::ReflectedTargetRows(
     representative.reserve(m_rows.size());
   for (std::size_t index = 0; index < m_rows.size(); ++index) {
     auto& row = m_rows[index];
-    // MakeSlot already established local ownership of the successor
+    // Slot binding already established local ownership of the successor
     // on odd steps and of its predecessor on even steps.
     bool first;
     if (old_step_even) {
