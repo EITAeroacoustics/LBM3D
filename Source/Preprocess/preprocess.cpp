@@ -30,7 +30,6 @@
 #include <mpi.h>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdio>
 #include <exception>
@@ -90,8 +89,10 @@ lbm3d::SpongeDefinition
 ReadSpongeDefinition(amrex::Box const& domain,
                      lbm3d::BoundaryConditions const& boundary) {
   lbm3d::SpongeDefinition definition;
-  std::array<std::array<int, 2>, 3> thicknesses{};
   for (int axis = 0; axis < 3; ++axis) {
+    int const length = domain.length(axis);
+    // Two valid widths can overflow int when summed. Subtract each instead.
+    int remaining = length;
     for (int side = 0; side < 2; ++side) {
       std::string const face =
           std::string(1, "xyz"[axis]) + (side == 0 ? "_min" : "_max");
@@ -101,11 +102,11 @@ ReadSpongeDefinition(amrex::Box const& domain,
       face_pp.query("thickness_cells", thickness);
       face_pp.query("maximum_strength", maximum_strength);
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          thickness >= 0 && thickness < domain.length(axis),
+          thickness >= 0 && thickness < length,
           "sponge." + face +
               ".thickness_cells must be nonnegative and "
               "smaller than the level-0 domain length.");
-      thicknesses[axis][side] = thickness;
+      remaining -= thickness;
       if (thickness == 0) {
         continue;
       }
@@ -116,14 +117,14 @@ ReadSpongeDefinition(amrex::Box const& domain,
               "inlet/outlet and zero normal reference velocity.");
       amrex::Box cells = domain;
       if (side == 0) {
-        cells.setBig(axis, domain.smallEnd(axis) + thickness - 1);
+        cells.growHi(axis, thickness - length);
       } else {
-        cells.setSmall(axis, domain.bigEnd(axis) - thickness + 1);
+        cells.growLo(axis, thickness - length);
       }
       definition.regions.push_back({cells, axis, side == 1, maximum_strength});
     }
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        thicknesses[axis][0] + thicknesses[axis][1] < domain.length(axis),
+        remaining > 0,
         "Opposite sponge thicknesses must leave an interior level-0 cell.");
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
