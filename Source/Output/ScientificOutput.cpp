@@ -254,7 +254,6 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
   BL_PROFILE("LBM.WritePlaneXdmf");
   SharedPoints unique;
   std::vector<SharedPoints::Corner> corners;
-  std::vector<std::uint8_t> split_edges;
   auto& [points, mixed, faces] = layout_plan;
   if (!faces.total) {
     BL_PROFILE("LBM.BuildPlaneTopology");
@@ -262,29 +261,12 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
     auto const& fine = levels.back().geometry;
     int const offset = index - fine.Domain().smallEnd(axis);
     int const u = (axis + 1) % 3, v = (axis + 2) % 3;
-    // Each coarse edge can have one 2:1 midpoint. Keep a byte per
-    // face on refined meshes without requiring any particular cell order.
     std::size_t corner_count = 4 * cells.size();
-    if (!covered.empty()) {
-      split_edges.resize(cells.size());
-      for (std::size_t i = 0; i < cells.size(); ++i) {
-        auto const& cell = cells[i];
-        if (cell.level >= int(covered.size()))
-          continue;
-        for (int edge = 0; edge < 4; ++edge) {
-          auto adjacent = amrex::IntVect(cell.iv);
-          adjacent[edge % 2 ? u : v] += (edge == 1 || edge == 2) ? 1 : -1;
-          if (covered[cell.level].contains(adjacent)) {
-            split_edges[i] |= 1u << edge;
-            ++corner_count;
-          }
-        }
-      }
-    }
+    if (!covered.empty())
+      for (auto const& cell : cells)
+        corner_count += std::popcount(cell.split_edges);
     corners.reserve(corner_count);
-    for (std::size_t i = 0; i < cells.size(); ++i) {
-      auto const& cell = cells[i];
-      auto const split = split_edges.empty() ? 0 : split_edges[i];
+    for (auto const& cell : cells) {
       int lev = cell.level;
       auto const& domain = levels[lev].geometry.Domain();
       int const stride = 1 << (levels.size() - 1 - lev);
@@ -305,7 +287,7 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
         if (corner & 2)
           key[v] += stride;
         add(key);
-        if (split & (1u << edge)) {
+        if (cell.split_edges & (1u << edge)) {
           key[edge % 2 ? v : u] += edge < 2 ? stride / 2 : -stride / 2;
           add(key);
         }
@@ -353,10 +335,8 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
   MeshFile file(path, time, step, "Plane", first_step, encoding);
   file.Topology(mixed, faces.total, [&](auto emit) {
     Count start = 0;
-    for (std::size_t face = 0; face < cells.size(); ++face) {
-      Count n = 4;
-      if (!split_edges.empty())
-        n += std::popcount(split_edges[face]);
+    for (auto const& cell : cells) {
+      Count const n = 4 + std::popcount(cell.split_edges);
       emit(3);
       emit(n);
       for (Count i = 0; i < n; ++i)
@@ -364,7 +344,6 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
     }
   });
   decltype(corners){}.swap(corners);
-  decltype(split_edges){}.swap(split_edges);
   file.Points(points, [&](auto emit) {
     auto const& fine = levels.back().geometry;
     unique.Owned([&](Key const& key) {

@@ -62,6 +62,7 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
     // Static rows follow the same visible tile order as the dynamic moments.
     // Only tiles containing solid slots need a mask on subsequent gathers.
     cells.reserve(visible);
+    int const u = (axis + 1) % 3, v = (axis + 2) % 3;
     std::size_t masked = 0;
     for (auto& [level, local, box, kinds, fractions] : plan.tiles) {
       int const block = levels[level]->DistributionState().IndexArray()[local];
@@ -73,6 +74,20 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
           return;
         auto& cell =
             cells.emplace_back(PlaneCell{level, {iv[0], iv[1], iv[2]}, block});
+        // The visible rectangle is disjoint from finer coverage. Only
+        // outward edges can need a midpoint, including on one-cell strips.
+        if (level < int(covered.size())) {
+          for (int edge = 0; edge < 4; ++edge) {
+            int const d = edge % 2 ? u : v;
+            bool const high = edge == 1 || edge == 2;
+            if (iv[d] != (high ? box.bigEnd(d) : box.smallEnd(d)))
+              continue;
+            auto adjacent = iv;
+            adjacent[d] += high ? 1 : -1;
+            if (covered[level].contains(adjacent))
+              cell.split_edges |= 1u << edge;
+          }
+        }
         if (!kinds.empty()) {
           cell.kind = kinds[q];
           cell.fraction = fractions[q];

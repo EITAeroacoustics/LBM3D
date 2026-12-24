@@ -41,6 +41,7 @@ struct PlaneCell {
   std::array<int, 3> iv{};
   int block = 0;
   unsigned char kind = 3;
+  unsigned char split_edges = 0; // Midpoints in face order (-v, +u, +v, -u).
   double fraction = 1.;
 };
 void PublishSeries(std::string const& path);
