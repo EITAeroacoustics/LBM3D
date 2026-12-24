@@ -168,7 +168,7 @@ struct ReflectedTransportCorrection::Impl {
     {
       BL_PROFILE("LBM.ReflectedTransportCorrection::Rows");
       ReflectedRowInputs inputs(local, surfel_boxes, *even_routes);
-      auto const candidates = inputs.BaseCandidates(geometry, boxes, mapping);
+      auto const candidates = inputs.BaseCandidates(geometry, boxes);
       even_rows = std::make_unique<ReflectedTargetRows>(
           inputs, *even_routes, boxes, mapping, geometry, true, candidates);
       even_routes->ReleaseHostTargets();

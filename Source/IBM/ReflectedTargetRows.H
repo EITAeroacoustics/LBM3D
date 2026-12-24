@@ -46,12 +46,11 @@ struct ReflectedRowInputs {
   struct Candidate {
     case_io::CellIndex target;
     ReflectedPopulationGather::DirectionMask directions;
-    int owner;
+    int grid; // AMReX valid box, or -1 for a physical hole.
   };
   using Candidates = std::vector<Candidate>;
   Candidates BaseCandidates(amrex::Geometry const& geometry,
-                            amrex::BoxArray const& boxes,
-                            amrex::DistributionMapping const& mapping) const;
+                            amrex::BoxArray const& boxes) const;
 
   // BaseCandidates only unions direction masks while traversing this table.
   // It sorts the resulting cells before routing either phase.

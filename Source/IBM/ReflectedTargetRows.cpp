@@ -161,9 +161,9 @@ ReflectedRowInputs::ReflectedRowInputs(
       SourceRouteVolumes(local.records, routes.SourceRoutes());
 }
 
-ReflectedRowInputs::Candidates ReflectedRowInputs::BaseCandidates(
-    amrex::Geometry const& geometry, amrex::BoxArray const& boxes,
-    amrex::DistributionMapping const& mapping) const {
+ReflectedRowInputs::Candidates
+ReflectedRowInputs::BaseCandidates(amrex::Geometry const& geometry,
+                                   amrex::BoxArray const& boxes) const {
   std::unordered_map<amrex::IntVect, ReflectedPopulationGather::DirectionMask,
                      amrex::IntVect::hasher>
       candidate_rows;
@@ -197,11 +197,10 @@ ReflectedRowInputs::Candidates ReflectedRowInputs::BaseCandidates(
   // Overlay searches and row messages use the original CellIndex order.
   std::sort(result.begin(), result.end(),
             [](auto const& a, auto const& b) { return a.target < b.target; });
-  // Both phases use the physical target owner, including -1 for holes.
-  // The even AA slot has a separate, direction-dependent owner.
+  // Both phases share the target grid. Even slots can be in adjacent grids.
   grid::CellLookup lookup(boxes);
   for (auto& row : result)
-    row.owner = lookup.FindOwner(row.target, mapping);
+    row.grid = lookup.Find(row.target);
   return result;
 }
 
@@ -222,7 +221,7 @@ ReflectedTargetRows::ReflectedTargetRows(
     amrex::Geometry const& geometry, bool old_step_even)
     : ReflectedTargetRows(inputs, target_routes, boxes, mapping, geometry,
                           old_step_even,
-                          inputs.BaseCandidates(geometry, boxes, mapping)) {}
+                          inputs.BaseCandidates(geometry, boxes)) {}
 
 ReflectedTargetRows::ReflectedTargetRows(
     ReflectedRowInputs const& inputs, ReflectedTargetRoutes& target_routes,
@@ -258,9 +257,8 @@ ReflectedTargetRows::ReflectedTargetRows(
       odd_keys.push_back(slot);
     }
   };
+  grid::BlockCellLookup even_slots(boxes);
   auto propose = [&](CellIndex const& target, int bits, int target_owner) {
-    if (target_owner < 0)
-      return;
     // All odd directions share a slot owner. Only that owner expands them.
     if (!old_step_even && target_owner != my_rank) {
       odd_messages.emplace_back(target_owner, OddProposal{target, bits});
@@ -274,8 +272,9 @@ ReflectedTargetRows::ReflectedTargetRows(
       if (!MakeSlot(key, geometry, old_step_even, slot)) {
         continue;
       }
-      int const owner =
-          old_step_even ? lookup.FindOwner(slot.first, mapping) : target_owner;
+      int const owner = old_step_even
+                            ? even_slots.FindOwner(slot.first, mapping)
+                            : target_owner;
       if (owner < 0) {
         auto const fluid = local_fluid_volumes.find(key.target);
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -292,8 +291,12 @@ ReflectedTargetRows::ReflectedTargetRows(
   if (old_step_even) {
     // Explicit slots already belong to this rank. Merge them after the
     // distributed base proposals arrive, without routing them a second time.
-    for (auto const& [target, mask, owner] : candidates)
-      propose(target, mask.Bits(), owner);
+    for (auto const& [target, mask, grid_id] : candidates) {
+      if (grid_id < 0)
+        continue;
+      even_slots.Bind(grid_id);
+      propose(target, mask.Bits(), mapping[grid_id]);
+    }
   } else {
     // Only discovery uses the union. Keep every route for the volume audit.
     auto visit_targets = [&](auto visit) {
@@ -312,14 +315,15 @@ ReflectedTargetRows::ReflectedTargetRows(
     // explicit targets are local. Merge both ordered sequences on the fly.
     auto base = candidates.begin();
     auto emit_base = [&] {
-      propose(base->target, base->directions.Bits(), base->owner);
+      if (base->grid >= 0)
+        propose(base->target, base->directions.Bits(), mapping[base->grid]);
       ++base;
     };
     visit_targets([&](CellIndex const& target, int bits) {
       while (base != candidates.end() && base->target < target)
         emit_base();
       if (base != candidates.end() && base->target == target) {
-        AMREX_ALWAYS_ASSERT(base->owner == my_rank);
+        AMREX_ALWAYS_ASSERT(base->grid >= 0 && mapping[base->grid] == my_rank);
         bits |= base->directions.Bits();
         ++base;
       }
