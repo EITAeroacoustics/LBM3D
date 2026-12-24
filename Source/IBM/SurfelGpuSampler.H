@@ -7,7 +7,6 @@
 #include <AMReX_GpuContainers.H>
 
 #include <array>
-#include <span>
 #include <vector>
 
 namespace lbm3d {
@@ -26,27 +25,25 @@ struct WeightedSurfelSample {
 struct LocalSurfelCell {
   std::array<int, 3> cell;
   int box;
+  double missing_volume;
 };
 
 // Samples sparse fluid cells for composite mass and momentum diagnostics.
 class SurfelGpuSampler {
 public:
   SurfelGpuSampler(DistributionFab const& distribution,
-                   std::vector<LocalSurfelCell> const& cells,
-                   std::span<double const> weights);
+                   std::vector<LocalSurfelCell> const& cells);
 
   // Local FP64 sum with the fixed weights supplied at construction.
   double WeightedDensity(PhysicalPopulationReader const& physical) const;
 
   // Return mass and velocity in cell order until the next sample call.
-  // Only m_weights retains the missing volumes after construction.
   std::vector<WeightedSurfelSample> const&
   SampleMassVelocity(PhysicalPopulationReader const& physical);
 
 private:
   DistributionFab const& m_distribution;
   lbm3d::detail::BoundaryPlan<LocalSurfelCell> m_cells;
-  amrex::Gpu::DeviceVector<double> m_weights;
   amrex::Gpu::DeviceVector<WeightedSurfelSample> m_device_samples;
   std::vector<WeightedSurfelSample> m_samples;
 };

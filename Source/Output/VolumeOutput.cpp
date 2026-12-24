@@ -11,6 +11,7 @@
 #include <AMReX_BLProfiler.H>
 #include <AMReX_BoxList.H>
 #include <AMReX_GpuContainers.H>
+#include <AMReX_Loop.H>
 #include <AMReX_Print.H>
 #include <algorithm>
 #include <functional>
@@ -30,6 +31,12 @@ struct Tile {
   Box box;
   std::vector<Box> covered;
 };
+// Visit one start per contiguous x row, in AMReX storage order.
+template <class F> void ForEachRow(Box box, F const& visit) {
+  box.setRange(0, box.smallEnd(0));
+  amrex::LoopOnCpu(box, visit);
+}
+
 struct Selection {
   struct Run {
     int offset, length;
@@ -61,9 +68,10 @@ struct Selection {
     int base = 0;
     for (auto const& tile : tiles) {
       auto const& box = tile.box;
-      for (int q = 0; q < box.numPts(); q += box.length(0))
-        rows.push_back({box.atOffset(q), {base + q, box.length(0)}});
-      base += box.numPts();
+      ForEachRow(box, [&](IntVect const& start) {
+        rows.push_back({start, {base, box.length(0)}});
+        base += box.length(0);
+      });
     }
     std::sort(rows.begin(), rows.end(),
               [](Row const& a, Row const& b) { return a.start < b.start; });
@@ -306,12 +314,13 @@ struct Workspace {
                                       boxes[tile.block], box, kinds, fluid);
       for (auto const& hit : tile.covered) {
         masked = true;
-        for (amrex::Long q = 0; q < hit.numPts(); ++q) {
-          auto const slot = box.index(hit.atOffset(q));
-          kinds[slot] = 0;
+        ForEachRow(hit, [&](IntVect const& start) {
+          auto const slot = box.index(start);
+          std::fill_n(kinds.data() + slot, hit.length(0), 0);
           if (!fluid.empty())
-            fluid[slot] = std::numeric_limits<double>::quiet_NaN();
-        }
+            std::fill_n(fluid.data() + slot, hit.length(0),
+                        std::numeric_limits<double>::quiet_NaN());
+        });
       }
       base += box.numPts();
     }
@@ -433,8 +442,8 @@ public:
               "Precision=\"8\">";
     for (int d = 2; d >= 0; --d) {
       auto suffix = std::to_string(d);
-      double origin = geom.ProbLo(d) +
-                      (region.smallEnd(d) - geom.Domain().smallEnd(d)) * dx[d];
+      double const origin =
+          geom.LoEdge(region.smallEnd(d) - geom.Domain().smallEnd(d), d);
       Attribute(group, ("origin_" + suffix).c_str(), H5T_NATIVE_DOUBLE, origin);
       Attribute(group, ("spacing_" + suffix).c_str(), H5T_NATIVE_DOUBLE, dx[d]);
       Attribute(group, ("lower_" + suffix).c_str(), H5T_NATIVE_INT,

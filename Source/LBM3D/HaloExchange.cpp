@@ -84,11 +84,18 @@ using detail::MessageDirection;
 
 HaloExchange::HaloExchange(DistributionFab& f, Periodicity const& periodicity,
                            detail::PopulationStaging* workspace)
+    : HaloExchange(f, periodicity, workspace, DependencyScope::All) {}
+
+HaloExchange::HaloExchange(DistributionFab& f, Periodicity const& periodicity,
+                           detail::PopulationStaging* workspace,
+                           DependencyScope scope)
     : m_fields(f.arrays()) {
   BuildPlan(m_plan, f, periodicity);
-  BuildDependencies(m_even_dependencies, m_plan, f, true);
-  m_shared_dependencies = !HasRemoteExchange();
-  if (!m_shared_dependencies) {
+  bool const remote = HasRemoteExchange();
+  m_shared_dependencies = !remote;
+  if (remote || scope == DependencyScope::All)
+    BuildDependencies(m_even_dependencies, m_plan, f, true);
+  if (remote) {
     BuildDependencies(m_odd_dependencies, m_plan, f, false);
     auto same = [](BoxList const& a, BoxList const& b) {
       return std::equal(a.begin(), a.end(), b.begin(), b.end());

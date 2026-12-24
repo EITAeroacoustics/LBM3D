@@ -66,7 +66,7 @@ void OpenBoundary::SampleMass(PhysicalPopulationReader reader, bool before) {
   auto const states = m_distribution.const_arrays();
   auto const lo = m_domain_lo, hi = m_domain_hi;
   auto const conditions = m_face_conditions;
-  auto const masks = detail::FaceMasks();
+  auto const masks = detail::face_masks;
   constexpr int width = OpenGroup::width;
   sums.boundary.eval(Long(m_faces.size()) * width, sums.links,
                      [=] AMREX_GPU_DEVICE(Long index) noexcept
@@ -163,6 +163,11 @@ OpenMassTotals OpenBoundary::TakeMass(double volume) {
 }
 
 namespace {
+detail::PopulationStencil const& OpenStencil() {
+  static auto const stencil = detail::MakePopulationStencil();
+  return stencil;
+}
+
 void PrepareFarField(Real* values, GpuArray<detail::OpenFaceState, 6> refs,
                      detail::PopulationStencil stencil) {
   ParallelFor(30, [=] AMREX_GPU_DEVICE(int n) noexcept {
@@ -193,6 +198,8 @@ OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
         state.density,
         {state.velocity[0], state.velocity[1], state.velocity[2]}};
   }
+  auto const planes = detail::BoundaryFaces(domain);
+  bool has_far = false;
   std::vector<OpenGroup> groups;
   for (MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
     int const local = mfi.LocalIndex();
@@ -204,7 +211,7 @@ OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
       if (!IsOpenBoundary(condition) && !IsReflectingBoundary(condition)) {
         continue;
       }
-      faces[face_id] = detail::BoundaryFace(domain, face_id) & fab_box;
+      faces[face_id] = planes[face_id] & fab_box;
       if (faces[face_id].ok() && IsOpenBoundary(condition)) {
         has_open_face = true;
       }
@@ -245,6 +252,9 @@ OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
           }
         }
       }
+      if (interior.ok() &&
+          m_face_conditions[first] == BoundaryCondition::FarField)
+        has_far = true;
       OpenGroup::Append(groups, interior, local, first);
     }
     for (Box const& edge : removeOverlap(intersections)) {
@@ -252,17 +262,10 @@ OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
     }
   }
   m_faces.Upload(groups);
-  bool has_far = false;
-  for (auto const& group : groups)
-    has_far |= group.tag >= 0 &&
-               m_face_conditions[group.tag] == BoundaryCondition::FarField;
   if (has_far) {
     // Evaluate on device to retain the kernel's FP64 contraction rules.
     m_far_values.resize(6 * 5);
-    auto* values = m_far_values.data();
-    auto const refs = m_reference;
-    auto const stencil = m_stencil;
-    PrepareFarField(values, refs, stencil);
+    PrepareFarField(m_far_values.data(), m_reference, OpenStencil());
     Gpu::streamSynchronize();
   }
 }
@@ -277,11 +280,12 @@ void OpenBoundary::Apply(bool old_step_even,
     SampleMass(post_step_reader, true);
   auto const references = m_reference;
   auto const* far_values = m_far_values.data();
-  auto const weights = m_stencil.weights;
-  auto const cx = m_stencil.cx;
-  auto const cy = m_stencil.cy;
-  auto const cz = m_stencil.cz;
-  auto const opposite = m_stencil.opposite;
+  auto const& stencil = OpenStencil();
+  auto const weights = stencil.weights;
+  auto const cx = stencil.cx;
+  auto const cy = stencil.cy;
+  auto const cz = stencil.cz;
+  auto const opposite = stencil.opposite;
   auto const domain_lo = m_domain_lo;
   auto const domain_hi = m_domain_hi;
   auto const face_conditions = m_face_conditions;

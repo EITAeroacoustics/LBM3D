@@ -25,7 +25,7 @@ amrex::Long LocalInvalidCells(LBM3D const& solver,
                               CoveredCellPlan const* covered) {
   auto const& distribution = solver.DistributionState();
   auto const physical = solver.MakePhysicalPopulationReader();
-  if (covered == nullptr) {
+  if (!covered || covered->Empty()) {
     return detail::CountInvalidPhysicalCells(distribution, physical,
                                              detail::NoCoveredCells{});
   }
@@ -44,19 +44,13 @@ void LocateFirstInvalid(LBM3D const& solver, CoveredCellPlan const* plan,
   auto const stored = distribution.const_arrays();
   auto const physical = solver.MakePhysicalPopulationReader();
   auto const covered = plan ? plan->View() : CoveredCellPlan::DeviceView{};
-  bool const masked = plan != nullptr;
   auto const invalid_direction = [=] AMREX_GPU_DEVICE(int box, int i, int j,
                                                       int k) noexcept {
-    if (masked && covered(box, i, j, k))
+    if (covered(box, i, j, k))
       return -1;
     amrex::Real values[d3q19::ndir];
     physical.ReadCell(stored[box], i, j, k, values);
-    if (detail::ValidPhysicalCell(values, physical, box, i, j, k))
-      return -1;
-    for (int q = 0; q < d3q19::ndir; ++q)
-      if (!amrex::Math::isfinite(values[q]) || values[q] <= 0.0)
-        return q;
-    return d3q19::ndir; // Positive populations but invalid moments.
+    return detail::InvalidPhysicalDirection(values, physical, box, i, j, k);
   };
 
   auto const& domain = solver.DomainGeometry().Domain();
@@ -112,10 +106,9 @@ void LocateFirstInvalid(LBM3D const& solver, CoveredCellPlan const* plan,
 
 } // namespace
 
-MachPeak
-detail::LocateMachPeak(std::vector<LBM3D const*> const& levels,
-                       std::vector<CoveredCellPlan const*> const& covered_plans,
-                       int candidate, amrex::Real speed_sq) {
+MachPeak detail::LocateMachPeak(std::span<LBM3D const* const> levels,
+                                std::span<CoveredCellPlan const> covered_plans,
+                                int candidate, amrex::Real speed_sq) {
   using amrex::Long;
   namespace context = amrex::ParallelContext;
   constexpr Long stride = Long{1} << 31;
@@ -127,15 +120,15 @@ detail::LocateMachPeak(std::vector<LBM3D const*> const& levels,
     auto const& distribution = solver.DistributionState();
     auto const arrays = distribution.const_arrays();
     auto const reader = solver.MakePhysicalPopulationReader();
-    auto const* plan = covered_plans[candidate];
+    auto const* plan =
+        covered_plans.empty() ? nullptr : &covered_plans[candidate];
     auto const covered = plan ? plan->View() : CoveredCellPlan::DeviceView{};
-    bool const masked = plan != nullptr;
     // Match the original squared speed directly, without squaring a rounded
     // Mach number. Do not use a global cell ID: sparse fine domains can be
     // much larger than the actual set of valid cells.
     auto const matches = [=] AMREX_GPU_DEVICE(int box, int i, int j,
                                               int k) noexcept {
-      if (masked && covered(box, i, j, k))
+      if (covered(box, i, j, k))
         return false;
       auto const m = reader.ReadMoments(arrays[box], box, i, j, k);
       return m.ux * m.ux + m.uy * m.uy + m.uz * m.uz == speed_sq;
@@ -188,25 +181,27 @@ detail::LocateMachPeak(std::vector<LBM3D const*> const& levels,
   peak.level_step = solver.Step();
   for (int d = 0; d < 3; ++d) {
     peak.cell[d] = cell[d];
-    peak.position[d] =
-        geometry.ProbLo(d) +
-        (cell[d] - geometry.Domain().smallEnd(d) + 0.5) * geometry.CellSize(d);
+    int const relative = cell[d] - geometry.Domain().smallEnd(d);
+    peak.position[d] = geometry.CellCenter(relative, d);
   }
   return peak;
 }
 
-PhysicalStateCheck detail::CheckPhysicalStates(
-    std::vector<LBM3D const*> const& levels,
-    std::vector<CoveredCellPlan const*> const& covered_plans) {
+PhysicalStateCheck
+detail::CheckPhysicalStates(std::span<LBM3D const* const> levels,
+                            std::span<CoveredCellPlan const> covered_plans) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !levels.empty() && levels.size() == covered_plans.size(),
+      !levels.empty() &&
+          (covered_plans.empty() || levels.size() == covered_plans.size()),
       "Physical state check requires one coverage plan per level.");
+  auto plan = [&](std::size_t level) {
+    return covered_plans.empty() ? nullptr : &covered_plans[level];
+  };
   std::vector<amrex::Long> invalid_cells(levels.size());
   for (std::size_t level = 0; level < levels.size(); ++level) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(levels[level] != nullptr,
                                      "Physical state check has a null level.");
-    invalid_cells[level] =
-        LocalInvalidCells(*levels[level], covered_plans[level]);
+    invalid_cells[level] = LocalInvalidCells(*levels[level], plan(level));
   }
   detail::ReduceMetrics(MPI_SUM, invalid_cells.data(), invalid_cells.size());
   for (std::size_t level = 0; level < levels.size(); ++level) {
@@ -218,14 +213,15 @@ PhysicalStateCheck detail::CheckPhysicalStates(
     result.invalid_cells = invalid_cells[level];
     result.step = solver.Step();
     result.level = static_cast<int>(level);
-    LocateFirstInvalid(solver, covered_plans[level], result);
+    LocateFirstInvalid(solver, plan(level), result);
     return result;
   }
   return PhysicalStateCheck{};
 }
 
 PhysicalStateCheck CheckPhysicalState(LBM3D const& solver) {
-  PhysicalStateCheck result = detail::CheckPhysicalStates({&solver}, {nullptr});
+  LBM3D const* levels[] = {&solver};
+  PhysicalStateCheck result = detail::CheckPhysicalStates(levels);
   result.level = -1;
   return result;
 }
@@ -269,17 +265,15 @@ PhysicalStateMetrics ReducePhysicalStateMetrics(LBM3D const& solver) {
         amrex::Real const ux = moments.ux;
         amrex::Real const uy = moments.uy;
         amrex::Real const uz = moments.uz;
-        bad = !(amrex::Math::isfinite(rho) && amrex::Math::isfinite(ux) &&
+        bool const finite_rho = amrex::Math::isfinite(rho);
+        bad = !(finite_rho && amrex::Math::isfinite(ux) &&
                 amrex::Math::isfinite(uy) && amrex::Math::isfinite(uz));
-        amrex::Real const mass =
-            amrex::Math::isfinite(rho) ? rho : amrex::Real(0.0);
+        amrex::Real const mass = finite_rho ? rho : amrex::Real(0.0);
         amrex::Real const speed_sq =
             bad == 0 ? ux * ux + uy * uy + uz * uz : amrex::Real(0.0);
         amrex::Real const kinetic = amrex::Real(0.5) * mass * speed_sq;
         amrex::Real const min_rho =
-            amrex::Math::isfinite(rho)
-                ? rho
-                : std::numeric_limits<amrex::Real>::max();
+            finite_rho ? rho : std::numeric_limits<amrex::Real>::max();
         return {mass, kinetic, min_rho, min_f, bad, -speed_sq};
       });
   amrex::Real sums[2] = {amrex::get<0>(reduced), amrex::get<1>(reduced)};
@@ -290,8 +284,7 @@ PhysicalStateMetrics ReducePhysicalStateMetrics(LBM3D const& solver) {
   // The active communicator can cover only part of the original layout.
   // Count the same valid boxes as ParReduce, excluding FAB ghost cells.
   unsigned long long counts[] = {amrex::get<4>(reduced), 0};
-  for (int grid : distribution.IndexArray())
-    counts[1] += distribution.boxArray()[grid].numPts();
+  counts[1] = detail::LocalValidCells(distribution);
   detail::ReduceMetrics(MPI_SUM, sums);
   detail::ReduceMetrics(MPI_MIN, minimums);
   detail::ReduceMetrics(MPI_SUM, counts);
@@ -306,10 +299,11 @@ PhysicalStateMetrics ReducePhysicalStateMetrics(LBM3D const& solver) {
                                minimums[0],
                                minimums[1],
                                std::sqrt(-amrex::Real(3.0) * minimums[2])};
-  if (metrics.Valid() && metrics.max_ma >= MachPeak::limit)
+  if (metrics.Valid() && metrics.max_ma >= MachPeak::limit) {
+    LBM3D const* levels[] = {&solver};
     metrics.peak = detail::LocateMachPeak(
-        {&solver}, {nullptr}, local_speed_sq == -minimums[2] ? 0 : -1,
-        -minimums[2]);
+        levels, {}, local_speed_sq == -minimums[2] ? 0 : -1, -minimums[2]);
+  }
   return metrics;
 }
 

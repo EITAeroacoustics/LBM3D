@@ -17,8 +17,6 @@ struct OpenMassTotals;
 struct EquilibriumSponge;
 namespace detail {
 struct AAWorkPlan;
-}
-namespace detail {
 struct OpenFaceState {
   amrex::Real density;
   amrex::GpuArray<amrex::Real, 3> velocity;
@@ -58,7 +56,6 @@ private:
   amrex::GpuArray<BoundaryCondition, 6> m_face_conditions{};
   amrex::GpuArray<detail::OpenFaceState, 6> m_reference{};
   amrex::Gpu::DeviceVector<amrex::Real> m_far_values;
-  detail::PopulationStencil m_stencil = detail::MakePopulationStencil();
 };
 
 } // namespace lbm3d

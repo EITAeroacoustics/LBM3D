@@ -14,6 +14,7 @@
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Geometry.H>
+#include <AMReX_IntVect.H>
 #include <AMReX_ParallelDescriptor.H>
 
 #include <algorithm>
@@ -27,13 +28,13 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 
 namespace lbm3d::ibm {
 namespace {
 
 using CellIndex = case_io::CellIndex;
-using RouteKey = std::tuple<CellIndex, int, CellIndex, int>;
 using SlotKey = std::pair<CellIndex, int>;
 
 struct RowKey {
@@ -81,25 +82,29 @@ bool MakeSlot(RowKey const& key, amrex::Geometry const& geometry,
 std::vector<double> SourceRouteVolumes(
     std::vector<case_io::TransportSourceData> const& local_sources,
     std::vector<ReflectedTargetRoute> const& source_routes) {
-  // The route order is canonical. Accumulate repeated paths in original
-  // source order, using one bit per slot to check complete coverage.
+  // The correction visits canonical keys in order, possibly with several
+  // paths per key. Standalone plans may supply the same paths out of order.
+  auto const route_key = [](ReflectedTargetRoute const& r) {
+    return std::tie(r.source_cell, r.incoming_direction, r.target_cell,
+                    r.outgoing_direction);
+  };
+  auto route = source_routes.begin();
   std::vector<double> volumes(source_routes.size());
   std::vector<bool> seen(source_routes.size());
   for (auto const& source : local_sources) {
     for (auto const& target : source.targets) {
-      RouteKey const key{source.source_cell, source.incoming_direction,
-                         target.target_cell, target.outgoing_direction};
-      auto const route = std::lower_bound(
-          source_routes.begin(), source_routes.end(), key,
-          [](auto const& r, auto const& k) {
-            return std::tie(r.source_cell, r.incoming_direction, r.target_cell,
-                            r.outgoing_direction) < k;
-          });
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          route != source_routes.end() &&
-              std::tie(route->source_cell, route->incoming_direction,
-                       route->target_cell, route->outgoing_direction) == key,
-          "Reflected source routes and target row volumes differ.");
+      auto const key = std::tie(source.source_cell, source.incoming_direction,
+                                target.target_cell, target.outgoing_direction);
+      if (route != source_routes.end() && route_key(*route) != key)
+        ++route;
+      if (route == source_routes.end() || route_key(*route) != key) {
+        route = std::lower_bound(
+            source_routes.begin(), source_routes.end(), key,
+            [&](auto const& r, auto const& k) { return route_key(r) < k; });
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            route != source_routes.end() && route_key(*route) == key,
+            "Reflected source routes and target row volumes differ.");
+      }
       auto const slot = route - source_routes.begin();
       volumes[slot] += target.moment.volume;
       seen[slot] = true;
@@ -149,9 +154,13 @@ ReflectedRowInputs::ReflectedRowInputs(
       SourceRouteVolumes(local_sources, routes.SourceRoutes());
 }
 
-ReflectedRowInputs::Candidates
-ReflectedRowInputs::BaseCandidates(amrex::Geometry const& geometry) const {
-  std::map<CellIndex, ReflectedPopulationGather::DirectionMask> candidate_rows;
+ReflectedRowInputs::Candidates ReflectedRowInputs::BaseCandidates(
+    amrex::Geometry const& geometry, amrex::BoxArray const& boxes,
+    amrex::DistributionMapping const& mapping) const {
+  std::unordered_map<amrex::IntVect, ReflectedPopulationGather::DirectionMask,
+                     amrex::IntVect::hasher>
+      candidate_rows;
+  candidate_rows.reserve(local_fluid_volumes.size());
   for (auto const& [cell, mask] : source_masks) {
     // Fluid records below already contribute every moving successor.
     if (local_fluid_volumes.contains(cell))
@@ -160,21 +169,33 @@ ReflectedRowInputs::BaseCandidates(amrex::Geometry const& geometry) const {
       CellIndex successor{};
       if ((mask.Bits() & (1 << q)) &&
           ShiftCell(cell, q, 1, geometry, successor))
-        candidate_rows[successor].Add(q);
+        candidate_rows[amrex::IntVect(successor)].Add(q);
     }
   }
   for (auto const& [cell, volume] : local_fluid_volumes) {
     (void)volume;
-    auto& directions = candidate_rows[cell];
+    auto& directions = candidate_rows[amrex::IntVect(cell)];
     for (int q = 1; q < d3q19::ndir; ++q) {
       directions.Add(q);
       CellIndex successor{};
       if (ShiftCell(cell, q, 1, geometry, successor)) {
-        candidate_rows[successor].Add(q);
+        candidate_rows[amrex::IntVect(successor)].Add(q);
       }
     }
   }
-  return Candidates(candidate_rows.begin(), candidate_rows.end());
+  Candidates result;
+  result.reserve(candidate_rows.size());
+  for (auto const& [target, mask] : candidate_rows)
+    result.push_back({{target[0], target[1], target[2]}, mask, -1});
+  // Overlay searches and row messages use the original CellIndex order.
+  std::sort(result.begin(), result.end(),
+            [](auto const& a, auto const& b) { return a.target < b.target; });
+  // Both phases use the physical target owner, including -1 for holes.
+  // The even AA slot has a separate, direction-dependent owner.
+  grid::CellLookup lookup(boxes);
+  for (auto& row : result)
+    row.owner = lookup.FindOwner(row.target, mapping);
+  return result;
 }
 
 ReflectedTargetRows::ReflectedTargetRows(
@@ -193,7 +214,8 @@ ReflectedTargetRows::ReflectedTargetRows(
     amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
     amrex::Geometry const& geometry, bool old_step_even)
     : ReflectedTargetRows(inputs, target_routes, boxes, mapping, geometry,
-                          old_step_even, inputs.BaseCandidates(geometry)) {}
+                          old_step_even,
+                          inputs.BaseCandidates(geometry, boxes, mapping)) {}
 
 ReflectedTargetRows::ReflectedTargetRows(
     ReflectedRowInputs const& inputs, ReflectedTargetRoutes& target_routes,
@@ -212,24 +234,31 @@ ReflectedTargetRows::ReflectedTargetRows(
   // Keep the common table read-only. Only missing directions need an
   // overlay, and only for this phase's local explicit routes.
   std::map<CellIndex, int> extra;
-  for (auto const& route : explicit_routes) {
-    auto const it = std::lower_bound(
-        candidates.begin(), candidates.end(), route.target_cell,
-        [](auto const& entry, CellIndex const& cell) {
-          return entry.first < cell;
-        });
-    ReflectedPopulationGather::DirectionMask direction;
-    direction.Add(route.outgoing_direction);
-    if (it == candidates.end() || it->first != route.target_cell ||
-        !(it->second.Bits() & direction.Bits()))
-      extra[route.target_cell] |= direction.Bits();
+  // Only discovery uses the union. Keep every route for the volume audit.
+  for (std::size_t i = 0; i < explicit_routes.size();) {
+    auto const& target = explicit_routes[i].target_cell;
+    ReflectedPopulationGather::DirectionMask directions;
+    do {
+      directions.Add(explicit_routes[i].outgoing_direction);
+      ++i;
+    } while (i < explicit_routes.size() &&
+             explicit_routes[i].target_cell == target);
+    auto const it =
+        std::lower_bound(candidates.begin(), candidates.end(), target,
+                         [](auto const& entry, CellIndex const& cell) {
+                           return entry.target < cell;
+                         });
+    int missing = directions.Bits();
+    if (it != candidates.end() && it->target == target)
+      missing &= ~it->directions.Bits();
+    if (missing)
+      extra[target] |= missing;
   }
 
   detail::RankedRecords<RowKey> row_messages;
   using SlotRow = std::pair<SlotKey, RowKey>;
   std::vector<SlotRow> row_keys;
-  auto propose = [&](CellIndex const& target, int bits) {
-    int const target_owner = lookup.FindOwner(target, mapping);
+  auto propose = [&](CellIndex const& target, int bits, int target_owner) {
     if (target_owner < 0)
       return;
     for (int q = 0; q < d3q19::ndir; ++q) {
@@ -255,10 +284,10 @@ ReflectedTargetRows::ReflectedTargetRows(
         row_messages.emplace_back(owner, key);
     }
   };
-  for (auto const& [target, mask] : candidates)
-    propose(target, mask.Bits());
+  for (auto const& [target, mask, owner] : candidates)
+    propose(target, mask.Bits(), owner);
   for (auto const& [target, bits] : extra)
-    propose(target, bits);
+    propose(target, bits, lookup.FindOwner(target, mapping));
   extra.clear();
   {
     auto const received_rows = ExchangeRecords(std::move(row_messages)).values;

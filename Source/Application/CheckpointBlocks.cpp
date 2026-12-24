@@ -48,9 +48,10 @@ struct BoundaryLinks {
       : id(index), count(BoundaryCount(box, geom, step, &segments)) {}
   void Apply(DistributionFab& state, Population* incoming) const {
     amrex::Gpu::htod_memcpy(incoming, data.data(), data.size());
+    auto& fab = state[id];
     for (auto const& segment : segments)
-      state[id].copyFromMem<amrex::RunOn::Device>(
-          segment.box, segment.component, 1, incoming + segment.offset);
+      fab.copyFromMem<amrex::RunOn::Device>(segment.box, segment.component, 1,
+                                            incoming + segment.offset);
     amrex::Gpu::streamSynchronize();
   }
 };
@@ -174,11 +175,12 @@ std::uint64_t Write(LBM3D const& level, std::string const& path,
                                     &segments);
          auto count = box.numPts() * d3q19::ndir;
          auto* packed = work.Borrow(count + links);
-         state[id].copyToMem<amrex::RunOn::Device>(box, 0, d3q19::ndir, packed);
+         auto const& fab = state[id];
+         fab.copyToMem<amrex::RunOn::Device>(box, 0, d3q19::ndir, packed);
          for (auto const& segment : segments)
-           state[id].copyToMem<amrex::RunOn::Device>(
-               segment.box, segment.component, 1,
-               packed + count + segment.offset);
+           fab.copyToMem<amrex::RunOn::Device>(segment.box, segment.component,
+                                               1,
+                                               packed + count + segment.offset);
          extra_bytes += links * sizeof(Population);
          AMREX_ALWAYS_ASSERT(data.size() ==
                              (count + links) * sizeof(Population));

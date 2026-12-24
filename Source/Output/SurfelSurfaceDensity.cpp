@@ -1,7 +1,7 @@
 #include "SurfelSurfaceDensity.H"
 #include "ScientificOutput.H"
 #include <CasePackage.H>
-#include <SurfelPackage.H>
+#include <SurfelPackagePrivate.H>
 #include <SurfaceSupportArchive.H>
 #include <LBM3D.H>
 #include <AMReX_BLProfiler.H>
@@ -16,13 +16,13 @@ void WriteSurfelSurfaceDensity(
   BL_PROFILE("LBM.WriteSurfelSurfaceDensity");
   auto const& state = finest.DistributionState();
   if (!plan) {
-    auto facets = initial_facets
-                      ? std::move(*initial_facets)
-                      : ReadRefinedSurfelFacetBoxes(package_directory, package,
-                                                    state.DistributionMap());
+    case_io::RecordLayout const layout(state);
+    auto facets = initial_facets ? std::move(*initial_facets)
+                                 : case_io::ReadRefinedSurfelFacetBoxes(
+                                       package_directory, package, layout);
     auto tables = case_io::ReadSurfaceSupport(
         package_directory, package.surfel_level, finest.DomainGeometry(),
-        state.boxArray(), state.DistributionMap(), facets);
+        state.boxArray(), layout, facets);
     plan = std::make_unique<SurfaceOutputPlan>();
     plan->sampling = MakeSurfaceSamplingPlan(
         finest.DomainGeometry(), state.boxArray(), state.DistributionMap(),

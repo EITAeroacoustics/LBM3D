@@ -114,6 +114,20 @@ public:
   amrex::Real RelaxationTime() const { return m_tau; }
 
 private:
+  // Drivers check complete coverage before validating the rest of the run.
+  // Borrow the same inputs until the constructor consumes the layout.
+  friend class SingleLevelDriver;
+  friend class FixedHierarchyDriver;
+  struct LevelGrid {
+    amrex::Geometry const& geometry;
+    GridLayout& layout;
+    bool const complete_checked;
+    LevelGrid(amrex::Geometry const& geometry, GridLayout& layout,
+              char const* complete_domain_error = nullptr);
+  };
+  LBM3D(amrex::Real nu, PhysicsParameters const& physics,
+        CaseDefinition&& case_definition, LevelGrid grid);
+
   // Only the internal refinement adapter may access AA storage and refresh it.
   friend class detail::CoarseFineStateAccess;
   void AdvanceAA(PopulationStepCorrection* correction, bool old_step_even);

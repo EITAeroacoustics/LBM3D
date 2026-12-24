@@ -32,6 +32,15 @@ static_assert(sizeof(Population) == (LBM_DISTRIBUTION_FP32 ? 4 : 8),
               "distribution storage precision does not match build option");
 
 namespace detail {
+// Count valid cells on this rank only, without FAB ghosts or a reduction.
+inline amrex::Long LocalValidCells(DistributionFab const& field) {
+  amrex::Long cells = 0;
+  auto const& boxes = field.boxArray();
+  for (int index : field.IndexArray())
+    cells += boxes[index].numPts();
+  return cells;
+}
+
 // One immutable device record per level. Readers borrow it for one AA phase.
 struct PopulationStencil {
   amrex::GpuArray<amrex::Real, d3q19::ndir> weights;
@@ -55,8 +64,8 @@ inline PopulationStencil MakePopulationStencil() {
 // neither a collective nor a device transfer. Excludes allocator padding.
 template <class Field> std::size_t LocalFabBytes(Field const& field) {
   std::size_t bytes = 0;
-  for (int id : field.IndexArray())
-    bytes += field[id].nBytes();
+  for (int local = 0; local < field.local_size(); ++local)
+    bytes += field.atLocalIdx(local).nBytes();
   return bytes;
 }
 

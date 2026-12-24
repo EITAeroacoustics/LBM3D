@@ -4,6 +4,7 @@
 #include <MpiProfile.H>
 #include <AMReX_GpuLaunch.H>
 #include <AMReX_ParallelContext.H>
+#include <AMReX_Vector.H>
 
 #include <algorithm>
 #include <array>
@@ -135,28 +136,36 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
   auto const& exterior = shell.boxArray();
   // A two-step route may start or end on this rank. Keep only the
   // candidate origins, in global box order on both peers.
-  std::vector<int> candidates;
+  Vector<int> candidates;
   Hits hits, endpoints;
-  auto find_candidates = [&](DistributionFab const& origins,
-                             DistributionFab const& neighbors) {
-    candidates.assign(origins.IndexArray().begin(), origins.IndexArray().end());
-    if (candidates.size() == origins.boxArray().size())
-      return;
+  auto find_candidates =
+      [&](DistributionFab const& origins,
+          DistributionFab const& neighbors) -> Vector<int> const& {
+    auto const& local = origins.IndexArray();
+    if (local.size() == origins.boxArray().size())
+      return local;
+    candidates.clear();
+    auto const& owners = origins.DistributionMap();
+    int const rank = ParallelDescriptor::MyProc();
     for (int index : neighbors.IndexArray()) {
       hits.clear();
       origins.boxArray().intersections(
           amrex::grow(neighbors.boxArray()[index], 2), hits);
       for (auto const& hit : hits)
-        if (origins.localindex(hit.first) < 0)
+        if (owners[hit.first] != rank)
           candidates.push_back(hit.first);
     }
+    // The AMReX index array is already ordered when no peer contributes.
+    if (candidates.empty())
+      return local;
+    candidates.insert(candidates.end(), local.begin(), local.end());
     std::sort(candidates.begin(), candidates.end());
     candidates.erase(std::unique(candidates.begin(), candidates.end()),
                      candidates.end());
+    return candidates;
   };
-  find_candidates(level, shell);
   Builder snapshot, crossing;
-  for (int i : candidates) {
+  for (int i : find_candidates(level, shell)) {
     // One query covers all D3Q19 shifts. Both endpoints clip in the
     // same global origin, shell box and direction order.
     Box const origin = valid[i];
@@ -245,8 +254,7 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
   // For a shell cell B the shifted AA destination is A=B-e_q.
   // The same reverse copy as FullIncoming writes A,opposite[q].
   Builder shifted, coarse;
-  find_candidates(coarse_shell, parent);
-  for (int index : candidates) {
+  for (int index : find_candidates(coarse_shell, parent)) {
     auto const region = coarse_shell.boxArray()[index];
     SortedIntersections(parent.boxArray(), amrex::grow(region, 2), hits);
     // The footprint depends on the shell and direction, not the parent
@@ -280,8 +288,7 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
       }
     }
   }
-  for (int index : coarse_shell.IndexArray())
-    m_shell_cells += coarse_shell.boxArray()[index].numPts();
+  m_shell_cells = LocalValidCells(coarse_shell);
   build(shifted, m_shifted);
   build(coarse, m_coarse);
   // The crossing plan runs in both directions; all phases reuse the buffers.

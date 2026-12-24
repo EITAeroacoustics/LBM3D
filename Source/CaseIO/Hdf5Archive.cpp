@@ -1,4 +1,5 @@
 #include <ArchiveCollectives.H>
+#include <OwnedBoxes.H>
 #include "BlockArchive.H"
 #include "RecordView.H"
 #include <AMReX_BLProfiler.H>
@@ -786,12 +787,25 @@ void WriteArchive(std::string const& path,
       encode, {}, 0);
 }
 
-void ReadRecordViews(std::string const& path,
-                     amrex::DistributionMapping const& mapping,
+RecordLayout::RecordLayout(amrex::DistributionMapping const& partition)
+    : mapping(partition), owned(Owned(partition)) {}
+
+RecordLayout::RecordLayout(amrex::FabArrayBase const& field)
+    : mapping(field.DistributionMap()) {
+  auto const* ids = &field.IndexArray();
+  int const rank = mpi::MyProc();
+  if (std::all_of(ids->begin(), ids->end(),
+                  [&](int id) { return mapping[id] == rank; }))
+    borrowed = ids;
+  else
+    grid::ForEachOwnedBox(field, [&](int id) { owned.push_back(id); });
+}
+
+void ReadRecordViews(std::string const& path, RecordLayout const& layout,
                      RecordView const& consume, RecordBatch batch) {
-  auto ids = Owned(mapping);
-  TransferArchive(path, Payload::Records, H5T_NATIVE_UCHAR, mapping, ids, {},
-                  {}, {}, 0, nullptr, nullptr, consume, batch);
+  TransferArchive(path, Payload::Records, H5T_NATIVE_UCHAR, layout.mapping,
+                  layout.Ids(), {}, {}, {}, 0, nullptr, nullptr, consume,
+                  batch);
 }
 
 // A surface or slice may request just one local box, with no matching call on

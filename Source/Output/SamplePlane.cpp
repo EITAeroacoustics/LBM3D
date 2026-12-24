@@ -4,6 +4,7 @@
 #include <LBM3D.H>
 #include <algorithm>
 #include <AMReX_BoxList.H>
+#include <AMReX_Loop.H>
 #include <AMReX_MFIter.H>
 
 namespace lbm3d {
@@ -65,17 +66,18 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
     for (auto& [level, local, box, kinds, fractions] : plan.tiles) {
       int const block = levels[level]->DistributionState().IndexArray()[local];
       auto const begin = cells.size();
-      for (amrex::Long q = 0; q < box.numPts(); ++q) {
+      std::size_t offset = 0;
+      amrex::LoopOnCpu(box, [&](amrex::IntVect const& iv) {
+        auto const q = offset++;
         if (!kinds.empty() && kinds[q] == 1)
-          continue;
-        auto iv = box.atOffset(q);
+          return;
         auto& cell =
             cells.emplace_back(PlaneCell{level, {iv[0], iv[1], iv[2]}, block});
         if (!kinds.empty()) {
           cell.kind = kinds[q];
           cell.fraction = fractions[q];
         }
-      }
+      });
       std::vector<double>().swap(fractions);
       if (cells.size() - begin == std::size_t(box.numPts()))
         std::vector<std::uint8_t>().swap(kinds);

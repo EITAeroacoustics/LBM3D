@@ -11,6 +11,7 @@
 #include "SpongeForceMask.H"
 
 #include <BoundaryGridValidation.H>
+#include <RefinementBoxLimits.H>
 #include <AMReX.H>
 #include <AMReX_Arena.H>
 #include <AMReX_Gpu.H>
@@ -25,6 +26,31 @@
 using namespace amrex;
 
 namespace lbm3d {
+
+namespace {
+
+bool ValidGridBoxes(BoxArray const& boxes, Box const& domain, bool complete) {
+  if (boxes.empty() || !boxes.isDisjoint())
+    return false;
+  auto const bounds = boxes.minimalBox();
+  if (!complete)
+    return domain.contains(bounds);
+  // Only count a disjoint union inside a representable complete domain.
+  return bounds == domain && grid::CanRefine(domain, 1) &&
+         boxes.numPts() == domain.numPts();
+}
+
+} // namespace
+
+LBM3D::LevelGrid::LevelGrid(Geometry const& geom, GridLayout& input,
+                            char const* complete_domain_error)
+    : geometry(geom), layout(input),
+      complete_checked(complete_domain_error != nullptr) {
+  if (complete_checked)
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        ValidGridBoxes(layout.boxes, geometry.Domain(), true),
+        complete_domain_error);
+}
 
 Real LBM3D::CheckedRelaxationTime(Real nu, Geometry const& geometry) {
   auto const cell_size = geometry.CellSizeArray();
@@ -49,8 +75,13 @@ Real LBM3D::CheckedRelaxationTime(Real nu, Geometry const& geometry) {
 
 LBM3D::LBM3D(Real nu, PhysicsParameters physics, CaseDefinition case_definition,
              Geometry const& geometry, GridLayout grid_layout)
+    : LBM3D(nu, physics, std::move(case_definition),
+            LevelGrid(geometry, grid_layout)) {}
+
+LBM3D::LBM3D(Real nu, PhysicsParameters const& physics,
+             CaseDefinition&& case_definition, LevelGrid grid)
     : m_initial_condition(std::move(case_definition.initial_condition)),
-      m_geometry(geometry), m_grid_layout(std::move(grid_layout)),
+      m_geometry(grid.geometry), m_grid_layout(std::move(grid.layout)),
       m_boundary(case_definition.boundary), m_relaxation(physics.relaxation),
       m_sponge_strength(std::move(case_definition.sponge_strength)) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -79,13 +110,9 @@ LBM3D::LBM3D(Real nu, PhysicsParameters physics, CaseDefinition case_definition,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       boxes.ixType().cellCentered(),
       "GridLayout boxes must be cell-centered for D3Q19 populations.");
-  auto const bounds = boxes.empty() ? Box{} : boxes.minimalBox();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !boxes.empty() && boxes.isDisjoint() &&
-          m_geometry.Domain().contains(bounds) &&
-          (!m_grid_layout.covers_domain ||
-           (bounds == m_geometry.Domain() &&
-            boxes.numPts() == m_geometry.Domain().numPts())),
+      grid.complete_checked || ValidGridBoxes(boxes, m_geometry.Domain(),
+                                              m_grid_layout.covers_domain),
       "GridLayout boxes must be nonempty, disjoint, inside the geometry "
       "domain, and cover it when covers_domain is true.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(

@@ -4,6 +4,7 @@
 #include <PhysicsParameters.H>
 #include "BoundaryPlan.H"
 #include "Distribution.H"
+#include <AMReX_Geometry.H>
 #include <AMReX_GpuContainers.H>
 #include <AMReX_iMultiFab.H>
 
@@ -16,7 +17,8 @@ class ChannelWall {
 public:
   ChannelWall(int layer, amrex::Real nu, WallLawParameters law,
               WallReflection reflection = WallReflection::SameCell);
-  void Define(DistributionFab& state, amrex::Box const& domain, amrex::Real dx);
+  void Define(DistributionFab& state, amrex::Geometry const& geometry,
+              amrex::Real dx);
   void Sample(DistributionFab const& state,
               PhysicalPopulationReader const& reader);
   void Apply(DistributionFab& state, bool old_step_even);

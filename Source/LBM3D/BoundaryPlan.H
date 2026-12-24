@@ -6,6 +6,7 @@
 #include <AMReX_Box.H>
 #include <AMReX_GpuLaunch.H>
 
+#include <array>
 #include <cstddef>
 #include <vector>
 
@@ -17,15 +18,22 @@ inline amrex::Box BoundaryFace(amrex::Box domain, int face) {
   return domain;
 }
 
+inline std::array<amrex::Box, 6> BoundaryFaces(amrex::Box const& domain) {
+  std::array<amrex::Box, 6> faces;
+  for (int face = 0; face < 6; ++face)
+    faces[face] = BoundaryFace(domain, face);
+  return faces;
+}
+
 // Bit q marks a link leaving the face. The opposite face has exactly
 // the inward directions, including the four diagonal links.
-inline amrex::GpuArray<unsigned, 6> FaceMasks() {
-  amrex::GpuArray<unsigned, 6> masks{};
+inline constexpr auto face_masks = [] {
+  std::array<unsigned, 6> masks{};
   for (int face = 0; face < 6; ++face)
     for (int q : d3q19::outgoing_face_directions[face])
       masks[face] |= 1u << q;
   return masks;
-}
+}();
 
 // Each rank uploads one ordered list per independent stage. The owning
 // boundary retains responsibility for AA parity, dependencies and MPI fences.

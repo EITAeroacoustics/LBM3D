@@ -73,10 +73,8 @@ ReflectedTargetWriter::ReflectedTargetWriter(
   m_device_requests.Upload(requests);
   m_route_count = route_count;
   m_sample_count = sample_cells.size();
-  if (!requests.empty()) {
-    m_first_failure.resize(1);
-    m_host_failure.resize(1);
-  }
+  if (!requests.empty())
+    m_first_failure.Define();
   if (mode == Samples::Snapshot)
     m_implicit_values.resize(requests.size());
 }
@@ -88,34 +86,29 @@ void ReflectedTargetWriter::PrepareImplicit(
       "Reflected target input must match its static row plan.");
   m_borrowed = nullptr;
   int const count = static_cast<int>(m_device_requests.size());
-  if (count) {
-    auto const* samples = cell_values.data();
-    auto* implicit =
-        m_mode == Samples::Snapshot ? m_implicit_values.data() : nullptr;
-    auto* first_failure = m_first_failure.data();
-    m_host_failure[0] = count;
-    amrex::Gpu::copyAsync(amrex::Gpu::hostToDevice, m_host_failure.begin(),
-                          m_host_failure.end(), m_first_failure.begin());
-    m_device_requests.Submit(
-        [=] AMREX_GPU_DEVICE(ImplicitRequest const& request, int i) noexcept {
-          double const population =
-              samples[request.sample_index].populations[request.direction];
-          if (!amrex::Math::isfinite(population) || population < 0.0) {
-            amrex::Gpu::Atomic::Min(first_failure, i);
-          }
-          if (implicit)
-            implicit[i] = population;
-        });
-    amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, m_first_failure.begin(),
-                          m_first_failure.end(), m_host_failure.begin());
+  if (!count) {
+    // Complete RouteDevice's staged receives even without implicit reads.
+    amrex::Gpu::streamSynchronize();
+    return;
   }
-  // RouteDevice and the implicit reads above use this same stream.
-  // Complete staged receives even on ranks without implicit predecessors.
-  amrex::Gpu::streamSynchronize();
-  if (count && m_host_failure[0] != count) {
+  auto const* samples = cell_values.data();
+  auto* implicit =
+      m_mode == Samples::Snapshot ? m_implicit_values.data() : nullptr;
+  auto* first_failure = m_first_failure.Reset(count);
+  m_device_requests.Submit(
+      [=] AMREX_GPU_DEVICE(ImplicitRequest const& request, int i) noexcept {
+        double const population =
+            samples[request.sample_index].populations[request.direction];
+        if (!amrex::Math::isfinite(population) || population < 0.0) {
+          amrex::Gpu::Atomic::Min(first_failure, i);
+        }
+        if (implicit)
+          implicit[i] = population;
+      });
+  int const index = m_first_failure.Finish();
+  if (index != count) {
     // Only the error path needs the address. Read one entry from the same
     // plan that reported the first invalid population.
-    int const index = m_host_failure[0];
     AMREX_ALWAYS_ASSERT(index >= 0 && index < count);
     auto const* failed = m_device_requests.data() + index;
     ImplicitRequest request;
@@ -128,7 +121,7 @@ void ReflectedTargetWriter::PrepareImplicit(
         ") q=" + std::to_string(request.direction) +
         "; check the previous AA step and its boundary or Surfel inputs.");
   }
-  if (m_mode == Samples::Borrow && count)
+  if (m_mode == Samples::Borrow)
     m_borrowed = cell_values.data();
 }
 

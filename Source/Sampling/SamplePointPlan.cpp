@@ -8,8 +8,6 @@
 
 #include <AMReX.H>
 #include <AMReX_GpuLaunch.H>
-#include <algorithm>
-#include <tuple>
 #include <AMReX_ParallelDescriptor.H>
 
 #include <mpi.h>

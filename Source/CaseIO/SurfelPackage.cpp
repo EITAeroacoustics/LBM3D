@@ -5,6 +5,7 @@
 #include "SurfelPackage.H"
 #include "SurfelPackagePrivate.H"
 
+#include <AMReX_BLProfiler.H>
 #include <AMReX.H>
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
@@ -139,15 +140,22 @@ SurfelBoxData ReadFacetBox(std::string const& path, int expected_box,
 } // namespace
 
 std::vector<SurfelBoxData>
-ReadSurfelBoxes(std::string const& directory, amrex::BoxArray const& boxes,
-                amrex::DistributionMapping const& mapping) {
-  AMREX_ALWAYS_ASSERT(boxes.size() == mapping.size());
+case_io::ReadSurfelRecords(std::string const& directory,
+                           amrex::BoxArray const& boxes,
+                           RecordLayout const& layout, SurfelRecords records) {
+  AMREX_ALWAYS_ASSERT(boxes.size() == layout.mapping.size());
+  bool const fluid = records == SurfelRecords::Fluid;
+  auto const path = directory + (fluid ? "/Surfels" : "/SurfelFacets");
+  auto const decode = fluid ? ReadBox : ReadFacetBox;
   std::vector<SurfelBoxData> local_boxes;
-  auto path = directory + "/Surfels";
   case_io::ReadRecordViews(
-      path, mapping,
+      path, layout,
       [&](int id, std::string_view data) {
-        local_boxes.push_back(ReadBox(path, id, data));
+        BL_PROFILE("LBM.DecodeSurfelBox");
+        // Keep allocation failures inside the collective read handler.
+        if (local_boxes.empty())
+          local_boxes.reserve(layout.Ids().size());
+        local_boxes.push_back(decode(path, id, data));
       },
       case_io::RecordBatch::Standard);
   std::sort(local_boxes.begin(), local_boxes.end(),
@@ -156,20 +164,17 @@ ReadSurfelBoxes(std::string const& directory, amrex::BoxArray const& boxes,
 }
 
 std::vector<SurfelBoxData>
+ReadSurfelBoxes(std::string const& directory, amrex::BoxArray const& boxes,
+                amrex::DistributionMapping const& mapping) {
+  return case_io::ReadSurfelRecords(directory, boxes, mapping,
+                                    case_io::SurfelRecords::Fluid);
+}
+
+std::vector<SurfelBoxData>
 ReadSurfelFacetBoxes(std::string const& directory, amrex::BoxArray const& boxes,
                      amrex::DistributionMapping const& mapping) {
-  AMREX_ALWAYS_ASSERT(boxes.size() == mapping.size());
-  std::vector<SurfelBoxData> local_boxes;
-  auto path = directory + "/SurfelFacets";
-  case_io::ReadRecordViews(
-      path, mapping,
-      [&](int id, std::string_view data) {
-        local_boxes.push_back(ReadFacetBox(path, id, data));
-      },
-      case_io::RecordBatch::Standard);
-  std::sort(local_boxes.begin(), local_boxes.end(),
-            [](auto const& a, auto const& b) { return a.box_id < b.box_id; });
-  return local_boxes;
+  return case_io::ReadSurfelRecords(directory, boxes, mapping,
+                                    case_io::SurfelRecords::Facets);
 }
 
 std::vector<SurfelFluidCellData>

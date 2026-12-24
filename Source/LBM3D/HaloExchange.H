@@ -115,6 +115,10 @@ public:
 private:
   friend class LBM3D;
   friend class detail::CoarseFineStateAccess;
+  enum class DependencyScope { All, RemoteOnly };
+  HaloExchange(DistributionFab& f, amrex::Periodicity const& periodicity,
+               detail::PopulationStaging* workspace, DependencyScope scope);
+
   // Only the solver's private exchanger may consume these construction
   // records. Independent exchangers retain the public Dependencies view.
   void ReleaseDependencies(int parity) {

@@ -388,12 +388,7 @@ SurfaceHints SurfacePlacement(LoadedCasePackage const& package) {
       for (auto j = first; j < end; j += stride) {
         auto n = std::min(stride, end - j);
         auto x = face.panel(j + n / 2).center;
-        amrex::IntVect iv;
-        for (int d = 0; d < 3; ++d)
-          iv[d] = g.Domain().smallEnd(d) +
-                  int(std::floor((x[d] - g.ProbLo(d)) / g.CellSize(d) - .5));
-        grid::Intersections(boxes, amrex::Box(iv, iv + amrex::IntVect(1)),
-                            hits);
+        grid::Intersections(boxes, surface::PanelSupport(g, x), hits);
         for (auto const& hit : hits)
           hints[level].push_back(
               {hit.first, r, double(n) * hit.second.numPts() / 8});

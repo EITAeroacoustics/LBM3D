@@ -261,8 +261,8 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
     CopyToDevice(moments[axis], m_route_moments[axis]);
   CopyToDevice(flags, m_route_flags);
   m_route_masses.resize(m_route_keys.size());
-  m_first_failure.resize(1);
-  m_host_first_failure.resize(1);
+  if (!m_jobs.empty())
+    m_first_failure.Define();
 }
 
 void ReflectedPopulationGpu::ReserveLoads() {
@@ -344,13 +344,8 @@ void ReflectedPopulationGpu::Evaluate(
     m_source_masses.resize(m_jobs.size());
   auto* source_masses =
       include_source_masses ? m_source_masses.data() : nullptr;
-  auto* first_failure = m_first_failure.data();
   int const source_count = CheckedCount(m_jobs.size());
-  m_host_first_failure[0] = Failure(source_count) << 8;
-  // The sample, route kernel and pinned status transfers share the
-  // current stream. Complete it before inspecting or reusing host storage.
-  amrex::Gpu::copyAsync(amrex::Gpu::hostToDevice, m_host_first_failure.begin(),
-                        m_host_first_failure.end(), m_first_failure.begin());
+  auto* first_failure = m_first_failure.Reset(Failure(source_count) << 8);
   auto eval = [=] AMREX_GPU_DEVICE(SourceJob const& job,
                                    int source_index) noexcept {
     int const q = job.incoming_direction;
@@ -468,11 +463,7 @@ void ReflectedPopulationGpu::Evaluate(
     amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, m_source_masses.begin(),
                           m_source_masses.end(), m_host_source_masses.begin());
   }
-  amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, m_first_failure.begin(),
-                        m_first_failure.end(), m_host_first_failure.begin());
-  amrex::Gpu::streamSynchronize();
-
-  auto const failure = m_host_first_failure[0];
+  auto const failure = m_first_failure.Finish();
   int const failed_source = int(failure >> 8);
   if (failed_source != source_count) {
     int const reason_code = int(failure & 0xffULL);

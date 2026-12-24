@@ -2,7 +2,7 @@
 #include "BlockArchive.H"
 #include "CasePackagePrivate.H"
 #include "EbBlockCodec.H"
-#include "MemoryInputBuffer.H"
+#include "SurfelPackagePrivate.H"
 #include <AMReX_BLProfiler.H>
 
 #include <algorithm>
@@ -123,8 +123,14 @@ void ReadEbWork(std::string const& directory, LoadedCasePackage const& package,
 std::vector<case_io::EbBlock>
 ReadEbBlocks(std::string const& directory, LoadedCasePackage const& package,
              amrex::DistributionMapping const& mapping) {
+  return case_io::ReadEbBlocks(directory, package, mapping);
+}
+
+std::vector<case_io::EbBlock>
+case_io::ReadEbBlocks(std::string const& directory,
+                      LoadedCasePackage const& package,
+                      RecordLayout const& layout) {
   BL_PROFILE("LBM.ReadEbBlocks");
-  namespace mpi = amrex::ParallelDescriptor;
   int const level = package.surfel_level;
   if (!package.has_surfels ||
       package.version != case_io::detail::case_version_v24 || level < 1 ||
@@ -133,18 +139,19 @@ ReadEbBlocks(std::string const& directory, LoadedCasePackage const& package,
         "EB2 block read requires a V24 EB2 finest level.");
   auto const& boxes = LevelBoxes(package, level);
   auto const geometry = LevelGeometry(package, level);
-  if (mapping.size() != boxes.size())
+  if (layout.mapping.size() != boxes.size())
     throw std::invalid_argument("EB2 mapping length mismatch.");
   std::vector<case_io::EbBlock> plans;
   try {
     case_io::ReadRecordViews(
-        directory + "/EB2", mapping,
+        directory + "/EB2", layout,
         [&](int id, std::string_view data) {
+          BL_PROFILE("LBM.DecodeEbBlock");
+          if (plans.empty())
+            plans.reserve(layout.Ids().size());
           auto& block = plans.emplace_back();
           block.box_id = id;
-          case_io::MemoryInputBuffer buffer(data);
-          std::istream stream(&buffer);
-          case_io::detail::EbBlockCodec codec(stream);
+          case_io::detail::EbBlockCodec codec(data);
           codec.Transfer(block, level, package.eb_subdivisions, geometry,
                          boxes);
         },

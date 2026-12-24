@@ -94,20 +94,20 @@ LocalMetrics ReduceMoments(LBM3D const& solver, IsCovered is_covered) {
           {amrex::get<5>(sums), amrex::get<6>(sums), amrex::get<7>(sums)}};
 }
 
-LocalMetrics LocalMoments(LBM3D const& solver, CoveredCellPlan const* covered) {
-  if (covered == nullptr) {
+LocalMetrics LocalMoments(LBM3D const& solver, CoveredCellPlan const& covered) {
+  if (covered.Empty()) {
     return ReduceMoments(
         solver,
         [] AMREX_GPU_DEVICE(int, int, int, int) noexcept { return false; });
   }
-  return ReduceMoments(solver, covered->View());
+  return ReduceMoments(solver, covered.View());
 }
 
 } // namespace
 
 CompositeMoments detail::ComputeCompositeMoments(
     std::vector<LBM3D const*> const& levels,
-    std::vector<CoveredCellPlan const*> const& covered_plans) {
+    std::span<CoveredCellPlan const> covered_plans) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       levels.size() >= 2 && levels.size() == covered_plans.size(),
       "Composite metrics require one covered region per parent level.");
@@ -152,23 +152,20 @@ struct CompositeStateSampler::Impl {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         levels.size() >= 2 && levels.size() == covered_regions.size() + 1,
         "Composite metrics require one covered region per parent level.");
-    owned_plans.reserve(covered_regions.size());
     plans.reserve(levels.size());
     for (std::size_t level = 0; level < covered_regions.size(); ++level) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           levels[level] != nullptr, "Composite diagnostics have a null level.");
-      owned_plans.push_back(std::make_unique<CoveredCellPlan>(
-          levels[level]->DistributionState(), covered_regions[level]));
-      plans.push_back(owned_plans.back().get());
+      plans.emplace_back(levels[level]->DistributionState(),
+                         covered_regions[level]);
     }
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         levels.back() != nullptr, "Composite diagnostics have a null level.");
-    plans.push_back(nullptr);
+    plans.emplace_back();
   }
 
   std::vector<LBM3D const*> levels;
-  std::vector<std::unique_ptr<CoveredCellPlan>> owned_plans;
-  std::vector<CoveredCellPlan const*> plans;
+  std::vector<CoveredCellPlan> plans;
 };
 
 CompositeStateSampler::CompositeStateSampler(

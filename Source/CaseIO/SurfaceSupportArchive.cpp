@@ -186,11 +186,11 @@ void WriteSurfaceSupport(std::string const& directory, int level,
 std::vector<SurfaceStencil>
 ReadSurfaceSupport(std::string const& directory, int level,
                    amrex::Geometry const& geom, amrex::BoxArray const& boxes,
-                   amrex::DistributionMapping const& mapping,
+                   RecordLayout const& layout,
                    std::vector<SurfelBoxData> const& facets) {
   std::vector<SurfaceStencil> tables(facets.size());
   auto path = directory + name;
-  ReadRecordViews(path, mapping, [&](int id, std::string_view data) {
+  ReadRecordViews(path, layout, [&](int id, std::string_view data) {
     auto it =
         std::lower_bound(facets.begin(), facets.end(), id,
                          [](auto const& b, int i) { return b.box_id < i; });

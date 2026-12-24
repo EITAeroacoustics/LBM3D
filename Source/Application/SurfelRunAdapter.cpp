@@ -3,6 +3,7 @@
 #include "OutputMask.H"
 #include "RunDiagnostics.H"
 #include <ResourceLog.H>
+#include <AMReX_BLProfiler.H>
 #include <AMReX_ParmParse.H>
 #include <stdexcept>
 #include "ScientificOutput.H"
@@ -16,7 +17,8 @@
 #include <PhysicalPopulations.H>
 #include <ReflectedTransportCorrection.H>
 #include <EbPackage.H>
-#include <SurfelPackage.H>
+#include <RecordView.H>
+#include <SurfelPackagePrivate.H>
 #include <SurfelData.H>
 
 #include <AMReX.H>
@@ -97,21 +99,27 @@ SurfelRunAdapter::SurfelRunAdapter(
       m_surface_density_path(options.density_path), m_mask(mask),
       m_report_storage(options.report_storage),
       m_load_interval(options.load_interval) {
+  BL_PROFILE("LBM.SurfaceSetup");
   if (options.check_only && !options.check_points)
     return;
   int const finest_level = static_cast<int>(layouts.size()) - 1;
   m_fluid_boxes_by_level.reserve(layouts.size());
+  std::vector<case_io::EbBlock> local_transport;
   for (int level = 0; level <= finest_level; ++level) {
-    m_fluid_boxes_by_level.push_back(ReadRefinedFluidBoxes(
-        m_directory, package, level, layouts[level].mapping));
-    if (mask)
+    // Before FAB allocation the finest partition serves both archives.
+    case_io::RecordLayout const layout(layouts[level].mapping);
+    m_fluid_boxes_by_level.push_back(
+        case_io::ReadRefinedFluidBoxes(m_directory, package, level, layout));
+    if (mask) {
+      BL_PROFILE("LBM.BuildSurfaceMask");
       mask->AddLevel(level, geometries[level], layouts[level].boxes,
                      m_fluid_boxes_by_level.back());
+    }
+    if (level == finest_level && !options.check_only)
+      local_transport = case_io::ReadEbBlocks(m_directory, package, layout);
   }
   if (options.check_only)
     return;
-  auto local_transport =
-      ReadEbBlocks(m_directory, package, layouts.back().mapping);
   m_reflected = std::make_unique<ibm::ReflectedTransportCorrection>(
       std::move(local_transport), m_fluid_boxes_by_level.back(),
       layouts.back().boxes, layouts.back().mapping, geometries.back(),

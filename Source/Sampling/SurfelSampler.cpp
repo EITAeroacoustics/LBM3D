@@ -32,7 +32,9 @@
 #include <cstddef>
 #include <limits>
 #include <string>
+#include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace lbm3d {
@@ -90,8 +92,7 @@ void MomentFrame::AddStorage(SampleStorage& bytes,
   };
   add(work.staging);
   bytes.device += CapacityBytes(work.device, work.excluded);
-  for (int i = 0; i < work.field.local_size(); ++i)
-    bytes.device += work.field.atLocalIdx(i).nBytes();
+  bytes.device += LocalFabBytes(work.field);
   bytes.pinned += CapacityBytes(work.host);
   bytes.host += CapacityBytes(work.starts, work.samples, work.local_sources,
                               plan.tables, plan.facets, plan.local_patches);
@@ -212,6 +213,17 @@ void FillMomentShell(Source const& solver, OutputMask const& mask,
 
 } // namespace
 
+void SurfaceSamplingPlan::StagingSize::Include(SurfaceStencil const& table) {
+  if (table.weights.empty())
+    return;
+  starts = std::max(starts, table.starts.size());
+  auto& count = std::holds_alternative<std::vector<int>>(table.offsets)
+                    ? offsets
+                    : narrow;
+  // A CSR entry always pairs one index with one weight.
+  count = std::max(count, table.weights.size());
+}
+
 std::size_t CentroidBudget::Cache(SurfaceSamplingPlan& plan) {
   if (!remaining)
     remaining = std::min<std::size_t>(
@@ -223,14 +235,19 @@ std::size_t CentroidBudget::Cache(SurfaceSamplingPlan& plan) {
 
 std::size_t CacheCentroids(SurfaceSamplingPlan& plan, std::size_t budget) {
   std::size_t used = 0;
+  SurfaceSamplingPlan::StagingSize staging;
   for (auto& t : plan.tables) {
+    if (t.resident || t.weights.empty())
+      continue;
     auto index_bytes = std::visit(
         [](auto const& offsets) { return offsets.size() * sizeof(offsets[0]); },
         t.offsets);
     auto bytes = t.starts.size() * sizeof(std::size_t) + index_bytes +
                  t.weights.size() * sizeof(double);
-    if (t.resident || t.weights.empty() || bytes > budget - used)
+    if (bytes > budget - used) {
+      staging.Include(t);
       continue;
+    }
     auto table = std::make_shared<DeviceCentroids>();
     // Static device capacities must fit the declared CSR budget.
     table->Bind(t, [](auto const& src, auto& dst) {
@@ -245,6 +262,7 @@ std::size_t CacheCentroids(SurfaceSamplingPlan& plan, std::size_t budget) {
     decltype(t.weights){}.swap(t.weights);
     used += bytes;
   }
+  plan.staging = staging;
   return used;
 }
 
@@ -393,7 +411,10 @@ SurfaceSamplingPlan MakeSurfaceSamplingPlan(
   AMREX_ALWAYS_ASSERT(prepared->size() == plan.facets.size());
   plan.tables.reserve(prepared->size());
   for (auto& table : *prepared) {
-    plan.local_facets += table.starts.size() - 1;
+    auto const count = table.starts.size() - 1;
+    plan.local_facets += count;
+    plan.largest_block = std::max(plan.largest_block, count);
+    plan.staging.Include(table);
     plan.tables.push_back({std::move(table), {}});
   }
   return plan;
@@ -409,23 +430,21 @@ SampleFields(int step, MomentFrame::Storage& work,
   samples.resize(N * plan.local_facets);
   // Keep whole boxes together. Each side needs at most 32 KiB or the
   // largest single box, whichever is greater. Never resize in flight.
-  auto capacity = std::min<std::size_t>(4096, samples.size());
-  auto grow = [](auto& dst, std::size_t size, amrex::GrowthStrategy growth) {
+  auto const capacity = std::max(std::min<std::size_t>(4096, samples.size()),
+                                 N * plan.largest_block);
+  auto grow = [](auto& dst, std::size_t size) {
     if (dst.size() < size) {
       dst.clear();
-      dst.resize(size, growth);
+      dst.resize(size, amrex::GrowthStrategy::Exact);
     }
   };
-  for (std::size_t i = 0; i < local.size(); ++i) {
-    auto const count = N * local[i].facets.size();
-    capacity = std::max(capacity, count);
-    if (count && !plan.tables[i].resident)
-      work.staging.Bind(plan.tables[i], [&](auto const& src, auto& dst) {
-        grow(dst, src.size(), amrex::GrowthStrategy::Poisson);
-      });
-  }
-  grow(work.device, capacity, amrex::GrowthStrategy::Exact);
-  grow(work.host, capacity, amrex::GrowthStrategy::Exact);
+  auto const& sizes = plan.staging;
+  grow(work.staging.starts, sizes.starts);
+  grow(work.staging.offsets, sizes.offsets);
+  grow(work.staging.narrow, sizes.narrow);
+  grow(work.staging.weights, std::max(sizes.offsets, sizes.narrow));
+  grow(work.device, capacity);
+  grow(work.host, capacity);
 
   std::size_t offset = 0, used = 0;
   auto flush = [&]() {
