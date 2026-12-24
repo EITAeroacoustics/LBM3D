@@ -748,11 +748,10 @@ void ReadField(std::string const& path, amrex::MultiFab& field) {
                   FieldBytes(field), {}, {}, 0, &field, nullptr, copy);
 }
 
-void WriteArchive(std::string const& path,
-                  amrex::DistributionMapping const& mapping,
+void WriteArchive(std::string const& path, RecordLayout const& layout,
                   Encode const& encode, unsigned threads) {
   CreateDirectory(path);
-  auto ids = Owned(mapping);
+  auto const& ids = layout.Ids();
   // Only retain lengths between sizing and packing. Worker threads never call
   // MPI.
   std::vector<Word> lengths;
@@ -779,7 +778,7 @@ void WriteArchive(std::string const& path,
   if (failed)
     throw std::runtime_error("Cannot encode " + path);
   TransferArchive(
-      path, Payload::Records, H5T_NATIVE_UCHAR, mapping, ids,
+      path, Payload::Records, H5T_NATIVE_UCHAR, layout.mapping, ids,
       [&](int id) {
         return lengths.at(std::lower_bound(ids.begin(), ids.end(), id) -
                           ids.begin());
