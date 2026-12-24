@@ -11,6 +11,7 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParallelReduce.H>
 #include <AMReX_PODVector.H>
+#include <AMReX_RealBox.H>
 #include <algorithm>
 #include <climits>
 #include <cmath>
@@ -555,20 +556,141 @@ struct ObstacleIndex {
   }
 };
 
+// Consecutive triangles of one facet, in the original hit order.
+// The box alone cannot exclude hits accepted by the floating-point predicate.
+struct Fan {
+  amrex::RealBox bounds;
+  Point axis{};
+  double guard = std::numeric_limits<double>::infinity();
+  std::size_t stop;
+
+  Fan(std::vector<Triangle> const& triangles, std::size_t first,
+      std::size_t last, amrex::IntVect const& iv)
+      : stop(last) {
+    Point low = triangles[first].a, high = low;
+    double limit = 0.;
+    for (auto i = first; i < last; ++i) {
+      auto const& t = triangles[i];
+      for (int d = 0; d < 3; ++d) {
+        if (!(std::abs(t.a[d] - iv[d]) <= 2. && std::abs(t.edge1[d]) <= 1. &&
+              std::abs(t.edge2[d]) <= 1.))
+          return;
+        double a = t.a[d], b = a + t.edge1[d], c = a + t.edge2[d];
+        low[d] = std::min({low[d], a, b, c});
+        high[d] = std::max({high[d], a, b, c});
+      }
+      auto n = Cross(t.edge1, t.edge2);
+      double m = std::max({std::abs(n[0]), std::abs(n[1]), std::abs(n[2])});
+      if (m <= 1.e-10)
+        return;
+      for (double& x : n)
+        x /= m;
+      if (i == first)
+        axis = n;
+      auto delta = Difference(n, axis);
+      // |ray|_inf <= 4. Account for every normal, including nonplanar fans.
+      double spread =
+          std::abs(delta[0]) + std::abs(delta[1]) + std::abs(delta[2]);
+      limit = std::max(limit, 4. * spread + 1.e-7 / m);
+    }
+    // For s = source - a, |s|_inf <= 8. Each scalar triple product in
+    // Blocks has absolute error < 1e-12 (six terms <= 32, <= 6 roundings).
+    // The guard ensures |det| > 9e-8. By the exact Cramer identity, an
+    // accepted (u,v,t) thus has |s+t*ray-u*edge1-v*edge2|_inf < 2e-4.
+    // Pad also for barycentric slack and rounding at int grid coordinates.
+    for (int d = 0; d < 3; ++d) {
+      low[d] -= 1.e-3;
+      high[d] += 1.e-3;
+    }
+    bounds = amrex::RealBox(low.data(), high.data());
+    guard = limit + 1.e-10;
+  }
+};
+
+struct Segment {
+  Point low{}, high{};
+  bool valid = true;
+  Segment(Point const& p, Point const& ray, amrex::IntVect const& end) {
+    for (int d = 0; d < 3; ++d) {
+      if (!(std::abs(ray[d]) <= 4. && std::abs(p[d] - end[d]) <= 5.)) {
+        valid = false;
+        return;
+      }
+      double b = p[d] + (1. + 1.e-8) * ray[d];
+      low[d] = std::min(p[d], b);
+      high[d] = std::max(p[d], b);
+    }
+  }
+
+  bool Excludes(Fan const& fan, Point const& ray) const {
+    if (!(fan.guard < 13.)) // Disabled fan or a bound above any possible dot.
+      return false;
+    auto const& box = fan.bounds;
+    for (int d = 0; d < 3; ++d)
+      if (low[d] > box.hi(d) || high[d] < box.lo(d))
+        return std::abs(Dot(ray, fan.axis)) > fan.guard;
+    return false;
+  }
+};
+
 struct Patch {
+  std::vector<std::size_t> starts;
+  std::vector<Fan> fans;
   amrex::Box extent;
   std::vector<Obstacle const*> blocks;
   Obstacle missing{true, {}};
   Patch(amrex::Box const& box, int cells, grid::Hits const& parts,
-        ObstacleIndex const& obstacles)
+        ObstacleIndex const& obstacles, bool filter = false)
       : extent(amrex::grow(box, density_ghost_cells)), blocks(cells, &missing) {
     for (auto const& [id, part] : parts)
       obstacles.Fill(id, part, extent, blocks);
+#if !defined(__FAST_MATH__) && !__FINITE_MATH_ONLY__
+    if (filter && std::is_same_v<amrex::Real, double> &&
+        std::numeric_limits<double>::is_iec559)
+      IndexFans();
+#else
+    (void)filter;
+#endif
+  }
+
+  void IndexFans() {
+    // Limit temporary storage per patch. Without an index, use Blocks directly.
+    constexpr std::size_t budget = 4 * 1024 * 1024;
+    if (blocks.size() + 1 > budget / sizeof(std::size_t))
+      return;
+    auto maxFans =
+        (budget - (blocks.size() + 1) * sizeof(std::size_t)) / sizeof(Fan);
+    starts.reserve(blocks.size() + 1);
+    starts.push_back(0);
+    std::size_t count = 0;
+    for (auto cell : blocks) {
+      if (cell && !cell->solid) {
+        auto const& tris = cell->triangles;
+        for (std::size_t i = 0; i < tris.size(); ++i)
+          if ((!i || tris[i].facet != tris[i - 1].facet) && ++count > maxFans)
+            return;
+      }
+      starts.push_back(count);
+    }
+    fans.reserve(count);
+    for (std::size_t k = 0; k < blocks.size(); ++k) {
+      if (starts[k] == starts[k + 1])
+        continue;
+      auto const& tris = blocks[k]->triangles;
+      auto iv = extent.atOffset(k);
+      for (std::size_t i = 0; i < tris.size();) {
+        auto first = i++;
+        while (i < tris.size() && tris[i].facet == tris[first].facet)
+          ++i;
+        fans.emplace_back(tris, first, i, iv);
+      }
+    }
   }
   bool Visible(Point const& source, Point const& direction,
                amrex::IntVect const& end, std::uint64_t origin) const {
     if (blocks[extent.index(end)])
       return false;
+    Segment const segment(source, direction, end);
     amrex::IntVect lo = end, hi = end;
     for (int d = 0; d < 3; ++d) {
       int c = int(std::floor(source[d]));
@@ -595,6 +717,20 @@ struct Patch {
         continue;
       if (cell->solid || cell->triangles.empty())
         return false;
+      if (!fans.empty() && segment.valid) {
+        auto k = extent.index(iv);
+        std::size_t first = 0;
+        for (auto j = starts[k]; j < starts[k + 1]; ++j) {
+          auto const& fan = fans[j];
+          if (cell->triangles[first].facet != origin &&
+              !segment.Excludes(fan, direction))
+            for (auto i = first; i < fan.stop; ++i)
+              if (cell->triangles[i].Blocks(source, direction))
+                return false;
+          first = fan.stop;
+        }
+        continue;
+      }
       for (auto const& tri : cell->triangles)
         // A projected centroid can sit behind its own nonplanar fan.
         if (tri.facet != origin && tri.Blocks(source, direction))
@@ -698,7 +834,8 @@ SurfaceStencil MakeTable(amrex::Geometry const& geom,
     error = name + " oversized surface patch box=" + std::to_string(box.box_id);
     return table;
   }
-  Patch patch(valid, cells, layout.patches.at(box.box_id), geometry);
+  Patch patch(valid, cells, layout.patches.at(box.box_id), geometry,
+              layout.native != nullptr);
   if (layout.native) {
     table.starts.reserve(box.facets.size() + 1);
     if (NarrowSurfaceOffsets(cells))

@@ -92,9 +92,16 @@ void CheckVisibility() {
       {0, -.25, -.25}, {0, .25, -.25}, {0, .25, .25}, {.125, -.25, .25}};
   for (int i = 0; i < 4; ++i)
     triangles.push_back({7, a, edges[i], edges[(i + 1) % 4]});
+  Fan disjoint(triangles, 0, 1, IntVect(0));
+  Point start{-.5, .5, .5}, ray{2., 0., 0.};
+  Segment axis(start, ray, IntVect(1, 0, 0));
+  assert(axis.valid && axis.Excludes(disjoint, ray));
+  assert(!axis.Excludes(Fan(triangles, 1, 5, IntVect(0)), ray));
+  assert(!Segment(start, {5., 0., 0.}, IntVect(1, 0, 0)).valid);
   auto compare = [&](auto const& cases) {
     ObstacleIndex index(cells, boxes);
-    Patch patch(valid, lbm3d::SurfacePatchCells(valid), {{0, valid}}, index);
+    Patch patch(valid, lbm3d::SurfacePatchCells(valid), {{0, valid}}, index,
+                true);
     cases([&](Point p, IntVect end, std::uint64_t origin = 0) {
       Point ray{end[0] + .5 - p[0], end[1] + .5 - p[1], end[2] + .5 - p[2]};
       bool expected = Visible(cells, valid, p, ray, end, origin);
@@ -134,6 +141,7 @@ void CheckVisibility() {
   // and a narrow triangle hit far from the ray endpoints.
   for (double width : {0., 1.e-20}) {
     triangles = {{7, a, {0, .25, 0}, {0, 0, width}}};
+    assert(!axis.Excludes(Fan(triangles, 0, 1, IntVect(0)), ray));
     compare([&](auto check) {
       assert(check({-.5, .5, .5}, IntVect(1, 0, 0)) == (width == 0.));
     });
