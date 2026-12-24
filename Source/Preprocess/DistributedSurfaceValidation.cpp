@@ -129,7 +129,8 @@ void CheckTopology(amrex::PODVector<EdgeRecord> const& edges,
   amrex::Long local_edges = 0;
   amrex::Long invalid_edge = 0;
   int const ranks = amrex::ParallelDescriptor::NProcs();
-  RecordBuffers outgoing(ranks);
+  amrex::Long vertices = 0;
+  RecordBuffers outgoing(ranks > 1 ? ranks : 0);
   {
     std::vector<Point3> local_points;
     // A closed manifold contributes two edge records per unique edge.
@@ -151,22 +152,28 @@ void CheckTopology(amrex::PODVector<EdgeRecord> const& edges,
     std::sort(local_points.begin(), local_points.end());
     local_points.erase(std::unique(local_points.begin(), local_points.end()),
                        local_points.end());
-    for (Point3 const& point : local_points) {
-      constexpr std::uint64_t offset = 14695981039346656037ULL;
-      int const owner = static_cast<int>(HashPoint(point, offset) % ranks);
-      AppendRecord(outgoing[owner], point);
+    if (ranks == 1) {
+      // The local set is already globally unique on a single rank.
+      vertices = static_cast<amrex::Long>(local_points.size());
+    } else {
+      for (Point3 const& point : local_points) {
+        constexpr std::uint64_t offset = 14695981039346656037ULL;
+        int const owner = static_cast<int>(HashPoint(point, offset) % ranks);
+        AppendRecord(outgoing[owner], point);
+      }
     }
   }
-  auto points = all_ranks.ExchangeAndCollect<Point3>(
-      std::move(outgoing), "Incomplete distributed STL vertex record.",
-      [](Point3 const& point, int) { return point; });
-  std::sort(points.begin(), points.end());
-  auto const vertices =
-      std::unique(points.begin(), points.end()) - points.begin();
+  amrex::PODVector<Point3> points;
+  if (ranks > 1) {
+    points = all_ranks.ExchangeAndCollect<Point3>(
+        std::move(outgoing), "Incomplete distributed STL vertex record.",
+        [](Point3 const& point, int) { return point; });
+    std::sort(points.begin(), points.end());
+    vertices = std::unique(points.begin(), points.end()) - points.begin();
+  }
   // Reduce the failure flag with the Euler counts so every rank rejects
   // malformed pairs before routing any neighbors.
-  amrex::Long counts[]{static_cast<amrex::Long>(vertices), local_edges,
-                       invalid_edge};
+  amrex::Long counts[]{vertices, local_edges, invalid_edge};
   amrex::ParallelDescriptor::ReduceLongSum(counts, 3);
   if (counts[2]) {
     throw std::invalid_argument(
