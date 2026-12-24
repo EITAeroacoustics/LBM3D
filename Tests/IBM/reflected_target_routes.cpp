@@ -305,6 +305,31 @@ void CheckOneWayVolumeQueries() {
     }
     AMREX_ALWAYS_ASSERT((directions == std::vector<int>{1, 7}));
   }
+
+  // Block the first direction queried for {3,1,1}. The other four remote
+  // rows sharing this predecessor must still receive its implicit volume.
+  if (pd::MyProc() == 0) {
+    auto& blocked = sources.emplace_back();
+    blocked.source_cell = {3, 1, 1};
+    blocked.incoming_direction = 9;
+    blocked.targets = {{{4, 0, 1}, 9, {1., {0.5, 0.5, 0.5}}}};
+  }
+  lbm3d::ibm::ReflectedTargetRoutes mixed_routes(sources, boxes, mapping,
+                                                 geometry, false);
+  lbm3d::ibm::ReflectedTargetRows mixed_rows(sources, fluid, mixed_routes,
+                                             boxes, mapping, geometry, false);
+  if (pd::MyProc() == 1) {
+    auto const& result = mixed_rows.Rows();
+    AMREX_ALWAYS_ASSERT(result.size() == 10);
+    auto const& first = result.front();
+    AMREX_ALWAYS_ASSERT(
+        first.outgoing_direction == 9 && !first.has_implicit_predecessor &&
+        first.implicit_volume == 0. && first.explicit_volume == 1.);
+    for (std::size_t i = 1; i < result.size(); ++i)
+      AMREX_ALWAYS_ASSERT(result[i].has_implicit_predecessor &&
+                          result[i].implicit_volume == 1. &&
+                          result[i].explicit_volume == 0.);
+  }
 }
 
 void CheckRowFailureIsCollective(TestMesh const& mesh, bool old_step_even) {

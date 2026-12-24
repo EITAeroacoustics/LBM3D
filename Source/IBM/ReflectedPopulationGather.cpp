@@ -76,7 +76,7 @@ ReflectedPopulationGather::ReflectedPopulationGather(
       "Too many reflected population samples for MPI_Alltoallv.");
 
   grid::CellLookup lookup(boxes);
-  std::vector<std::pair<int, int>> local_positions; // consumer row, grid
+  PostCollisionCellSampler::Slots indices;
   detail::RankedRecords<int> remote;
   for (std::size_t index = 0; index < m_cells.size(); ++index) {
     int const grid = lookup.Find(m_cells[index]);
@@ -84,7 +84,13 @@ ReflectedPopulationGather::ReflectedPopulationGather(
                                      "Cell outside the valid grid layout.");
     int const owner = mapping[grid];
     if (owner == my_rank) {
-      local_positions.emplace_back(static_cast<int>(index), grid);
+      // Local cells form a sorted, unique subsequence of the consumer rows.
+      int const directions = local_values == LocalValues::All
+                                 ? (1 << components) - 1
+                                 : masks[index][0];
+      indices.emplace_hint(indices.end(), m_cells[index],
+                           PostCollisionCellSampler::Destination{
+                               -1 - static_cast<int>(index), directions, grid});
     } else {
       remote.emplace_back(owner, static_cast<int>(index));
     }
@@ -111,15 +117,6 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   std::vector<int>().swap(send_cells);
   // One slot per sampled cell, even when several peers request the same
   // directions. Local and imported rows have disjoint writers.
-  PostCollisionCellSampler::Slots indices;
-  for (auto const& [position, grid] : local_positions)
-    indices.emplace(m_cells[position],
-                    PostCollisionCellSampler::Destination{
-                        -1 - position,
-                        local_values == LocalValues::All ? (1 << components) - 1
-                                                         : masks[position][0],
-                        grid});
-  decltype(local_positions)().swap(local_positions);
   std::vector<int> incoming_slots;
   incoming_slots.reserve(incoming_offsets.back());
   int exports = 0;

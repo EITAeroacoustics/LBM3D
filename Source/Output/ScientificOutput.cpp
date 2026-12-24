@@ -103,6 +103,7 @@ class SharedPoints {
     // Corner references bind to this same slot throughout both phases.
     Count slot;
     bool owned = true;
+    bool interior = false;
   };
   std::map<Key, Entry> m_entries;
   std::map<int, std::set<Key>> m_peers;
@@ -118,7 +119,7 @@ public:
   // Map insertions preserve references. Number fills the slots in place,
   // including remote IDs, before topology emission releases the corners.
   using Corner = std::reference_wrapper<Count const>;
-  Corner Add(Key key, Count block) {
+  Corner Add(Key key, Count block, bool interior = false) {
     for (auto& x : key) {
       AMREX_ALWAYS_ASSERT(std::isfinite(x));
       if (x == 0)
@@ -126,6 +127,7 @@ public:
     }
     auto& entry = m_entries.try_emplace(key, Entry{block}).first->second;
     entry.slot = std::min(entry.slot, block);
+    entry.interior = entry.interior || interior;
     return std::cref(entry.slot);
   }
   void Share(Key const& key, int peer) {
@@ -144,13 +146,20 @@ public:
     std::vector<Count> send(mpi::NProcs()), recv(send.size());
     std::map<int, std::vector<Query>> queries, incoming;
     std::map<int, std::vector<Count>> answers, returned;
-    for (auto const& [peer, keys] : m_peers) {
+    // Local bindings follow wire order. Only keys and block IDs cross ranks.
+    std::map<int, std::vector<Entry*>> destinations;
+    for (auto& [peer, keys] : m_peers) {
       send[peer] = keys.size();
-      queries[peer].reserve(keys.size());
+      auto& outgoing = queries[peer];
+      auto& targets = destinations[peer];
+      outgoing.reserve(keys.size());
+      targets.reserve(keys.size());
       for (auto const& key : keys) {
-        auto const& entry = m_entries.at(key);
-        queries[peer].push_back({pack(key), entry.slot});
+        auto& entry = m_entries.at(key);
+        outgoing.push_back({pack(key), entry.slot});
+        targets.push_back(&entry);
       }
+      keys.clear();
     }
     m_peers.clear();
     BL_MPI_REQUIRE(MPI_Alltoall(send.data(), 1, MPI_INT64_T, recv.data(), 1,
@@ -159,51 +168,48 @@ public:
       if (recv[peer])
         incoming[peer].resize(recv[peer]);
     Exchange(queries, incoming);
-    // Only the packed keys survive request completion. Discard block IDs
-    // peer by peer before building the reply buffers.
-    std::map<int, std::vector<decltype(pack(Key{}))>> keys;
-    for (auto& [peer, values] : queries) {
-      auto& target = keys[peer];
-      target.reserve(values.size());
-      for (auto const& v : values)
-        target.push_back(v.key);
-      std::vector<Query>().swap(values);
-    }
     queries.clear();
-    for (auto const& [peer, values] : incoming)
+    // Resolve each incoming key once. AssignIds updates the same nodes
+    // after all peers have contributed to the ownership decision.
+    std::map<int, std::vector<Entry const*>> sources;
+    for (auto& [peer, values] : incoming) {
+      auto& matches = sources[peer];
+      matches.reserve(values.size());
       for (auto const& v : values) {
         auto it = m_entries.find(unpack(v.key));
-        if (it == m_entries.end())
-          continue;
-        auto& entry = it->second;
-        if (v.block < entry.slot)
-          entry.owned = false;
+        auto* entry = it == m_entries.end() ? nullptr : &it->second;
+        if (entry && v.block < entry->slot)
+          entry->owned = false;
+        matches.push_back(entry);
       }
+      std::vector<Query>().swap(values);
+    }
+    incoming.clear();
     Count count = 0;
     for (auto const& item : m_entries)
       count += item.second.owned;
     NumberRows(layout, count, indices, cells);
     AssignIds(layout.points.offset);
-    for (auto& [peer, values] : incoming) {
+    for (auto& [peer, matches] : sources) {
       auto& reply = answers[peer];
-      reply.reserve(values.size());
-      for (auto const& v : values) {
-        auto it = m_entries.find(unpack(v.key));
-        reply.push_back(it == m_entries.end() ? -1 : it->second.slot);
-      }
-      std::vector<Query>().swap(values);
+      reply.reserve(matches.size());
+      for (auto const* entry : matches)
+        reply.push_back(entry ? entry->slot : -1);
+      std::vector<Entry const*>().swap(matches);
     }
-    incoming.clear();
-    for (auto const& [peer, values] : keys)
-      returned[peer].resize(values.size());
+    sources.clear();
+    for (auto const& [peer, targets] : destinations)
+      returned[peer].resize(targets.size());
     Exchange(answers, returned);
-    for (auto const& [peer, values] : returned)
+    for (auto const& [peer, values] : returned) {
+      auto const& targets = destinations.at(peer);
       for (std::size_t i = 0; i < values.size(); ++i)
         if (values[i] >= 0) {
-          auto& entry = m_entries.at(unpack(keys.at(peer)[i]));
+          auto& entry = *targets[i];
           AMREX_ALWAYS_ASSERT(!entry.owned && entry.slot == -1);
           entry.slot = values[i];
         }
+    }
   }
   static Count Id(Corner corner) {
     Count id = corner.get();
@@ -212,6 +218,11 @@ public:
   }
   Count Id(Key const& key) const {
     return Id(std::cref(m_entries.at(key).slot));
+  }
+  template <class F> void BoundaryCandidates(F f) const {
+    for (auto const& [key, entry] : m_entries)
+      if (!entry.interior)
+        f(key);
   }
   template <class F> void Owned(F f) const {
     for (auto const& [key, entry] : m_entries)
@@ -276,9 +287,7 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
       // The normal coordinate identifies this slice. Tangential coordinates
       // are exact integer indices within the finest IntVect domain.
       lo[axis] = offset;
-      auto add = [&](Key const& key) {
-        corners.push_back(unique.Add(key, (Count(lev) << 32) + cell.block));
-      };
+      Count const block = (Count(lev) << 32) + cell.block;
       int edge = 0;
       for (int corner : {0, 1, 3, 2}) {
         auto key = lo;
@@ -286,19 +295,21 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
           key[u] += stride;
         if (corner & 2)
           key[v] += stride;
-        add(key);
+        corners.push_back(
+            unique.Add(key, block, corner == 0 && cell.interior_low_corner));
         if (cell.split_edges & (1u << edge)) {
           key[edge % 2 ? v : u] += edge < 2 ? stride / 2 : -stride / 2;
-          add(key);
+          corners.push_back(unique.Add(key, block));
         }
         ++edge;
       }
     }
     AMREX_ALWAYS_ASSERT(corners.size() == corner_count);
-    // Query only the leaf cells touching a vertex, including diagonals.
+    // A midpoint or a vertex whose low-corner cell was masked out still
+    // needs the full leaf search, including diagonal neighbours.
     if (mpi::NProcs() > 1) {
       std::vector<std::pair<int, amrex::Box>> hits;
-      unique.Owned([&](Key const& key) {
+      unique.BoundaryCandidates([&](Key const& key) {
         for (int lev = 0; lev < int(levels.size()); ++lev) {
           auto const& grid = levels[lev];
           auto const& origin = grid.geometry.Domain().smallEnd();
