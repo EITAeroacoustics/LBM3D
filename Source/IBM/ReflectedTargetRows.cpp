@@ -124,7 +124,17 @@ ReflectedRowInputs::ReflectedRowInputs(
     std::vector<case_io::TransportSourceData> const& local_sources,
     std::vector<SurfelBoxData> const& local_surfel_boxes,
     ReflectedTargetRoutes const& routes, amrex::BoxArray const& boxes,
-    amrex::DistributionMapping const& mapping) {
+    amrex::DistributionMapping const& mapping)
+    : ReflectedRowInputs(
+          detail::LocalReflectedSources(local_sources, boxes, mapping),
+          local_surfel_boxes, routes) {}
+
+ReflectedRowInputs::ReflectedRowInputs(
+    detail::LocalReflectedSources const& local,
+    std::vector<SurfelBoxData> const& local_surfel_boxes,
+    ReflectedTargetRoutes const& routes) {
+  auto const& boxes = local.boxes;
+  auto const& mapping = local.mapping;
   int const my_rank = amrex::ParallelDescriptor::MyProc();
   grid::BlockCellLookup fluid_lookup(boxes);
   std::size_t fluid_count = 0;
@@ -145,22 +155,15 @@ ReflectedRowInputs::ReflectedRowInputs(
           "Reflected fluid volume must have one valid-cell owner.");
     }
   }
-  grid::CellLookup lookup(boxes);
-  for (auto const& source : local_sources) {
-    auto const [it, inserted] = source_masks.try_emplace(source.source_cell);
-    if (inserted)
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          lookup.Owner(source.source_cell, mapping) == my_rank,
-          "Reflected source must belong to this rank.");
-    it->second.Add(source.incoming_direction);
-  }
+  for (auto const& source : local.records)
+    source_masks[source.source_cell].Add(source.incoming_direction);
   source_route_volumes =
-      SourceRouteVolumes(local_sources, routes.SourceRoutes());
+      SourceRouteVolumes(local.records, routes.SourceRoutes());
 }
 
-ReflectedRowInputs::Candidates ReflectedRowInputs::BaseCandidates(
-    amrex::Geometry const& geometry, amrex::BoxArray const& boxes,
-    amrex::DistributionMapping const& mapping) const {
+ReflectedRowInputs::Candidates
+ReflectedRowInputs::BaseCandidates(amrex::Geometry const& geometry,
+                                   amrex::BoxArray const& boxes) const {
   std::unordered_map<amrex::IntVect, ReflectedPopulationGather::DirectionMask,
                      amrex::IntVect::hasher>
       candidate_rows;
@@ -194,11 +197,10 @@ ReflectedRowInputs::Candidates ReflectedRowInputs::BaseCandidates(
   // Overlay searches and row messages use the original CellIndex order.
   std::sort(result.begin(), result.end(),
             [](auto const& a, auto const& b) { return a.target < b.target; });
-  // Both phases use the physical target owner, including -1 for holes.
-  // The even AA slot has a separate, direction-dependent owner.
+  // Both phases share the target grid. Even slots can be in adjacent grids.
   grid::CellLookup lookup(boxes);
   for (auto& row : result)
-    row.owner = lookup.FindOwner(row.target, mapping);
+    row.grid = lookup.Find(row.target);
   return result;
 }
 
@@ -219,7 +221,7 @@ ReflectedTargetRows::ReflectedTargetRows(
     amrex::Geometry const& geometry, bool old_step_even)
     : ReflectedTargetRows(inputs, target_routes, boxes, mapping, geometry,
                           old_step_even,
-                          inputs.BaseCandidates(geometry, boxes, mapping)) {}
+                          inputs.BaseCandidates(geometry, boxes)) {}
 
 ReflectedTargetRows::ReflectedTargetRows(
     ReflectedRowInputs const& inputs, ReflectedTargetRoutes& target_routes,
@@ -255,9 +257,8 @@ ReflectedTargetRows::ReflectedTargetRows(
       odd_keys.push_back(slot);
     }
   };
+  grid::BlockCellLookup even_slots(boxes);
   auto propose = [&](CellIndex const& target, int bits, int target_owner) {
-    if (target_owner < 0)
-      return;
     // All odd directions share a slot owner. Only that owner expands them.
     if (!old_step_even && target_owner != my_rank) {
       odd_messages.emplace_back(target_owner, OddProposal{target, bits});
@@ -271,8 +272,9 @@ ReflectedTargetRows::ReflectedTargetRows(
       if (!MakeSlot(key, geometry, old_step_even, slot)) {
         continue;
       }
-      int const owner =
-          old_step_even ? lookup.FindOwner(slot.first, mapping) : target_owner;
+      int const owner = old_step_even
+                            ? even_slots.FindOwner(slot.first, mapping)
+                            : target_owner;
       if (owner < 0) {
         auto const fluid = local_fluid_volumes.find(key.target);
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -286,50 +288,42 @@ ReflectedTargetRows::ReflectedTargetRows(
         row_messages.emplace_back(owner, key);
     }
   };
-  // Only discovery uses the union. Keep every route for the volume audit.
-  auto visit_targets = [&](auto visit) {
-    for (std::size_t i = 0; i < explicit_routes.size();) {
-      auto const& target = explicit_routes[i].target_cell;
-      ReflectedPopulationGather::DirectionMask directions;
-      do {
-        directions.Add(explicit_routes[i].outgoing_direction);
-        ++i;
-      } while (i < explicit_routes.size() &&
-               explicit_routes[i].target_cell == target);
-      visit(target, directions.Bits());
-    }
-  };
   if (old_step_even) {
-    // Predecessor order can separate directions of the same target.
-    std::map<CellIndex, int> extra;
-    visit_targets([&](CellIndex const& target, int missing) {
-      auto const it =
-          std::lower_bound(candidates.begin(), candidates.end(), target,
-                           [](auto const& entry, CellIndex const& cell) {
-                             return entry.target < cell;
-                           });
-      if (it != candidates.end() && it->target == target)
-        missing &= ~it->directions.Bits();
-      if (missing)
-        extra[target] |= missing;
-    });
-    for (auto const& [target, mask, owner] : candidates)
-      propose(target, mask.Bits(), owner);
-    for (auto const& [target, bits] : extra)
-      propose(target, bits, lookup.FindOwner(target, mapping));
+    // Explicit slots already belong to this rank. Merge them after the
+    // distributed base proposals arrive, without routing them a second time.
+    for (auto const& [target, mask, grid_id] : candidates) {
+      if (grid_id < 0)
+        continue;
+      even_slots.Bind(grid_id);
+      propose(target, mask.Bits(), mapping[grid_id]);
+    }
   } else {
+    // Only discovery uses the union. Keep every route for the volume audit.
+    auto visit_targets = [&](auto visit) {
+      for (std::size_t i = 0; i < explicit_routes.size();) {
+        auto const& target = explicit_routes[i].target_cell;
+        ReflectedPopulationGather::DirectionMask directions;
+        do {
+          directions.Add(explicit_routes[i].outgoing_direction);
+          ++i;
+        } while (i < explicit_routes.size() &&
+                 explicit_routes[i].target_cell == target);
+        visit(target, directions.Bits());
+      }
+    };
     // Odd slots are physical targets. BindSlots already checked that all
     // explicit targets are local. Merge both ordered sequences on the fly.
     auto base = candidates.begin();
     auto emit_base = [&] {
-      propose(base->target, base->directions.Bits(), base->owner);
+      if (base->grid >= 0)
+        propose(base->target, base->directions.Bits(), mapping[base->grid]);
       ++base;
     };
     visit_targets([&](CellIndex const& target, int bits) {
       while (base != candidates.end() && base->target < target)
         emit_base();
       if (base != candidates.end() && base->target == target) {
-        AMREX_ALWAYS_ASSERT(base->owner == my_rank);
+        AMREX_ALWAYS_ASSERT(base->grid >= 0 && mapping[base->grid] == my_rank);
         bits |= base->directions.Bits();
         ++base;
       }
@@ -411,9 +405,41 @@ ReflectedTargetRows::ReflectedTargetRows(
     std::sort(even_keys.begin(), even_keys.end(), by_slot);
     even_keys.erase(std::unique(even_keys.begin(), even_keys.end(), same_slot),
                     even_keys.end());
-    m_rows.reserve(even_keys.size());
-    for (auto const& [slot, key] : even_keys)
+    auto explicit_slot = [&](std::size_t i) {
+      auto const& route = explicit_routes[i];
+      return SlotKey{route.slot_cell, route.slot_component};
+    };
+    // Count only missing slots, so many paths into one slot do not inflate
+    // the retained row capacity. Both input sequences are in slot order.
+    auto base = even_keys.begin();
+    std::size_t count = even_keys.size();
+    for (std::size_t i = 0; i < explicit_routes.size();) {
+      auto const slot = explicit_slot(i);
+      while (base != even_keys.end() && base->first < slot)
+        ++base;
+      count += base == even_keys.end() || base->first != slot;
+      do {
+        ++i;
+      } while (i < explicit_routes.size() && explicit_slot(i) == slot);
+    }
+    m_rows.reserve(count);
+    auto append_explicit = [&] {
+      auto const& route = explicit_routes[route_index];
+      AMREX_ALWAYS_ASSERT(route.slot_component ==
+                          d3q19::opposite[route.outgoing_direction]);
+      append_row(explicit_slot(route_index),
+                 {route.target_cell, route.outgoing_direction});
+    };
+    for (auto const& [slot, key] : even_keys) {
+      while (route_index < explicit_routes.size() &&
+             explicit_slot(route_index) < slot)
+        append_explicit();
+      // Equal slots consume every physical path, checking the row key.
       append_row(slot, key);
+    }
+    while (route_index < explicit_routes.size())
+      append_explicit();
+    AMREX_ALWAYS_ASSERT(m_rows.size() == count);
     decltype(even_keys)().swap(even_keys);
   } else {
     // Only the incoming proposals can break the local target order.
@@ -537,7 +563,7 @@ ReflectedTargetRows::ReflectedTargetRows(
     representative.reserve(m_rows.size());
   for (std::size_t index = 0; index < m_rows.size(); ++index) {
     auto& row = m_rows[index];
-    // MakeSlot already established local ownership of the successor
+    // Slot binding already established local ownership of the successor
     // on odd steps and of its predecessor on even steps.
     bool first;
     if (old_step_even) {

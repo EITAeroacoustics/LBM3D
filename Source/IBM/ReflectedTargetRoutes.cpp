@@ -64,30 +64,10 @@ void ForEachOrdered(std::vector<T> const& records, Less less, Visit visit) {
     visit(*record);
 }
 
-std::vector<ReflectedTargetRoute>
-CanonicalRoutes(std::vector<case_io::TransportSourceData> const& local_sources,
-                amrex::BoxArray const& boxes,
-                amrex::DistributionMapping const& mapping) {
+std::vector<ReflectedTargetRoute> CanonicalRoutes(
+    std::vector<case_io::TransportSourceData> const& local_sources) {
   std::vector<ReflectedTargetRoute> routes;
   int const my_rank = amrex::ParallelDescriptor::MyProc();
-  grid::CellLookup lookup(boxes);
-  std::size_t route_count = 0;
-  // A cell's directions share its AMReX owner. Only reuse adjacent hits so
-  // standalone plans can still supply sources in any order.
-  case_io::CellIndex const* checked_cell = nullptr;
-  for (auto const& source : local_sources) {
-    if (!checked_cell || *checked_cell != source.source_cell) {
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          lookup.Owner(source.source_cell, mapping) == my_rank,
-          "Reflected source must belong to its current MPI rank.");
-      checked_cell = &source.source_cell;
-    }
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        source.targets.size() <=
-            std::size_t(std::numeric_limits<int>::max()) - route_count,
-        "Too many reflected paths for GPU indices.");
-    route_count += source.targets.size();
-  }
   ForEachOrdered(local_sources, SourceBefore, [&](auto const& source) {
     // One mass per key. The GPU still limits each physical path separately.
     case_io::TransportTargetData const* previous = nullptr;
@@ -110,6 +90,31 @@ CanonicalRoutes(std::vector<case_io::TransportSourceData> const& local_sources,
 
 } // namespace
 
+detail::LocalReflectedSources::LocalReflectedSources(
+    std::vector<case_io::TransportSourceData> const& sources,
+    amrex::BoxArray const& layout, amrex::DistributionMapping const& owners)
+    : records(sources), boxes(layout), mapping(owners) {
+  int const my_rank = amrex::ParallelDescriptor::MyProc();
+  grid::CellLookup lookup(boxes);
+  std::size_t route_count = 0;
+  // A cell's directions share its AMReX owner. Only reuse adjacent hits so
+  // standalone plans can still supply sources in any order.
+  case_io::CellIndex const* checked_cell = nullptr;
+  for (auto const& source : records) {
+    if (!checked_cell || *checked_cell != source.source_cell) {
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          lookup.Owner(source.source_cell, mapping) == my_rank,
+          "Reflected source must belong to its current MPI rank.");
+      checked_cell = &source.source_cell;
+    }
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        source.targets.size() <=
+            std::size_t(std::numeric_limits<int>::max()) - route_count,
+        "Too many reflected paths for GPU indices.");
+    route_count += source.targets.size();
+  }
+}
+
 void detail::OrderReflectedSources(
     std::vector<case_io::TransportSourceData>& sources) {
   if (!std::is_sorted(sources.begin(), sources.end(), SourceBefore))
@@ -124,6 +129,9 @@ void detail::OrderReflectedSources(
 bool ReflectedSlot(case_io::CellIndex const& target, int q,
                    amrex::Geometry const& geometry, bool even,
                    case_io::CellIndex& cell, int& component) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      q >= 0 && q < d3q19::ndir,
+      "Reflected target has an invalid D3Q19 direction.");
   cell = target;
   component = even ? d3q19::opposite[q] : q;
   return !even || ShiftCell(target, q, -1, geometry, cell);
@@ -133,9 +141,16 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
     std::vector<case_io::TransportSourceData> const& local_sources,
     amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
     amrex::Geometry const& geometry, bool old_step_even, Staging* workspace)
+    : ReflectedTargetRoutes(
+          detail::LocalReflectedSources(local_sources, boxes, mapping),
+          geometry, old_step_even, workspace) {}
+
+ReflectedTargetRoutes::ReflectedTargetRoutes(
+    detail::LocalReflectedSources const& local, amrex::Geometry const& geometry,
+    bool old_step_even, Staging* workspace)
     : m_even(old_step_even), m_workspace(workspace),
-      m_source_routes(CanonicalRoutes(local_sources, boxes, mapping)) {
-  BindSlots(boxes, mapping, geometry);
+      m_source_routes(CanonicalRoutes(local.records)) {
+  BindSlots(local.boxes, local.mapping, geometry);
 }
 
 ReflectedTargetRoutes::ReflectedTargetRoutes(

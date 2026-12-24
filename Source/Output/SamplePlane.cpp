@@ -19,6 +19,7 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
   if (!plan.layout.faces.total) {
     auto const& fine = levels.back()->DomainGeometry();
     int offset = index - fine.Domain().smallEnd(axis);
+    std::size_t capacity = 0, samples = 0, visible_cells = 0;
     views.reserve(levels.size());
     for (int level = 0; level < int(levels.size()); ++level) {
       auto const& solver = *levels[level];
@@ -39,29 +40,31 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
         else
           visible.push_back(slice);
         for (auto const& box : visible) {
+          auto const n = std::size_t(box.numPts());
           auto& tile = plan.tiles.emplace_back(
               PlanePlan::Tile{level, mfi.LocalIndex(), box, {}, {}});
           auto const& entries = mask.Entries(level, mfi.index());
           if (!entries.empty()) {
-            tile.kinds.resize(box.numPts());
-            tile.fractions.resize(box.numPts());
+            tile.kinds.resize(n);
+            tile.fractions.resize(n);
             OutputMask::FillSlice(entries, mfi.validbox(), box, tile.kinds,
                                   tile.fractions);
           }
+          auto const solid =
+              std::size_t(std::count(tile.kinds.begin(), tile.kinds.end(), 1));
+          if (solid == n) {
+            plan.tiles.pop_back();
+            continue;
+          }
+          samples += n;
+          capacity = std::max(capacity, n);
+          visible_cells += n - solid;
         }
       }
     }
-    std::size_t capacity = 0;
-    std::size_t samples = 0, visible = 0;
-    for (auto const& tile : plan.tiles) {
-      auto n = std::size_t(tile.box.numPts());
-      samples += n;
-      capacity = std::max(capacity, n);
-      visible += n - std::count(tile.kinds.begin(), tile.kinds.end(), 1);
-    }
     // Static rows follow the same visible tile order as the dynamic moments.
     // Only tiles containing solid slots need a mask on subsequent gathers.
-    cells.reserve(visible);
+    cells.reserve(visible_cells);
     int const u = (axis + 1) % 3, v = (axis + 2) % 3;
     std::size_t masked = 0;
     for (auto& [level, local, box, kinds, fractions] : plan.tiles) {

@@ -24,6 +24,9 @@ struct SurfelBoxData;
 namespace lbm3d::ibm {
 
 class ReflectedTargetRoutes;
+namespace detail {
+struct LocalReflectedSources;
+}
 
 // Host setup shared by AA phases with the same layout and canonical source
 // order. Destroy once both row plans have completed their volume audits.
@@ -34,17 +37,20 @@ struct ReflectedRowInputs {
       ReflectedTargetRoutes const& routes, amrex::BoxArray const& boxes,
       amrex::DistributionMapping const& mapping);
 
+  ReflectedRowInputs(detail::LocalReflectedSources const& local,
+                     std::vector<SurfelBoxData> const& local_surfel_boxes,
+                     ReflectedTargetRoutes const& routes);
+
   // Moving successors are phase independent. Explicit routes are owned by
   // the phase-specific AA slot rank and must be overlaid separately.
   struct Candidate {
     case_io::CellIndex target;
     ReflectedPopulationGather::DirectionMask directions;
-    int owner;
+    int grid; // AMReX valid box, or -1 for a physical hole.
   };
   using Candidates = std::vector<Candidate>;
   Candidates BaseCandidates(amrex::Geometry const& geometry,
-                            amrex::BoxArray const& boxes,
-                            amrex::DistributionMapping const& mapping) const;
+                            amrex::BoxArray const& boxes) const;
 
   // BaseCandidates only unions direction masks while traversing this table.
   // It sorts the resulting cells before routing either phase.
