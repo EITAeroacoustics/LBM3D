@@ -18,8 +18,14 @@ struct PlanePlan {
   struct Tile {
     int level, local;
     amrex::Box box;
+    // After mesh setup: empty for dense tiles, one kind per cell for
+    // masked tiles, or a shorter list of visible Box offsets.
     std::vector<std::uint8_t> kinds;
     std::vector<double> fractions;
+
+    std::size_t ReadCount() const {
+      return kinds.empty() ? std::size_t(box.numPts()) : kinds.size();
+    }
   };
   std::size_t batch_size = 0;
   MeshLayout layout;

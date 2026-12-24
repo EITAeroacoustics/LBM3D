@@ -4,6 +4,7 @@
 #include <LBM3D.H>
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <GridQuery.H>
 #include <AMReX_BoxList.H>
 #include <AMReX_Loop.H>
@@ -58,8 +59,6 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
             plan.tiles.pop_back();
             continue;
           }
-          samples += n;
-          capacity = std::max(capacity, n);
           visible_cells += n - solid;
         }
       }
@@ -71,7 +70,8 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
     grid::Hits hits;
     std::array<std::vector<unsigned char>, 4> splits;
     std::size_t masked = 0;
-    for (auto& [level, local, box, kinds, fractions] : plan.tiles) {
+    for (auto& tile : plan.tiles) {
+      auto& [level, local, box, kinds, fractions] = tile;
       int const block = levels[level]->DistributionState().IndexArray()[local];
       // Visible tiles have no finer coverage inside. Query only the four
       // exterior strips, keeping opposite edges separate on one-cell tiles.
@@ -96,6 +96,10 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
         }
       }
       auto const begin = cells.size();
+      // A byte offset replaces a byte mask without another allocation.
+      // Larger mixed tiles retain their original dense mask.
+      bool const byte_offsets =
+          kinds.size() <= 1u + std::numeric_limits<std::uint8_t>::max();
       std::size_t offset = 0;
       amrex::LoopOnCpu(box, [&](amrex::IntVect const& iv) {
         auto const q = offset++;
@@ -119,12 +123,18 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
         if (!kinds.empty()) {
           cell.kind = kinds[q];
           cell.fraction = fractions[q];
+          if (byte_offsets)
+            kinds[cells.size() - begin - 1] = static_cast<std::uint8_t>(q);
         }
       });
       std::vector<double>().swap(fractions);
       if (cells.size() - begin == std::size_t(box.numPts()))
         std::vector<std::uint8_t>().swap(kinds);
+      else if (byte_offsets)
+        kinds.resize(cells.size() - begin);
       masked = std::max(masked, kinds.size());
+      samples += tile.ReadCount();
+      capacity = std::max(capacity, tile.ReadCount());
     }
     // At most 64K samples per batch unless a single tile is larger.
     constexpr std::size_t batch_limit = 64 * 1024;
@@ -137,31 +147,32 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
       std::size_t end = first, offset = 0;
       while (end < plan.tiles.size()) {
         auto const& tile = plan.tiles[end];
-        if (tile.box.numPts() > plan.batch_size - offset)
+        auto const count = tile.ReadCount();
+        if (count > plan.batch_size - offset)
           break;
         auto const& solver = *levels[tile.level];
         auto const* kinds = readback.UploadAsync(tile.kinds);
         readback.GatherAsync(solver.DistributionState(),
                              solver.MakePhysicalPopulationReader(), tile.local,
-                             tile.box, kinds, offset);
-        offset += tile.box.numPts();
+                             tile.box, kinds, offset, count);
+        offset += count;
         ++end;
       }
       AMREX_ALWAYS_ASSERT(end > first);
       amrex::Gpu::streamSynchronize();
-      // Compact forward only after all transfers to this batch complete.
-      // An entirely solid batch is not the end of the frame.
+      // Only the dense masks can leave holes in the completed batch.
       auto* data = readback.host.data();
       std::size_t used = 0;
       offset = 0;
       for (; first < end; ++first) {
         auto const& tile = plan.tiles[first];
-        auto const count = std::size_t(tile.box.numPts());
-        if (tile.kinds.empty() && used == offset)
+        auto const count = tile.ReadCount();
+        bool const masked = tile.kinds.size() == std::size_t(tile.box.numPts());
+        if (!masked && used == offset)
           used += count;
         else
           for (std::size_t q = 0; q < count; ++q)
-            if (tile.kinds.empty() || tile.kinds[q] != 1)
+            if (!masked || tile.kinds[q] != 1)
               data[used++] = data[offset + q];
         offset += count;
       }
