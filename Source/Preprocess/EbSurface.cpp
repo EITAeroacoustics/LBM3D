@@ -38,6 +38,7 @@ struct LineHit {
 };
 struct LineSpan {
   Key line;
+  int probe_rank; // Use the alignment gap before the two doubles.
   EbSpan span;
 };
 Key Line(IntVect const& node, int axis) {
@@ -301,18 +302,25 @@ EbSurface PrepareFile(EbSurfaceInput const& input,
       constexpr int finest_radius = 6 + 1;
       static_assert(finest_radius >= eb_guard_radius);
       auto const& fine_hits = protection.Overlaps(grow(cells, finest_radius));
-      if (protection.CoveredBox(cells.smallEnd(), fine_hits) < 0)
+      int const lower_box = protection.CoveredBox(cells.smallEnd(), fine_hits);
+      if (lower_box < 0)
         Unresolved(line, span.lower, "edge crossing outside finest guard");
       if (cells.bigEnd() != cells.smallEnd() &&
           protection.CoveredBox(cells.bigEnd(), fine_hits) < 0)
         Unresolved(line, span.upper, "edge crossing outside finest guard");
+      // A chord between node planes needs a wall probe. The finest halo
+      // already reaches the owner of its checked lower endpoint.
+      int const probe_rank =
+          span.lower != span.upper && std::ceil(span.lower) > span.upper
+              ? fine_mapping[lower_box]
+              : -1;
       // One receive buffer holds all crossings. Each span consumes at least
       // one record, so its ID cannot wrap before the buffer's byte count.
       ++span_id;
       auto send_once = [&](int rank) {
         if (last_span[rank] != span_id) {
           last_span[rank] = span_id;
-          AppendRecord(sends[rank], LineSpan{line, span});
+          AppendRecord(sends[rank], LineSpan{line, probe_rank, span});
         }
       };
       Route(line, cells, fine_hits, mesh, scale, owners, send_once);
@@ -354,30 +362,27 @@ EbSurface PrepareFile(EbSurfaceInput const& input,
   // the local intervals and building the probe buffers.
   lines.clear();
   last_span = PODVector<std::size_t>{};
-  // SampleAxis assigns each line to one sender per file. Each receiver
-  // gets a subsequence of its ordered sweep, even across message chunks.
-  all_ranks.ExchangeAndVisit<LineSpan>(
-      std::move(sends), [&](auto const& item, int) {
-        auto& spans = result.lines[item.line];
-        AMREX_ASSERT(spans.empty() || spans.back().upper <= item.span.lower);
-        spans.push_back(item.span);
-      });
-  // Check inputs independently of EB2. A surface passing between two node
-  // planes must not disappear merely because no axial ray hit its interior.
-  sends.resize(all_ranks.Slots());
-  grid::CellLookup lookup(fine_boxes);
-  for (auto const& [key, intervals] : result.lines) {
-    for (auto const& span : intervals) {
-      if (span.lower == span.upper || std::ceil(span.lower) <= span.upper)
-        continue;
-      auto const node = LineNode(key, span.lower);
-      auto const cell = amrex::coarsen(node, subdivisions);
-      int const id = lookup.Find(cell);
-      if (id < 0)
-        Unresolved(key, span.lower, "grazing chord outside finest coverage");
-      if (fine_mapping[id] == ParallelDescriptor::MyProc())
-        AppendRecord(sends[fine_mapping[id]],
-                     std::array<int, 3>{node[0], node[1], node[2]});
+  {
+    int const self = ParallelDescriptor::MyProc();
+    PODVector<std::array<int, 4>> probes;
+    // Each line has one sender. Spans on that line arrive in sweep order.
+    all_ranks.ExchangeAndVisit<LineSpan>(
+        std::move(sends), [&](LineSpan const& item, int) {
+          auto& spans = result.lines[item.line];
+          AMREX_ASSERT(spans.empty() || spans.back().upper <= item.span.lower);
+          spans.push_back(item.span);
+          if (item.probe_rank == self) {
+            auto const& [axis, u, v] = item.line;
+            probes.push_back({axis, u, v, int(std::floor(item.span.lower))});
+          }
+        });
+    // Restore line-key and axial order across senders so the first rejected
+    // probe is unchanged. Equal keys and coordinates denote the same node.
+    sends.resize(all_ranks.Slots());
+    std::sort(probes.begin(), probes.end());
+    for (auto const& [axis, u, v, coordinate] : probes) {
+      auto const node = LineNode({axis, u, v}, coordinate);
+      AppendRecord(sends[self], std::array<int, 3>{node[0], node[1], node[2]});
     }
   }
   // Repeated vertices and centers at the same EB node have the same guard
