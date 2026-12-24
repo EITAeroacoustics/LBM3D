@@ -232,7 +232,7 @@ ReflectedTargetRows::ReflectedTargetRows(
   double const cell_volume =
       geometry.CellSize(0) * geometry.CellSize(1) * geometry.CellSize(2);
   grid::CellLookup lookup(boxes);
-  auto const& explicit_routes = target_routes.TargetRoutes();
+  auto const explicit_routes = target_routes.TargetRoutes();
   // Keep the common table read-only. Only missing directions need an
   // overlay, and only for this phase's local explicit routes.
   std::map<CellIndex, int> extra;
@@ -343,13 +343,14 @@ ReflectedTargetRows::ReflectedTargetRows(
     row.slot_cell = slot.first;
     row.slot_component = slot.second;
     row.first_route = static_cast<int>(route_index);
-    while (route_index < explicit_routes.size() &&
-           explicit_routes[route_index].slot_cell == row.slot_cell &&
-           explicit_routes[route_index].slot_component == row.slot_component) {
+    while (route_index < explicit_routes.size()) {
+      auto const& route = explicit_routes[route_index];
+      if (route.slot_cell != row.slot_cell ||
+          route.slot_component != row.slot_component)
+        break;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          explicit_routes[route_index].target_cell == row.target_cell &&
-              explicit_routes[route_index].outgoing_direction ==
-                  row.outgoing_direction,
+          route.target_cell == row.target_cell &&
+              route.outgoing_direction == row.outgoing_direction,
           "Reflected target route has the wrong physical row.");
       ++route_index;
     }
@@ -361,9 +362,9 @@ ReflectedTargetRows::ReflectedTargetRows(
       "Reflected target route lacks a target row.");
   decltype(row_keys)().swap(row_keys);
 
-  // Route() reuses its per-step buffer, so consume these static volumes now.
-  auto const& routed_volumes = target_routes.Route(source_route_volumes.data(),
-                                                   source_route_volumes.size());
+  // Consume the borrowed receive buffer before the next phase reuses it.
+  auto const routed_volumes = target_routes.RouteHost(
+      source_route_volumes.data(), source_route_volumes.size());
   for (auto& row : m_rows) {
     for (int index = row.first_route; index < row.end_route; ++index) {
       row.explicit_volume += routed_volumes[index];

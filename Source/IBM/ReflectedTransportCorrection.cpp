@@ -128,25 +128,6 @@ void AppendEbSources(case_io::EbTransportCell const& cell,
   }
 }
 
-void CheckRouteOrder(ReflectedPopulationGpu const& gpu,
-                     ReflectedTargetRoutes const& routes) {
-  auto const& gpu_routes = gpu.Routes();
-  auto const& source_routes = routes.SourceRoutes();
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      gpu_routes.size() == source_routes.size(),
-      "Reflected transport source and AA target route counts differ.");
-  for (std::size_t index = 0; index < gpu_routes.size(); ++index) {
-    auto const& gpu_route = gpu_routes[index];
-    auto const& target_route = source_routes[index];
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        gpu_route.source_cell == target_route.source_cell &&
-            gpu_route.incoming_direction == target_route.incoming_direction &&
-            gpu_route.target_cell == target_route.target_cell &&
-            gpu_route.outgoing_direction == target_route.outgoing_direction,
-        "Reflected transport source and AA target route order differs.");
-  }
-}
-
 } // namespace
 
 struct ReflectedTransportCorrection::Impl {
@@ -230,13 +211,13 @@ struct ReflectedTransportCorrection::Impl {
         ReflectedPopulationGather::LocalValues::Requested, &exchange_workspace);
     {
       detail::ReflectedSampleIndex const samples(gather->Cells());
+      // Both phases bind the same canonical sequence. Verify it as the
+      // GPU job outputs are numbered, before releasing the route records.
       gpu = std::make_unique<ReflectedPopulationGpu>(
-          std::move(sources), std::move(gradients), samples, false);
+          std::move(sources), std::move(gradients), samples,
+          odd_routes->SourceRoutes());
       if (collect_loads)
         gpu->ReserveLoads();
-      // Both phases bound the same canonical vector without reordering it.
-      CheckRouteOrder(*gpu, *odd_routes);
-      gpu->ReleaseRouteMetadata();
       even_routes->ReleaseRouteRecords();
       odd_routes->ReleaseRouteRecords();
       even_writer = std::make_unique<ReflectedTargetWriter>(

@@ -189,37 +189,31 @@ void ReflectedTargetRoutes::BindSlots(amrex::BoxArray const& boxes,
   auto const receive_offsets = detail::ReceiveOffsets(
       send_offsets, sizeof(ReflectedTargetRoute),
       "Too many received reflected routes for MPI_Alltoallv.");
-  auto const receive_routes =
+  m_received_routes =
       detail::ExchangePayload(send_routes, send_offsets, receive_offsets);
   decltype(send_routes)().swap(send_routes);
   // Keep local entries first, then received entries in MPI order. Sort
   // the gather indices directly, using the same encoding as RoutedMassView.
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      m_target_sources.size() <=
-          std::size_t(std::numeric_limits<int>::max()) - receive_routes.size(),
+      m_target_sources.size() <= std::size_t(std::numeric_limits<int>::max()) -
+                                     m_received_routes.size(),
       "Too many local and received reflected routes for GPU indices.");
-  m_target_sources.reserve(m_target_sources.size() + receive_routes.size());
+  m_target_sources.reserve(m_target_sources.size() + m_received_routes.size());
   for (int rank = 0; rank < ranks; ++rank) {
     for (int index = receive_offsets[rank]; index < receive_offsets[rank + 1];
          ++index) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          receive_routes[index].source_rank == rank &&
-              lookup.Owner(receive_routes[index].slot_cell, mapping) == my_rank,
+          m_received_routes[index].source_rank == rank &&
+              lookup.Owner(m_received_routes[index].slot_cell, mapping) ==
+                  my_rank,
           "Reflected route reached the wrong AA slot owner.");
       m_target_sources.push_back(-1 - index);
     }
   }
-  auto const route_at = [&](int index) -> ReflectedTargetRoute const& {
-    return index >= 0 ? m_source_routes[index] : receive_routes[-1 - index];
-  };
   std::sort(m_target_sources.begin(), m_target_sources.end(),
-            [&](int left, int right) {
-              return Before(route_at(left), route_at(right));
+            [this](int left, int right) {
+              return Before(RecordAt(left), RecordAt(right));
             });
-  m_target_routes.reserve(m_target_sources.size());
-  for (int index : m_target_sources) {
-    m_target_routes.push_back(route_at(index));
-  }
   m_receive_count = receive_offsets.back();
   lbm3d::detail::CopyToDevice(m_target_sources, m_device_target_sources);
   m_device_send_indices.Upload(m_send_indices);
@@ -229,20 +223,19 @@ void ReflectedTargetRoutes::BindSlots(amrex::BoxArray const& boxes,
 void ReflectedTargetRoutes::ReleaseRouteRecords() {
   std::vector<double>().swap(m_target_masses);
   std::vector<ReflectedTargetRoute>().swap(m_source_routes);
-  std::vector<ReflectedTargetRoute>().swap(m_target_routes);
+  std::vector<ReflectedTargetRoute>().swap(m_received_routes);
 }
 
 void ReflectedTargetRoutes::ReleaseHostTargets() {
   std::vector<double>().swap(m_target_masses);
-  std::vector<ReflectedTargetRoute>().swap(m_target_routes);
+  std::vector<ReflectedTargetRoute>().swap(m_received_routes);
   std::vector<int>().swap(m_send_indices);
   std::vector<int>().swap(m_target_sources);
   m_host_released = true;
 }
 
-std::vector<double> const&
-ReflectedTargetRoutes::Route(double const* source_masses,
-                             std::size_t source_count) {
+RoutedMassView ReflectedTargetRoutes::RouteHost(double const* source_masses,
+                                                std::size_t source_count) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !m_host_released, "Reflected host routing plan has been released.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -252,9 +245,14 @@ ReflectedTargetRoutes::Route(double const* source_masses,
     Workspace().send[index] = source_masses[m_send_indices[index]];
   }
   ExchangeMasses();
-  RoutedMassView const view{m_target_sources.data(), source_masses,
-                            Workspace().receive.data(),
-                            m_target_sources.size()};
+  return {m_target_sources.data(), source_masses, Workspace().receive.data(),
+          m_target_sources.size()};
+}
+
+std::vector<double> const&
+ReflectedTargetRoutes::Route(double const* source_masses,
+                             std::size_t source_count) {
+  auto const view = RouteHost(source_masses, source_count);
   m_target_masses.resize(view.size);
   for (int i = 0; i < static_cast<int>(view.size); ++i)
     m_target_masses[i] = view[i];

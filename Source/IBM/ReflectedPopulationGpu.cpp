@@ -48,7 +48,8 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
 ReflectedPopulationGpu::ReflectedPopulationGpu(
     std::vector<case_io::TransportSourceData> sources,
     std::vector<case_io::GradientStencilData> gradients,
-    detail::ReflectedSampleIndex const& cells, bool keep_offsets)
+    detail::ReflectedSampleIndex const& cells,
+    std::optional<std::span<ReflectedTargetRoute const>> expected_routes)
     : m_cell_count(cells.size()) {
   static_assert(std::is_trivially_copyable_v<SourceJob>);
   static_assert(std::is_trivially_copyable_v<NeighborJob>);
@@ -106,7 +107,9 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
   auto stencil = gradients.begin();
   jobs.reserve(sources.size());
   m_source_keys.reserve(sources.size());
-  if (keep_offsets) {
+  // Every output consumes at least one of the checked physical paths.
+  int output_count = 0;
+  if (!expected_routes) {
     m_route_offsets.reserve(sources.size() + 1);
     m_route_offsets.push_back(0);
   }
@@ -164,7 +167,7 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
     job.first_route = starts[lane];
     job.route_stride = strides[lane];
     job.route_count = CheckedCount(source.targets.size());
-    job.first_output = CheckedCount(m_route_keys.size());
+    job.first_output = output_count;
     paths_planned += source.targets.size();
     job.fluid_volume = source.fluid.volume;
     double centroid[3];
@@ -214,11 +217,29 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
       // A direction can reach the same target through several distinct
       // bounce counts. One thread owns all of this source's path integrals.
       bool const same_target =
-          path > 0 && m_route_keys.back().target_cell == target.target_cell &&
-          m_route_keys.back().outgoing_direction == target.outgoing_direction;
+          path > 0 &&
+          source.targets[path - 1].target_cell == target.target_cell &&
+          source.targets[path - 1].outgoing_direction ==
+              target.outgoing_direction;
       if (!same_target) {
-        m_route_keys.push_back({source.source_cell, source.incoming_direction,
-                                target.target_cell, target.outgoing_direction});
+        if (expected_routes) {
+          if (std::size_t(output_count) >= expected_routes->size())
+            throw std::invalid_argument("Missing AA target route at output " +
+                                        std::to_string(output_count));
+          auto const& route = (*expected_routes)[output_count];
+          if (route.source_cell != source.source_cell ||
+              route.incoming_direction != source.incoming_direction ||
+              route.target_cell != target.target_cell ||
+              route.outgoing_direction != target.outgoing_direction)
+            throw std::invalid_argument(
+                "AA target route order differs at output " +
+                std::to_string(output_count));
+        } else {
+          m_route_keys.push_back({source.source_cell, source.incoming_direction,
+                                  target.target_cell,
+                                  target.outgoing_direction});
+        }
+        ++output_count;
       } else {
         flags[slot - job.route_stride].last_for_target = 0;
       }
@@ -249,9 +270,12 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
     decltype(source.targets)().swap(source.targets);
     jobs.push_back(job);
     m_source_keys.push_back({source.source_cell, source.incoming_direction});
-    if (keep_offsets)
-      m_route_offsets.push_back(CheckedCount(m_route_keys.size()));
+    if (!expected_routes)
+      m_route_offsets.push_back(output_count);
   }
+  if (expected_routes && expected_routes->size() != std::size_t(output_count))
+    throw std::invalid_argument("Extra AA target routes after " +
+                                std::to_string(output_count) + " outputs.");
   decltype(sources)().swap(sources);
   decltype(gradients)().swap(gradients);
   m_jobs.Upload(jobs);
@@ -260,7 +284,7 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
   for (int axis = 0; axis < 3; ++axis)
     CopyToDevice(moments[axis], m_route_moments[axis]);
   CopyToDevice(flags, m_route_flags);
-  m_route_masses.resize(m_route_keys.size());
+  m_route_masses.resize(output_count);
   if (!m_jobs.empty())
     m_first_failure.Define();
 }
@@ -285,11 +309,6 @@ void ReflectedPopulationGpu::ReserveLoads() {
   m_load_partials.resize(1 + (m_jobs.size() - 1) / load_chunk_size);
   m_load_total.resize(1);
   m_host_load.resize(1);
-}
-
-void ReflectedPopulationGpu::ReleaseRouteMetadata() {
-  std::vector<ReflectedRouteKey>().swap(m_route_keys);
-  std::vector<int>().swap(m_route_offsets);
 }
 
 ReflectedPopulationGpuResult const& ReflectedPopulationGpu::Compute(

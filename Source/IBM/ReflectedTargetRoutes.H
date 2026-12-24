@@ -89,23 +89,42 @@ public:
     return m_source_routes;
   }
 
-  std::vector<ReflectedTargetRoute> const& TargetRoutes() const noexcept {
-    return m_target_routes;
-  }
+  // Read in target order only until this phase releases its records or
+  // host indices. The device plan and host reference can outlive the records.
+  struct TargetView {
+    ReflectedTargetRoutes const& plan;
+
+    std::size_t size() const noexcept {
+      if (plan.m_source_routes.empty() && plan.m_received_routes.empty())
+        return 0;
+      return plan.m_target_sources.size();
+    }
+    bool empty() const noexcept { return size() == 0; }
+    ReflectedTargetRoute const& operator[](std::size_t i) const noexcept {
+      return plan.RecordAt(plan.m_target_sources[i]);
+    }
+  };
+
+  TargetView TargetRoutes() const noexcept { return {*this}; }
 
   std::size_t TargetCount() const noexcept {
     return m_device_target_sources.size();
   }
 
   // Drop source and target records without changing routing availability.
-  // Route remains usable until ReleaseHostTargets. RouteDevice stays valid.
+  // Host routing lasts until ReleaseHostTargets. RouteDevice stays valid.
   void ReleaseRouteRecords();
 
-  // Disable Route after this phase's volume audit. Keep SourceRoutes for
+  // Disable host routing after the volume audit. Keep SourceRoutes for
   // the GPU order check until ReleaseRouteRecords.
   void ReleaseHostTargets();
 
-  // Static volume audit and host reference. Runtime masses use RouteDevice.
+  // Static audit in target order. Consume before reusing the source or the
+  // shared staging buffer, and before ReleaseHostTargets drops the indices.
+  [[nodiscard]] RoutedMassView RouteHost(double const* source_masses,
+                                         std::size_t source_count);
+
+  // Materialize a contiguous result only for the standalone host reference.
   std::vector<double> const& Route(double const* source_masses,
                                    std::size_t source_count);
 
@@ -117,7 +136,7 @@ public:
   void AddStorage(detail::ReflectedStorage& bytes) const {
     m_exchange.AddStorage(bytes);
     bytes.host +=
-        detail::PayloadBytes(m_source_routes, m_target_routes, m_send_indices,
+        detail::PayloadBytes(m_source_routes, m_received_routes, m_send_indices,
                              m_target_sources, m_target_masses);
     bytes.device +=
         detail::PayloadBytes(m_device_send_indices, m_device_target_sources);
@@ -129,6 +148,10 @@ private:
   void BindSlots(amrex::BoxArray const& boxes,
                  amrex::DistributionMapping const& mapping,
                  amrex::Geometry const& geometry);
+  // Same signed source indices as RoutedMassView, before and after sorting.
+  ReflectedTargetRoute const& RecordAt(int index) const noexcept {
+    return index >= 0 ? m_source_routes[index] : m_received_routes[-1 - index];
+  }
   void ExchangeMasses();
   bool const m_even;
   bool m_host_released = false;
@@ -140,7 +163,7 @@ private:
   Staging& Workspace() { return m_workspace ? *m_workspace : m_staging; }
   std::size_t m_receive_count{};
   std::vector<ReflectedTargetRoute> m_source_routes;
-  std::vector<ReflectedTargetRoute> m_target_routes;
+  std::vector<ReflectedTargetRoute> m_received_routes;
   std::size_t m_source_count{};
   // Host reference only after the device index copies complete.
   std::vector<int> m_send_indices;

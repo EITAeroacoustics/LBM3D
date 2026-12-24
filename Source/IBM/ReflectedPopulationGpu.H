@@ -11,6 +11,7 @@
 #include <AMReX_GpuContainers.H>
 
 #include <array>
+#include <optional>
 #include <span>
 #include <vector>
 #include <BodyRegion.H>
@@ -20,6 +21,8 @@ namespace lbm3d::ibm {
 namespace detail {
 class ReflectedSampleIndex;
 }
+
+struct ReflectedTargetRoute;
 
 struct ReflectedSourceKey {
   case_io::CellIndex cell;
@@ -61,10 +64,13 @@ public:
   ReflectedPopulationGpu(std::vector<case_io::TransportSourceData> sources,
                          std::vector<case_io::GradientStencilData> gradients,
                          std::vector<case_io::CellIndex> const& cells);
+  // Borrow the AA plan only during construction. Even an empty plan must
+  // match exactly. Standalone callers omit it to retain keys and offsets.
   ReflectedPopulationGpu(std::vector<case_io::TransportSourceData> sources,
                          std::vector<case_io::GradientStencilData> gradients,
                          detail::ReflectedSampleIndex const& cells,
-                         bool keep_offsets = true);
+                         std::optional<std::span<ReflectedTargetRoute const>>
+                             expected_routes = std::nullopt);
 
   std::vector<ReflectedSourceKey> const& Sources() const noexcept {
     return m_source_keys;
@@ -76,9 +82,6 @@ public:
     return m_route_offsets;
   }
 
-  // The correction checks route order once during initialization. Neither
-  // route keys nor offsets are needed by the per-step GPU calculation.
-  void ReleaseRouteMetadata();
   std::size_t SourceStorageBytes() const noexcept {
     return m_load_geometry.size() * sizeof(LoadGeometry) +
            m_load_moments.size() * sizeof(LoadMoments) +

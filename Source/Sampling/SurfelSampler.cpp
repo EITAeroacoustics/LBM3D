@@ -426,12 +426,15 @@ SampleFields(int step, MomentFrame::Storage& work,
              SurfaceSamplingPlan const& plan, MomentCost& cost) {
   double start = amrex::second();
   auto const& local = plan.facets;
-  auto& samples = work.samples;
-  samples.resize(N * plan.local_facets);
+  auto const total = N * plan.local_facets;
   // Keep whole boxes together. Each side needs at most 32 KiB or the
   // largest single box, whichever is greater. Never resize in flight.
-  auto const capacity = std::max(std::min<std::size_t>(4096, samples.size()),
-                                 N * plan.largest_block);
+  auto const capacity =
+      std::max(std::min<std::size_t>(4096, total), N * plan.largest_block);
+  // A single readback stays valid until the next sample on this frame.
+  bool const multiple_batches = total > capacity;
+  if (multiple_batches)
+    work.samples.resize(total);
   auto grow = [](auto& dst, std::size_t size) {
     if (dst.size() < size) {
       dst.clear();
@@ -453,7 +456,8 @@ SampleFields(int step, MomentFrame::Storage& work,
     amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, work.device.begin(),
                           work.device.begin() + used, work.host.begin());
     amrex::Gpu::streamSynchronize();
-    std::copy_n(work.host.begin(), used, samples.data() + offset);
+    if (multiple_batches)
+      std::copy_n(work.host.begin(), used, work.samples.data() + offset);
     offset += used;
     used = 0;
   };
@@ -469,7 +473,9 @@ SampleFields(int step, MomentFrame::Storage& work,
     used += count;
   }
   flush();
-  AMREX_ALWAYS_ASSERT(offset == samples.size());
+  AMREX_ALWAYS_ASSERT(offset == total);
+  std::span<double const> samples(
+      multiple_batches ? work.samples.data() : work.host.data(), total);
   auto error = CheckCentroids<N>(work.field, plan, samples);
   if (!error.empty())
     error += " step=" + std::to_string(step);
