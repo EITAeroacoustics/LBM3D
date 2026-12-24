@@ -50,24 +50,28 @@ struct Selection {
   int count = 0;
   // HDF5 visits the union of disjoint hyperslabs in [k,j,i] order.
   // Retain contiguous source ranges, not a second copy of the samples.
-  void PlanRows(std::vector<Row>& rows) {
+  template <class Parts, class GetBox>
+  void PlanRows(std::vector<Row>& rows, Parts const& parts, GetBox get_box) {
     // A tile's first and last cells bound its entire file order. When
     // these intervals are ordered, concatenation needs no row expansion.
-    if (std::adjacent_find(tiles.begin(), tiles.end(),
-                           [](Tile const& a, Tile const& b) {
-                             return a.box.bigEnd() >= b.box.smallEnd();
-                           }) == tiles.end()) {
+    auto overlaps = [&](auto const& a, auto const& b) {
+      return get_box(a).bigEnd() >= get_box(b).smallEnd();
+    };
+    if (std::adjacent_find(parts.begin(), parts.end(), overlaps) ==
+        parts.end()) {
       runs.push_back({0, count});
       return;
     }
     std::size_t n = 0;
-    for (auto const& tile : tiles)
-      n += tile.box.numPts() / tile.box.length(0);
+    for (auto const& part : parts) {
+      auto const& box = get_box(part);
+      n += box.numPts() / box.length(0);
+    }
     rows.clear();
     rows.reserve(n);
     int base = 0;
-    for (auto const& tile : tiles) {
-      auto const& box = tile.box;
+    for (auto const& part : parts) {
+      auto const& box = get_box(part);
       ForEachRow(box, [&](IntVect const& start) {
         rows.push_back({start, {base, box.length(0)}});
         base += box.length(0);
@@ -219,10 +223,14 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
     auto const& [box, round, writer] = window;
     auto& batch = result.emplace_back();
     batch.round = round;
-    // Receive a single message per peer. Global block IDs fix the order
-    // within each message independently of intersection enumeration.
+    // Exchange leaves the writer's samples first, then receives in rank
+    // order. Global block IDs fix the order within each message.
+    auto order = [&](int id) {
+      int const peer = dm[id];
+      return std::pair{peer == writer ? -1 : peer, id};
+    };
     std::sort(parts.begin(), parts.end(), [&](auto const& a, auto const& b) {
-      return std::pair{dm[a.first], a.first} < std::pair{dm[b.first], b.first};
+      return order(a.first) < order(b.first);
     });
     for (auto const& [id, part] : parts)
       if (dm[id] == me) {
@@ -237,7 +245,6 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
     if (me != writer)
       return;
     auto& out = plan.output;
-    out.tiles = batch.tiles;
     out.count = box.numPts();
     for (auto const& [id, part] : parts) {
       int const peer = dm[id];
@@ -246,10 +253,9 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
       if (plan.sources.empty() || plan.sources.back().first != peer)
         plan.sources.emplace_back(peer, 0);
       plan.sources.back().second += part.numPts();
-      out.tiles.push_back({-1, -1, part, {}});
     }
-    out.PlanRows(rows);
-    std::vector<Tile>{{-1, -1, box, {}}}.swap(out.tiles);
+    out.PlanRows(rows, parts, std::mem_fn(&Parts::value_type::second));
+    out.tiles.push_back({-1, -1, box, {}});
   };
   if (!volume::TryStrips(state.boxArray(), dm, region, stage)) {
     std::vector<Batch>().swap(result);
@@ -263,7 +269,7 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
           tile.covered.push_back(hit.second);
       }
 
-    batch.PlanRows(rows);
+    batch.PlanRows(rows, batch.tiles, std::mem_fn(&Tile::box));
   }
   return result;
 }
