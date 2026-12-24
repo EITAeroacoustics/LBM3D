@@ -31,6 +31,7 @@
 #include <map>
 #include <memory>
 
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -188,6 +189,7 @@ struct ReflectedTransportCorrection::Impl {
       for (auto const& neighbor : gradient.neighbors)
         needed_values.emplace_back(neighbor.cell, directions);
     }
+    source_masks.clear();
     // Even AA slots group directions by predecessor. Odd rows are ordered
     // by target and must retain the odd-only request flag.
     for (auto const& row : even_rows->Rows()) {
@@ -199,10 +201,22 @@ struct ReflectedTransportCorrection::Impl {
       else
         needed_values.emplace_back(cell, row.outgoing_direction);
     }
-    for (auto const& row : odd_rows->Rows())
-      if (row.has_implicit_predecessor)
-        needed_values.emplace_back(row.implicit_predecessor_cell,
-                                   row.outgoing_direction, true);
+    // Merge odd requests only with other odd requests. Indexing the first
+    // use preserves validation order even when needed_values reallocates.
+    std::unordered_map<CellIndex, std::size_t,
+                       ReflectedRowInputs::FluidCellHash>
+        odd_requests;
+    for (auto const& row : odd_rows->Rows()) {
+      if (!row.has_implicit_predecessor)
+        continue;
+      auto const& cell = row.implicit_predecessor_cell;
+      auto const [it, inserted] =
+          odd_requests.try_emplace(cell, needed_values.size());
+      if (inserted)
+        needed_values.emplace_back(cell, row.outgoing_direction, true);
+      else
+        needed_values[it->second].directions.Add(row.outgoing_direction);
+    }
   }
 
   void Initialize(DistributionFab const& distribution) {
