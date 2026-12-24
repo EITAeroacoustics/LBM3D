@@ -608,7 +608,8 @@ struct Fan {
 };
 
 struct Segment {
-  Point low{}, high{};
+  static constexpr double last = 1. + 1.e-8;
+  Point low{}, high{}, inverse{};
   bool valid = true;
   Segment(Point const& p, Point const& ray, amrex::IntVect const& end) {
     for (int d = 0; d < 3; ++d) {
@@ -616,20 +617,34 @@ struct Segment {
         valid = false;
         return;
       }
-      double b = p[d] + (1. + 1.e-8) * ray[d];
+      if (std::abs(ray[d]) >= 1.e-12)
+        inverse[d] = 1. / ray[d];
+      double b = p[d] + last * ray[d];
       low[d] = std::min(p[d], b);
       high[d] = std::max(p[d], b);
     }
   }
 
-  bool Excludes(Fan const& fan, Point const& ray) const {
+  bool Excludes(Fan const& fan, Point const& p, Point const& ray) const {
     if (!(fan.guard < 13.)) // Disabled fan or a bound above any possible dot.
       return false;
     auto const& box = fan.bounds;
     for (int d = 0; d < 3; ++d)
       if (low[d] > box.hi(d) || high[d] < box.lo(d))
         return std::abs(Dot(ray, fan.axis)) > fan.guard;
-    return false;
+
+    // Intersect the entire segment with the padded slabs, never the cell's
+    // clipped interval. Ignoring nearly stationary axes only adds candidates.
+    double enter = 0., exit = last;
+    for (int d = 0; d < 3; ++d) {
+      if (inverse[d] == 0.)
+        continue;
+      double a = (box.lo(d) - p[d]) * inverse[d];
+      double b = (box.hi(d) - p[d]) * inverse[d];
+      enter = std::max(enter, std::min(a, b));
+      exit = std::min(exit, std::max(a, b));
+    }
+    return exit + 1.e-9 < enter && std::abs(Dot(ray, fan.axis)) > fan.guard;
   }
 };
 
@@ -723,7 +738,7 @@ struct Patch {
         for (auto j = starts[k]; j < starts[k + 1]; ++j) {
           auto const& fan = fans[j];
           if (cell->triangles[first].facet != origin &&
-              !segment.Excludes(fan, direction))
+              !segment.Excludes(fan, source, direction))
             for (auto i = first; i < fan.stop; ++i)
               if (cell->triangles[i].Blocks(source, direction))
                 return false;

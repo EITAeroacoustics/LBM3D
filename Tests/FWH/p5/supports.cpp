@@ -95,9 +95,15 @@ void CheckVisibility() {
   Fan disjoint(triangles, 0, 1, IntVect(0));
   Point start{-.5, .5, .5}, ray{2., 0., 0.};
   Segment axis(start, ray, IntVect(1, 0, 0));
-  assert(axis.valid && axis.Excludes(disjoint, ray));
-  assert(!axis.Excludes(Fan(triangles, 1, 5, IntVect(0)), ray));
+  assert(axis.valid && axis.Excludes(disjoint, start, ray));
+  assert(!axis.Excludes(Fan(triangles, 1, 5, IntVect(0)), start, ray));
   assert(!Segment(start, {5., 0., 0.}, IntVect(1, 0, 0)).valid);
+  // The segment box overlaps the fan, but the x and y slabs do not.
+  Point p{-.5, .95, .91}, diagonal{2., -.45, 0.};
+  Segment oblique(p, diagonal, IntVect(1, 0, 0));
+  assert(oblique.Excludes(disjoint, p, diagonal));
+  Point grazing{2., 1.e-13, 0.};
+  assert(!Segment(p, grazing, IntVect(1, 0, 0)).Excludes(disjoint, p, grazing));
   auto compare = [&](auto const& cases) {
     ObstacleIndex index(cells, boxes);
     Patch patch(valid, lbm3d::SurfacePatchCells(valid), {{0, valid}}, index,
@@ -141,7 +147,7 @@ void CheckVisibility() {
   // and a narrow triangle hit far from the ray endpoints.
   for (double width : {0., 1.e-20}) {
     triangles = {{7, a, {0, .25, 0}, {0, 0, width}}};
-    assert(!axis.Excludes(Fan(triangles, 0, 1, IntVect(0)), ray));
+    assert(!axis.Excludes(Fan(triangles, 0, 1, IntVect(0)), start, ray));
     compare([&](auto check) {
       assert(check({-.5, .5, .5}, IntVect(1, 0, 0)) == (width == 0.));
     });
