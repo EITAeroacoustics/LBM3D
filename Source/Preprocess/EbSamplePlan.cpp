@@ -188,12 +188,16 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
   requests.clear();
   excluded.clear();
   RecordBuffer payload;
-  ReserveRecords<PinRecord>(payload, pin_count);
-  for (auto const& [ids, counts] : groups)
-    for (int id : ids)
-      AppendRecord(payload, PinRecord{id, id == ids.back() ? counts[0] : 0,
-                                      id == ids.back() ? counts[1] : 0});
-  groups.clear();
+  // The I/O rank merges remote counts into its local groups. Its zero-byte
+  // contribution keeps every rank in the same gather and exchange.
+  if (!pd::IOProcessor()) {
+    ReserveRecords<PinRecord>(payload, pin_count);
+    for (auto const& [ids, counts] : groups)
+      for (int id : ids)
+        AppendRecord(payload, PinRecord{id, id == ids.back() ? counts[0] : 0,
+                                        id == ids.back() ? counts[1] : 0});
+    groups.clear();
+  }
   pins.clear();
   GatherPins(std::move(payload)).ForEach<PinRecord>([&](auto const& r, int) {
     pins.push_back(int(r[0]));
