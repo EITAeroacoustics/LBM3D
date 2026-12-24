@@ -240,9 +240,8 @@ void ReflectedTargetRoutes::ReleaseHostTargets() {
   m_host_released = true;
 }
 
-std::vector<double> const&
-ReflectedTargetRoutes::Route(double const* source_masses,
-                             std::size_t source_count) {
+RoutedMassView ReflectedTargetRoutes::RouteHost(double const* source_masses,
+                                                std::size_t source_count) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !m_host_released, "Reflected host routing plan has been released.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -252,9 +251,14 @@ ReflectedTargetRoutes::Route(double const* source_masses,
     Workspace().send[index] = source_masses[m_send_indices[index]];
   }
   ExchangeMasses();
-  RoutedMassView const view{m_target_sources.data(), source_masses,
-                            Workspace().receive.data(),
-                            m_target_sources.size()};
+  return {m_target_sources.data(), source_masses, Workspace().receive.data(),
+          m_target_sources.size()};
+}
+
+std::vector<double> const&
+ReflectedTargetRoutes::Route(double const* source_masses,
+                             std::size_t source_count) {
+  auto const view = RouteHost(source_masses, source_count);
   m_target_masses.resize(view.size);
   for (int i = 0; i < static_cast<int>(view.size); ++i)
     m_target_masses[i] = view[i];

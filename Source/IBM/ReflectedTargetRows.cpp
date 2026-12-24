@@ -361,9 +361,9 @@ ReflectedTargetRows::ReflectedTargetRows(
       "Reflected target route lacks a target row.");
   decltype(row_keys)().swap(row_keys);
 
-  // Route() reuses its per-step buffer, so consume these static volumes now.
-  auto const& routed_volumes = target_routes.Route(source_route_volumes.data(),
-                                                   source_route_volumes.size());
+  // Consume the borrowed receive buffer before the next phase reuses it.
+  auto const routed_volumes = target_routes.RouteHost(
+      source_route_volumes.data(), source_route_volumes.size());
   for (auto& row : m_rows) {
     for (int index = row.first_route; index < row.end_route; ++index) {
       row.explicit_volume += routed_volumes[index];

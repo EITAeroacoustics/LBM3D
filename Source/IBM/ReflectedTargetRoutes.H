@@ -98,14 +98,19 @@ public:
   }
 
   // Drop source and target records without changing routing availability.
-  // Route remains usable until ReleaseHostTargets. RouteDevice stays valid.
+  // Host routing lasts until ReleaseHostTargets. RouteDevice stays valid.
   void ReleaseRouteRecords();
 
-  // Disable Route after this phase's volume audit. Keep SourceRoutes for
+  // Disable host routing after the volume audit. Keep SourceRoutes for
   // the GPU order check until ReleaseRouteRecords.
   void ReleaseHostTargets();
 
-  // Static volume audit and host reference. Runtime masses use RouteDevice.
+  // Static audit in target order. Consume before reusing the source or the
+  // shared staging buffer, and before ReleaseHostTargets drops the indices.
+  [[nodiscard]] RoutedMassView RouteHost(double const* source_masses,
+                                         std::size_t source_count);
+
+  // Materialize a contiguous result only for the standalone host reference.
   std::vector<double> const& Route(double const* source_masses,
                                    std::size_t source_count);
 

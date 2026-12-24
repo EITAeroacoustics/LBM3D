@@ -239,8 +239,9 @@ void CheckOneWayVolumeQueries() {
     routes.AddStorage(before);
     routes.ReleaseHostTargets();
     routes.AddStorage(after);
+    // The static audit borrows masses. Only CheckRoutes materializes doubles.
     std::size_t const released =
-        targets * (sizeof(lbm3d::ibm::ReflectedTargetRoute) + sizeof(double)) +
+        targets * sizeof(lbm3d::ibm::ReflectedTargetRoute) +
         (targets + sent) * sizeof(int);
     AMREX_ALWAYS_ASSERT(before.host == after.host + released &&
                         before.device == after.device &&
