@@ -144,13 +144,20 @@ public:
     std::vector<Count> send(mpi::NProcs()), recv(send.size());
     std::map<int, std::vector<Query>> queries, incoming;
     std::map<int, std::vector<Count>> answers, returned;
-    for (auto const& [peer, keys] : m_peers) {
+    // Local bindings follow wire order. Only keys and block IDs cross ranks.
+    std::map<int, std::vector<Entry*>> destinations;
+    for (auto& [peer, keys] : m_peers) {
       send[peer] = keys.size();
-      queries[peer].reserve(keys.size());
+      auto& outgoing = queries[peer];
+      auto& targets = destinations[peer];
+      outgoing.reserve(keys.size());
+      targets.reserve(keys.size());
       for (auto const& key : keys) {
-        auto const& entry = m_entries.at(key);
-        queries[peer].push_back({pack(key), entry.slot});
+        auto& entry = m_entries.at(key);
+        outgoing.push_back({pack(key), entry.slot});
+        targets.push_back(&entry);
       }
+      keys.clear();
     }
     m_peers.clear();
     BL_MPI_REQUIRE(MPI_Alltoall(send.data(), 1, MPI_INT64_T, recv.data(), 1,
@@ -159,51 +166,48 @@ public:
       if (recv[peer])
         incoming[peer].resize(recv[peer]);
     Exchange(queries, incoming);
-    // Only the packed keys survive request completion. Discard block IDs
-    // peer by peer before building the reply buffers.
-    std::map<int, std::vector<decltype(pack(Key{}))>> keys;
-    for (auto& [peer, values] : queries) {
-      auto& target = keys[peer];
-      target.reserve(values.size());
-      for (auto const& v : values)
-        target.push_back(v.key);
-      std::vector<Query>().swap(values);
-    }
     queries.clear();
-    for (auto const& [peer, values] : incoming)
+    // Resolve each incoming key once. AssignIds updates the same nodes
+    // after all peers have contributed to the ownership decision.
+    std::map<int, std::vector<Entry const*>> sources;
+    for (auto& [peer, values] : incoming) {
+      auto& matches = sources[peer];
+      matches.reserve(values.size());
       for (auto const& v : values) {
         auto it = m_entries.find(unpack(v.key));
-        if (it == m_entries.end())
-          continue;
-        auto& entry = it->second;
-        if (v.block < entry.slot)
-          entry.owned = false;
+        auto* entry = it == m_entries.end() ? nullptr : &it->second;
+        if (entry && v.block < entry->slot)
+          entry->owned = false;
+        matches.push_back(entry);
       }
+      std::vector<Query>().swap(values);
+    }
+    incoming.clear();
     Count count = 0;
     for (auto const& item : m_entries)
       count += item.second.owned;
     NumberRows(layout, count, indices, cells);
     AssignIds(layout.points.offset);
-    for (auto& [peer, values] : incoming) {
+    for (auto& [peer, matches] : sources) {
       auto& reply = answers[peer];
-      reply.reserve(values.size());
-      for (auto const& v : values) {
-        auto it = m_entries.find(unpack(v.key));
-        reply.push_back(it == m_entries.end() ? -1 : it->second.slot);
-      }
-      std::vector<Query>().swap(values);
+      reply.reserve(matches.size());
+      for (auto const* entry : matches)
+        reply.push_back(entry ? entry->slot : -1);
+      std::vector<Entry const*>().swap(matches);
     }
-    incoming.clear();
-    for (auto const& [peer, values] : keys)
-      returned[peer].resize(values.size());
+    sources.clear();
+    for (auto const& [peer, targets] : destinations)
+      returned[peer].resize(targets.size());
     Exchange(answers, returned);
-    for (auto const& [peer, values] : returned)
+    for (auto const& [peer, values] : returned) {
+      auto const& targets = destinations.at(peer);
       for (std::size_t i = 0; i < values.size(); ++i)
         if (values[i] >= 0) {
-          auto& entry = m_entries.at(unpack(keys.at(peer)[i]));
+          auto& entry = *targets[i];
           AMREX_ALWAYS_ASSERT(!entry.owned && entry.slot == -1);
           entry.slot = values[i];
         }
+    }
   }
   static Count Id(Corner corner) {
     Count id = corner.get();
