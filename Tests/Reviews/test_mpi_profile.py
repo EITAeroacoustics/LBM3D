@@ -71,6 +71,11 @@ class MpiProfileTest(unittest.TestCase):
         check_ibm_odd(levels, "batched")
         with self.assertRaisesRegex(ValueError, "split count"):
             check_ibm_odd(levels, "split")
+        local = dict(empty, cells=64, boxes=2, odd_interior_cells=64)
+        check_ibm_odd([{"rows": [local]}], "batched")
+        local.update(odd_producer_cells=1, odd_interior_cells=63)
+        with self.assertRaisesRegex(ValueError, "cell partition"):
+            check_ibm_odd([{"rows": [local]}], "batched")
         rank["odd_interior_cells"] -= 1
         with self.assertRaisesRegex(ValueError, "cell partition"):
             check_ibm_odd(levels, "batched")

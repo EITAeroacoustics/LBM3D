@@ -224,15 +224,10 @@ void LBM3D::DefineState(detail::PopulationStaging* workspace) {
     has_reflecting_face |= IsReflectingBoundary(m_boundary.lo[d]) ||
                            IsReflectingBoundary(m_boundary.hi[d]);
   }
-  // Local-only levels never split collision, but profiling hooks still
-  // count their interior cells from the dependency plan.
-#if LBM_ENABLE_TEST_HOOKS
-  constexpr auto scope = HaloExchange::DependencyScope::All;
-#else
-  constexpr auto scope = HaloExchange::DependencyScope::RemoteOnly;
-#endif
-  m_halo_exchange.reset(new HaloExchange(
-      m_distribution, m_geometry.periodicity(), workspace, scope));
+  // Local-only levels never split collision, even in profiling builds.
+  m_halo_exchange.reset(
+      new HaloExchange(m_distribution, m_geometry.periodicity(), workspace,
+                       HaloExchange::DependencyScope::RemoteOnly));
   if (m_channel_wall) {
     m_channel_wall->Define(m_distribution, m_geometry, m_dt);
   } else if (has_reflecting_face) {

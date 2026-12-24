@@ -185,23 +185,24 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
                       bool old_step_even) {
   BL_PROFILE("LBM.LBM3D::AdvanceAA");
   DistributionFab& f = m_distribution;
-  if (auto* stats = profile::current) {
-    if (stats->steps++ == 0) {
-      stats->boxes = f.IndexArray().size();
-      stats->cells += detail::LocalValidCells(f);
-      for (auto const& patches : m_aa_plan->sponge_patches)
-        for (auto const& patch : patches)
-          stats->sponge_patch_cells += patch.cells.numPts();
-    }
-  }
+  bool const remote = m_halo_exchange->HasRemoteExchange();
 #if LBM_ENABLE_TEST_HOOKS
   auto* stats = profile::current;
-  if (stats && correction && stats->steps == 1) {
-    for (auto const& region : m_halo_exchange->Dependencies(false)) {
-      for (auto const& box : region.remote_send_producers)
-        stats->odd_producer_cells += box.numPts();
-      for (auto const& box : region.after_remote_cells)
-        stats->odd_interior_cells += box.numPts();
+  if (stats && stats->steps++ == 0) {
+    stats->boxes = f.IndexArray().size();
+    stats->cells = detail::LocalValidCells(f);
+    for (auto const& patches : m_aa_plan->sponge_patches)
+      for (auto const& patch : patches)
+        stats->sponge_patch_cells += patch.cells.numPts();
+    if (correction && !remote) {
+      stats->odd_interior_cells = stats->cells;
+    } else if (correction) {
+      for (auto const& region : m_halo_exchange->Dependencies(false)) {
+        for (auto const& box : region.remote_send_producers)
+          stats->odd_producer_cells += box.numPts();
+        for (auto const& box : region.after_remote_cells)
+          stats->odd_interior_cells += box.numPts();
+      }
     }
   }
 #endif
@@ -232,10 +233,10 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
   };
   // Even corrections must update outgoing slots before forward packing.
   // Odd corrections can opt in because their only write follows Finish.
-  bool const split = m_halo_exchange->HasRemoteExchange() &&
-                     (!correction || (!old_step_even &&
-                                      UsesMolecularRelaxation(m_relaxation) &&
-                                      correction->AllowsOddCollisionSplit()));
+  bool const split =
+      remote && (!correction ||
+                 (!old_step_even && UsesMolecularRelaxation(m_relaxation) &&
+                  correction->AllowsOddCollisionSplit()));
   auto const streams =
       detail::AAStreamLayout::Plan(Gpu::numGpuStreams(), split);
 #if LBM_ENABLE_TEST_HOOKS
