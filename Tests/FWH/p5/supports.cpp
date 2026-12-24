@@ -5,7 +5,161 @@
 #include <SolidSurface.H>
 #include <array>
 #include <cassert>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <iostream>
+#include <random>
+
+// Freeze the 13ca4906 floating-point decisions independently of the search.
+// Traverse the input map in x-fast order, bypassing the patch index.
+namespace reference {
+using namespace lbm3d::support;
+
+bool Blocks(Triangle const& tri, Point const& p, Point const& ray) {
+  auto dot = [](Point a, Point b) {
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  };
+  auto cross = [](Point a, Point b) {
+    return Point{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
+                 a[0] * b[1] - a[1] * b[0]};
+  };
+  auto h = cross(ray, tri.edge2);
+  double det = dot(tri.edge1, h);
+  if (std::abs(det) <=
+      1.e-14 * std::sqrt(dot(tri.edge1, tri.edge1) * dot(h, h)))
+    return false;
+  Point s{p[0] - tri.a[0], p[1] - tri.a[1], p[2] - tri.a[2]};
+  constexpr double eps = 1.e-10;
+  double u = dot(s, h) / det;
+  if (u < -eps || u > 1 + eps)
+    return false;
+  auto q = cross(s, tri.edge1);
+  double v = dot(ray, q) / det;
+  if (v < -eps || u + v > 1 + eps)
+    return false;
+  double t = dot(tri.edge2, q) / det;
+  return t > eps && t <= 1 + eps;
+}
+
+bool Visible(Obstacles const& cells, amrex::Box const& valid, Point p,
+             Point ray, amrex::IntVect end, std::uint64_t origin) {
+  if (!valid.contains(end) || cells.contains({end[0], end[1], end[2]}))
+    return false;
+  auto lo = end, hi = end;
+  for (int d = 0; d < 3; ++d) {
+    int start = int(std::floor(p[d]));
+    lo[d] = std::min(start, end[d]);
+    hi[d] = std::max(start, end[d]);
+  }
+  for (amrex::BoxIterator it(amrex::Box(lo, hi)); it.ok(); ++it) {
+    auto const& iv = it();
+    auto pos = cells.find({iv[0], iv[1], iv[2]});
+    bool missing = !valid.contains(iv);
+    if (!missing && pos == cells.end())
+      continue;
+    double enter = 0, exit = 1;
+    for (int d = 0; d < 3; ++d) {
+      if (ray[d] == 0.)
+        continue;
+      double a = (iv[d] - p[d]) / ray[d], b = (iv[d] + 1 - p[d]) / ray[d];
+      enter = std::max(enter, std::min(a, b));
+      exit = std::min(exit, std::max(a, b));
+    }
+    if (exit <= enter + 1.e-12)
+      continue;
+    if (missing || pos->second.solid || pos->second.triangles.empty())
+      return false;
+    for (auto const& t : pos->second.triangles)
+      if (t.facet != origin && Blocks(t, p, ray))
+        return false;
+  }
+  return true;
+}
+
+void CheckVisibility() {
+  using amrex::IntVect;
+  amrex::Box valid(IntVect(-2), IntVect(2));
+  amrex::BoxArray boxes(valid);
+  Obstacles cells;
+  cells[{0, 1, 0}].solid = true;
+  cells[{0, -1, 0}] = {};
+  auto& triangles = cells[{0, 0, 0}].triangles;
+  Point a{.5, .5, .5};
+  // A disjoint fan precedes a nonplanar fan sharing edges and a vertex.
+  triangles.push_back({8, {.5, .9, .9}, {0, .05, 0}, {0, 0, .05}});
+  Point edges[] = {
+      {0, -.25, -.25}, {0, .25, -.25}, {0, .25, .25}, {.125, -.25, .25}};
+  for (int i = 0; i < 4; ++i)
+    triangles.push_back({7, a, edges[i], edges[(i + 1) % 4]});
+  Fan disjoint(triangles, 0, 1, IntVect(0));
+  Point start{-.5, .5, .5}, ray{2., 0., 0.};
+  Segment axis(start, ray, IntVect(1, 0, 0));
+  assert(axis.valid && axis.Excludes(disjoint, start, ray));
+  assert(!axis.Excludes(Fan(triangles, 1, 5, IntVect(0)), start, ray));
+  assert(!Segment(start, {5., 0., 0.}, IntVect(1, 0, 0)).valid);
+  // The segment box overlaps the fan, but the x and y slabs do not.
+  Point p{-.5, .95, .91}, diagonal{2., -.45, 0.};
+  Segment oblique(p, diagonal, IntVect(1, 0, 0));
+  assert(oblique.Excludes(disjoint, p, diagonal));
+  Point grazing{2., 1.e-13, 0.};
+  assert(!Segment(p, grazing, IntVect(1, 0, 0)).Excludes(disjoint, p, grazing));
+  auto compare = [&](auto const& cases) {
+    ObstacleIndex index(cells, boxes);
+    Patch patch(valid, lbm3d::SurfacePatchCells(valid), {{0, valid}}, index,
+                true);
+    cases([&](Point p, IntVect end, std::uint64_t origin = 0) {
+      Point ray{end[0] + .5 - p[0], end[1] + .5 - p[1], end[2] + .5 - p[2]};
+      bool expected = Visible(cells, valid, p, ray, end, origin);
+      bool actual = patch.Visible(p, ray, end, origin);
+      if (actual != expected) {
+        std::cerr << "Visibility mismatch from " << std::hexfloat << p[0] << " "
+                  << p[1] << " " << p[2] << " to " << end << " origin "
+                  << origin << "\n";
+        std::abort();
+      }
+      return actual;
+    });
+  };
+  compare([&](auto check) {
+    IntVect end(1, 0, 0);
+    assert(!check({-.5, .5, .5}, end)); // Shared centre.
+    assert(check({-.5, .5, .5}, end, 7));
+    assert(!check({-.5, 1., 0.}, end));          // Vertex.
+    assert(!check({-.5, 1. + 1.e-11, 0.}, end)); // Barycentric tolerance.
+    assert(check({-.5, 1. + 1.e-8, 0.}, end));
+    assert(!check({-.5, .75, .25}, end)); // Shared edge.
+    assert(check(a, end));                // t=0.
+    assert(check({.5 - 5.e-11, .5, .5}, end));
+    assert(!check({.5 - 2.e-10, .5, .5}, end));
+    assert(!check({-.5, .5, .5}, IntVect(0), 7));       // Occupied end.
+    assert(!check({-.5, .5, .5}, IntVect(3, 0, 0), 7)); // Missing end.
+    for (int y : {-1, 1})
+      assert(!check({-.5, y + .5, .5}, IntVect(1, y, 0)));
+    std::mt19937 rng(0x13ca4906);
+    auto sample = [&] { return std::ldexp(double(rng()), -31) - .5; };
+    for (int i = 0; i < 4096; ++i) {
+      int sign = i % 2 ? 1 : -1;
+      check({.5 - sign, sample(), sample()}, IntVect(sign, 0, 0));
+    }
+  });
+  // Zero area, nearly parallel on both sides of the determinant guard,
+  // and a narrow triangle hit far from the ray endpoints.
+  for (double width : {0., 1.e-20}) {
+    triangles = {{7, a, {0, .25, 0}, {0, 0, width}}};
+    assert(!axis.Excludes(Fan(triangles, 0, 1, IntVect(0)), start, ray));
+    compare([&](auto check) {
+      assert(check({-.5, .5, .5}, IntVect(1, 0, 0)) == (width == 0.));
+    });
+  }
+  for (double dy : {0., 1.e-15, 1.e-12}) {
+    triangles = {{7, a, {.25, dy, 0}, {0, 0, .25}}};
+    compare([&](auto check) {
+      assert(check({-.5, .5, .5}, IntVect(1, 0, 0)) == (dy < 1.e-14));
+    });
+  }
+}
+} // namespace reference
 
 void CheckSelection() {
   using namespace lbm3d;
@@ -143,7 +297,9 @@ void CheckStencilWidth(int depth, lbm3d::SurfelBoxData box) {
   auto const& b = runtime.front();
   auto const& wide = std::get<std::vector<int>>(b.offsets);
   assert(!wide.empty() && (wide.back() > 65535) == (depth == 64));
-  assert(a.starts == b.starts && a.weights == b.weights);
+  assert(a.starts == b.starts && a.weights.size() == b.weights.size());
+  assert(std::memcmp(a.weights.data(), b.weights.data(),
+                     a.weights.size() * sizeof(double)) == 0);
   if (depth == 58) {
     auto const& small = std::get<std::vector<std::uint16_t>>(a.offsets);
     assert(std::equal(small.begin(), small.end(), wide.begin(), wide.end()));
@@ -300,6 +456,7 @@ void CheckSharedGrid() {
 
 int main(int argc, char** argv) {
   amrex::Initialize(argc, argv);
+  reference::CheckVisibility();
   CheckSelection();
   CheckGeometryPeers();
   CheckReadback({1, 2, 1025, 0, 5, 6}, true);   // Three batches then one.
