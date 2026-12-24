@@ -37,11 +37,7 @@ public:
   }
 
 private:
-  struct Row {
-    int owner = -1;
-    int local = 0;
-  };
-  std::vector<Row> m_rows;
+  std::vector<DistributedPoints::Row> m_rows;
   std::vector<int> m_points, m_counts, m_offsets;
   std::vector<std::vector<BoxBatch>> m_batches;
   amrex::Gpu::DeviceVector<amrex::Long> m_cells;

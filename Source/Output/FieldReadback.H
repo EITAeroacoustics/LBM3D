@@ -50,20 +50,33 @@ struct FieldReadback {
   void GatherAsync(DistributionFab const& state,
                    PhysicalPopulationReader const& reader, int local,
                    amrex::Box const& box, std::uint8_t const* kinds,
-                   std::size_t offset) {
-    auto const count = std::size_t(box.numPts());
-    AMREX_ALWAYS_ASSERT(count <= m_device.size() && offset <= host.size() &&
-                        count <= host.size() - offset);
+                   std::size_t offset, std::size_t count = 0) {
+    auto const points = std::size_t(box.numPts());
+    if (!count)
+      count = points;
+    AMREX_ALWAYS_ASSERT(count <= points && count <= m_device.size() &&
+                        offset <= host.size() && count <= host.size() - offset);
     auto field = state.atLocalIdx(local).const_array();
     double const nan = std::numeric_limits<double>::quiet_NaN();
     auto values = m_device.data();
-    amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-      auto q = box.index(amrex::IntVect(i, j, k));
-      // Covered (0) and solid (1) cells have no physical sample.
-      values[q] = kinds && kinds[q] < 2
-                      ? Moments{nan, nan, nan, nan}
-                      : reader.ReadMoments(field, local, i, j, k);
-    });
+    if (count < points) {
+      // A short plane mask holds valid offsets in static mesh order.
+      AMREX_ALWAYS_ASSERT(kinds);
+      auto const indexer = amrex::BoxIndexer(box);
+      amrex::ParallelFor(int(count), [=] AMREX_GPU_DEVICE(int q) noexcept {
+        auto const cell = indexer(kinds[q]);
+        values[q] = reader.ReadMoments(field, local, cell.x, cell.y, cell.z);
+      });
+    } else {
+      amrex::ParallelFor(
+          box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+            auto q = box.index(amrex::IntVect(i, j, k));
+            // Covered (0) and solid (1) cells have no physical sample.
+            values[q] = kinds && kinds[q] < 2
+                            ? Moments{nan, nan, nan, nan}
+                            : reader.ReadMoments(field, local, i, j, k);
+          });
+    }
     amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, m_device.begin(),
                           m_device.begin() + count, host.begin() + offset);
   }
