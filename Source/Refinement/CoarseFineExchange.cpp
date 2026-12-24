@@ -168,10 +168,10 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
   }
   Builder snapshot, crossing;
   for (int i : candidates.empty() ? local : candidates) {
-    // One query covers all D3Q19 shifts. Both endpoints clip in the
-    // same global origin, shell box and direction order.
+    // B = A + e_q and C = A + 2e_q both lie in this neighborhood.
+    // Clipping either to the sorted hits preserves global shell order.
     Box const origin = valid[i];
-    SortedIntersections(exterior, amrex::grow(origin, 1), hits);
+    SortedIntersections(exterior, amrex::grow(origin, 2), hits);
     for (auto const& [middle, overlap] : hits) {
       Endpoints const pair(level, i, shell, middle);
       for (int q = 1; q < d3q19::ndir; ++q) {
@@ -183,27 +183,32 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
         Box end = region;
         end.shift(shift);
         // Most normal links end inside the same disjoint shell box.
-        if (exterior[middle].contains(end)) {
+        if (overlap.contains(end)) {
           snapshot.Add(region, q, false, pair);
           continue;
         }
+        Long const cells = region.numPts();
         Long assigned = 0;
         // C outside: restriction reads the first population at C. C inside:
         // the interpolation job at B forwards it into C only at full time.
         // These writes cannot collide: the preceding cell is respectively
         // outside or inside the level coverage.
-        SortedIntersections(exterior, end, endpoints);
-        for (auto const& [target, part] : endpoints) {
+        for (auto const& [target, candidate] : hits) {
+          Box const part = candidate & end;
+          if (!part.ok())
+            continue;
           Box b = part;
           b.shift(-shift);
           snapshot.Add(b, q, false,
                        target == middle ? pair
                                         : Endpoints(level, i, shell, target));
           assigned += part.numPts();
+          if (assigned == cells)
+            break;
         }
         // Exterior and valid coverage are disjoint. Only an incomplete
         // exterior cover can have a reentry endpoint.
-        if (assigned == region.numPts())
+        if (assigned == cells)
           continue;
         SortedIntersections(valid, end, endpoints);
         for (auto const& hit : endpoints) {
@@ -213,8 +218,7 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
           assigned += b.numPts();
         }
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            assigned == region.numPts(),
-            "Incomplete two-step level interface route.");
+            assigned == cells, "Incomplete two-step level interface route.");
       }
     }
   }
