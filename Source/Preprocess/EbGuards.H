@@ -60,38 +60,55 @@ class EbGuards {
   EbGuardFlags* keep;
   grid::Hits hits;
 
-  template <typename Visit> void Mark(amrex::Box const& region, Visit visit) {
-    grid::Intersections(boxes, region, hits);
-    for (auto const& [id, part] : hits) {
-      if (keep)
-        (*keep)[id] = 1;
-      visit(id, part);
-    }
+  void Mark(int id) {
+    if (keep)
+      (*keep)[id] = 1;
   }
 
 public:
   EbGuards(amrex::BoxArray const& layout, EbGuardFlags* flags)
       : boxes(layout), keep(flags) {}
 
-  // Coarsening protects every hit, including isolated route targets.
-  void Protect(amrex::Box const& region) {
-    Mark(region, [](int, amrex::Box const&) {});
+  // Borrow the clipped pieces until the next query on this layout.
+  grid::Hits const& Overlaps(amrex::Box const& region) {
+    grid::Intersections(boxes, region, hits);
+    return hits;
   }
 
-  // Geometry requires the entire guard, even when no mask is requested.
-  int CoveredBox(amrex::IntVect const& cell) {
+  // Coarsening protects every hit, including isolated route targets.
+  void Protect(amrex::Box const& region) {
+    for (auto const& hit : Overlaps(region))
+      Mark(hit.first);
+  }
+
+  // The query must enclose the entire guard. A wider routing footprint
+  // must neither protect extra blocks nor compensate for gaps in the guard.
+  int CoveredBox(amrex::IntVect const& cell, grid::Hits const& candidates) {
     auto const region = EbGuardRegion(cell);
-    if (hits.size() == 1 && boxes[hits.front().first].contains(region))
-      return hits.front().first;
-    // Count clipped pieces across ranks so a covered center cannot hide a hole.
-    amrex::Long covered = 0;
+    amrex::Long remaining = region.numPts();
     int owner = -1;
-    Mark(region, [&](int id, amrex::Box const& part) {
-      covered += part.numPts();
+    for (auto const& [id, part] : candidates) {
+      auto const clipped = part & region;
+      if (!clipped.ok())
+        continue;
+      Mark(id);
       if (part.contains(cell))
         owner = id;
-    });
-    return covered == region.numPts() ? owner : -1;
+      remaining -= clipped.numPts();
+      if (remaining == 0)
+        return owner;
+    }
+    return -1;
+  }
+
+  int CoveredBox(amrex::IntVect const& cell) {
+    auto const region = EbGuardRegion(cell);
+    if (hits.size() == 1 && boxes[hits.front().first].contains(region)) {
+      // A previous routing query alone does not imply a guard mark.
+      Mark(hits.front().first);
+      return hits.front().first;
+    }
+    return CoveredBox(cell, Overlaps(region));
   }
 };
 

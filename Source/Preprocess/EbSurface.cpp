@@ -188,22 +188,23 @@ void Sample(Triangle const& triangle, RecordBuffers& send) {
 }
 
 template <class Visit>
-void Route(Key const& line, Box const& fine_cells, AmrMesh const& mesh,
-           int scale, GridOwners& owners, Visit visit) {
+void Route(Key const& line, Box const& fine_cells, grid::Hits const& fine_hits,
+           AmrMesh const& mesh, int scale, GridOwners& owners, Visit visit) {
   int const finest = mesh.finestLevel();
-  for (int level = 0; level <= finest; ++level) {
+  for (int level = 0; level < finest; ++level) {
     // Line coordinates stay on the EB lattice for the center test.
     int const ratio = scale >> level;
-    int const guard = level == finest ? 6 : 0;
-    if (!guard && (line[0] != 0 || line[1] % ratio != ratio / 2 ||
-                   line[2] % ratio != ratio / 2))
+    if (line[0] != 0 || line[1] % ratio != ratio / 2 ||
+        line[2] % ratio != ratio / 2)
       continue;
-    auto cells = fine_cells;
-    if (level < finest)
-      cells.coarsen(1 << (finest - level));
-    owners.ForEach(mesh.boxArray(level), mesh.DistributionMap(level), cells,
-                   guard + 1, visit);
+    auto const cells = amrex::coarsen(fine_cells, 1 << (finest - level));
+    owners.ForEach(mesh.boxArray(level), mesh.DistributionMap(level), cells, 1,
+                   visit);
   }
+  // Parent queries use separate scratch. Preserve coarse-to-fine rank order.
+  auto const& mapping = mesh.DistributionMap(finest);
+  for (auto const& hit : fine_hits)
+    visit(mapping[hit.first]);
 }
 } // namespace
 
@@ -295,10 +296,15 @@ EbSurface PrepareFile(EbSurfaceInput const& input,
       Box const interval(LineNode(line, span.lower),
                          LineNode(line, span.upper));
       auto const cells = amrex::coarsen(interval, subdivisions);
-      if (protection.CoveredBox(cells.smallEnd()) < 0)
+      // The finest routing halo encloses both endpoint guards. Reuse the
+      // same AMReX intersections for coverage, protection and routing.
+      constexpr int finest_radius = 6 + 1;
+      static_assert(finest_radius >= eb_guard_radius);
+      auto const& fine_hits = protection.Overlaps(grow(cells, finest_radius));
+      if (protection.CoveredBox(cells.smallEnd(), fine_hits) < 0)
         Unresolved(line, span.lower, "edge crossing outside finest guard");
       if (cells.bigEnd() != cells.smallEnd() &&
-          protection.CoveredBox(cells.bigEnd()) < 0)
+          protection.CoveredBox(cells.bigEnd(), fine_hits) < 0)
         Unresolved(line, span.upper, "edge crossing outside finest guard");
       // One receive buffer holds all crossings. Each span consumes at least
       // one record, so its ID cannot wrap before the buffer's byte count.
@@ -309,7 +315,7 @@ EbSurface PrepareFile(EbSurfaceInput const& input,
           AppendRecord(sends[rank], LineSpan{line, span});
         }
       };
-      Route(line, cells, mesh, scale, owners, send_once);
+      Route(line, cells, fine_hits, mesh, scale, owners, send_once);
     };
     int winding = 0;
     double start = 0., last = -1.;
