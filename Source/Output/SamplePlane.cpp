@@ -74,6 +74,10 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
           return;
         auto& cell =
             cells.emplace_back(PlaneCell{level, {iv[0], iv[1], iv[2]}, block});
+        // At the low corner, all four incident cells lie in this local
+        // visible tile if both lower neighbours are inside it.
+        cell.interior_low_corner =
+            iv[u] > box.smallEnd(u) && iv[v] > box.smallEnd(v);
         // The visible rectangle is disjoint from finer coverage. Only
         // outward edges can need a midpoint, including on one-cell strips.
         if (level < int(covered.size())) {

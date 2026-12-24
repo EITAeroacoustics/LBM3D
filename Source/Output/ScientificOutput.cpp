@@ -103,6 +103,7 @@ class SharedPoints {
     // Corner references bind to this same slot throughout both phases.
     Count slot;
     bool owned = true;
+    bool interior = false;
   };
   std::map<Key, Entry> m_entries;
   std::map<int, std::set<Key>> m_peers;
@@ -118,7 +119,7 @@ public:
   // Map insertions preserve references. Number fills the slots in place,
   // including remote IDs, before topology emission releases the corners.
   using Corner = std::reference_wrapper<Count const>;
-  Corner Add(Key key, Count block) {
+  Corner Add(Key key, Count block, bool interior = false) {
     for (auto& x : key) {
       AMREX_ALWAYS_ASSERT(std::isfinite(x));
       if (x == 0)
@@ -126,6 +127,7 @@ public:
     }
     auto& entry = m_entries.try_emplace(key, Entry{block}).first->second;
     entry.slot = std::min(entry.slot, block);
+    entry.interior = entry.interior || interior;
     return std::cref(entry.slot);
   }
   void Share(Key const& key, int peer) {
@@ -217,6 +219,11 @@ public:
   Count Id(Key const& key) const {
     return Id(std::cref(m_entries.at(key).slot));
   }
+  template <class F> void BoundaryCandidates(F f) const {
+    for (auto const& [key, entry] : m_entries)
+      if (!entry.interior)
+        f(key);
+  }
   template <class F> void Owned(F f) const {
     for (auto const& [key, entry] : m_entries)
       if (entry.owned)
@@ -280,9 +287,7 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
       // The normal coordinate identifies this slice. Tangential coordinates
       // are exact integer indices within the finest IntVect domain.
       lo[axis] = offset;
-      auto add = [&](Key const& key) {
-        corners.push_back(unique.Add(key, (Count(lev) << 32) + cell.block));
-      };
+      Count const block = (Count(lev) << 32) + cell.block;
       int edge = 0;
       for (int corner : {0, 1, 3, 2}) {
         auto key = lo;
@@ -290,19 +295,21 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
           key[u] += stride;
         if (corner & 2)
           key[v] += stride;
-        add(key);
+        corners.push_back(
+            unique.Add(key, block, corner == 0 && cell.interior_low_corner));
         if (cell.split_edges & (1u << edge)) {
           key[edge % 2 ? v : u] += edge < 2 ? stride / 2 : -stride / 2;
-          add(key);
+          corners.push_back(unique.Add(key, block));
         }
         ++edge;
       }
     }
     AMREX_ALWAYS_ASSERT(corners.size() == corner_count);
-    // Query only the leaf cells touching a vertex, including diagonals.
+    // A midpoint or a vertex whose low-corner cell was masked out still
+    // needs the full leaf search, including diagonal neighbours.
     if (mpi::NProcs() > 1) {
       std::vector<std::pair<int, amrex::Box>> hits;
-      unique.Owned([&](Key const& key) {
+      unique.BoundaryCandidates([&](Key const& key) {
         for (int lev = 0; lev < int(levels.size()); ++lev) {
           auto const& grid = levels[lev];
           auto const& origin = grid.geometry.Domain().smallEnd();
