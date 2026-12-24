@@ -348,14 +348,14 @@ EbSurface PrepareFile(EbSurfaceInput const& input,
   // the local intervals and building the probe buffers.
   lines.clear();
   last_span = PODVector<std::size_t>{};
+  // SampleAxis assigns each line to one sender per file. Each receiver
+  // gets a subsequence of its ordered sweep, even across message chunks.
   all_ranks.ExchangeAndVisit<LineSpan>(
       std::move(sends), [&](auto const& item, int) {
-        result.lines[item.line].push_back(item.span);
+        auto& spans = result.lines[item.line];
+        AMREX_ASSERT(spans.empty() || spans.back().upper <= item.span.lower);
+        spans.push_back(item.span);
       });
-  for (auto& [key, intervals] : result.lines) {
-    std::sort(intervals.begin(), intervals.end(),
-              [](auto a, auto b) { return a.lower < b.lower; });
-  }
   // Check inputs independently of EB2. A surface passing between two node
   // planes must not disappear merely because no axial ray hit its interior.
   sends.resize(all_ranks.Slots());
