@@ -2,18 +2,22 @@
 #define LBM3D_EB_BLOCK_CODEC_H_
 
 #include <EbPackage.H>
+#include <cstring>
 #include <fstream>
-#include <set>
 #include <stdexcept>
+#include <string_view>
 #include <type_traits>
+#include <unordered_set>
 
 namespace lbm3d::case_io::detail {
 
 // Fixed-width scalars only. The magic also detects wrong byte order.
 // The digest covers the header, all counts and all payload bytes.
 template <class Stream> class EbBlockCodec {
-  static constexpr bool reading = std::is_base_of_v<std::istream, Stream>;
-  Stream& m_stream;
+  static constexpr bool reading = std::is_same_v<Stream, std::string_view>;
+  // Advance a private view while the archive callback owns the record.
+  // Writers keep borrowing their original output stream.
+  std::conditional_t<reading, Stream, Stream&> m_stream;
   std::uint64_t m_digest = 14695981039346656037ULL;
 
   static void Check(bool valid, char const* reason) {
@@ -26,11 +30,15 @@ template <class Stream> class EbBlockCodec {
     static_assert(sizeof(int) == 4 && sizeof(double) == 8);
     static_assert(std::is_same_v<Value, int> || std::is_same_v<Value, double> ||
                   std::is_same_v<Value, std::uint64_t>);
-    if constexpr (reading)
-      m_stream.read(reinterpret_cast<char*>(&value), sizeof(value));
-    else
+    if constexpr (reading) {
+      Check(m_stream.size() >= sizeof(value), "incomplete I/O");
+      // Fixed-width scalars can start at unaligned record offsets.
+      std::memcpy(&value, m_stream.data(), sizeof(value));
+      m_stream.remove_prefix(sizeof(value));
+    } else {
       m_stream.write(reinterpret_cast<char const*>(&value), sizeof(value));
-    Check(m_stream.good(), "incomplete I/O");
+      Check(m_stream.good(), "incomplete I/O");
+    }
     if constexpr (std::is_same_v<Value, double>)
       Check(std::isfinite(value), "non-finite value");
     auto const* bytes = reinterpret_cast<unsigned char const*>(&value);
@@ -80,12 +88,23 @@ public:
       Match(geometry.ProbLo(d));
       Match(geometry.CellSize(d));
     }
-    Count(block.boundaries, box.numPts());
-    std::set<CellIndex> cells;
+    // Most route targets and gradient neighbors remain in the source box.
+    // Only cross-box cells need a lookup against the sparse level.
+    auto covered = [&](CellIndex const& cell) {
+      amrex::IntVect const iv(cell);
+      return box.contains(iv) || boxes.contains(iv);
+    };
+    // Box offsets are unique only inside this block. Store just the recorded
+    // offsets and keep validation in archive order.
+    auto const points = box.numPts();
+    Count(block.boundaries, points);
+    std::unordered_set<amrex::Long> cells;
+    if (!block.boundaries.empty())
+      cells.reserve(block.boundaries.size());
     for (auto& boundary : block.boundaries) {
       Values(boundary.cell);
-      Check(box.contains(amrex::IntVect(boundary.cell)) &&
-                cells.insert(boundary.cell).second,
+      amrex::IntVect const iv(boundary.cell);
+      Check(box.contains(iv) && cells.insert(box.index(iv)).second,
             "invalid boundary cell");
       Scalar(boundary.area);
       Check(boundary.area > 0., "invalid boundary area");
@@ -98,11 +117,13 @@ public:
         Values(face);
     }
     cells.clear();
-    Count(block.sources, box.numPts());
+    Count(block.sources, points);
+    if (block.sources.size() > block.boundaries.size())
+      cells.reserve(block.sources.size());
     for (auto& source : block.sources) {
       Values(source.source);
-      Check(box.contains(amrex::IntVect(source.source)) &&
-                cells.insert(source.source).second,
+      amrex::IntVect const iv(source.source);
+      Check(box.contains(iv) && cells.insert(box.index(iv)).second,
             "invalid source cell");
       Support(source.fluid);
       Check(source.fluid.volume > 0., "solid source");
@@ -123,7 +144,7 @@ public:
           Check(route.reflections >= 0 && route.reflections <= subdivisions &&
                     route.outgoing_direction ==
                         (route.reflections % 2 ? d3q19::opposite[q] : q) &&
-                    boxes.contains(amrex::IntVect(route.target)),
+                    covered(route.target),
                 "invalid target or reflection parity");
           Support(route.departure);
           Support(route.arrival);
@@ -146,21 +167,21 @@ public:
     Count(block.gradients, block.sources.size());
     for (auto& gradient : block.gradients) {
       Values(gradient.source_cell);
-      Check(cells.erase(gradient.source_cell) == 1, "invalid gradient source");
+      amrex::IntVect const iv(gradient.source_cell);
+      Check(box.contains(iv) && cells.erase(box.index(iv)) == 1,
+            "invalid gradient source");
       Values(gradient.source_coefficient);
       Count(gradient.neighbors, 124);
       for (auto& neighbor : gradient.neighbors) {
         Values(neighbor.cell);
-        Check(boxes.contains(amrex::IntVect(neighbor.cell)),
-              "invalid gradient support");
+        Check(covered(neighbor.cell), "invalid gradient support");
         Values(neighbor.coefficient);
       }
     }
     Check(cells.empty(), "missing gradient");
     Match(m_digest);
     if constexpr (reading)
-      Check(m_stream.peek() == std::char_traits<char>::eof() && m_stream.eof(),
-            "trailing data or read error");
+      Check(m_stream.empty(), "trailing data or read error");
   }
 };
 } // namespace lbm3d::case_io::detail

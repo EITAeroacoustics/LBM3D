@@ -8,6 +8,7 @@
 #include <AMReX_Geometry.H>
 #include <AMReX_MultiFab.H>
 #include <array>
+#include <cstddef>
 #include <memory>
 #include <span>
 #include <string>
@@ -34,7 +35,13 @@ struct SurfaceSamplingPlan {
   std::vector<CentroidTable> tables;
   // One local FAB index per facet block. Rebind when walls join a grid.
   std::vector<int> local_patches;
-  std::size_t local_facets = 0;
+  std::size_t local_facets = 0, largest_block = 0;
+  // Only host-resident CSR tables need streaming space. All blocks,
+  // including device-resident ones, still contribute to largest_block.
+  struct StagingSize {
+    std::size_t starts = 0, offsets = 0, narrow = 0;
+    void Include(SurfaceStencil const& table);
+  } staging;
 
   // Once geometry and stencils are materialized, sampling only needs
   // facet order and diagnostic IDs.

@@ -4,11 +4,13 @@
 #include "PackageManifest.H"
 #include "MemoryInputBuffer.H"
 #include "SurfelPackage.H"
+#include "SurfelPackagePrivate.H"
 
 #include <BoundaryGridValidation.H>
 #include <FixedLevelGeometry.H>
 #include <SpongeData.H>
 
+#include <AMReX_BLProfiler.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_MultiFab.H>
 
@@ -378,34 +380,53 @@ std::vector<SurfelBoxData>
 ReadRefinedSurfelFacetBoxes(std::string const& directory,
                             LoadedCasePackage const& package,
                             DistributionMapping const& finest_mapping) {
+  return case_io::ReadRefinedSurfelFacetBoxes(directory, package,
+                                              finest_mapping);
+}
+
+std::vector<SurfelBoxData>
+case_io::ReadRefinedSurfelFacetBoxes(std::string const& directory,
+                                     LoadedCasePackage const& package,
+                                     RecordLayout const& layout) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       package.eb_subdivisions > 0 && package.version == case_version_v24 &&
           package.has_surfels &&
           package.surfel_level == LevelCount(package) - 1,
       "Surfel facet geometry requires a finest-level Surfel package.");
-  return ReadSurfelFacetBoxes(
+  return ReadSurfelRecords(
       RefinedSurfelDirectory(directory, package.surfel_level),
-      LevelBoxes(package, package.surfel_level), finest_mapping);
+      LevelBoxes(package, package.surfel_level), layout, SurfelRecords::Facets);
 }
 
 std::vector<SurfelBoxData>
 ReadRefinedFluidBoxes(std::string const& directory,
                       LoadedCasePackage const& package, int level,
                       DistributionMapping const& mapping) {
+  return case_io::ReadRefinedFluidBoxes(directory, package, level, mapping);
+}
+
+std::vector<SurfelBoxData>
+case_io::ReadRefinedFluidBoxes(std::string const& directory,
+                               LoadedCasePackage const& package, int level,
+                               RecordLayout const& layout) {
+  BL_PROFILE("LBM.ReadRefinedFluidBoxes");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       package.version == case_version_v24 && package.has_surfels &&
           level >= 0 && level < LevelCount(package),
       "Multilevel fluid-volume records require a sparse Surfel package.");
   auto const& boxes = LevelBoxes(package, level);
-  auto local_boxes =
-      ReadSurfelBoxes(RefinedSurfelDirectory(directory, level), boxes, mapping);
+  auto local_boxes = ReadSurfelRecords(RefinedSurfelDirectory(directory, level),
+                                       boxes, layout, SurfelRecords::Fluid);
   BoxArray covered_by_child;
   BoxArray const* covered = nullptr;
   if (level + 1 < LevelCount(package)) {
     covered_by_child = amrex::coarsen(LevelBoxes(package, level + 1), 2);
     covered = &covered_by_child;
   }
-  ValidateLevelFluidBoxes(boxes, covered, local_boxes);
+  {
+    BL_PROFILE("LBM.ValidateLevelFluidBoxes");
+    ValidateLevelFluidBoxes(boxes, covered, local_boxes);
+  }
   return local_boxes;
 }
 

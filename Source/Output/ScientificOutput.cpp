@@ -369,9 +369,11 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
     auto const& fine = levels.back().geometry;
     unique.Owned([&](Key const& key) {
       Key x{};
-      for (int d = 0; d < 3; ++d)
-        x[d] = fine.ProbLo(d) +
-               (key[d] + (axis == d ? 0.5 : 0.)) * fine.CellSize(d);
+      // Keys are exact integer offsets from the finest domain origin.
+      for (int d = 0; d < 3; ++d) {
+        int const point = static_cast<int>(key[d]);
+        x[d] = axis == d ? fine.CellCenter(point, d) : fine.LoEdge(point, d);
+      }
       emit(x[0], x[1], x[2]);
     });
   });

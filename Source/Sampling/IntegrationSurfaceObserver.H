@@ -32,6 +32,21 @@ namespace points = sample_point_detail;
 namespace pd = amrex::ParallelDescriptor;
 using Cell = std::array<int, 4>; // global box, i, j, k
 
+// Placement hints and sampling must select the same eight cell centers.
+// Retain the division before floor for panels on a grid plane.
+inline amrex::Box PanelSupport(amrex::Geometry const& g, Point const& x,
+                               Point* fraction = nullptr) {
+  amrex::IntVect lo;
+  for (int d = 0; d < 3; ++d) {
+    double const u = (x[d] - g.ProbLo(d)) / g.CellSize(d) - .5;
+    double const lower = std::floor(u);
+    lo[d] = g.Domain().smallEnd(d) + int(lower);
+    if (fraction)
+      (*fraction)[d] = u - lower;
+  }
+  return amrex::Box(lo, lo + amrex::IntVect(1));
+}
+
 class IntegrationSurfaceSampler {
   using Grid = std::vector<PointLevel>;
   // Keep support order fixed without padding every slot to double alignment.
@@ -323,20 +338,14 @@ private:
         error = describe(row) + "center outside selected level";
         break;
       }
-      amrex::IntVect base;
-      for (int a = 0; a < 3; ++a) {
-        double u = (x[a] - g.ProbLo(a)) / g.CellSize(a) - .5;
-        base[a] = g.Domain().smallEnd(a) + int(std::floor(u));
-        frac[a] = u - std::floor(u);
-      }
+      auto const support = PanelSupport(g, x, &frac);
       double sum = 0;
       for (int k = 0; k < 8; ++k) {
-        auto iv = base;
+        auto const iv = support.atOffset(k);
         double w = 1;
         Point y{};
         for (int a = 0; a < 3; ++a) {
-          bool high = k & (1 << a);
-          iv[a] += high;
+          bool const high = iv[a] != support.smallEnd(a);
           w *= high ? frac[a] : 1 - frac[a];
           y[a] = g.CellCenter(iv[a] - g.Domain().smallEnd(a), a);
         }
