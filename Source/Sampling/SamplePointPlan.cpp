@@ -176,10 +176,12 @@ DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
       int const owner = levels[point.level].mapping[point.box];
       outgoing[next[owner]++] = {point.cell, point.level, point.box, position};
     }
-    // Group by device batch before scattering. Keep the earliest row for
-    // solid-cell diagnostics and restore all aliases on the writer only.
+    // Assign the final CSV mapping while compacting each owner's range.
+    // The first CSV position survives for solid-cell diagnostics.
+    points.rows.resize(points.all.size());
     int first = 0, written = 0;
-    for (auto& count : counts) {
+    for (int owner = 0; owner < ranks; ++owner) {
+      auto& count = counts[owner];
       int const end = first + count;
       std::sort(outgoing.begin() + first, outgoing.begin() + end,
                 [](auto const& a, auto const& b) {
@@ -189,14 +191,20 @@ DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
       int const start = written;
       for (int i = first; i < end; ++i) {
         auto const& current = outgoing[i];
+        int const position = current.position;
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            position >= 0 && position < points.rows.size() &&
+                points.rows[position].owner < 0,
+            "Sample point has a duplicate or missing owner.");
         if (written > start) {
           auto const& prior = outgoing[written - 1];
           if (prior.level == current.level && prior.box == current.box &&
               prior.cell == current.cell) {
-            points.aliases.push_back({current.position, prior.position});
+            points.rows[position] = points.rows[prior.position];
             continue;
           }
         }
+        points.rows[position] = {owner, written - start};
         if (written != i)
           outgoing[written] = current;
         ++written;
@@ -205,9 +213,9 @@ DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
       first = end;
     }
     outgoing.resize(written);
-    points.csv_rows.reserve(written);
-    for (auto const& point : outgoing)
-      points.csv_rows.push_back(point.position);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        first == points.rows.size(),
+        "Point owners must cover every requested coordinate.");
   }
   if (ranks == 1) {
     points.local = std::move(outgoing);
@@ -299,31 +307,12 @@ void PointGather::Bind(std::vector<LBM3D const*> const& levels,
                        DistributedPoints& points) {
   m_width = m_extent = 0;
   m_batches = BuildPointBatches(levels, std::move(points.local), m_cells);
-  auto const total = points.all.size();
-  namespace pd = amrex::ParallelDescriptor;
+  m_rows = std::move(points.rows);
   m_points = std::move(points.owner_counts);
-  auto csv_order = std::move(points.csv_rows);
-  if (pd::IOProcessor()) {
-    m_counts.resize(m_points.size());
-    int const end = peer_layout::ScaleCounts(m_points, m_offsets, 1);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        end == csv_order.size() && end + points.aliases.size() == total,
-        "Point owners must cover every requested coordinate.");
-  }
-  m_rows.assign(total, Row{});
-  for (int rank = 0; rank < m_points.size(); ++rank) {
-    for (int local = 0; local < m_points[rank]; ++local) {
-      int const point = csv_order[m_offsets[rank] + local];
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          point >= 0 && point < total && m_rows[point].owner < 0,
-          "Sample point has a duplicate or missing owner.");
-      m_rows[point] = {rank, local};
-    }
-  }
-  for (auto [row, source] : points.aliases) {
-    AMREX_ALWAYS_ASSERT(m_rows[source].owner >= 0 && m_rows[row].owner < 0);
-    m_rows[row] = m_rows[source];
-  }
+  // Parallel drains compute scaled offsets in Collect. A serial drain
+  // always starts at zero and needs no MPI counts.
+  if (amrex::ParallelDescriptor::NProcs() == 1)
+    m_offsets.assign(1, 0);
 }
 
 void PointGather::Launch(std::vector<LBM3D const*> const& levels,
