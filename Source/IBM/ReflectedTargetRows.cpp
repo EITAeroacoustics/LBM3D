@@ -560,6 +560,8 @@ ReflectedTargetRows::ReflectedTargetRows(
     masks[i].expected |= 1;
     apply_reply({static_cast<int>(i), 0, m_rows[first].target_volume, 0});
   };
+  grid::BlockCellLookup odd_predecessors(boxes);
+  auto candidate = candidates.begin();
   // Even rows are sorted by predecessor, so remember the first query
   // for each physical target until remote replies arrive.
   std::vector<int> representative;
@@ -579,8 +581,19 @@ ReflectedTargetRows::ReflectedTargetRows(
       // Odd targets are local and contiguous. The previous row already
       // has its validated target reply, even if its predecessor is remote.
       first = index == 0 || m_rows[index - 1].target_cell != row.target_cell;
-      if (!first)
+      if (!first) {
         replay_target(index, index - 1);
+      } else {
+        // Both ranges are in physical target order. A target supplied only
+        // by explicit or remote routes may have no local candidate hint.
+        while (candidate != candidates.end() &&
+               candidate->target < row.target_cell)
+          ++candidate;
+        odd_predecessors.Bind(candidate != candidates.end() &&
+                                      candidate->target == row.target_cell
+                                  ? candidate->grid
+                                  : -1);
+      }
     }
     if (first) {
       int const owner =
@@ -591,7 +604,8 @@ ReflectedTargetRows::ReflectedTargetRows(
     if (old_step_even || ShiftCell(row.target_cell, row.outgoing_direction, -1,
                                    geometry, predecessor)) {
       int const source_owner =
-          old_step_even ? my_rank : lookup.FindOwner(predecessor, mapping);
+          old_step_even ? my_rank
+                        : odd_predecessors.FindOwner(predecessor, mapping);
       if (source_owner >= 0) {
         row.implicit_predecessor_cell = predecessor;
         request_volume(source_owner, {static_cast<int>(index), 1, predecessor});
