@@ -70,30 +70,56 @@ void ReportMapping(LoadedCasePackage const& package, int level,
   }
 }
 
+struct Link {
+  int peer;
+  double weight;
+};
+
+struct LocalityData {
+  std::vector<EbBlockWork> work;
+  std::vector<Link> links;
+  std::vector<std::size_t> begin;
+};
+
 amrex::Vector<double> Costs(std::string const& directory,
                             LoadedCasePackage const& package, int level,
                             amrex::Vector<double> const& weights,
-                            std::vector<EbBlockWork>* records = nullptr) {
+                            LocalityData* locality = nullptr) {
   auto const& boxes = LevelBoxes(package, level);
   amrex::Vector<double> cost(boxes.size());
   amrex::BoxArray covered;
   if (weights[0] != 0 && level + 1 < LevelCount(package))
     covered = amrex::coarsen(LevelBoxes(package, level + 1), 2);
+  bool const eb = package.has_surfels && level == package.surfel_level;
+  if (locality) {
+    if (eb)
+      locality->work.resize(boxes.size());
+    locality->begin.resize(boxes.size() + 1);
+  }
   // The shifted interior is already covered by the source box. Only
   // its adjacent layer can contribute exposed faces, even for a clipped hit.
-  grid::Hits faces, overlaps;
-  auto exposed = [&](amrex::BoxArray const& layout, amrex::Box const& source,
-                     int d, int sign) {
+  grid::Hits neighbors, faces, overlaps;
+  auto exposed = [&](amrex::Box const& source, int d, int sign) {
     auto const layer =
         sign < 0 ? amrex::adjCellLo(source, d) : amrex::adjCellHi(source, d);
     auto count = layer.numPts();
-    grid::Intersections(layout, layer, overlaps);
+    grid::Intersections(covered, layer, overlaps);
     for (auto const& overlap : overlaps)
       count -= overlap.second.numPts();
     return count;
   };
   for (int b = 0; b < boxes.size(); ++b) {
     auto const box = boxes[b];
+    // One halo supplies the six axial faces and the full locality graph.
+    // Keep AMReX traversal order for the floating-point cut scores.
+    if (locality || (level > 0 && weights[0] != 0))
+      grid::Neighbors(boxes, b, 1, neighbors);
+    if (locality) {
+      for (auto const& [j, region] : neighbors)
+        if (eb ? j != b : j > b)
+          locality->links.push_back({j, double(region.numPts())});
+      locality->begin[b + 1] = locality->links.size();
+    }
     if (weights[0] == 0 || (level == 0 && covered.empty())) {
       cost[b] = box.numPts();
       continue;
@@ -102,13 +128,21 @@ amrex::Vector<double> Costs(std::string const& directory,
     // Number of exposed cell faces at either side of a refinement interface.
     for (int d = 0; d < 3; ++d)
       for (int sign : {-1, 1}) {
-        if (level > 0)
-          interface_cells += exposed(boxes, box, d, sign);
+        if (level > 0) {
+          auto const layer =
+              sign < 0 ? amrex::adjCellLo(box, d) : amrex::adjCellHi(box, d);
+          interface_cells += layer.numPts();
+          for (auto const& hit : neighbors) {
+            auto const part = layer & hit.second;
+            if (part.ok())
+              interface_cells -= part.numPts();
+          }
+        }
         if (covered.empty())
           continue;
         grid::Intersections(covered, amrex::shift(box, d, sign), faces);
         for (auto const& hit : faces)
-          interface_cells += exposed(covered, hit.second, d, -sign);
+          interface_cells += exposed(hit.second, d, -sign);
       }
     cost[b] = box.numPts() + weights[0] * interface_cells;
   }
@@ -118,10 +152,10 @@ amrex::Vector<double> Costs(std::string const& directory,
       cost[parent] += weights[1] * sponge.boxes[patch].numPts();
     });
   }
-  if (package.has_surfels && level == package.surfel_level) {
+  if (eb) {
     ReadEbWork(directory, package, [&](int box, EbBlockWork work) {
-      if (records)
-        (*records)[box] = work;
+      if (locality)
+        locality->work[box] = work;
       cost[box] += weights[2] * work.sources + weights[3] * work.arrivals;
     });
   }
@@ -154,18 +188,12 @@ amrex::Vector<int> LocalityMapping(std::string const& directory,
       ReadEbSamples(directory, level, boxes.size());
     return amrex::Vector<int>(boxes.size(), 0);
   }
-  std::vector<EbBlockWork> work(eb ? boxes.size() : 0);
-  auto costs =
-      Costs(directory, package, level, options.weights, eb ? &work : nullptr);
+  LocalityData data;
+  auto costs = Costs(directory, package, level, options.weights, &data);
+  auto& [work, links, begin] = data;
   amrex::Vector<amrex::Long> cells(boxes.size());
   using Load = std::array<double, 5>;
   std::vector<Load> demand(boxes.size());
-  struct Link {
-    int peer;
-    double weight;
-  };
-  std::vector<Link> links;
-  std::vector<std::size_t> begin(boxes.size() + 1);
   // Evaluated once, inside the root's collective error boundary.
   if (level == 0)
     placement = SurfacePlacement(package);
@@ -174,8 +202,6 @@ amrex::Vector<int> LocalityMapping(std::string const& directory,
     hints = std::move(placement.at(level));
   grid::Hits hits;
   auto density = [&](int b) {
-    if (!eb)
-      return 0.;
     return (double(work[b].sources) + work[b].arrivals) / boxes[b].numPts();
   };
   for (int i = 0; i < boxes.size(); ++i) {
@@ -183,16 +209,12 @@ amrex::Vector<int> LocalityMapping(std::string const& directory,
     demand[i] = {double(cells[i]), costs[i], eb ? double(work[i].sources) : 0.,
                  eb ? double(work[i].arrivals) : 0.,
                  double(amrex::grow(boxes[i], LBM3D::nghost).numPts())};
-    // One-cell contact area and mean EB work density approximate the cost
-    // of separating the two boxes, without gathering individual paths.
-    // Only the later EB sweeps need both orientations of each edge.
-    double const local_density = density(i);
-    grid::Neighbors(boxes, i, 1, hits);
-    for (auto const& [j, region] : hits)
-      if (eb ? j != i : j > i)
-        links.push_back(
-            {j, region.numPts() * (1. + .5 * (local_density + density(j)))});
-    begin[i + 1] = links.size();
+    // Only EB sweeps need both orientations and density-weighted contacts.
+    if (eb) {
+      double const local_density = density(i);
+      for (auto k = begin[i]; k < begin[i + 1]; ++k)
+        links[k].weight *= 1. + .5 * (local_density + density(links[k].peer));
+    }
     if (level) {
       grid::ParentOverlaps(LevelBoxes(package, level - 1), boxes[i], 2, hits);
       for (auto const& [j, overlap] : hits)

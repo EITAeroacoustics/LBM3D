@@ -237,134 +237,6 @@ ReflectedTargetRows::ReflectedTargetRows(
       geometry.CellSize(0) * geometry.CellSize(1) * geometry.CellSize(2);
   grid::CellLookup lookup(boxes);
   auto const explicit_routes = target_routes.TargetRoutes();
-  struct OddProposal {
-    CellIndex target;
-    int directions;
-  };
-  detail::RankedRecords<RowKey> row_messages;
-  detail::RankedRecords<OddProposal> odd_messages;
-  using SlotRow = std::pair<SlotKey, RowKey>;
-  // On odd steps the physical row is the AA slot. Keep just that key
-  // through sorting and merging, including proposals from other ranks.
-  std::vector<SlotRow> even_keys;
-  std::vector<SlotKey> odd_keys;
-  auto append_key = [&](SlotKey const& slot, RowKey const& key) {
-    if (old_step_even) {
-      even_keys.emplace_back(slot, key);
-    } else {
-      AMREX_ALWAYS_ASSERT(slot.first == key.target &&
-                          slot.second == key.direction);
-      odd_keys.push_back(slot);
-    }
-  };
-  grid::BlockCellLookup even_slots(boxes);
-  auto propose = [&](CellIndex const& target, int bits, int target_owner) {
-    // All odd directions share a slot owner. Only that owner expands them.
-    if (!old_step_even && target_owner != my_rank) {
-      odd_messages.emplace_back(target_owner, OddProposal{target, bits});
-      return;
-    }
-    for (int q = 0; q < d3q19::ndir; ++q) {
-      if (!(bits & (1 << q)))
-        continue;
-      RowKey const key{target, q};
-      SlotKey slot;
-      if (!MakeSlot(key, geometry, old_step_even, slot)) {
-        continue;
-      }
-      int const owner = old_step_even
-                            ? even_slots.FindOwner(slot.first, mapping)
-                            : target_owner;
-      if (owner < 0) {
-        auto const fluid = local_fluid_volumes.find(key.target);
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            fluid != local_fluid_volumes.end() && fluid->second == 0.0,
-            "Positive reflected target lacks a valid AA slot.");
-        continue;
-      }
-      if (owner == my_rank)
-        append_key(slot, key);
-      else
-        row_messages.emplace_back(owner, key);
-    }
-  };
-  if (old_step_even) {
-    // Explicit slots already belong to this rank. Merge them after the
-    // distributed base proposals arrive, without routing them a second time.
-    for (auto const& [target, mask, grid_id] : candidates) {
-      if (grid_id < 0)
-        continue;
-      even_slots.Bind(grid_id);
-      propose(target, mask.Bits(), mapping[grid_id]);
-    }
-  } else {
-    // Only discovery uses the union. Keep every route for the volume audit.
-    auto visit_targets = [&](auto visit) {
-      for (std::size_t i = 0; i < explicit_routes.size();) {
-        auto const& target = explicit_routes[i].target_cell;
-        ReflectedPopulationGather::DirectionMask directions;
-        do {
-          directions.Add(explicit_routes[i].outgoing_direction);
-          ++i;
-        } while (i < explicit_routes.size() &&
-                 explicit_routes[i].target_cell == target);
-        visit(target, directions.Bits());
-      }
-    };
-    // Odd slots are physical targets. BindSlots already checked that all
-    // explicit targets are local. Merge both ordered sequences on the fly.
-    auto base = candidates.begin();
-    auto emit_base = [&] {
-      if (base->grid >= 0)
-        propose(base->target, base->directions.Bits(), mapping[base->grid]);
-      ++base;
-    };
-    visit_targets([&](CellIndex const& target, int bits) {
-      while (base != candidates.end() && base->target < target)
-        emit_base();
-      if (base != candidates.end() && base->target == target) {
-        AMREX_ALWAYS_ASSERT(base->grid >= 0 && mapping[base->grid] == my_rank);
-        bits |= base->directions.Bits();
-        ++base;
-      }
-      propose(target, bits, my_rank);
-    });
-    while (base != candidates.end())
-      emit_base();
-  }
-  auto const local_odd_count = odd_keys.size();
-  if (old_step_even) {
-    auto const received_rows = ExchangeRecords(std::move(row_messages)).values;
-    even_keys.reserve(even_keys.size() + received_rows.size());
-    for (RowKey const& key : received_rows) {
-      SlotKey slot;
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          MakeSlot(key, geometry, old_step_even, slot) &&
-              lookup.Owner(slot.first, mapping) == my_rank,
-          "Reflected target row reached the wrong AA slot owner.");
-      append_key(slot, key);
-    }
-  } else {
-    auto const received = ExchangeRecords(std::move(odd_messages)).values;
-    std::size_t count = local_odd_count;
-    for (auto const& row : received) {
-      auto const bits = static_cast<unsigned>(row.directions);
-      auto const width = std::size_t(std::popcount(bits));
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          bits && bits < (1u << d3q19::ndir) &&
-              width <= odd_keys.max_size() - count,
-          "Invalid reflected odd direction mask or proposal count.");
-      count += width;
-    }
-    odd_keys.reserve(count);
-    for (auto const& row : received) {
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          lookup.Owner(row.target, mapping) == my_rank,
-          "Reflected target row reached the wrong AA slot owner.");
-      propose(row.target, row.directions, my_rank);
-    }
-    AMREX_ALWAYS_ASSERT(odd_keys.size() == count);
-  }
   std::size_t route_index = 0;
   auto append_row = [&](SlotKey const& slot, RowKey const& key) {
     ReflectedTargetRow row;
@@ -390,6 +262,50 @@ ReflectedTargetRows::ReflectedTargetRows(
   // The target and its predecessor can propose the same row from different
   // ranks. Merge only identical rows, in the slot order used by the routes.
   if (old_step_even) {
+    using SlotRow = std::pair<SlotKey, RowKey>;
+    std::vector<SlotRow> even_keys;
+    detail::RankedRecords<RowKey> row_messages;
+    grid::BlockCellLookup even_slots(boxes);
+    // Explicit slots already belong to this rank. Merge them after the
+    // distributed base proposals arrive, without routing them a second time.
+    for (auto const& [target, mask, grid_id] : candidates) {
+      if (grid_id < 0)
+        continue;
+      even_slots.Bind(grid_id);
+      for (int q = 0; q < d3q19::ndir; ++q) {
+        if (!(mask.Bits() & (1 << q)))
+          continue;
+        RowKey const key{target, q};
+        SlotKey slot;
+        if (!MakeSlot(key, geometry, old_step_even, slot))
+          continue;
+        int const owner = even_slots.FindOwner(slot.first, mapping);
+        if (owner < 0) {
+          auto const fluid = local_fluid_volumes.find(key.target);
+          AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+              fluid != local_fluid_volumes.end() && fluid->second == 0.0,
+              "Positive reflected target lacks a valid AA slot.");
+          continue;
+        }
+        if (owner == my_rank)
+          even_keys.emplace_back(slot, key);
+        else
+          row_messages.emplace_back(owner, key);
+      }
+    }
+    {
+      auto const received_rows =
+          ExchangeRecords(std::move(row_messages)).values;
+      even_keys.reserve(even_keys.size() + received_rows.size());
+      for (RowKey const& key : received_rows) {
+        SlotKey slot;
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            MakeSlot(key, geometry, old_step_even, slot) &&
+                lookup.Owner(slot.first, mapping) == my_rank,
+            "Reflected target row reached the wrong AA slot owner.");
+        even_keys.emplace_back(slot, key);
+      }
+    }
     auto const by_slot = [](SlotRow const& left, SlotRow const& right) {
       return left.first < right.first;
     };
@@ -440,22 +356,110 @@ ReflectedTargetRows::ReflectedTargetRows(
     while (route_index < explicit_routes.size())
       append_explicit();
     AMREX_ALWAYS_ASSERT(m_rows.size() == count);
-    decltype(even_keys)().swap(even_keys);
   } else {
-    // Only the incoming proposals can break the local target order.
-    auto const middle = odd_keys.begin() + local_odd_count;
-    AMREX_ASSERT(std::is_sorted(odd_keys.begin(), middle));
-    if (middle != odd_keys.end()) {
-      if (!std::is_sorted(middle, odd_keys.end()))
-        std::sort(middle, odd_keys.end());
-      std::inplace_merge(odd_keys.begin(), middle, odd_keys.end());
+    struct OddProposal {
+      CellIndex target;
+      int directions;
+    };
+    std::vector<OddProposal> local;
+    detail::RankedRecords<OddProposal> odd_messages;
+    auto propose = [&](CellIndex const& target, int bits, int owner) {
+      if (owner == my_rank)
+        local.push_back({target, bits});
+      else
+        odd_messages.emplace_back(owner, OddProposal{target, bits});
+    };
+    // Only discovery uses the union. Keep every route for the volume audit.
+    auto visit_targets = [&](auto visit) {
+      for (std::size_t i = 0; i < explicit_routes.size();) {
+        auto const& target = explicit_routes[i].target_cell;
+        ReflectedPopulationGather::DirectionMask directions;
+        do {
+          directions.Add(explicit_routes[i].outgoing_direction);
+          ++i;
+        } while (i < explicit_routes.size() &&
+                 explicit_routes[i].target_cell == target);
+        visit(target, directions.Bits());
+      }
+    };
+    // Odd slots are physical targets. BindSlots already checked that all
+    // explicit targets are local. Merge both ordered sequences on the fly.
+    auto base = candidates.begin();
+    auto emit_base = [&] {
+      if (base->grid >= 0)
+        propose(base->target, base->directions.Bits(), mapping[base->grid]);
+      ++base;
+    };
+    visit_targets([&](CellIndex const& target, int bits) {
+      while (base != candidates.end() && base->target < target)
+        emit_base();
+      if (base != candidates.end() && base->target == target) {
+        AMREX_ALWAYS_ASSERT(base->grid >= 0 && mapping[base->grid] == my_rank);
+        bits |= base->directions.Bits();
+        ++base;
+      }
+      propose(target, bits, my_rank);
+    });
+    while (base != candidates.end())
+      emit_base();
+    auto received = ExchangeRecords(std::move(odd_messages)).values;
+    for (auto const& row : received) {
+      auto const bits = static_cast<unsigned>(row.directions);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          bits && bits < (1u << d3q19::ndir),
+          "Invalid reflected odd direction mask or proposal count.");
     }
-    odd_keys.erase(std::unique(odd_keys.begin(), odd_keys.end()),
-                   odd_keys.end());
-    m_rows.reserve(odd_keys.size());
-    for (auto const& slot : odd_keys)
-      append_row(slot, {slot.first, slot.second});
-    decltype(odd_keys)().swap(odd_keys);
+    for (auto const& row : received)
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          lookup.Owner(row.target, mapping) == my_rank,
+          "Reflected target row reached the wrong AA slot owner.");
+
+    auto by_target = [](OddProposal const& a, OddProposal const& b) {
+      return a.target < b.target;
+    };
+    AMREX_ASSERT(std::is_sorted(local.begin(), local.end(), by_target));
+    if (!std::is_sorted(received.begin(), received.end(), by_target))
+      std::sort(received.begin(), received.end(), by_target);
+    // Merge masks directly from both ordered ranges. Count the final rows
+    // before expanding directions, without a per-direction key array.
+    auto visit_merged = [&](auto emit) {
+      auto a = local.begin();
+      auto b = received.begin();
+      while (a != local.end() || b != received.end()) {
+        auto const& target =
+            b == received.end() || (a != local.end() && a->target < b->target)
+                ? a->target
+                : b->target;
+        int bits = 0;
+        while (a != local.end() && a->target == target)
+          bits |= (a++)->directions;
+        while (b != received.end() && b->target == target)
+          bits |= (b++)->directions;
+        emit(target, static_cast<unsigned>(bits));
+      }
+    };
+    auto const limit = std::min(m_rows.max_size(),
+                                std::size_t(std::numeric_limits<int>::max()));
+    std::size_t count = 0;
+    visit_merged([&](CellIndex const&, unsigned bits) {
+      auto const width = std::size_t(std::popcount(bits));
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          width <= limit - count,
+          "Invalid reflected odd direction mask or proposal count.");
+      count += width;
+    });
+    m_rows.reserve(count);
+    visit_merged([&](CellIndex const& target, unsigned bits) {
+      for (; bits; bits &= bits - 1) {
+        RowKey const key{target, std::countr_zero(bits)};
+        SlotKey slot;
+        AMREX_ALWAYS_ASSERT(MakeSlot(key, geometry, old_step_even, slot) &&
+                            slot.first == target &&
+                            slot.second == key.direction);
+        append_row(slot, key);
+      }
+    });
+    AMREX_ALWAYS_ASSERT(m_rows.size() == count);
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       route_index == explicit_routes.size(),
@@ -556,11 +560,10 @@ ReflectedTargetRows::ReflectedTargetRows(
     masks[i].expected |= 1;
     apply_reply({static_cast<int>(i), 0, m_rows[first].target_volume, 0});
   };
-  // Even rows are sorted by predecessor, so remember the first query
-  // for each physical target until remote replies arrive.
-  std::vector<int> representative;
-  if (old_step_even)
-    representative.reserve(m_rows.size());
+  grid::BlockCellLookup odd_predecessors(boxes);
+  auto candidate = candidates.begin();
+  // Only duplicates of remote even targets must wait for the first reply.
+  std::vector<std::pair<int, int>> pending_targets;
   for (std::size_t index = 0; index < m_rows.size(); ++index) {
     auto& row = m_rows[index];
     // Slot binding already established local ownership of the successor
@@ -569,14 +572,30 @@ ReflectedTargetRows::ReflectedTargetRows(
     if (old_step_even) {
       auto const [it, inserted] = queried_cells.try_emplace(
           amrex::IntVect(row.target_cell), static_cast<int>(index));
-      representative.push_back(it->second);
       first = inserted;
+      if (!first) {
+        if (masks[it->second].seen & 1)
+          replay_target(index, it->second);
+        else
+          pending_targets.emplace_back(static_cast<int>(index), it->second);
+      }
     } else {
       // Odd targets are local and contiguous. The previous row already
       // has its validated target reply, even if its predecessor is remote.
       first = index == 0 || m_rows[index - 1].target_cell != row.target_cell;
-      if (!first)
+      if (!first) {
         replay_target(index, index - 1);
+      } else {
+        // Both ranges are in physical target order. A target supplied only
+        // by explicit or remote routes may have no local candidate hint.
+        while (candidate != candidates.end() &&
+               candidate->target < row.target_cell)
+          ++candidate;
+        odd_predecessors.Bind(candidate != candidates.end() &&
+                                      candidate->target == row.target_cell
+                                  ? candidate->grid
+                                  : -1);
+      }
     }
     if (first) {
       int const owner =
@@ -587,7 +606,8 @@ ReflectedTargetRows::ReflectedTargetRows(
     if (old_step_even || ShiftCell(row.target_cell, row.outgoing_direction, -1,
                                    geometry, predecessor)) {
       int const source_owner =
-          old_step_even ? my_rank : lookup.FindOwner(predecessor, mapping);
+          old_step_even ? my_rank
+                        : odd_predecessors.FindOwner(predecessor, mapping);
       if (source_owner >= 0) {
         row.implicit_predecessor_cell = predecessor;
         request_volume(source_owner, {static_cast<int>(index), 1, predecessor});
@@ -632,9 +652,9 @@ ReflectedTargetRows::ReflectedTargetRows(
       apply_reply({row, 1, reply.volume, reply.source_bits});
     }
   }
-  for (std::size_t i = 1; i < representative.size(); ++i)
-    if (!(masks[i].expected & 1))
-      replay_target(i, representative[i]);
+  for (auto const& [row, first] : pending_targets)
+    replay_target(row, first);
+  decltype(pending_targets)().swap(pending_targets);
   std::string mismatch;
   for (std::size_t index = 0; index < m_rows.size(); ++index) {
     auto const& row = m_rows[index];
