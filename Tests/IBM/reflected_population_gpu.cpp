@@ -6,6 +6,8 @@
 #include <LBM3D.H>
 #include <PostCollisionCellSampler.H>
 #include <ReflectedPopulationGpu.H>
+#include <ReflectedSampleIndex.H>
+#include <ReflectedTargetRoutes.H>
 #include <ReflectedPopulationGather.H>
 #include "ReflectedPopulationReference.H"
 
@@ -453,6 +455,37 @@ void CheckInterleavedPaths() {
         1.0 + 0.01 * cells[i][0] + 0.1 * cells[i][1] + 0.2 * cells[i][2];
   }
   CheckValues(gpu, cells, unsplit, gradients, values, false);
+
+  using Plan = lbm3d::ibm::ReflectedPopulationGpu;
+  using Route = lbm3d::ibm::ReflectedTargetRoute;
+  lbm3d::ibm::detail::ReflectedSampleIndex const samples(cells);
+  std::vector<Route> expected;
+  for (auto const& key : gpu.Routes())
+    expected.push_back({key.source_cell, key.incoming_direction,
+                        key.target_cell, key.outgoing_direction});
+  Plan bound(sources, gradients, samples, expected);
+  AMREX_ALWAYS_ASSERT(bound.Routes().empty() && bound.RouteOffsets().empty());
+  auto reject = [&] {
+    try {
+      Plan invalid(sources, gradients, samples, expected);
+    } catch (std::invalid_argument const&) {
+      return;
+    }
+    throw std::runtime_error("Accepted mismatched AA output routes.");
+  };
+  std::swap(expected.front(), expected.back());
+  reject();
+  std::swap(expected.front(), expected.back());
+  expected.push_back(expected.front());
+  reject();
+  expected.pop_back();
+  expected.pop_back();
+  reject();
+  expected.clear();
+  reject();
+  Plan empty({}, {}, samples, expected);
+  AMREX_ALWAYS_ASSERT(bound.Compute(values).route_masses ==
+                      gpu.Compute(values).route_masses);
 }
 
 void CheckBodyLoad() {
