@@ -3,6 +3,7 @@
 #include "SurfaceSupport.cpp"
 #include "SurfelSampler.cpp"
 #include <SolidSurface.H>
+#include <array>
 #include <cassert>
 #include <iostream>
 
@@ -151,9 +152,8 @@ void CheckStencilWidth(int depth, lbm3d::SurfelBoxData box) {
   }
 }
 
-// Two small groups around an oversized box, in reverse box order. The
-// second rank owns no facets but must see the same first error and recover.
-void CheckReadback() {
+// The second rank owns no facets but must see the same first error and recover.
+void CheckReadback(std::array<int, 6> const& counts, bool split_moments) {
   using namespace lbm3d;
   amrex::Box domain(amrex::IntVect(0), amrex::IntVect(47, 7, 7));
   amrex::Geometry geom(domain, amrex::RealBox({0., 0., 0.}, {48., 8., 8.}), 0,
@@ -167,7 +167,7 @@ void CheckReadback() {
   std::vector<SurfaceStencil> tables;
   if (!amrex::ParallelDescriptor::MyProc()) {
     for (int b = 5; b >= 0; --b) {
-      int n = b == 2 ? 1025 : b == 3 ? 0 : b + 1;
+      int const n = counts[b];
       local.push_back({b, {}, {}});
       local.back().facets.resize(n);
       auto& t = tables.emplace_back();
@@ -192,7 +192,7 @@ void CheckReadback() {
   MomentFrame frame;
   for (int step : {1, 2, 3, 4}) {
     if (step == 2)
-      CacheCentroids(plan, 128); // first narrow box only
+      CacheCentroids(plan, 128);
     if (step == 4)
       CacheCentroids(plan, 1 << 20);
     auto value = [step](int b, int row, int c) {
@@ -205,6 +205,8 @@ void CheckReadback() {
           for (int c = 0; c < 4; ++c)
             field[b](boxes[b].atOffset(row), c) = value(b, row, c);
     auto check = [&](std::span<double const> samples, int n) {
+      if (!samples.empty() && (n == 1 || !split_moments))
+        assert(samples.data() == frame.storage->host.data());
       std::size_t i = 0;
       for (auto const& box : plan.facets)
         for (int row = 0; row < int(box.facets.size()); ++row)
@@ -284,7 +286,9 @@ int main(int argc, char** argv) {
   amrex::Initialize(argc, argv);
   CheckSelection();
   CheckGeometryPeers();
-  CheckReadback();
+  CheckReadback({1, 2, 1025, 0, 5, 6}, true);   // Three batches then one.
+  CheckReadback({0, 0, 0, 0, 512, 512}, false); // Exactly 4096 values.
+  CheckReadback({0, 0, 0, 0, 0, 1025}, false);  // One oversized box.
   CheckSharedGrid();
   {
     using namespace lbm3d;
