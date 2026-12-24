@@ -145,10 +145,12 @@ ReflectedRowInputs::ReflectedRowInputs(
   }
   grid::CellLookup lookup(boxes);
   for (auto const& source : local_sources) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        lookup.Owner(source.source_cell, mapping) == my_rank,
-        "Reflected source must belong to this rank.");
-    source_masks[source.source_cell].Add(source.incoming_direction);
+    auto const [it, inserted] = source_masks.try_emplace(source.source_cell);
+    if (inserted)
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          lookup.Owner(source.source_cell, mapping) == my_rank,
+          "Reflected source must belong to this rank.");
+    it->second.Add(source.incoming_direction);
   }
   source_route_volumes =
       SourceRouteVolumes(local_sources, routes.SourceRoutes());
