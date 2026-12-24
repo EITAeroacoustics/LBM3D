@@ -2,8 +2,11 @@
 #define LBM3D_IBM_REFLECTED_TARGET_ROWS_H_
 
 #include <ReflectedTransportData.H>
+#include <AMReX_IntVect.H>
 
+#include <cstddef>
 #include <map>
+#include <unordered_map>
 #include "ReflectedPopulationGather.H"
 #include <utility>
 #include <vector>
@@ -37,7 +40,15 @@ struct ReflectedRowInputs {
       std::pair<case_io::CellIndex, ReflectedPopulationGather::DirectionMask>>;
   Candidates BaseCandidates(amrex::Geometry const& geometry) const;
 
-  std::map<case_io::CellIndex, double> local_fluid_volumes;
+  // BaseCandidates only unions direction masks while traversing this table.
+  // It sorts the resulting cells before routing either phase.
+  struct FluidCellHash {
+    std::size_t operator()(case_io::CellIndex const& cell) const noexcept {
+      return amrex::IntVect::hasher{}(amrex::IntVect(cell));
+    }
+  };
+  std::unordered_map<case_io::CellIndex, double, FluidCellHash>
+      local_fluid_volumes;
   std::map<case_io::CellIndex, ReflectedPopulationGather::DirectionMask>
       source_masks;
   std::vector<double> source_route_volumes;
