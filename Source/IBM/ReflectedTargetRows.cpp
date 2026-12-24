@@ -562,11 +562,8 @@ ReflectedTargetRows::ReflectedTargetRows(
   };
   grid::BlockCellLookup odd_predecessors(boxes);
   auto candidate = candidates.begin();
-  // Even rows are sorted by predecessor, so remember the first query
-  // for each physical target until remote replies arrive.
-  std::vector<int> representative;
-  if (old_step_even)
-    representative.reserve(m_rows.size());
+  // Only duplicates of remote even targets must wait for the first reply.
+  std::vector<std::pair<int, int>> pending_targets;
   for (std::size_t index = 0; index < m_rows.size(); ++index) {
     auto& row = m_rows[index];
     // Slot binding already established local ownership of the successor
@@ -575,8 +572,13 @@ ReflectedTargetRows::ReflectedTargetRows(
     if (old_step_even) {
       auto const [it, inserted] = queried_cells.try_emplace(
           amrex::IntVect(row.target_cell), static_cast<int>(index));
-      representative.push_back(it->second);
       first = inserted;
+      if (!first) {
+        if (masks[it->second].seen & 1)
+          replay_target(index, it->second);
+        else
+          pending_targets.emplace_back(static_cast<int>(index), it->second);
+      }
     } else {
       // Odd targets are local and contiguous. The previous row already
       // has its validated target reply, even if its predecessor is remote.
@@ -650,9 +652,9 @@ ReflectedTargetRows::ReflectedTargetRows(
       apply_reply({row, 1, reply.volume, reply.source_bits});
     }
   }
-  for (std::size_t i = 1; i < representative.size(); ++i)
-    if (!(masks[i].expected & 1))
-      replay_target(i, representative[i]);
+  for (auto const& [row, first] : pending_targets)
+    replay_target(row, first);
+  decltype(pending_targets)().swap(pending_targets);
   std::string mismatch;
   for (std::size_t index = 0; index < m_rows.size(); ++index) {
     auto const& row = m_rows[index];
