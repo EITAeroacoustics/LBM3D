@@ -47,7 +47,7 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   // Exchange the union and the even subset in the same setup message.
   constexpr int width = 5;
   std::vector<std::array<int, 2>> masks;
-  std::vector<int> local_positions, remote_positions;
+  std::vector<int> remote_positions;
   std::sort(requested_values.begin(), requested_values.end(),
             [](DirectionRequest const& left, DirectionRequest const& right) {
               return left.cell < right.cell;
@@ -76,11 +76,15 @@ ReflectedPopulationGather::ReflectedPopulationGather(
       "Too many reflected population samples for MPI_Alltoallv.");
 
   grid::CellLookup lookup(boxes);
+  std::vector<std::pair<int, int>> local_positions; // consumer row, grid
   detail::RankedRecords<int> remote;
   for (std::size_t index = 0; index < m_cells.size(); ++index) {
-    int const owner = lookup.Owner(m_cells[index], mapping);
+    int const grid = lookup.Find(m_cells[index]);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(grid >= 0,
+                                     "Cell outside the valid grid layout.");
+    int const owner = mapping[grid];
     if (owner == my_rank) {
-      local_positions.push_back(static_cast<int>(index));
+      local_positions.emplace_back(static_cast<int>(index), grid);
     } else {
       remote.emplace_back(owner, static_cast<int>(index));
     }
@@ -108,12 +112,14 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   // One slot per sampled cell, even when several peers request the same
   // directions. Local and imported rows have disjoint writers.
   PostCollisionCellSampler::Slots indices;
-  for (auto position : local_positions)
+  for (auto const& [position, grid] : local_positions)
     indices.emplace(m_cells[position],
                     PostCollisionCellSampler::Destination{
-                        -1 - position, local_values == LocalValues::All
-                                           ? (1 << components) - 1
-                                           : masks[position][0]});
+                        -1 - position,
+                        local_values == LocalValues::All ? (1 << components) - 1
+                                                         : masks[position][0],
+                        grid});
+  decltype(local_positions)().swap(local_positions);
   std::vector<int> incoming_slots;
   incoming_slots.reserve(incoming_offsets.back());
   int exports = 0;
@@ -130,7 +136,6 @@ ReflectedPopulationGather::ReflectedPopulationGather(
                                                          exports);
 
   PostCollisionCellSampler::Slots().swap(indices);
-  std::vector<int>().swap(local_positions);
   // Inputs have a common rank and cell order. Reuse only if both the
   // inbound and outbound direction sequences agree on this rank.
   m_shared_phase =

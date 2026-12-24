@@ -59,6 +59,7 @@ public:
   struct Destination {
     int slot;
     int directions;
+    int grid = -1; // Only local requests have already been routed.
   };
   using Slots = std::map<std::array<int, 3>, Destination>;
   PostCollisionCellSampler(DistributionFab const& distribution,

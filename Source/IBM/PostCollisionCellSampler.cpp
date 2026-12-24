@@ -53,8 +53,8 @@ PostCollisionCellSampler::PostCollisionCellSampler(
 void PostCollisionCellSampler::Bind(Slots const* slots, std::size_t stored) {
   detail::LocalBoxJobs order(m_distribution,
                              slots ? slots->size() : m_cells.size());
-  auto add = [&](auto const& cell) {
-    bool const local = order.Add(cell);
+  auto add = [&](auto const& cell, int grid) {
+    bool const local = order.Add(cell, grid);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         local, "Postcollision sample cell=(" + std::to_string(cell[0]) + "," +
                    std::to_string(cell[1]) + "," + std::to_string(cell[2]) +
@@ -71,7 +71,7 @@ void PostCollisionCellSampler::Bind(Slots const* slots, std::size_t stored) {
         m_required_rows = std::max(m_required_rows, std::size_t(-1 - slot) + 1);
       else
         AMREX_ALWAYS_ASSERT(std::size_t(slot) < stored);
-      add(cell);
+      add(cell, destination.grid);
     }
     // Upload visits inputs in order. Replay the map without copying its keys.
     auto next = slots->begin();
@@ -83,7 +83,7 @@ void PostCollisionCellSampler::Bind(Slots const* slots, std::size_t stored) {
     AMREX_ALWAYS_ASSERT(next == slots->end());
   } else {
     for (auto const& cell : m_cells)
-      add(cell);
+      add(cell, -1);
     order.Upload(m_jobs, [&](auto& job, std::size_t index, int local) {
       job = {m_cells[index], local, static_cast<int>(index),
              (1 << d3q19::ndir) - 1};
