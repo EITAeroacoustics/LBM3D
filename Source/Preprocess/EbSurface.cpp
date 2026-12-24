@@ -188,17 +188,21 @@ void Sample(Triangle const& triangle, RecordBuffers& send) {
 }
 
 template <class Visit>
-void Route(Key const& line, Box const& interval, AmrMesh const& mesh, int scale,
-           GridOwners& owners, Visit visit) {
+void Route(Key const& line, Box const& fine_cells, AmrMesh const& mesh,
+           int scale, GridOwners& owners, Visit visit) {
   int const finest = mesh.finestLevel();
   for (int level = 0; level <= finest; ++level) {
+    // Line coordinates stay on the EB lattice for the center test.
     int const ratio = scale >> level;
     int const guard = level == finest ? 6 : 0;
     if (!guard && (line[0] != 0 || line[1] % ratio != ratio / 2 ||
                    line[2] % ratio != ratio / 2))
       continue;
-    owners.ForEach(mesh.boxArray(level), mesh.DistributionMap(level),
-                   amrex::coarsen(interval, ratio), guard + 1, visit);
+    auto cells = fine_cells;
+    if (level < finest)
+      cells.coarsen(1 << (finest - level));
+    owners.ForEach(mesh.boxArray(level), mesh.DistributionMap(level), cells,
+                   guard + 1, visit);
   }
 }
 } // namespace
@@ -287,14 +291,15 @@ EbSurface PrepareFile(EbSurfaceInput const& input,
       return a.coordinate < b.coordinate;
     });
     auto emit = [&](EbSpan span) {
-      auto endpoint = [&](double coordinate) {
-        auto const node = LineNode(line, coordinate);
-        if (protection.CoveredBox(amrex::coarsen(node, subdivisions)) < 0)
-          Unresolved(line, coordinate, "edge crossing outside finest guard");
-        return node;
-      };
       // The closed interval includes the high-side cell at an exact boundary.
-      Box const interval{endpoint(span.lower), endpoint(span.upper)};
+      Box const interval(LineNode(line, span.lower),
+                         LineNode(line, span.upper));
+      auto const cells = amrex::coarsen(interval, subdivisions);
+      if (protection.CoveredBox(cells.smallEnd()) < 0)
+        Unresolved(line, span.lower, "edge crossing outside finest guard");
+      if (cells.bigEnd() != cells.smallEnd() &&
+          protection.CoveredBox(cells.bigEnd()) < 0)
+        Unresolved(line, span.upper, "edge crossing outside finest guard");
       // One receive buffer holds all crossings. Each span consumes at least
       // one record, so its ID cannot wrap before the buffer's byte count.
       ++span_id;
@@ -304,7 +309,7 @@ EbSurface PrepareFile(EbSurfaceInput const& input,
           AppendRecord(sends[rank], LineSpan{line, span});
         }
       };
-      Route(line, interval, mesh, scale, owners, send_once);
+      Route(line, cells, mesh, scale, owners, send_once);
     };
     int winding = 0;
     double start = 0., last = -1.;
