@@ -68,23 +68,22 @@ void WriteSurfelBoxes(std::string const& directory,
                       unsigned write_threads) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(write_threads > 0,
                                    "Surfel box writer needs a host thread.");
-  int const rank = amrex::ParallelDescriptor::MyProc();
   auto const slots = case_io::OwnedRecordIndex(boxes, mapping, local_boxes);
-  for (int id = 0; id < boxes.size(); ++id)
-    if (mapping[id] == rank)
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          slots[id] != local_boxes.size(),
-          "Every locally owned grid box needs one Surfel box record.");
+  case_io::RecordLayout const layout(mapping);
+  for (int id : layout.Ids())
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        slots[id] != local_boxes.size(),
+        "Every locally owned grid box needs one Surfel box record.");
   int write_facets =
       std::any_of(local_boxes.begin(), local_boxes.end(),
                   [](SurfelBoxData const& box) { return !box.facets.empty(); });
   amrex::ParallelDescriptor::ReduceIntMax(write_facets);
   case_io::WriteArchive(
-      directory + "/Surfels", mapping,
+      directory + "/Surfels", layout,
       [&](int id) { return WriteBox(local_boxes[slots[id]]); }, write_threads);
   if (write_facets)
     case_io::WriteArchive(
-        directory + "/SurfelFacets", mapping,
+        directory + "/SurfelFacets", layout,
         [&](int id) { return WriteFacets(local_boxes[slots[id]]); },
         write_threads);
 }

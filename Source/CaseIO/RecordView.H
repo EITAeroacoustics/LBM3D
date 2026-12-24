@@ -11,7 +11,7 @@ class FabArrayBase;
 }
 
 namespace lbm3d::case_io {
-// Borrow one fixed partition for a sequence of synchronous record reads.
+// Borrow one fixed partition for synchronous record reads or writes.
 // Before field allocation, collect its local IDs once. A live FAB layout
 // already owns that list unless it also includes other team members.
 class RecordLayout {
