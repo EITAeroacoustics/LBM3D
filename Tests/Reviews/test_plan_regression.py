@@ -314,7 +314,13 @@ class SelectionTest(unittest.TestCase):
                 "61-mixed-sponge",
                 "71",
             },
-            "Source/IBM/ReflectedStorage.H": {"81", "34"},
+            "Source/IBM/ReflectedStorage.H": {
+                "81",
+                "34",
+                "routes1",
+                "routes4",
+                "gradient-contract",
+            },
             "Source/Case/BlockCellLookup.H": {
                 "27",
                 "31",

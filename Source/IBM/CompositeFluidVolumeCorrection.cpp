@@ -49,8 +49,6 @@ CompositeFluidVolumeCorrection::CompositeFluidVolumeCorrection(
         count <= std::size_t(std::numeric_limits<int>::max()),
         "Too many Surfel diagnostic cells for 32-bit GPU request indices.");
 
-    std::vector<double> missing_volumes;
-    missing_volumes.reserve(count);
     std::vector<LocalSurfelCell> cells;
     cells.reserve(count);
     auto const& boxes = field.boxArray();
@@ -81,17 +79,15 @@ CompositeFluidVolumeCorrection::CompositeFluidVolumeCorrection(
           previous = owner;
           local = field.localindex(owner);
         }
-        cells.push_back({fluid.cell, local});
         double const missing =
             std::max(0.0, cell_volumes[level] - fluid.volume);
-        missing_volumes.push_back(missing);
+        cells.push_back({fluid.cell, local, missing});
         m_missing_volume += missing;
       }
     }
-    // Only the compact cells and weights are consumed by the sampler.
+    // One sparse job per cell owns its weight in both diagnostics.
     std::vector<SurfelBoxData>().swap(local_boxes_by_level[level]);
-    m_levels.push_back(
-        std::make_unique<SurfelGpuSampler>(field, cells, missing_volumes));
+    m_levels.push_back(std::make_unique<SurfelGpuSampler>(field, cells));
   }
   lbm3d::detail::SumCaseIntegral(m_missing_volume);
 }

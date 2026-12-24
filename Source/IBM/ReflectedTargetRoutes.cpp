@@ -72,10 +72,16 @@ CanonicalRoutes(std::vector<case_io::TransportSourceData> const& local_sources,
   int const my_rank = amrex::ParallelDescriptor::MyProc();
   grid::CellLookup lookup(boxes);
   std::size_t route_count = 0;
+  // A cell's directions share its AMReX owner. Only reuse adjacent hits so
+  // standalone plans can still supply sources in any order.
+  case_io::CellIndex const* checked_cell = nullptr;
   for (auto const& source : local_sources) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        lookup.Owner(source.source_cell, mapping) == my_rank,
-        "Reflected source must belong to its current MPI rank.");
+    if (!checked_cell || *checked_cell != source.source_cell) {
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          lookup.Owner(source.source_cell, mapping) == my_rank,
+          "Reflected source must belong to its current MPI rank.");
+      checked_cell = &source.source_cell;
+    }
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         source.targets.size() <=
             std::size_t(std::numeric_limits<int>::max()) - route_count,

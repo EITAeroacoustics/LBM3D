@@ -64,9 +64,9 @@ public:
   };
 
   void AddStorage(detail::ReflectedStorage& bytes) const {
-    bytes.device += detail::PayloadBytes(m_device_requests, m_first_failure,
-                                         m_jobs, m_implicit_values);
-    bytes.pinned += detail::PayloadBytes(m_host_failure);
+    bytes.device +=
+        detail::PayloadBytes(m_device_requests, m_jobs, m_implicit_values);
+    m_first_failure.AddStorage(bytes);
   }
 
 private:
@@ -74,9 +74,8 @@ private:
   PostCollisionCellValues const* m_borrowed = nullptr;
   std::size_t m_target_boxes = 0;
   lbm3d::detail::BoundaryPlan<ImplicitRequest> m_device_requests;
-  amrex::Gpu::DeviceVector<int> m_first_failure;
+  detail::FirstFailure<int> m_first_failure;
   std::size_t m_sample_count = 0;
-  amrex::Gpu::PinnedVector<int> m_host_failure;
   lbm3d::detail::BoundaryPlan<SlotJob> m_jobs;
   std::size_t m_route_count = 0;
   amrex::Gpu::DeviceVector<double> m_implicit_values;

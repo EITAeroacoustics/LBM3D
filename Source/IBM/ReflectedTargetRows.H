@@ -36,9 +36,15 @@ struct ReflectedRowInputs {
 
   // Moving successors are phase independent. Explicit routes are owned by
   // the phase-specific AA slot rank and must be overlaid separately.
-  using Candidates = std::vector<
-      std::pair<case_io::CellIndex, ReflectedPopulationGather::DirectionMask>>;
-  Candidates BaseCandidates(amrex::Geometry const& geometry) const;
+  struct Candidate {
+    case_io::CellIndex target;
+    ReflectedPopulationGather::DirectionMask directions;
+    int owner;
+  };
+  using Candidates = std::vector<Candidate>;
+  Candidates BaseCandidates(amrex::Geometry const& geometry,
+                            amrex::BoxArray const& boxes,
+                            amrex::DistributionMapping const& mapping) const;
 
   // BaseCandidates only unions direction masks while traversing this table.
   // It sorts the resulting cells before routing either phase.

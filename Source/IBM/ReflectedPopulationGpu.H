@@ -165,16 +165,16 @@ public:
   void AddStorage(detail::ReflectedStorage& bytes) const {
     bytes.host += detail::PayloadBytes(m_source_keys, m_route_keys,
                                        m_route_offsets, m_result.source_masses);
+    m_first_failure.AddStorage(bytes);
     bytes.device += SourceStorageBytes();
     bytes.device += detail::PayloadBytes(
         m_jobs, m_neighbors, m_route_volumes, m_route_flags, m_route_masses,
-        m_first_failure, m_body_indices, m_body_chunks, m_body_ranges,
-        m_body_totals, m_load_partials, m_load_total);
+        m_body_indices, m_body_chunks, m_body_ranges, m_body_totals,
+        m_load_partials, m_load_total);
     for (auto const& axis : m_route_moments)
       bytes.device += detail::PayloadBytes(axis);
     bytes.pinned += detail::PayloadBytes(m_host_bodies, m_host_source_masses,
-                                         m_host_first_failure, m_host_load,
-                                         m_result.route_masses);
+                                         m_host_load, m_result.route_masses);
   }
 
 private:
@@ -197,7 +197,7 @@ private:
   amrex::Gpu::DeviceVector<ReflectedSourceMass> m_source_masses;
   // Lowest source index first, then its diagnostic code in the low byte.
   using Failure = unsigned long long;
-  amrex::Gpu::DeviceVector<Failure> m_first_failure;
+  detail::FirstFailure<Failure> m_first_failure;
   amrex::Gpu::DeviceVector<int> m_body_indices;
   lbm3d::detail::BoundaryPlan<LoadRange> m_body_chunks;
   amrex::Gpu::DeviceVector<LoadRange> m_body_ranges;
@@ -206,7 +206,6 @@ private:
   amrex::Gpu::DeviceVector<BodyLoadPartial> m_load_partials;
   amrex::Gpu::DeviceVector<BodyLoadPartial> m_load_total;
   amrex::Gpu::PinnedVector<ReflectedSourceMass> m_host_source_masses;
-  amrex::Gpu::PinnedVector<Failure> m_host_first_failure;
   amrex::Gpu::PinnedVector<BodyLoadPartial> m_host_load;
   ReflectedPopulationGpuResult m_result;
 };

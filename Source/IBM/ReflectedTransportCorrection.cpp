@@ -70,10 +70,9 @@ ComputeEbSurfaceCenter(std::vector<case_io::EbBlock> const& local_boxes,
     for (auto const& boundary : box.boundaries) {
       accumulate(0, boundary.area);
       for (int axis = 0; axis < 3; ++axis) {
-        double const lower =
-            geometry.ProbLo(axis) +
-            (boundary.cell[axis] - geometry.Domain().smallEnd(axis)) *
-                geometry.CellSize(axis);
+        int const relative =
+            boundary.cell[axis] - geometry.Domain().smallEnd(axis);
+        double const lower = geometry.LoEdge(relative, axis);
         accumulate(axis + 1, boundary.area * (lower + boundary.centroid[axis]));
       }
     }
@@ -157,6 +156,7 @@ struct ReflectedTransportCorrection::Impl {
        amrex::Geometry const& geometry, bool record_loads)
       : geometry(geometry), route_boxes(boxes), route_mapping(mapping),
         collect_loads(record_loads) {
+    BL_PROFILE("LBM.ReflectedTransportCorrection::Plan");
     auto const layout_error =
         grid::CellLayoutError(boxes, mapping, &geometry.Domain());
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(layout_error.empty(),
@@ -185,9 +185,10 @@ struct ReflectedTransportCorrection::Impl {
         sources, boxes, mapping, geometry, true, &exchange_workspace);
     std::map<CellIndex, ReflectedPopulationGather::DirectionMask> source_masks;
     {
+      BL_PROFILE("LBM.ReflectedTransportCorrection::Rows");
       ReflectedRowInputs inputs(sources, surfel_boxes, *even_routes, boxes,
                                 mapping);
-      auto const candidates = inputs.BaseCandidates(geometry);
+      auto const candidates = inputs.BaseCandidates(geometry, boxes, mapping);
       even_rows = std::make_unique<ReflectedTargetRows>(
           inputs, *even_routes, boxes, mapping, geometry, true, candidates);
       even_routes->ReleaseHostTargets();
