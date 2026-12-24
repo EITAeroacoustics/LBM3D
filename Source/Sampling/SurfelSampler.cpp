@@ -429,14 +429,10 @@ SampleFields(int step, MomentFrame::Storage& work,
   double start = amrex::second();
   auto const& local = plan.facets;
   auto const total = N * plan.local_facets;
-  // Keep whole boxes together. Each side needs at most 32 KiB or the
-  // largest single box, whichever is greater. Never resize in flight.
+  // Keep whole boxes together. Bound the device batch by 32 KiB or
+  // the largest single box, whichever is greater.
   auto const capacity =
       std::max(std::min<std::size_t>(4096, total), N * plan.largest_block);
-  // A single readback stays valid until the next sample on this frame.
-  bool const multiple_batches = total > capacity;
-  if (multiple_batches)
-    work.samples.resize(total);
   auto grow = [](auto& dst, std::size_t size) {
     if (dst.size() < size) {
       dst.clear();
@@ -449,17 +445,23 @@ SampleFields(int step, MomentFrame::Storage& work,
   grow(work.staging.narrow, sizes.narrow);
   grow(work.staging.weights, std::max(sizes.offsets, sizes.narrow));
   grow(work.device, capacity);
-  grow(work.host, capacity);
+  // Borrow a single pinned batch or read each batch directly into its
+  // final range in ordinary host memory. Never resize in flight.
+  bool const multiple_batches = total > capacity;
+  if (multiple_batches)
+    work.samples.resize(total);
+  else
+    grow(work.host, capacity);
+  std::span<double> samples(
+      multiple_batches ? work.samples.data() : work.host.data(), total);
 
   std::size_t offset = 0, used = 0;
   auto flush = [&]() {
     if (!used)
       return;
     amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, work.device.begin(),
-                          work.device.begin() + used, work.host.begin());
+                          work.device.begin() + used, samples.data() + offset);
     amrex::Gpu::streamSynchronize();
-    if (multiple_batches)
-      std::copy_n(work.host.begin(), used, work.samples.data() + offset);
     offset += used;
     used = 0;
   };
@@ -476,8 +478,6 @@ SampleFields(int step, MomentFrame::Storage& work,
   }
   flush();
   AMREX_ALWAYS_ASSERT(offset == total);
-  std::span<double const> samples(
-      multiple_batches ? work.samples.data() : work.host.data(), total);
   auto error = CheckCentroids<N>(work.field, plan, samples);
   if (!error.empty())
     error += " step=" + std::to_string(step);
