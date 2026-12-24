@@ -18,6 +18,7 @@
 #include <AMReX_ParallelDescriptor.H>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <iomanip>
@@ -233,7 +234,12 @@ ReflectedTargetRows::ReflectedTargetRows(
       geometry.CellSize(0) * geometry.CellSize(1) * geometry.CellSize(2);
   grid::CellLookup lookup(boxes);
   auto const explicit_routes = target_routes.TargetRoutes();
+  struct OddProposal {
+    CellIndex target;
+    int directions;
+  };
   detail::RankedRecords<RowKey> row_messages;
+  detail::RankedRecords<OddProposal> odd_messages;
   using SlotRow = std::pair<SlotKey, RowKey>;
   // On odd steps the physical row is the AA slot. Keep just that key
   // through sorting and merging, including proposals from other ranks.
@@ -251,6 +257,11 @@ ReflectedTargetRows::ReflectedTargetRows(
   auto propose = [&](CellIndex const& target, int bits, int target_owner) {
     if (target_owner < 0)
       return;
+    // All odd directions share a slot owner. Only that owner expands them.
+    if (!old_step_even && target_owner != my_rank) {
+      odd_messages.emplace_back(target_owner, OddProposal{target, bits});
+      return;
+    }
     for (int q = 0; q < d3q19::ndir; ++q) {
       if (!(bits & (1 << q)))
         continue;
@@ -327,12 +338,9 @@ ReflectedTargetRows::ReflectedTargetRows(
       emit_base();
   }
   auto const local_odd_count = odd_keys.size();
-  {
+  if (old_step_even) {
     auto const received_rows = ExchangeRecords(std::move(row_messages)).values;
-    if (old_step_even)
-      even_keys.reserve(even_keys.size() + received_rows.size());
-    else
-      odd_keys.reserve(odd_keys.size() + received_rows.size());
+    even_keys.reserve(even_keys.size() + received_rows.size());
     for (RowKey const& key : received_rows) {
       SlotKey slot;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -341,6 +349,26 @@ ReflectedTargetRows::ReflectedTargetRows(
           "Reflected target row reached the wrong AA slot owner.");
       append_key(slot, key);
     }
+  } else {
+    auto const received = ExchangeRecords(std::move(odd_messages)).values;
+    std::size_t count = local_odd_count;
+    for (auto const& row : received) {
+      auto const bits = static_cast<unsigned>(row.directions);
+      auto const width = std::size_t(std::popcount(bits));
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          bits && bits < (1u << d3q19::ndir) &&
+              width <= odd_keys.max_size() - count,
+          "Invalid reflected odd direction mask or proposal count.");
+      count += width;
+    }
+    odd_keys.reserve(count);
+    for (auto const& row : received) {
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          lookup.Owner(row.target, mapping) == my_rank,
+          "Reflected target row reached the wrong AA slot owner.");
+      propose(row.target, row.directions, my_rank);
+    }
+    AMREX_ALWAYS_ASSERT(odd_keys.size() == count);
   }
   std::size_t route_index = 0;
   auto append_row = [&](SlotKey const& slot, RowKey const& key) {

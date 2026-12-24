@@ -279,6 +279,32 @@ void CheckOneWayVolumeQueries() {
                           !row.has_implicit_predecessor);
     }
   }
+
+  // No explicit route can restore a direction lost in the remote proposal.
+  // Two adjacent cells each send five +x links, sharing two targets.
+  sources.clear();
+  std::vector<lbm3d::SurfelBoxData> fluid;
+  if (pd::MyProc() == 0) {
+    auto& block = fluid.emplace_back();
+    block.box_id = left;
+    for (int y : {1, 2})
+      block.fluid_cells.push_back({{3, y, 1}, 1., {}});
+  }
+  lbm3d::ibm::ReflectedTargetRoutes routes(sources, boxes, mapping, geometry,
+                                           false);
+  lbm3d::ibm::ReflectedTargetRows rows(sources, fluid, routes, boxes, mapping,
+                                       geometry, false);
+  if (pd::MyProc() == 1) {
+    AMREX_ALWAYS_ASSERT(rows.Rows().size() == 10);
+    std::vector<int> directions;
+    for (auto const& row : rows.Rows()) {
+      AMREX_ALWAYS_ASSERT(row.has_implicit_predecessor &&
+                          row.implicit_volume == 1.);
+      if (row.target_cell == lbm3d::case_io::CellIndex{4, 2, 1})
+        directions.push_back(row.outgoing_direction);
+    }
+    AMREX_ALWAYS_ASSERT((directions == std::vector<int>{1, 7}));
+  }
 }
 
 void CheckRowFailureIsCollective(TestMesh const& mesh, bool old_step_even) {
