@@ -3,19 +3,18 @@
 
 #include "CompositeMetrics.H"
 
-#include <vector>
+#include "CoveredCellPlan.H"
+#include <span>
 
 namespace lbm3d {
-
-class CoveredCellPlan;
 
 namespace detail {
 
 // Internal repeated-sampling path: each parent has a fixed coverage plan;
-// the finest level has a null entry.
-CompositeMoments ComputeCompositeMoments(
-    std::vector<LBM3D const*> const& levels,
-    std::vector<CoveredCellPlan const*> const& covered_plans);
+// the finest level has an empty plan.
+CompositeMoments
+ComputeCompositeMoments(std::vector<LBM3D const*> const& levels,
+                        std::span<CoveredCellPlan const> covered_plans);
 
 } // namespace detail
 } // namespace lbm3d

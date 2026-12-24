@@ -335,7 +335,11 @@ void Diagnose(int step) {
   };
   expect(CheckPhysicalState(solver), 3, first, 2);
   CoveredCellPlan mask(*state, BoxArray(Box(first, first)));
-  expect(lbm3d::detail::CheckPhysicalStates({&solver}, {&mask}), 2, second, 1);
+  LBM3D const* levels[] = {&solver};
+  expect(lbm3d::detail::CheckPhysicalStates(levels, {&mask, 1}), 2, second, 1);
+  CoveredCellPlan empty(*state, BoxArray{});
+  Check(empty.Empty(), "empty coverage does not allocate a mask");
+  expect(lbm3d::detail::CheckPhysicalStates(levels, {&empty, 1}), 3, first, 2);
   if (step % 2 == 0) {
     // All populations remain positive, but rho=1/8 makes the corrected
     // velocity overflow. The direction sentinel must be 19.

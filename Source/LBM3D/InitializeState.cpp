@@ -11,7 +11,7 @@
 
 #include <AMReX.H>
 #include <AMReX_Arena.H>
-#include <AMReX_Array4.H>
+#include <AMReX_BaseFab.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuLaunch.H>
 #include <AMReX_MFIter.H>
@@ -72,16 +72,17 @@ void InitialStateWriter::FillFromMacroField(
       "with amrex::The_Cpu_Arena() before FillFromMacroField.");
   m_filled = true;
   auto const stencil = detail::MakePopulationStencil();
-  amrex::Gpu::DeviceVector<amrex::Real> device_macro;
+  // The preceding kernel finishes before resize. A larger FAB replaces
+  // the scratch allocation without copying the previous box's values.
+  amrex::BaseFab<amrex::Real> device_macro(amrex::The_Arena());
   for (amrex::MFIter mfi(m_distribution, false); mfi.isValid(); ++mfi) {
     auto const& host_fab = macro_field[mfi];
     amrex::Box const& box = mfi.validbox();
-    auto const count = host_fab.size();
-    device_macro.resize(count);
+    device_macro.resize(box, host_fab.nComp());
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, host_fab.dataPtr(),
-                     host_fab.dataPtr() + count, device_macro.begin());
-    amrex::Array4<amrex::Real const> const values(device_macro.data(), box,
-                                                  host_fab.nComp());
+                     host_fab.dataPtr() + host_fab.size(),
+                     device_macro.dataPtr());
+    auto const values = device_macro.const_array();
     auto const f = m_distribution[mfi].array();
     auto const force_impulse = m_force_impulse;
     auto const force_mask = m_force_mask;
@@ -223,10 +224,17 @@ void LBM3D::DefineState(detail::PopulationStaging* workspace) {
     has_reflecting_face |= IsReflectingBoundary(m_boundary.lo[d]) ||
                            IsReflectingBoundary(m_boundary.hi[d]);
   }
-  m_halo_exchange = std::make_unique<HaloExchange>(
-      m_distribution, m_geometry.periodicity(), workspace);
+  // Local-only levels never split collision, but profiling hooks still
+  // count their interior cells from the dependency plan.
+#if LBM_ENABLE_TEST_HOOKS
+  constexpr auto scope = HaloExchange::DependencyScope::All;
+#else
+  constexpr auto scope = HaloExchange::DependencyScope::RemoteOnly;
+#endif
+  m_halo_exchange.reset(new HaloExchange(
+      m_distribution, m_geometry.periodicity(), workspace, scope));
   if (m_channel_wall) {
-    m_channel_wall->Define(m_distribution, m_geometry.Domain(), m_dt);
+    m_channel_wall->Define(m_distribution, m_geometry, m_dt);
   } else if (has_reflecting_face) {
     m_reflecting_boundary = std::make_unique<ReflectingBoundary>(
         m_distribution, m_geometry, m_boundary);

@@ -23,6 +23,8 @@ public:
 
     AMREX_GPU_DEVICE bool operator()(int local_box, int i, int j,
                                      int k) const noexcept {
+      if (!regions)
+        return false;
       for (amrex::Long index = offsets[local_box];
            index < offsets[local_box + 1]; ++index) {
         if (regions[index].contains(i, j, k)) {
@@ -33,8 +35,13 @@ public:
     }
   };
 
+  // The finest level and ranks without local overlap need no mask.
+  CoveredCellPlan() = default;
+
   CoveredCellPlan(DistributionFab const& distribution,
                   amrex::BoxArray const& covered) {
+    if (covered.empty() || distribution.local_size() == 0)
+      return;
     auto const& layout = distribution.boxArray();
     auto const& local_indices = distribution.IndexArray();
     std::vector<amrex::Box> regions;
@@ -59,11 +66,17 @@ public:
       }
       offsets[local_box + 1] = static_cast<amrex::Long>(regions.size());
     }
+    if (regions.empty())
+      return;
     detail::CopyToDevice(regions, m_regions);
     detail::CopyToDevice(offsets, m_offsets);
   }
 
+  bool Empty() const noexcept { return m_regions.empty(); }
+
   DeviceView View() const noexcept {
+    if (Empty())
+      return {};
     return {m_regions.data(), m_offsets.data()};
   }
 

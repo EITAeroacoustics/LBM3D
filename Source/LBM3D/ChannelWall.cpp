@@ -63,7 +63,9 @@ ChannelWall::ChannelWall(int layer, Real nu, WallLawParameters law,
     : m_centered(reflection == WallReflection::ShiftedCentered), m_law(law),
       m_layer(layer), m_nu(nu) {}
 
-void ChannelWall::Define(DistributionFab& state, Box const& domain, Real dx) {
+void ChannelWall::Define(DistributionFab& state, Geometry const& geometry,
+                         Real dx) {
+  auto const& domain = geometry.Domain();
   m_distance = (m_layer - 0.5) * dx;
   m_low = domain.smallEnd(1);
   auto const& boxes = state.boxArray();
@@ -71,11 +73,9 @@ void ChannelWall::Define(DistributionFab& state, Box const& domain, Real dx) {
   BoxList patches, remote_patches;
   Vector<int> remote_owners, remote_boxes, targets, source_boxes, target_boxes;
   std::vector<std::pair<int, Box>> samples;
-  for (int side : {1, -1}) {
-    int const wall = side > 0 ? m_low : domain.bigEnd(1);
-    int const offset = side * (m_layer - 1);
-    Box plane = domain;
-    plane.setRange(1, wall);
+  for (int side : {0, 1}) {
+    int const offset = (side == 0 ? 1 : -1) * (m_layer - 1);
+    auto const plane = detail::BoundaryFace(domain, 2 + side);
     for (auto const& [target, surface] : boxes.intersections(plane)) {
       Box sampled = surface;
       sampled.shift(1, offset);
@@ -90,6 +90,8 @@ void ChannelWall::Define(DistributionFab& state, Box const& domain, Real dx) {
         patches.push_back(patch);
         target_boxes.push_back(target);
         targets.push_back(owners[target]);
+        if (offset == 0)
+          continue; // Sampling on the wall reuses the target map.
         if (owners[source] == owners[target]) {
           source_boxes.push_back(source);
         } else {
@@ -104,11 +106,12 @@ void ChannelWall::Define(DistributionFab& state, Box const& domain, Real dx) {
   BoxArray const faces(std::move(patches));
   // Colocated patches write directly to the final wall. Only remote
   // patches need a separate source field before the sparse ParallelCopy.
-  m_stress.define(faces, DistributionMapping(targets), 2, 0);
+  DistributionMapping const target_map(std::move(targets));
+  m_stress.define(faces, target_map, 2, 0);
   m_remote = !remote_boxes.empty();
   if (m_remote)
     m_outgoing.define(BoxArray(std::move(remote_patches)),
-                      DistributionMapping(remote_owners), 2, 0);
+                      DistributionMapping(std::move(remote_owners)), 2, 0);
   // The two face layouts may have different local orderings. Keep only
   // the corresponding local distribution index for each owned face.
   auto map_faces = [&](MultiFab const& surface, Vector<int> const& indices,
@@ -136,7 +139,7 @@ void ChannelWall::Define(DistributionFab& state, Box const& domain, Real dx) {
     // communication label, not a physical y index. Shift sender boxes into
     // receiver coordinates so ParallelCopy can route periodic edge strips.
     m_high = domain.bigEnd(1);
-    m_period = Periodicity(IntVect(domain.length(0), 0, domain.length(2)));
+    m_period = geometry.periodicity();
     BoxList send, receive;
     Vector<int> edge_owners;
     for (int face = 0; face < faces.size(); ++face) {
@@ -152,10 +155,10 @@ void ChannelWall::Define(DistributionFab& state, Box const& domain, Real dx) {
         receive.push_back(edge);
         edge.setRange(axis, delta > 0 ? lo - 1 : hi + 1);
         send.push_back(edge);
-        edge_owners.push_back(targets[face]);
+        edge_owners.push_back(target_map[face]);
       }
     }
-    DistributionMapping const edge_map(edge_owners);
+    DistributionMapping const edge_map(std::move(edge_owners));
     m_send.define(BoxArray(std::move(send)), edge_map, edge_words, 0);
     m_arrival.define(BoxArray(std::move(receive)), edge_map, edge_words, 0);
     auto const& local_faces = m_stress.IndexArray();

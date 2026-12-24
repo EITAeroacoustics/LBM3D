@@ -154,13 +154,13 @@ void LaunchIncoming(detail::CoarseFineExchange::IncomingTiles tiles,
     auto const cell = tile.Cell(lane);
     int const i = cell[0], j = cell[1], k = cell[2];
     // The exchange enumerates A -> B. Interpolate the reverse link B -> A.
-    int const q = stencil->opposite[tile.q];
+    int const q = tile.opposite;
     auto const coarse_state = coarse_states[local_box];
     auto const shell_mask = shell_masks[local_box];
-    // At half time the donor is B. At full time it is B-e_q.
-    int const x = full_step ? i - stencil->cx[q] : i;
-    int const y = full_step ? j - stencil->cy[q] : j;
-    int const z = full_step ? k - stencil->cz[q] : k;
+    // The half-step donor is B. At full time B - e_q = B + tile.delta.
+    int const x = full_step ? i + tile.delta[0] : i;
+    int const y = full_step ? j + tile.delta[1] : j;
+    int const z = full_step ? k + tile.delta[2] : k;
     int const source_x = CoarseIndex(x);
     int const source_y = CoarseIndex(y);
     int const source_z = CoarseIndex(z);
@@ -280,9 +280,12 @@ void CoarseFineInterface::RestrictFineToCoarse() {
     auto const shell_mask = shell_masks[local_box];
     auto const outgoing = outgoing_states[local_box];
     // ValidateLayout requires all eight initial sources to share coverage.
-    int const donor_x = i - stencil->cx[direction];
-    int const donor_y = j - stencil->cy[direction];
-    int const donor_z = k - stencil->cz[direction];
+    int const cx = stencil->cx[direction];
+    int const cy = stencil->cy[direction];
+    int const cz = stencil->cz[direction];
+    int const donor_x = i - cx;
+    int const donor_y = j - cy;
+    int const donor_z = k - cz;
     int const donor_mask = shell_mask(donor_x, donor_y, donor_z);
     bool const covered = (donor_mask & detail::shell_covered) != 0;
     // T is uncovered. At least one child's half source stays in T for
@@ -292,6 +295,9 @@ void CoarseFineInterface::RestrictFineToCoarse() {
       donor = Reconstruct(coarse_state, donor_mask, donor_x, donor_y, donor_z,
                           direction, coarse_state_after_even_step, stencil);
     }
+    // For rest and axial links the half source belongs to T or the donor.
+    // Only a diagonal can cross a third parent with independent coverage.
+    bool const diagonal = (cx != 0) + (cy != 0) + (cz != 0) > 1;
     Real children[8];
     for (int child = 0; child < 8; ++child) {
       int const fine_x = 2 * i + (child & 1);
@@ -300,10 +306,10 @@ void CoarseFineInterface::RestrictFineToCoarse() {
       // If the original parent is covered, the half source selects
       // either the saved first value or the second outgoing in the same
       // slot. Otherwise only a covered half source needs that slot.
-      if (covered || (shell_mask(CoarseIndex(fine_x - stencil->cx[direction]),
-                                 CoarseIndex(fine_y - stencil->cy[direction]),
-                                 CoarseIndex(fine_z - stencil->cz[direction])) &
-                      detail::shell_covered)) {
+      if (covered || (diagonal && (shell_mask(CoarseIndex(fine_x - cx),
+                                              CoarseIndex(fine_y - cy),
+                                              CoarseIndex(fine_z - cz)) &
+                                   detail::shell_covered))) {
         children[child] =
             DecodePopulation(outgoing(fine_x, fine_y, fine_z, direction),
                              stencil->weights[direction]);

@@ -535,8 +535,7 @@ void RunDiagnostics::ValidateCheckpoint(
                       levels.front() == m_levels.front();
   if (single && m_validated_step == levels.front()->Step())
     return;
-  auto const result = detail::CheckPhysicalStates(
-      levels, std::vector<CoveredCellPlan const*>(levels.size(), nullptr));
+  auto const result = detail::CheckPhysicalStates(levels);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       result.Valid(), "Refusing to checkpoint invalid AA populations.");
   if (single)

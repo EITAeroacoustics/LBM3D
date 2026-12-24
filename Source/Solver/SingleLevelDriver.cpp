@@ -9,28 +9,17 @@ using namespace amrex;
 
 namespace lbm3d {
 
-namespace {
-
-GridLayout RequireCompleteDomain(GridLayout layout, Box const& domain) {
-  auto const& boxes = layout.boxes;
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !boxes.empty() && boxes.isDisjoint() && boxes.minimalBox() == domain &&
-          boxes.numPts() == domain.numPts(),
-      "SingleLevelDriver requires grid boxes covering the complete "
-      "geometry domain; use FixedHierarchyDriver for partial refined levels.");
-  return layout;
-}
-
-} // namespace
-
 SingleLevelDriver::SingleLevelDriver(SolverParameters parameters,
                                      PhysicsParameters physics,
                                      CaseDefinition case_definition,
                                      Geometry const& geometry,
                                      GridLayout grid_layout)
     : m_solver(
-          parameters.nu, physics, std::move(case_definition), geometry,
-          RequireCompleteDomain(std::move(grid_layout), geometry.Domain())),
+          parameters.nu, physics, std::move(case_definition),
+          LBM3D::LevelGrid(geometry, grid_layout,
+                           "SingleLevelDriver requires grid boxes covering "
+                           "the complete geometry domain; use "
+                           "FixedHierarchyDriver for partial refined levels.")),
       m_control(std::make_unique<detail::RunControl>(parameters)) {}
 
 SingleLevelDriver::~SingleLevelDriver() = default;

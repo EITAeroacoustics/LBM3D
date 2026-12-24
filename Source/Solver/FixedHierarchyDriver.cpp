@@ -25,7 +25,6 @@ FixedHierarchyDriver::FixedHierarchyDriver(
           definitions.size() == layouts.size(),
       "A refined run requires matching level definitions, geometry and "
       "layout for at least two levels.");
-  auto const& base_boxes = layouts.front().boxes;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !physics.planar_wall,
       "wall.model=spalding requires a single-level planar channel.");
@@ -34,11 +33,10 @@ FixedHierarchyDriver::FixedHierarchyDriver(
     CoarseFineInterface::ValidateGeometry(geometries[level - 1],
                                           geometries[level]);
   }
-  auto const& base_domain = geometries.front().Domain();
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !base_boxes.empty() && base_boxes.isDisjoint() &&
-          base_boxes.minimalBox() == base_domain &&
-          base_boxes.numPts() == base_domain.numPts(),
+  // The hierarchy determines coverage independently of caller-supplied flags.
+  layouts.front().covers_domain = true;
+  LBM3D::LevelGrid const base(
+      geometries.front(), layouts.front(),
       "FixedHierarchyDriver requires level 0 grid boxes covering the "
       "complete geometry domain; only refined levels may be partial.");
   for (auto const& definition : definitions) {
@@ -61,10 +59,10 @@ FixedHierarchyDriver::FixedHierarchyDriver(
   }
   auto const sponge = definitions.front().sponge_strength;
   m_levels.reserve(definitions.size());
-  for (std::size_t level = 0; level < definitions.size(); ++level) {
-    // The hierarchy determines whether a level covers its geometry domain.
-    // Callers only provide boxes and their rank mapping.
-    layouts[level].covers_domain = level == 0;
+  m_levels.push_back(std::unique_ptr<LBM3D>(
+      new LBM3D(parameters.nu, physics, std::move(definitions.front()), base)));
+  for (std::size_t level = 1; level < definitions.size(); ++level) {
+    layouts[level].covers_domain = false;
     m_levels.push_back(std::make_unique<LBM3D>(
         parameters.nu, physics, std::move(definitions[level]),
         geometries[level], std::move(layouts[level])));

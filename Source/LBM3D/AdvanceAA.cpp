@@ -188,8 +188,7 @@ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
   if (auto* stats = profile::current) {
     if (stats->steps++ == 0) {
       stats->boxes = f.IndexArray().size();
-      for (int index : f.IndexArray())
-        stats->cells += f.boxArray()[index].numPts();
+      stats->cells += detail::LocalValidCells(f);
       for (auto const& patches : m_aa_plan->sponge_patches)
         for (auto const& patch : patches)
           stats->sponge_patch_cells += patch.cells.numPts();

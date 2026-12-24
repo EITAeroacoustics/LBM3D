@@ -60,14 +60,6 @@ private:
   amrex::GpuArray<int, 3> m_domain_lo{};
   amrex::GpuArray<int, 3> m_domain_hi{};
   amrex::GpuArray<BoundaryCondition, 6> m_face_conditions{};
-  amrex::GpuArray<int, d3q19::ndir> m_cx{};
-  amrex::GpuArray<int, d3q19::ndir> m_cy{};
-  amrex::GpuArray<int, d3q19::ndir> m_cz{};
-  amrex::GpuArray<int, d3q19::ndir> m_opposite{};
-  amrex::GpuArray<int, 3 * d3q19::ndir> m_specular_directions{};
-  amrex::GpuArray<int, 6 * tangential_directions_per_face>
-      m_face_tangential_directions{};
-  amrex::GpuArray<int, 6> m_face_normal_direction{};
 };
 
 } // namespace lbm3d

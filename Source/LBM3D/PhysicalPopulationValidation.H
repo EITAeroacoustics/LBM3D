@@ -16,20 +16,23 @@ struct NoCoveredCells {
   }
 };
 
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE bool
-ValidPhysicalCell(amrex::Real const* populations,
-                  PhysicalPopulationReader const& physical, int box, int i,
-                  int j, int k) noexcept {
+// -1 denotes a valid cell. A moment failure follows all population directions.
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE int
+InvalidPhysicalDirection(amrex::Real const* populations,
+                         PhysicalPopulationReader const& physical, int box,
+                         int i, int j, int k) noexcept {
   for (int q = 0; q < d3q19::ndir; ++q) {
     if (!amrex::Math::isfinite(populations[q]) ||
         populations[q] <= amrex::Real(0.0)) {
-      return false;
+      return q;
     }
   }
   auto const moments = physical.MomentsFrom(populations, box, i, j, k);
-  return amrex::Math::isfinite(moments.rho) && moments.rho > amrex::Real(0.0) &&
-         amrex::Math::isfinite(moments.ux) &&
-         amrex::Math::isfinite(moments.uy) && amrex::Math::isfinite(moments.uz);
+  bool const valid =
+      amrex::Math::isfinite(moments.rho) && moments.rho > amrex::Real(0.0) &&
+      amrex::Math::isfinite(moments.ux) && amrex::Math::isfinite(moments.uy) &&
+      amrex::Math::isfinite(moments.uz);
+  return valid ? -1 : d3q19::ndir;
 }
 
 template <typename IsCovered>
@@ -47,9 +50,8 @@ amrex::Long CountInvalidPhysicalCells(DistributionFab const& distribution,
         }
         amrex::Real populations[d3q19::ndir];
         physical.ReadCell(stored[box], i, j, k, populations);
-        return {ValidPhysicalCell(populations, physical, box, i, j, k)
-                    ? amrex::Long(0)
-                    : amrex::Long(1)};
+        return {amrex::Long(InvalidPhysicalDirection(populations, physical, box,
+                                                     i, j, k) >= 0)};
       });
 }
 
