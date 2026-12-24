@@ -220,6 +220,12 @@ void CheckReadback(std::array<int, 6> const& counts, bool split_moments) {
       assert(step != 3);
       check(samples, 4);
       check(SampleFields<1>(step, *frame.storage, plan, cost), 1);
+      if (step == 1) {
+        // Force a density-only binding before the next four-component fill.
+        FillMomentShell<1>(field, mask, 0, plan, cost, *frame.storage);
+        assert(frame.storage->field.nComp() == 1);
+        check(SampleFields<1>(step, *frame.storage, plan, cost), 1);
+      }
     } catch (std::runtime_error const& e) {
       assert(step == 3);
       std::string message = e.what();
@@ -275,11 +281,21 @@ void CheckSharedGrid() {
     assert(values.size() == (mapping[id] == pd::MyProc() ? 4u : 0u));
     for (double v : values)
       assert(v == 10. * step + id);
+    if (!values.empty()) {
+      auto const& shell =
+          frame.storage->field.atLocalIdx(plan.local_patches.front());
+      auto const neighbor = boxes[id + 1];
+      for (int c = 0; c < 4; ++c) {
+        assert(std::isnan(shell(shell.box().smallEnd(), c)));
+        assert(shell(neighbor.smallEnd(), c) == 10. * step + id + 1);
+      }
+    }
   };
   check(high, 6, 1);
   ShareMomentGrid({&high, &low}, boxes, mapping);
   check(high, 6, 2);
   check(low, 1, 2);
+  check(high, 6, 3);
 }
 
 int main(int argc, char** argv) {
@@ -369,6 +385,8 @@ int main(int argc, char** argv) {
       auto before = transfer.scratch.data();
       auto view =
           wall.Sample(field, step, mask, frame, moments, transfer, nullptr, 0.);
+      if (!local.empty())
+        assert(std::isnan(frame.storage->field[0](amrex::IntVect(6, 4, 4), 0)));
       auto const ranks = amrex::ParallelDescriptor::NProcs();
       assert(view.count ==
              size_t(amrex::ParallelDescriptor::MyProc() == ranks - 1));
