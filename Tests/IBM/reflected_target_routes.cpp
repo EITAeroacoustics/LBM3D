@@ -197,7 +197,7 @@ void CheckOneWayVolumeQueries() {
   if (pd::NProcs() < 2)
     return;
 
-  // Each +x link crosses the same partition. Only the slot owner sends
+  // Each link crosses the same partition. Only the slot owner sends
   // queries. Its peer replies, and any other ranks exchange zero records.
   amrex::Box const domain(amrex::IntVect(0), amrex::IntVect(7, 3, 3));
   std::array<amrex::Real, 3> const lo{0., 0., 0.}, hi{8., 4., 4.};
@@ -217,6 +217,11 @@ void CheckOneWayVolumeQueries() {
       source.targets = {{{4, y, 1}, 1, {0.25, {0.125, 0.125, 0.125}}},
                         {{4, y, 1}, 1, {0.75, {0.375, 0.375, 0.375}}}};
     }
+    // A second direction on the same source must also mask its predecessor.
+    auto& diagonal = sources.emplace_back();
+    diagonal.source_cell = {3, 1, 1};
+    diagonal.incoming_direction = 7;
+    diagonal.targets = {{{4, 2, 1}, 7, {1., {0.5, 0.5, 0.5}}}};
   }
   lbm3d::ibm::ReflectedTargetRoutes even_routes(sources, boxes, mapping,
                                                 geometry, true);
@@ -228,7 +233,7 @@ void CheckOneWayVolumeQueries() {
     auto& routes = even ? even_routes : odd_routes;
     lbm3d::ibm::ReflectedTargetRows rows(inputs, routes, boxes, mapping,
                                          geometry, even);
-    std::size_t const targets = pd::MyProc() == (even ? 0 : 1) ? 2u : 0u;
+    std::size_t const targets = pd::MyProc() == (even ? 0 : 1) ? 3u : 0u;
     std::size_t const sent = even ? 0u : sources.size();
     lbm3d::ibm::detail::ReflectedStorage before, after;
     routes.AddStorage(before);
@@ -246,7 +251,8 @@ void CheckOneWayVolumeQueries() {
     for (int i = 0; i < static_cast<int>(sources.size()); ++i) {
       auto const& route = routes.SourceRoutes()[i];
       AMREX_ALWAYS_ASSERT(route.source_route_index == i &&
-                          route.source_cell[1] == i + 1 &&
+                          route.source_cell[1] == (i == 2 ? 2 : 1) &&
+                          route.incoming_direction == (i == 1 ? 7 : 1) &&
                           route.slot_cell[0] == (even ? 3 : 4));
     }
     routes.ReleaseRouteRecords();

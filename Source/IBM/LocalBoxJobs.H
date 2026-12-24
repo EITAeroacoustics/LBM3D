@@ -34,9 +34,15 @@ public:
     }
   }
 
-  bool Add(std::array<int, 3> const& cell) {
+  // A routed grid belongs to this plan only. Validate its cell and owner
+  // directly. Standalone jobs and incoming-only cells still need Find.
+  bool Add(std::array<int, 3> const& cell, int grid = -1) {
     AMREX_ASSERT(m_local.size() < m_local.capacity());
-    int const id = m_lookup.Find(cell);
+    if (grid != -1 &&
+        (grid < 0 || grid >= m_field.boxArray().size() ||
+         !m_field.boxArray()[grid].contains(amrex::IntVect(cell))))
+      return false;
+    int const id = grid == -1 ? m_lookup.Find(cell) : grid;
     if (id < 0 ||
         m_field.DistributionMap()[id] != amrex::ParallelDescriptor::MyProc())
       return false;

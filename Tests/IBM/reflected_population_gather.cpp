@@ -46,9 +46,18 @@ void CheckLocalOrder(lbm3d::DistributionFab const& state) {
   lbm3d::ibm::detail::LocalBoxJobs order(state, 2 * n);
   for (int pass = 0; pass < 2; ++pass)
     for (int i = n - 1; i >= 0; --i) {
-      auto const box = state.boxArray()[state.IndexArray()[i]];
-      bool const local =
-          order.Add({box.smallEnd(0), box.smallEnd(1), box.smallEnd(2)});
+      int const grid = state.IndexArray()[i];
+      auto const box = state.boxArray()[grid];
+      std::array<int, 3> const cell{box.smallEnd(0), box.smallEnd(1),
+                                    box.smallEnd(2)};
+      // A stale ID must not redirect the job or change its upload order.
+      if (pass == 0) {
+        AMREX_ALWAYS_ASSERT(!order.Add(cell, state.boxArray().size()));
+        if (n > 1)
+          AMREX_ALWAYS_ASSERT(
+              !order.Add(cell, state.IndexArray()[(i + 1) % n]));
+      }
+      bool const local = pass == 0 ? order.Add(cell) : order.Add(cell, grid);
       AMREX_ALWAYS_ASSERT(local);
     }
   lbm3d::detail::BoundaryPlan<int> plan;
@@ -146,14 +155,17 @@ void CheckGather(TestMesh const& mesh, bool forced) {
   }
   lbm3d::ibm::PostCollisionCellSampler local_sampler(state, owned_cells);
 
-  lbm3d::ibm::detail::ReflectedStorage before, after;
+  AMREX_ALWAYS_ASSERT(local_sampler.Cells() == owned_cells);
+  lbm3d::ibm::detail::ReflectedStorage standalone, before, after;
+  local_sampler.AddStorage(standalone);
+  AMREX_ALWAYS_ASSERT(standalone.host ==
+                      owned_cells.size() * sizeof(cells.front()));
   gather.AddStorage(before);
   gather.ReleaseCellMetadata();
   gather.AddStorage(after);
   AMREX_ALWAYS_ASSERT(gather.Cells().empty());
   AMREX_ALWAYS_ASSERT(before.host ==
-                      after.host + (cells.size() + owned_cells.size()) *
-                                       sizeof(cells.front()));
+                      after.host + cells.size() * sizeof(cells.front()));
   AMREX_ALWAYS_ASSERT(before.device == after.device &&
                       before.pinned == after.pinned);
 

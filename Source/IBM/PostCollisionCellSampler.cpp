@@ -47,23 +47,14 @@ PostCollisionCellSampler::PostCollisionCellSampler(
     DistributionFab const& distribution, Slots const& slots,
     std::size_t exports)
     : m_distribution(distribution) {
-  m_cells.reserve(slots.size());
-  for (auto const& [cell, destination] : slots) {
-    auto const slot = destination.slot;
-    AMREX_ALWAYS_ASSERT(destination.directions != 0);
-    m_cells.push_back(cell);
-    if (slot < 0)
-      m_required_rows = std::max(m_required_rows, std::size_t(-1 - slot) + 1);
-    else
-      AMREX_ALWAYS_ASSERT(std::size_t(slot) < exports);
-  }
   Bind(&slots, exports);
 }
 
 void PostCollisionCellSampler::Bind(Slots const* slots, std::size_t stored) {
-  detail::LocalBoxJobs order(m_distribution, m_cells.size());
-  for (auto const& cell : m_cells) {
-    bool const local = order.Add(cell);
+  detail::LocalBoxJobs order(m_distribution,
+                             slots ? slots->size() : m_cells.size());
+  auto add = [&](auto const& cell, int grid) {
+    bool const local = order.Add(cell, grid);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         local, "Postcollision sample cell=(" + std::to_string(cell[0]) + "," +
                    std::to_string(cell[1]) + "," + std::to_string(cell[2]) +
@@ -71,20 +62,33 @@ void PostCollisionCellSampler::Bind(Slots const* slots, std::size_t stored) {
                    std::to_string(amrex::ParallelDescriptor::MyProc()) +
                    "; check the current grid mapping and "
                    "transport requests.");
+  };
+  if (slots) {
+    for (auto const& [cell, destination] : *slots) {
+      auto const slot = destination.slot;
+      AMREX_ALWAYS_ASSERT(destination.directions != 0);
+      if (slot < 0)
+        m_required_rows = std::max(m_required_rows, std::size_t(-1 - slot) + 1);
+      else
+        AMREX_ALWAYS_ASSERT(std::size_t(slot) < stored);
+      add(cell, destination.grid);
+    }
+    // Upload visits inputs in order. Replay the map without copying its keys.
+    auto next = slots->begin();
+    order.Upload(m_jobs, [&](auto& job, std::size_t, int local) {
+      AMREX_ALWAYS_ASSERT(next != slots->end());
+      auto const& [cell, dest] = *next++;
+      job = {cell, local, dest.slot, dest.directions};
+    });
+    AMREX_ALWAYS_ASSERT(next == slots->end());
+  } else {
+    for (auto const& cell : m_cells)
+      add(cell, -1);
+    order.Upload(m_jobs, [&](auto& job, std::size_t index, int local) {
+      job = {m_cells[index], local, static_cast<int>(index),
+             (1 << d3q19::ndir) - 1};
+    });
   }
-  // Upload visits inputs in the same order as the sorted slot map.
-  Slots::const_iterator next;
-  if (slots)
-    next = slots->begin();
-  order.Upload(m_jobs, [&](auto& job, std::size_t index, int local) {
-    auto const& cell = m_cells[index];
-    AMREX_ALWAYS_ASSERT(!slots ||
-                        (next != slots->end() && next->first == cell));
-    auto const dest =
-        slots ? (next++)->second
-              : Destination{static_cast<int>(index), (1 << d3q19::ndir) - 1};
-    job = {cell, local, dest.slot, dest.directions};
-  });
   m_device_values.resize(stored);
 }
 

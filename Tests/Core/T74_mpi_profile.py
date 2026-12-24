@@ -196,6 +196,7 @@ def check_ibm_odd(levels, mode):
             row["sample_calls"] != row["steps"]
             or row["route_calls"] != row["steps"]
             or min(row["corrected_even_s"], row["corrected_odd_s"]) <= 0
+            or (not remote and row["odd_producer_cells"] != 0)
             or row["odd_producer_cells"] + row["odd_interior_cells"] != row["cells"]
         ):
             raise ValueError("incomplete corrected AA window or cell partition")

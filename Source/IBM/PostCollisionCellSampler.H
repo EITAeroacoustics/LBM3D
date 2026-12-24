@@ -47,7 +47,7 @@ public:
     return m_cells;
   }
 
-  // A bound gather plan only needs the device jobs. Standalone callers
+  // Slot-based plans never retain cell keys in Cells(). Standalone callers
   // retain Cells() until they explicitly release its ordering metadata.
   std::size_t SampleCount() const noexcept { return m_jobs.size(); }
   void ReleaseCellMetadata() { decltype(m_cells)().swap(m_cells); }
@@ -59,6 +59,7 @@ public:
   struct Destination {
     int slot;
     int directions;
+    int grid = -1; // Only local requests have already been routed.
   };
   using Slots = std::map<std::array<int, 3>, Destination>;
   PostCollisionCellSampler(DistributionFab const& distribution,
