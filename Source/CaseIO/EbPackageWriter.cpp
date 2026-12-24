@@ -111,24 +111,33 @@ static void WriteEbBlocks(std::string const& directory, int level,
   namespace mpi = amrex::ParallelDescriptor;
   int failed = 0;
   // Store rank-independent counts, including arrivals owned by a different box.
-  amrex::Vector<amrex::Long> counts(2 * boxes.size(), 0);
+  constexpr amrex::Long stride = 2;
+  amrex::Long const words = stride * boxes.size();
+  amrex::Vector<amrex::Long> counts(words, 0);
   grid::BlockCellLookup cells(boxes);
   for (auto const& block : plans) {
-    counts.at(2 * block.box_id) = block.sources.size();
+    counts.at(stride * block.box_id) = block.sources.size();
     cells.Bind(block.box_id);
     for (auto const& source : block.sources)
       for (auto const& direction : source.directions)
         for (auto const& route : direction.routes) {
           int const id = cells.Find(route.target);
           AMREX_ALWAYS_ASSERT(id >= 0);
-          ++counts[2 * id + 1];
+          ++counts[stride * id + 1];
         }
   }
-  mpi::ReduceLongSum(counts.data(), counts.size(), mpi::IOProcessorNumber());
+  // ReduceLongSum takes an int count. The two words per box are independent.
+  for (amrex::Long first = 0; first < words;) {
+    int const n =
+        static_cast<int>(std::min<amrex::Long>(INT_MAX, words - first));
+    mpi::ReduceLongSum(counts.data() + first, n, mpi::IOProcessorNumber());
+    first += n;
+  }
   if (mpi::IOProcessor()) {
     std::ofstream out(directory + "/EbWork");
     for (int b = 0; b < boxes.size(); ++b)
-      out << b << " " << counts[2 * b] << " " << counts[2 * b + 1] << "\n";
+      out << b << " " << counts[stride * b] << " " << counts[stride * b + 1]
+          << "\n";
     out.close();
     failed = !out;
   }
