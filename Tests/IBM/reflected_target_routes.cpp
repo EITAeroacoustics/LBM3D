@@ -136,7 +136,20 @@ void CheckRoutes(TestMesh const& mesh, bool old_step_even) {
       MPI_Allreduce(MPI_IN_PLACE, &global_count, 1, MPI_INT, MPI_SUM, comm));
   AMREX_ALWAYS_ASSERT(global_count == 4 * ranks);
   std::vector<double> const expected(received.begin(), received.end());
+  lbm3d::ibm::detail::ReflectedStorage with_records, without_records;
+  routes.AddStorage(with_records);
   routes.ReleaseRouteRecords();
+  routes.AddStorage(without_records);
+  // Local targets share their source records. Only MPI arrivals add records.
+  std::size_t const local = masses.size() - sent;
+  std::size_t const arrivals = received.size() - local;
+  std::size_t const record_bytes =
+      (masses.size() + arrivals) * sizeof(lbm3d::ibm::ReflectedTargetRoute) +
+      received.size() * sizeof(double);
+  AMREX_ALWAYS_ASSERT(with_records.host ==
+                          without_records.host + record_bytes &&
+                      with_records.device == without_records.device &&
+                      with_records.pinned == without_records.pinned);
   AMREX_ALWAYS_ASSERT(routes.SourceRoutes().empty() &&
                       routes.TargetRoutes().empty());
   AMREX_ALWAYS_ASSERT(routes.Route(masses.data(), masses.size()) == expected);
@@ -241,7 +254,7 @@ void CheckOneWayVolumeQueries() {
     routes.AddStorage(after);
     // The static audit borrows masses. Only CheckRoutes materializes doubles.
     std::size_t const released =
-        targets * sizeof(lbm3d::ibm::ReflectedTargetRoute) +
+        (even ? 0u : targets) * sizeof(lbm3d::ibm::ReflectedTargetRoute) +
         (targets + sent) * sizeof(int);
     AMREX_ALWAYS_ASSERT(before.host == after.host + released &&
                         before.device == after.device &&
