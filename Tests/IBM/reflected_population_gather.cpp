@@ -146,14 +146,17 @@ void CheckGather(TestMesh const& mesh, bool forced) {
   }
   lbm3d::ibm::PostCollisionCellSampler local_sampler(state, owned_cells);
 
-  lbm3d::ibm::detail::ReflectedStorage before, after;
+  AMREX_ALWAYS_ASSERT(local_sampler.Cells() == owned_cells);
+  lbm3d::ibm::detail::ReflectedStorage standalone, before, after;
+  local_sampler.AddStorage(standalone);
+  AMREX_ALWAYS_ASSERT(standalone.host ==
+                      owned_cells.size() * sizeof(cells.front()));
   gather.AddStorage(before);
   gather.ReleaseCellMetadata();
   gather.AddStorage(after);
   AMREX_ALWAYS_ASSERT(gather.Cells().empty());
   AMREX_ALWAYS_ASSERT(before.host ==
-                      after.host + (cells.size() + owned_cells.size()) *
-                                       sizeof(cells.front()));
+                      after.host + cells.size() * sizeof(cells.front()));
   AMREX_ALWAYS_ASSERT(before.device == after.device &&
                       before.pinned == after.pinned);
 

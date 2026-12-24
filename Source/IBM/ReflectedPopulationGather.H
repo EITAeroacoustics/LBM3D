@@ -60,10 +60,7 @@ public:
 
   // Call after all consumers have bound their indices. Cells() is then
   // empty, while Gather still returns values in the original order.
-  void ReleaseCellMetadata() {
-    decltype(m_cells)().swap(m_cells);
-    m_sampler->ReleaseCellMetadata();
-  }
+  void ReleaseCellMetadata() { decltype(m_cells)().swap(m_cells); }
 
   amrex::Gpu::DeviceVector<PostCollisionCellValues> const&
   Gather(PhysicalPopulationReader const& physical, amrex::Real tau,
