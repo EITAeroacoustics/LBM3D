@@ -108,12 +108,19 @@ class IntegrationSurfaceSampler {
   };
 
   struct Routing {
-    Routes requests, supplies;
-    std::vector<std::pair<int, int>> slots;
+    // Each cell belongs to one AMReX box and peer in a static level.
+    // Link it to its latest face slot so one lookup covers both scopes.
+    struct Slot {
+      int box, peer_index;
+    };
+    CellIndex supports;
+    std::vector<Slot> slots;
+    std::vector<int> requests;
+    Routes supplies;
     std::vector<std::vector<int>> reads;
     CellIndex owners;
     explicit Routing(bool merge)
-        : requests(merge), supplies(merge), reads(pd::NProcs()) {}
+        : requests(pd::NProcs()), supplies(merge), reads(pd::NProcs()) {}
   };
 
   static void Interpolate(Stencil const& stencil, std::span<double const> data,
@@ -226,9 +233,11 @@ public:
         count += entry.second.panels * (pd::MyProc() + 1) / pd::NProcs() -
                  entry.second.panels * pd::MyProc() / pd::NProcs();
       terms.reserve(count);
+      points::PointLookup lookup(grid);
       for (auto const& entry : faces)
-        counts.push_back(Plan(entry.second, window, grid, exclude, routing));
-      auto& need = routing.requests.counts;
+        counts.push_back(
+            Plan(entry.second, window, grid, exclude, routing, lookup));
+      auto& need = routing.requests;
       auto& provide = routing.supplies.counts;
       std::vector<int> in_offset, out_offset;
       // Reserve the local receive interval but never send it through MPI.
@@ -248,11 +257,12 @@ public:
           peers.sends.push_back({r, out_offset[r], provide[r]});
       }
       peers.Reserve();
+      auto const& mapping = grid[level].mapping;
+      for (auto& slot : routing.slots)
+        slot.peer_index += in_offset[mapping[slot.box]] / 4;
       for (auto& stencil : terms)
-        for (auto& slot : stencil.slots) {
-          auto [peer, index] = routing.slots[slot];
-          slot = index + in_offset[peer] / 4;
-        }
+        for (auto& slot : stencil.slots)
+          slot = routing.slots[slot].peer_index;
       send_index.resize(outgoing_values / 4 + local);
       for (int r = 0; r < pd::NProcs(); ++r) {
         int first = (r == self ? outgoing_values : out_offset[r]) / 4;
@@ -293,8 +303,8 @@ public:
 
 private:
   PlanCounts Plan(QuadSurface const& box, SamplingWindow window,
-                  Grid const& grid, Exclusion const& exclude,
-                  Routing& routing) {
+                  Grid const& grid, Exclusion const& exclude, Routing& routing,
+                  points::PointLookup& lookup) {
     if (window.interval <= 0 || grid.empty() || !exclude)
       throw std::invalid_argument(box.name + " invalid sampling inputs");
     std::vector<int> requests_per_rank(pd::NProcs()),
@@ -318,9 +328,7 @@ private:
       throw std::runtime_error(describe(0) + "outside grid");
     auto const& layer = grid[level];
     auto const& g = layer.geometry;
-    CellIndex unique;
     std::vector<Cell> cells;
-    points::PointLookup lookup(grid);
     auto locate = [&](Point const& p) {
       return lookup.Locate(p, points::PointLookup::Bounds::Surface);
     };
@@ -348,26 +356,34 @@ private:
           w *= high ? frac[a] : 1 - frac[a];
           y[a] = g.CellCenter(iv[a] - g.Domain().smallEnd(a), a);
         }
-        auto [it, inserted] = unique.try_emplace(iv, int(cells.size()));
-        if (inserted) {
-          auto const hit = locate(y);
-          // A cell center normally maps back to iv. Still validate the
-          // integer support independently when coordinates round differently.
-          int const id = amrex::IntVect(hit.cell) == iv
-                             ? hit.box
-                             : lookup.BoxAt(level, iv);
-          if (id < 0 || hit.level != level) {
-            std::ostringstream s;
-            s << describe(row) << "invalid L" << level << " support " << iv;
-            error = s.str();
-            break;
+        auto [it, inserted] = routing.supports.try_emplace(iv, -1);
+        int& slot = it->second;
+        if (slot < base_slot) {
+          Routing::Slot route;
+          if (inserted) {
+            auto const hit = locate(y);
+            // A cell center normally maps back to iv. Still validate the
+            // integer support independently when coordinates round differently.
+            int const id = amrex::IntVect(hit.cell) == iv
+                               ? hit.box
+                               : lookup.BoxAt(level, iv);
+            if (id < 0 || hit.level != level) {
+              std::ostringstream s;
+              s << describe(row) << "invalid L" << level << " support " << iv;
+              error = s.str();
+              break;
+            }
+            route = {id, routing.requests[layer.mapping[id]]++};
+          } else {
+            // Reuse the validated box and peer slot, retaining per-face counts.
+            route = routing.slots[slot];
           }
-          cells.push_back({id, iv[0], iv[1], iv[2]});
-          int owner = layer.mapping[id];
-          ++requests_per_rank[owner];
-          routing.slots.emplace_back(owner, routing.requests.Slot(owner, iv));
+          slot = int(routing.slots.size());
+          routing.slots.push_back(route);
+          cells.push_back({route.box, iv[0], iv[1], iv[2]});
+          ++requests_per_rank[layer.mapping[route.box]];
         }
-        stencils[row - first].slots[k] = base_slot + it->second;
+        stencils[row - first].slots[k] = slot;
         stencils[row - first].weights[k] = w;
         sum += w;
         for (int a = 0; a < 3; ++a)
@@ -381,12 +397,9 @@ private:
           error = describe(row) + "invalid interpolation moments";
     }
     Check(error);
-    // Only merged faces reuse the hash buckets for per-face read counts.
     bool const merge = !routing.supplies.peers.empty();
-    if (merge)
-      unique.clear();
-    else
-      CellIndex{}.swap(unique);
+    if (!merge)
+      CellIndex{}.swap(routing.supports);
     int const total = int(cells.size());
     int const local = requests_per_rank[rank];
     requests_per_rank[rank] = 0;
@@ -401,7 +414,7 @@ private:
       // Retain local records in encounter order and pack only remote ones.
       int kept = 0;
       for (int i = 0; i < total; ++i) {
-        int const owner = routing.slots[base_slot + i].first;
+        int const owner = layer.mapping[cells[i][0]];
         if (owner == rank) {
           if (kept != i)
             cells[kept] = cells[i];
@@ -422,6 +435,7 @@ private:
           MPI_INT, received.data(), supplies_per_rank.data(),
           supply_offsets.data(), MPI_INT, pd::Communicator()));
     }
+    CellIndex unique;
     // Consume self in its original rank position. This preserves first reads
     // and the first invalid support even when a peer asks for the same cell.
     for (int r = 0; r < nr && error.empty(); ++r) {
