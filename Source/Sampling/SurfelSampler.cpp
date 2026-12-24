@@ -145,6 +145,9 @@ void BindShell(MomentFrame::Storage& work, amrex::FabArrayBase const& source,
   work.excluded.resize(offsets.size(), amrex::GrowthStrategy::Exact);
   amrex::Gpu::copy(amrex::Gpu::hostToDevice, offsets.begin(), offsets.end(),
                    work.excluded.begin());
+  // Each fill overwrites every valid cell, reapplies the density mask and
+  // refreshes the same connected ghosts. Uncovered ghosts stay NaN.
+  work.field.setVal(std::numeric_limits<double>::quiet_NaN());
   work.grid = grid;
   work.mask = &mask;
   work.level = level;
@@ -164,7 +167,6 @@ void FillMomentShell(Source const& solver, OutputMask const& mask,
   }();
   BindShell(work, distribution, plan.grid, mask, finest_level, N);
   auto& rho = work.field;
-  rho.setVal(std::numeric_limits<double>::quiet_NaN());
   auto const physical = [&]() {
     if constexpr (direct)
       return nullptr;

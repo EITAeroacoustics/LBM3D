@@ -259,7 +259,19 @@ ReflectedTargetRows::ReflectedTargetRows(
 
   detail::RankedRecords<RowKey> row_messages;
   using SlotRow = std::pair<SlotKey, RowKey>;
-  std::vector<SlotRow> row_keys;
+  // On odd steps the physical row is the AA slot. Keep just that key
+  // through sorting and merging, including proposals from other ranks.
+  std::vector<SlotRow> even_keys;
+  std::vector<SlotKey> odd_keys;
+  auto append_key = [&](SlotKey const& slot, RowKey const& key) {
+    if (old_step_even) {
+      even_keys.emplace_back(slot, key);
+    } else {
+      AMREX_ALWAYS_ASSERT(slot.first == key.target &&
+                          slot.second == key.direction);
+      odd_keys.push_back(slot);
+    }
+  };
   auto propose = [&](CellIndex const& target, int bits, int target_owner) {
     if (target_owner < 0)
       return;
@@ -281,7 +293,7 @@ ReflectedTargetRows::ReflectedTargetRows(
         continue;
       }
       if (owner == my_rank)
-        row_keys.emplace_back(slot, key);
+        append_key(slot, key);
       else
         row_messages.emplace_back(owner, key);
     }
@@ -293,50 +305,21 @@ ReflectedTargetRows::ReflectedTargetRows(
   extra.clear();
   {
     auto const received_rows = ExchangeRecords(std::move(row_messages)).values;
-    row_keys.reserve(row_keys.size() + received_rows.size());
+    if (old_step_even)
+      even_keys.reserve(even_keys.size() + received_rows.size());
+    else
+      odd_keys.reserve(odd_keys.size() + received_rows.size());
     for (RowKey const& key : received_rows) {
       SlotKey slot;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           MakeSlot(key, geometry, old_step_even, slot) &&
               lookup.Owner(slot.first, mapping) == my_rank,
           "Reflected target row reached the wrong AA slot owner.");
-      row_keys.emplace_back(slot, key);
+      append_key(slot, key);
     }
   }
-  // The target and its predecessor can propose the same row from different
-  // ranks. Merge only identical rows, in the slot order used by the routes.
-  // Odd AA slots preserve the candidate (target, direction) order. Extra
-  // directions and rows from other ranks can still break that order.
-  auto const by_slot = [](SlotRow const& left, SlotRow const& right) {
-    return left.first < right.first;
-  };
-  if (old_step_even) {
-    std::sort(row_keys.begin(), row_keys.end(), by_slot);
-  } else {
-    auto const middle =
-        std::is_sorted_until(row_keys.begin(), row_keys.end(), by_slot);
-    if (middle != row_keys.end()) {
-      // A single ordered overlay may only need merging at the join.
-      if (!std::is_sorted(middle, row_keys.end(), by_slot))
-        std::sort(middle, row_keys.end(), by_slot);
-      std::inplace_merge(row_keys.begin(), middle, row_keys.end(), by_slot);
-    }
-  }
-  auto const same_slot = [](SlotRow const& left, SlotRow const& right) {
-    if (left.first != right.first)
-      return false;
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        left.second.target == right.second.target &&
-            left.second.direction == right.second.direction,
-        "Two reflected target rows address the same AA slot.");
-    return true;
-  };
-  row_keys.erase(std::unique(row_keys.begin(), row_keys.end(), same_slot),
-                 row_keys.end());
-
   std::size_t route_index = 0;
-  m_rows.reserve(row_keys.size());
-  for (auto const& [slot, key] : row_keys) {
+  auto append_row = [&](SlotKey const& slot, RowKey const& key) {
     ReflectedTargetRow row;
     row.target_cell = key.target;
     row.outgoing_direction = key.direction;
@@ -356,11 +339,48 @@ ReflectedTargetRows::ReflectedTargetRows(
     }
     row.end_route = static_cast<int>(route_index);
     m_rows.push_back(row);
+  };
+  // The target and its predecessor can propose the same row from different
+  // ranks. Merge only identical rows, in the slot order used by the routes.
+  if (old_step_even) {
+    auto const by_slot = [](SlotRow const& left, SlotRow const& right) {
+      return left.first < right.first;
+    };
+    auto const same_slot = [](SlotRow const& left, SlotRow const& right) {
+      if (left.first != right.first)
+        return false;
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          left.second.target == right.second.target &&
+              left.second.direction == right.second.direction,
+          "Two reflected target rows address the same AA slot.");
+      return true;
+    };
+    std::sort(even_keys.begin(), even_keys.end(), by_slot);
+    even_keys.erase(std::unique(even_keys.begin(), even_keys.end(), same_slot),
+                    even_keys.end());
+    m_rows.reserve(even_keys.size());
+    for (auto const& [slot, key] : even_keys)
+      append_row(slot, key);
+    decltype(even_keys)().swap(even_keys);
+  } else {
+    // Odd candidates are ordered already. Only the overlay and incoming
+    // proposals can break that order.
+    auto const middle = std::is_sorted_until(odd_keys.begin(), odd_keys.end());
+    if (middle != odd_keys.end()) {
+      if (!std::is_sorted(middle, odd_keys.end()))
+        std::sort(middle, odd_keys.end());
+      std::inplace_merge(odd_keys.begin(), middle, odd_keys.end());
+    }
+    odd_keys.erase(std::unique(odd_keys.begin(), odd_keys.end()),
+                   odd_keys.end());
+    m_rows.reserve(odd_keys.size());
+    for (auto const& slot : odd_keys)
+      append_row(slot, {slot.first, slot.second});
+    decltype(odd_keys)().swap(odd_keys);
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       route_index == explicit_routes.size(),
       "Reflected target route lacks a target row.");
-  decltype(row_keys)().swap(row_keys);
 
   // Consume the borrowed receive buffer before the next phase reuses it.
   auto const routed_volumes = target_routes.RouteHost(

@@ -62,12 +62,14 @@ ReflectedTargetWriter::ReflectedTargetWriter(
         job.implicit_volume = row.implicit_volume;
         job.target_volume = row.target_volume;
         if (row.has_implicit_predecessor) {
-          int const slot = sample_cells.Find(row.implicit_predecessor_cell);
+          auto const& cell = row.implicit_predecessor_cell;
+          int const slot = !requests.empty() && requests.back().cell == cell
+                               ? requests.back().sample_index
+                               : sample_cells.Find(cell);
           if (slot < 0)
             throw std::out_of_range("Missing implicit reflected sample cell.");
           job.implicit_sample_index = static_cast<int>(requests.size());
-          requests.push_back(
-              {slot, row.outgoing_direction, row.implicit_predecessor_cell});
+          requests.push_back({slot, row.outgoing_direction, cell});
         }
       });
   m_device_requests.Upload(requests);

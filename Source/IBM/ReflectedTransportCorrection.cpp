@@ -27,7 +27,6 @@
 #include <cstdlib>
 #include <exception>
 #include <limits>
-#include <initializer_list>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -189,15 +188,21 @@ struct ReflectedTransportCorrection::Impl {
       for (auto const& neighbor : gradient.neighbors)
         needed_values.emplace_back(neighbor.cell, directions);
     }
-    for (auto const* rows : {even_rows.get(), odd_rows.get()}) {
-      for (auto const& row : rows->Rows()) {
-        if (row.has_implicit_predecessor) {
-          needed_values.push_back({row.implicit_predecessor_cell,
-                                   row.outgoing_direction,
-                                   rows == odd_rows.get()});
-        }
-      }
+    // Even AA slots group directions by predecessor. Odd rows are ordered
+    // by target and must retain the odd-only request flag.
+    for (auto const& row : even_rows->Rows()) {
+      if (!row.has_implicit_predecessor)
+        continue;
+      auto const& cell = row.implicit_predecessor_cell;
+      if (!needed_values.empty() && needed_values.back().cell == cell)
+        needed_values.back().directions.Add(row.outgoing_direction);
+      else
+        needed_values.emplace_back(cell, row.outgoing_direction);
     }
+    for (auto const& row : odd_rows->Rows())
+      if (row.has_implicit_predecessor)
+        needed_values.emplace_back(row.implicit_predecessor_cell,
+                                   row.outgoing_direction, true);
   }
 
   void Initialize(DistributionFab const& distribution) {
