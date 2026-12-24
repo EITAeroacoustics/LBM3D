@@ -586,11 +586,15 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
               "invalid solid facet identity, ownership, normal or geometry: " +
               id);
       }
+      // A single fixed body is its own complete occluder set. Native
+      // output still needs the original blocks, including empty ones.
+      bool const take_geometry =
+          facets_by_body.empty() && !moving && !run.initial_facets;
       std::vector<SurfelBoxData> local;
       if (facets_by_body.empty()) {
-        for (auto const& box : source)
+        for (auto& box : source)
           if (!box.facets.empty())
-            local.push_back({box.box_id, {}, box.facets});
+            local.push_back(take_geometry ? std::move(box) : box);
       } else {
         for (auto const& range : facets_by_body[body_index]) {
           auto const& box = source[range.block];
@@ -618,7 +622,8 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
         observer->rotors.push_back({*rotor, out.motion});
       }
       wall->Prepare(grid.back().geometry, grid.back().boxes,
-                    grid.back().mapping, prepared.mask, body, &source,
+                    grid.back().mapping, prepared.mask, body,
+                    take_geometry ? nullptr : &source,
                     rotor ? SupportSearch::VisibleThreeCellRetry
                           : SupportSearch::Standard,
                     moving ? nullptr : &fixed_needed);
