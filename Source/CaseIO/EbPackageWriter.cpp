@@ -52,16 +52,21 @@ void WritePairs(std::string const& directory, amrex::Geometry const& geometry,
   constexpr int width = 4;
   AMREX_ALWAYS_ASSERT(counts.size() <= std::size_t(INT_MAX / width));
   std::vector<Word> send;
-  send.reserve(width * counts.size());
-  for (auto const& [edge, n] : counts)
-    send.insert(send.end(), {edge.first, edge.second, n[0], n[1]});
-  counts.clear();
+  // The I/O rank contributes zero words and merges remote edges directly
+  // into its local map. Keep the original bound on all ranks' combined words.
+  if (!pd::IOProcessor()) {
+    send.reserve(width * counts.size());
+    for (auto const& [edge, n] : counts)
+      send.insert(send.end(), {edge.first, edge.second, n[0], n[1]});
+    counts.clear();
+  }
+  int const remote_limit = INT_MAX - int(width * counts.size());
   int const root = pd::IOProcessorNumber();
   auto sizes = pd::Gather(int(send.size()), root);
   std::vector<int> offsets;
   int total = 0;
   for (int n : sizes) {
-    AMREX_ALWAYS_ASSERT(n <= INT_MAX - total);
+    AMREX_ALWAYS_ASSERT(n <= remote_limit - total);
     offsets.push_back(total);
     total += n;
   }
