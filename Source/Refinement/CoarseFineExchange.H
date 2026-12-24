@@ -5,7 +5,9 @@
 #include <AMReX_GpuContainers.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_IntVect.H>
+#include <AMReX_Vector.H>
 
+#include <optional>
 #include <vector>
 
 namespace lbm3d::detail {
@@ -34,11 +36,16 @@ ToLevel(FineTransfer phase) noexcept {
 
 class CoarseFineExchange {
 public:
+  // A present list contains all remote fine origins touching local shells,
+  // possibly repeated. Use the fine layout directly if absent.
+  using RemoteOrigins = std::optional<amrex::Vector<int>>;
+
   // The layout and distribution mapping of all arrays must remain fixed.
   CoarseFineExchange(DistributionFab const& level, DistributionFab const& shell,
                      DistributionFab const& parent,
                      DistributionFab const& coarse_shell,
-                     PopulationStaging* workspace = nullptr);
+                     PopulationStaging* workspace = nullptr,
+                     RemoteOrigins origins = std::nullopt);
   void Transfer(FineTransfer phase, DistributionFab& level,
                 DistributionFab& shell);
 

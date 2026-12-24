@@ -40,9 +40,29 @@ ReflectedTargetWriter::ReflectedTargetWriter(
       route_count <= std::size_t(std::numeric_limits<int>::max()) &&
           sample_cells.size() <= std::size_t(std::numeric_limits<int>::max()),
       "Too many reflected routes or cells for GPU slot indices.");
-  detail::LocalBoxJobs order(distribution, rows.Rows().size());
-  for (auto const& row : rows.Rows()) {
-    bool const local = order.Add(row.slot_cell);
+  // Both AA phases are ordered by storage slot. Several physical targets
+  // may share a slot cell, with a separate job for each component.
+  auto const& targets = rows.Rows();
+  auto starts_cell = [&](std::size_t i) {
+    return i == 0 || targets[i].slot_cell != targets[i - 1].slot_cell;
+  };
+  std::size_t groups = 0;
+  std::size_t implicit_count = 0;
+  for (std::size_t i = 0; i < targets.size(); ++i) {
+    groups += starts_cell(i);
+    implicit_count += targets[i].has_implicit_predecessor;
+  }
+
+  detail::LocalBoxJobs order(distribution, targets.size(), groups);
+  std::size_t cursor = 0;
+  for (std::size_t i = 0; i < targets.size(); ++i) {
+    auto const& row = targets[i];
+    bool const first = starts_cell(i);
+    bool const local =
+        !first ||
+        order.Add(row.slot_cell, sample_cells.GridAt(row.slot_cell, cursor));
+    if (!first)
+      order.RepeatCell();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         local && row.first_route >= 0 && row.end_route >= row.first_route &&
             std::size_t(row.end_route) <= route_count,
@@ -51,9 +71,10 @@ ReflectedTargetWriter::ReflectedTargetWriter(
   // Each predecessor and q give one successor, even with periodic wrapping.
   // Unique rows and input-order callbacks preserve the first failure index.
   std::vector<ImplicitRequest> requests;
+  requests.reserve(implicit_count);
   m_target_boxes =
-      order.Upload(m_jobs, [&](SlotJob& job, std::size_t index, int local) {
-        auto const& row = rows.Rows()[index];
+      order.Upload(m_jobs, starts_cell, [&](auto& job, auto index, int local) {
+        auto const& row = targets[index];
         job.slot_cell = row.slot_cell;
         job.local_box = local;
         job.slot_component = row.slot_component;

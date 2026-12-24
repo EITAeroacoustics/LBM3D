@@ -3,6 +3,8 @@
 #include "SamplePlane.H"
 #include <LBM3D.H>
 #include <algorithm>
+#include <array>
+#include <GridQuery.H>
 #include <AMReX_BoxList.H>
 #include <AMReX_Loop.H>
 #include <AMReX_MFIter.H>
@@ -66,9 +68,33 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
     // Only tiles containing solid slots need a mask on subsequent gathers.
     cells.reserve(visible_cells);
     int const u = (axis + 1) % 3, v = (axis + 2) % 3;
+    grid::Hits hits;
+    std::array<std::vector<unsigned char>, 4> splits;
     std::size_t masked = 0;
     for (auto& [level, local, box, kinds, fractions] : plan.tiles) {
       int const block = levels[level]->DistributionState().IndexArray()[local];
+      // Visible tiles have no finer coverage inside. Query only the four
+      // exterior strips, keeping opposite edges separate on one-cell tiles.
+      bool has_splits = false;
+      if (level < int(covered.size())) {
+        for (int edge = 0; edge < 4; ++edge) {
+          int const d = edge % 2 ? u : v, along = edge % 2 ? v : u;
+          bool const high = edge == 1 || edge == 2;
+          auto const strip =
+              high ? amrex::adjCellHi(box, d) : amrex::adjCellLo(box, d);
+          grid::Intersections(covered[level], strip, hits);
+          auto& marks = splits[edge];
+          marks.clear();
+          if (hits.empty())
+            continue;
+          has_splits = true;
+          marks.resize(box.length(along));
+          for (auto const& [id, part] : hits)
+            std::fill_n(marks.begin() +
+                            (part.smallEnd(along) - box.smallEnd(along)),
+                        part.length(along), 1u << edge);
+        }
+      }
       auto const begin = cells.size();
       std::size_t offset = 0;
       amrex::LoopOnCpu(box, [&](amrex::IntVect const& iv) {
@@ -81,18 +107,13 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
         // visible tile if both lower neighbours are inside it.
         cell.interior_low_corner =
             iv[u] > box.smallEnd(u) && iv[v] > box.smallEnd(v);
-        // The visible rectangle is disjoint from finer coverage. Only
-        // outward edges can need a midpoint, including on one-cell strips.
-        if (level < int(covered.size())) {
+        if (has_splits) {
           for (int edge = 0; edge < 4; ++edge) {
-            int const d = edge % 2 ? u : v;
+            int const d = edge % 2 ? u : v, along = edge % 2 ? v : u;
             bool const high = edge == 1 || edge == 2;
-            if (iv[d] != (high ? box.bigEnd(d) : box.smallEnd(d)))
-              continue;
-            auto adjacent = iv;
-            adjacent[d] += high ? 1 : -1;
-            if (covered[level].contains(adjacent))
-              cell.split_edges |= 1u << edge;
+            if (!splits[edge].empty() &&
+                iv[d] == (high ? box.bigEnd(d) : box.smallEnd(d)))
+              cell.split_edges |= splits[edge][iv[along] - box.smallEnd(along)];
           }
         }
         if (!kinds.empty()) {

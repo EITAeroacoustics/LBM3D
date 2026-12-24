@@ -16,11 +16,15 @@ namespace lbm3d::ibm::detail {
 class ReflectedSampleIndex {
   using Cell = case_io::CellIndex;
   std::span<Cell const> m_cells;
+  std::span<int const> m_grids;
   std::vector<int> m_order;
 
 public:
-  explicit ReflectedSampleIndex(std::vector<Cell> const& cells)
-      : m_cells(cells) {
+  explicit ReflectedSampleIndex(std::vector<Cell> const& cells,
+                                std::span<int const> grids = {})
+      : m_cells(cells), m_grids(grids) {
+    if (!grids.empty() && grids.size() != cells.size())
+      throw std::invalid_argument("Reflected sample grid count mismatch.");
     if (cells.size() > std::size_t(std::numeric_limits<int>::max()))
       throw std::invalid_argument(
           "Reflected population plan exceeds GPU index range.");
@@ -43,6 +47,16 @@ public:
                               [&](int a, int b) {
                                 return m_cells[a] == m_cells[b];
                               }) == m_order.end();
+  }
+
+  // Merge each writer's ordered AA slots with the gather's sorted cells.
+  // Missing slots and standalone inputs fall back to the field lookup.
+  int GridAt(Cell const& cell, std::size_t& cursor) const {
+    if (m_grids.empty() || !m_order.empty())
+      return -1;
+    while (cursor < size() && m_cells[cursor] < cell)
+      ++cursor;
+    return cursor < size() && m_cells[cursor] == cell ? m_grids[cursor] : -1;
   }
 
   int Find(Cell const& cell) const {

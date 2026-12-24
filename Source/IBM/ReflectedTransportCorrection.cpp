@@ -11,6 +11,7 @@
 #include "ReflectedTargetWriter.H"
 
 #include <D3Q19.H>
+#include <BlockCellLookup.H>
 #include <GridQuery.H>
 #include <PhysicalPopulations.H>
 #include <SurfelData.H>
@@ -130,6 +131,47 @@ void AppendEbSources(case_io::EbTransportCell const& cell,
 
 } // namespace
 
+detail::LocalReflectedSources::LocalReflectedSources(
+    std::vector<case_io::EbBlock>&& transport_boxes,
+    std::vector<case_io::TransportSourceData>& sources,
+    std::vector<case_io::GradientStencilData>& gradients,
+    amrex::BoxArray const& layout, amrex::DistributionMapping const& owners,
+    amrex::Geometry const& geometry)
+    : records(sources), boxes(layout), mapping(owners) {
+  AMREX_ALWAYS_ASSERT(sources.empty() && gradients.empty());
+  int const my_rank = amrex::ParallelDescriptor::MyProc();
+  grid::BlockCellLookup lookup(boxes);
+  std::size_t directions = 0, stencils = 0, paths = 0;
+  for (auto const& box : transport_boxes) {
+    stencils += box.gradients.size();
+    lookup.Bind(box.box_id);
+    for (auto const& cell : box.sources) {
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          lookup.FindOwner(cell.source, mapping) == my_rank,
+          "Reflected source must belong to its current MPI rank.");
+      for (int q = 1; q < d3q19::ndir; ++q) {
+        auto const count = cell.directions[q].routes.size();
+        if (count) {
+          CountPaths(paths, count);
+          ++directions;
+        }
+      }
+    }
+  }
+  sources.reserve(directions);
+  gradients.reserve(stencils);
+  for (auto& box : transport_boxes) {
+    for (auto const& cell : box.sources)
+      AppendEbSources(cell, geometry, sources);
+    gradients.insert(gradients.end(),
+                     std::make_move_iterator(box.gradients.begin()),
+                     std::make_move_iterator(box.gradients.end()));
+    box = {};
+  }
+  std::vector<case_io::EbBlock>().swap(transport_boxes);
+  detail::OrderReflectedSources(sources);
+}
+
 struct ReflectedTransportCorrection::Impl {
   Impl(std::vector<case_io::EbBlock> transport_boxes,
        std::vector<SurfelBoxData> const& surfel_boxes,
@@ -143,26 +185,9 @@ struct ReflectedTransportCorrection::Impl {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(layout_error.empty(),
                                      "Reflected transport: " + layout_error);
     moment_center = ComputeEbSurfaceCenter(transport_boxes, geometry);
-    std::size_t directions = 0, stencils = 0;
-    for (auto const& box : transport_boxes) {
-      stencils += box.gradients.size();
-      for (auto const& cell : box.sources)
-        for (int q = 1; q < d3q19::ndir; ++q)
-          directions += !cell.directions[q].routes.empty();
-    }
-    sources.reserve(directions);
-    gradients.reserve(stencils);
-    for (auto& box : transport_boxes) {
-      for (auto const& cell : box.sources)
-        AppendEbSources(cell, geometry, sources);
-      gradients.insert(gradients.end(),
-                       std::make_move_iterator(box.gradients.begin()),
-                       std::make_move_iterator(box.gradients.end()));
-      box = {};
-    }
-    std::vector<case_io::EbBlock>().swap(transport_boxes);
-    detail::OrderReflectedSources(sources);
-    detail::LocalReflectedSources const local(sources, boxes, mapping);
+    detail::LocalReflectedSources const local(std::move(transport_boxes),
+                                              sources, gradients, boxes,
+                                              mapping, geometry);
     even_routes = std::make_unique<ReflectedTargetRoutes>(local, geometry, true,
                                                           &exchange_workspace);
     std::map<CellIndex, ReflectedPopulationGather::DirectionMask> source_masks;
@@ -180,42 +205,35 @@ struct ReflectedTransportCorrection::Impl {
       odd_routes->ReleaseHostTargets();
       source_masks = std::move(inputs.source_masks);
     }
-    // A gradient uses the same direction mask at each neighbor. Keep it
-    // compact through the gather's cell sort and local request merge.
+    // Keep the source masks immutable while expanding the gradient stencil.
+    // Both phases share one cell index, even when only the odd step needs it.
+    struct Masks {
+      ReflectedPopulationGather::DirectionMask common, odd;
+    };
+    std::unordered_map<CellIndex, Masks, ReflectedRowInputs::FluidCellHash>
+        requests;
+    requests.reserve(source_masks.size());
     for (auto const& [cell, directions] : source_masks)
-      needed_values.emplace_back(cell, directions);
+      requests[cell].common = directions;
     for (auto const& gradient : gradients) {
       auto const directions = source_masks.at(gradient.source_cell);
       for (auto const& neighbor : gradient.neighbors)
-        needed_values.emplace_back(neighbor.cell, directions);
+        requests[neighbor.cell].common.Merge(directions);
     }
     source_masks.clear();
-    // Even AA slots group directions by predecessor. Odd rows are ordered
-    // by target and must retain the odd-only request flag.
-    for (auto const& row : even_rows->Rows()) {
-      if (!row.has_implicit_predecessor)
-        continue;
-      auto const& cell = row.implicit_predecessor_cell;
-      if (!needed_values.empty() && needed_values.back().cell == cell)
-        needed_values.back().directions.Add(row.outgoing_direction);
-      else
-        needed_values.emplace_back(cell, row.outgoing_direction);
-    }
-    // Merge odd requests only with other odd requests. Indexing the first
-    // use preserves validation order even when needed_values reallocates.
-    std::unordered_map<CellIndex, std::size_t,
-                       ReflectedRowInputs::FluidCellHash>
-        odd_requests;
-    for (auto const& row : odd_rows->Rows()) {
-      if (!row.has_implicit_predecessor)
-        continue;
-      auto const& cell = row.implicit_predecessor_cell;
-      auto const [it, inserted] =
-          odd_requests.try_emplace(cell, needed_values.size());
-      if (inserted)
-        needed_values.emplace_back(cell, row.outgoing_direction, true);
-      else
-        needed_values[it->second].directions.Add(row.outgoing_direction);
+    for (auto const& row : even_rows->Rows())
+      if (row.has_implicit_predecessor)
+        requests[row.implicit_predecessor_cell].common.Add(
+            row.outgoing_direction);
+    for (auto const& row : odd_rows->Rows())
+      if (row.has_implicit_predecessor)
+        requests[row.implicit_predecessor_cell].odd.Add(row.outgoing_direction);
+
+    // Gather sorts the unique cells before assigning sample indices.
+    needed_values.reserve(requests.size());
+    for (auto const& [cell, masks] : requests) {
+      auto& request = needed_values.emplace_back(cell, masks.common);
+      request.additional_odd = masks.odd;
     }
   }
 
@@ -225,11 +243,13 @@ struct ReflectedTransportCorrection::Impl {
         distribution.boxArray() == route_boxes &&
             distribution.DistributionMap() == route_mapping,
         "Reflected transport field layout must match the planned routes.");
+    std::vector<int> cell_grids;
     gather = std::make_unique<ReflectedPopulationGather>(
         distribution, std::move(needed_values),
-        ReflectedPopulationGather::LocalValues::Requested, &exchange_workspace);
+        ReflectedPopulationGather::LocalValues::Requested, &exchange_workspace,
+        &cell_grids);
     {
-      detail::ReflectedSampleIndex const samples(gather->Cells());
+      detail::ReflectedSampleIndex const samples(gather->Cells(), cell_grids);
       // Both phases bind the same canonical sequence. Verify it as the
       // GPU job outputs are numbered, before releasing the route records.
       gpu = std::make_unique<ReflectedPopulationGpu>(

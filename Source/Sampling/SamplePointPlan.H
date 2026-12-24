@@ -31,11 +31,6 @@ public:
   }
 };
 
-struct DeviceCell {
-  // Offset in the valid box, independent of ghosts and AA parity.
-  amrex::Long offset;
-};
-
 struct BoxBatch {
   int local_box;
   int first = 0;
@@ -68,16 +63,18 @@ DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
                                    std::vector<PointLevel> const& levels,
                                    OutputMask& mask, std::string const& label,
                                    std::size_t point_offset = 0);
+// Upload valid-box offsets once, independent of ghosts and AA parity.
 // CSV scatter is already grouped by level and box. For dense local
 // surface requests, group here and return the inverse permutation.
 std::vector<std::vector<BoxBatch>>
 BuildPointBatches(std::vector<LBM3D const*> const& levels,
-                  std::vector<OwnedPoint> owned, std::vector<DeviceCell>& cells,
+                  std::vector<OwnedPoint> owned,
+                  amrex::Gpu::DeviceVector<amrex::Long>& cells,
                   std::vector<int>* inverse = nullptr);
 void LaunchPointSampling(LBM3D const& solver,
                          std::vector<BoxBatch> const& batches,
-                         DeviceCell const* cells, amrex::Real* values, int slot,
-                         int local_point_count, int field_count,
+                         amrex::Long const* cells, amrex::Real* values,
+                         int slot, int local_point_count, int field_count,
                          amrex::GpuArray<int, 4> fields);
 
 } // namespace sample_point_detail

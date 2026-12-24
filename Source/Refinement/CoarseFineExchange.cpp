@@ -150,28 +150,37 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
                                        DistributionFab const& shell,
                                        DistributionFab const& parent,
                                        DistributionFab const& coarse_shell,
-                                       PopulationStaging* workspace) {
+                                       PopulationStaging* workspace,
+                                       RemoteOrigins origins) {
   auto const& valid = level.boxArray();
   auto const& exterior = shell.boxArray();
-  // A two-step route may start or end on this rank. Keep only the
-  // candidate origins, in global box order on both peers.
-  Vector<int> candidates;
+  // A two-step route may start or end on this rank. Only remote origins
+  // can repeat. Merge them with AMReX's ordered local IDs on the fly.
   Hits hits, endpoints;
-  RemoteNeighbors(level, shell, hits,
-                  [&](int i, int) { candidates.push_back(i); });
-  auto const& local = level.IndexArray();
-  if (!candidates.empty()) {
-    candidates.insert(candidates.end(), local.begin(), local.end());
-    std::sort(candidates.begin(), candidates.end());
-    candidates.erase(std::unique(candidates.begin(), candidates.end()),
-                     candidates.end());
+  if (!origins) {
+    origins.emplace();
+    RemoteNeighbors(level, shell, hits,
+                    [&](int i, int) { origins->push_back(i); });
   }
+  auto& candidates = *origins;
+  std::sort(candidates.begin(), candidates.end());
+  candidates.erase(std::unique(candidates.begin(), candidates.end()),
+                   candidates.end());
+  auto const& local = level.IndexArray();
+  AMREX_ASSERT(std::is_sorted(local.begin(), local.end()));
+  auto local_id = local.begin();
+  auto remote_id = candidates.begin();
   Builder snapshot, crossing;
-  for (int i : candidates.empty() ? local : candidates) {
+  while (local_id != local.end() || remote_id != candidates.end()) {
+    bool const is_local = remote_id == candidates.end() ||
+                          (local_id != local.end() && *local_id < *remote_id);
+    int const i = is_local ? *local_id++ : *remote_id++;
     // B = A + e_q and C = A + 2e_q both lie in this neighborhood.
     // Clipping either to the sorted hits preserves global shell order.
     Box const origin = valid[i];
-    SortedIntersections(exterior, amrex::grow(origin, 2), hits);
+    Box const neighborhood = amrex::grow(origin, 2);
+    SortedIntersections(exterior, neighborhood, hits);
+    endpoints.clear();
     for (auto const& [middle, overlap] : hits) {
       Endpoints const pair(level, i, shell, middle);
       for (int q = 1; q < d3q19::ndir; ++q) {
@@ -210,9 +219,14 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
         // exterior cover can have a reentry endpoint.
         if (assigned == cells)
           continue;
-        SortedIntersections(valid, end, endpoints);
+        // Query valid neighbors only on first reentry. The origin itself
+        // guarantees a nonempty result. Clipping preserves global box order.
+        if (endpoints.empty())
+          SortedIntersections(valid, neighborhood, endpoints);
         for (auto const& hit : endpoints) {
-          Box b = hit.second;
+          Box b = hit.second & end;
+          if (!b.ok())
+            continue;
           b.shift(-shift);
           snapshot.Add(b, q, true, pair);
           assigned += b.numPts();
@@ -222,6 +236,7 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
       }
     }
   }
+  Hits().swap(endpoints);
   Vector<int>().swap(candidates);
   auto upload = [](Groups& groups, Batch& batch) {
     // Local batches and single-peer transfers already have a contiguous

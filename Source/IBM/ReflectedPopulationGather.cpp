@@ -42,7 +42,7 @@ void ReflectedPopulationGather::DirectionMask::Add(int direction) {
 ReflectedPopulationGather::ReflectedPopulationGather(
     DistributionFab const& distribution,
     std::vector<DirectionRequest> requested_values, LocalValues local_values,
-    Staging* workspace)
+    Staging* workspace, std::vector<int>* cell_grids)
     : m_workspace(workspace) {
   // Exchange the union and the even subset in the same setup message.
   constexpr int width = 5;
@@ -53,18 +53,18 @@ ReflectedPopulationGather::ReflectedPopulationGather(
               return left.cell < right.cell;
             });
   for (auto const& request : requested_values) {
+    int const all = request.directions.Bits() | request.additional_odd.Bits();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        request.directions.Bits() != 0,
-        "Reflected population request has no directions.");
+        all != 0, "Reflected population request has no directions.");
     if (m_cells.empty() || m_cells.back() != request.cell) {
       m_cells.push_back(request.cell);
       masks.push_back({});
     }
-    masks.back()[0] |= request.directions.Bits();
+    masks.back()[0] |= all;
     if (!request.odd_only)
       masks.back()[1] |= request.directions.Bits();
   }
-  // Only the compact cell masks are needed during the MPI plan exchange.
+  // The cell masks now hold all directions needed for ownership binding.
   decltype(requested_values)().swap(requested_values);
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const my_rank = amrex::ParallelDescriptor::MyProc();
@@ -75,6 +75,10 @@ ReflectedPopulationGather::ReflectedPopulationGather(
           std::size_t(std::numeric_limits<int>::max() / components),
       "Too many reflected population samples for MPI_Alltoallv.");
 
+  if (cell_grids) {
+    cell_grids->clear();
+    cell_grids->reserve(m_cells.size());
+  }
   grid::CellLookup lookup(boxes);
   PostCollisionCellSampler::Slots indices;
   detail::RankedRecords<int> remote;
@@ -82,6 +86,8 @@ ReflectedPopulationGather::ReflectedPopulationGather(
     int const grid = lookup.Find(m_cells[index]);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(grid >= 0,
                                      "Cell outside the valid grid layout.");
+    if (cell_grids)
+      cell_grids->push_back(grid);
     int const owner = mapping[grid];
     if (owner == my_rank) {
       // Local cells form a sorted, unique subsequence of the consumer rows.
@@ -107,6 +113,9 @@ ReflectedPopulationGather::ReflectedPopulationGather(
     send_cells[width * index + 3] = masks[position][0];
     send_cells[width * index + 4] = masks[position][1];
   }
+  // Local requests are bound. The outgoing payload already contains both
+  // masks in peer order, so release the full table before receiving cells.
+  decltype(masks)().swap(masks);
   static_assert(width <= components);
   auto const incoming_offsets = detail::ReceiveOffsets(
       outgoing_offsets, components,
@@ -114,6 +123,9 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   auto const receive_cells = detail::ExchangePayload<width>(
       send_cells, outgoing_offsets, incoming_offsets);
 
+  std::vector<std::array<int, 2>> remote_masks(remote_positions.size());
+  for (std::size_t i = 0; i < remote_masks.size(); ++i)
+    remote_masks[i] = {send_cells[width * i + 3], send_cells[width * i + 4]};
   std::vector<int>().swap(send_cells);
   // One slot per sampled cell, even when several peers request the same
   // directions. Local and imported rows have disjoint writers.
@@ -136,8 +148,8 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   // Inputs have a common rank and cell order. Reuse only if both the
   // inbound and outbound direction sequences agree on this rank.
   m_shared_phase =
-      std::all_of(remote_positions.begin(), remote_positions.end(),
-                  [&](int pos) { return masks[pos][0] == masks[pos][1]; });
+      std::all_of(remote_masks.begin(), remote_masks.end(),
+                  [](auto const& mask) { return mask[0] == mask[1]; });
   for (int i = 0; m_shared_phase && i < incoming_offsets.back(); ++i)
     m_shared_phase =
         receive_cells[width * i + 3] == receive_cells[width * i + 4];
@@ -152,8 +164,7 @@ ReflectedPopulationGather::ReflectedPopulationGather(
                          receive_cells[width * i + 3 + phase]);
       for (int i = outgoing_offsets[rank]; i < outgoing_offsets[rank + 1];
            ++i) {
-        auto const position = remote_positions[i];
-        AppendDirections(unpack, position, masks[position][phase]);
+        AppendDirections(unpack, remote_positions[i], remote_masks[i][phase]);
       }
       send_offsets[rank + 1] = static_cast<int>(pack.size());
       receive_offsets[rank + 1] = static_cast<int>(unpack.size());

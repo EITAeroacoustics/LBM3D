@@ -17,6 +17,10 @@ class DistributionMapping;
 class Geometry;
 } // namespace amrex
 
+namespace lbm3d::case_io {
+struct EbBlock;
+}
+
 namespace lbm3d::ibm {
 
 namespace detail {
@@ -31,9 +35,21 @@ struct LocalReflectedSources {
       std::vector<case_io::TransportSourceData> const& sources,
       amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping);
 
+  // Consume the EB blocks into caller-owned storage while their grid hints
+  // are still available. Standalone callers use the flat constructor above.
+  LocalReflectedSources(std::vector<case_io::EbBlock>&& blocks,
+                        std::vector<case_io::TransportSourceData>& sources,
+                        std::vector<case_io::GradientStencilData>& gradients,
+                        amrex::BoxArray const& boxes,
+                        amrex::DistributionMapping const& mapping,
+                        amrex::Geometry const& geometry);
+
   std::vector<case_io::TransportSourceData> const& records;
   amrex::BoxArray const& boxes;
   amrex::DistributionMapping const& mapping;
+
+private:
+  static void CountPaths(std::size_t& total, std::size_t count);
 };
 } // namespace detail
 

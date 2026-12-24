@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstddef>
 #include <iomanip>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <optional>
@@ -37,6 +38,48 @@ namespace {
 
 using CellIndex = case_io::CellIndex;
 using SlotKey = std::pair<CellIndex, int>;
+
+// A predecessor is at most one cell away before periodic wrapping. Keep
+// only the last crossed box's halo, scoped to one AA discovery pass.
+class PredecessorLookup {
+  amrex::BoxArray const& m_boxes;
+  grid::CellLookup m_fallback;
+  grid::Hits m_neighbors;
+  amrex::Box m_home;
+  int m_id = -1, m_cached = -1;
+
+public:
+  explicit PredecessorLookup(amrex::BoxArray const& boxes)
+      : m_boxes(boxes), m_fallback(boxes) {}
+
+  void Bind(int id) {
+    m_id = id >= 0 && id < m_boxes.size() ? id : -1;
+    if (m_id >= 0)
+      m_home = m_boxes[m_id];
+  }
+
+  int FindOwner(CellIndex const& cell,
+                amrex::DistributionMapping const& mapping) {
+    amrex::IntVect const iv(cell);
+    if (m_id >= 0) {
+      if (m_home.contains(iv))
+        return mapping[m_id];
+      if (m_cached != m_id) {
+        for (int d = 0; d < 3; ++d)
+          if (m_home.smallEnd(d) == std::numeric_limits<int>::min() ||
+              m_home.bigEnd(d) == std::numeric_limits<int>::max())
+            return m_fallback.FindOwner(cell, mapping);
+        grid::Neighbors(m_boxes, m_id, 1, m_neighbors);
+        m_cached = m_id;
+      }
+      for (auto const& [id, region] : m_neighbors)
+        if (region.contains(iv))
+          return mapping[id];
+    }
+    // Missing hint, sparse hole or periodic image outside the cached halo.
+    return m_fallback.FindOwner(cell, mapping);
+  }
+};
 
 struct RowKey {
   CellIndex target;
@@ -194,6 +237,7 @@ ReflectedRowInputs::BaseCandidates(amrex::Geometry const& geometry,
   result.reserve(candidate_rows.size());
   for (auto const& [target, mask] : candidate_rows)
     result.push_back({{target[0], target[1], target[2]}, mask, -1});
+  decltype(candidate_rows)().swap(candidate_rows);
   // Overlay searches and row messages use the original CellIndex order.
   std::sort(result.begin(), result.end(),
             [](auto const& a, auto const& b) { return a.target < b.target; });
@@ -262,10 +306,36 @@ ReflectedTargetRows::ReflectedTargetRows(
   // The target and its predecessor can propose the same row from different
   // ranks. Merge only identical rows, in the slot order used by the routes.
   if (old_step_even) {
-    using SlotRow = std::pair<SlotKey, RowKey>;
-    std::vector<SlotRow> even_keys;
+    // The even AA slot is the predecessor and the opposite component.
+    // Check each proposal against its inverse before discarding the physical
+    // key. Equal slots then imply identical rows, including periodic wraps.
+    auto physical_row = [&](SlotKey const& slot) {
+      RowKey key{{}, d3q19::opposite[slot.second]};
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          ShiftCell(slot.first, key.direction, 1, geometry, key.target),
+          "Invalid reflected target predecessor.");
+      return key;
+    };
+    std::unordered_map<CellIndex, ReflectedPopulationGather::DirectionMask,
+                       ReflectedRowInputs::FluidCellHash>
+        slot_masks;
+    slot_masks.reserve(local_fluid_volumes.size());
+    auto add_slot = [&](SlotKey const& slot, RowKey const& key, bool received) {
+      auto const row = physical_row(slot);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          row.target == key.target && row.direction == key.direction,
+          "Reflected target row conflicts with its AA slot.");
+      // Local proposals were checked by even_slots. A remote cell needs
+      // one ownership check, but each component must still invert its slot.
+      auto const [it, inserted] = slot_masks.try_emplace(slot.first);
+      if (received && inserted)
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            lookup.Owner(slot.first, mapping) == my_rank,
+            "Reflected target row reached the wrong AA slot owner.");
+      it->second.Add(slot.second);
+    };
     detail::RankedRecords<RowKey> row_messages;
-    grid::BlockCellLookup even_slots(boxes);
+    PredecessorLookup even_slots(boxes);
     // Explicit slots already belong to this rank. Merge them after the
     // distributed base proposals arrive, without routing them a second time.
     for (auto const& [target, mask, grid_id] : candidates) {
@@ -288,7 +358,7 @@ ReflectedTargetRows::ReflectedTargetRows(
           continue;
         }
         if (owner == my_rank)
-          even_keys.emplace_back(slot, key);
+          add_slot(slot, key, false);
         else
           row_messages.emplace_back(owner, key);
       }
@@ -296,65 +366,49 @@ ReflectedTargetRows::ReflectedTargetRows(
     {
       auto const received_rows =
           ExchangeRecords(std::move(row_messages)).values;
-      even_keys.reserve(even_keys.size() + received_rows.size());
       for (RowKey const& key : received_rows) {
         SlotKey slot;
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            MakeSlot(key, geometry, old_step_even, slot) &&
-                lookup.Owner(slot.first, mapping) == my_rank,
+            MakeSlot(key, geometry, old_step_even, slot),
             "Reflected target row reached the wrong AA slot owner.");
-        even_keys.emplace_back(slot, key);
+        add_slot(slot, key, true);
       }
     }
-    auto const by_slot = [](SlotRow const& left, SlotRow const& right) {
-      return left.first < right.first;
-    };
-    auto const same_slot = [](SlotRow const& left, SlotRow const& right) {
-      if (left.first != right.first)
-        return false;
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          left.second.target == right.second.target &&
-              left.second.direction == right.second.direction,
-          "Two reflected target rows address the same AA slot.");
-      return true;
-    };
-    std::sort(even_keys.begin(), even_keys.end(), by_slot);
-    even_keys.erase(std::unique(even_keys.begin(), even_keys.end(), same_slot),
-                    even_keys.end());
-    auto explicit_slot = [&](std::size_t i) {
-      auto const& route = explicit_routes[i];
-      return SlotKey{route.slot_cell, route.slot_component};
-    };
-    // Count only missing slots, so many paths into one slot do not inflate
-    // the retained row capacity. Both input sequences are in slot order.
-    auto base = even_keys.begin();
-    std::size_t count = even_keys.size();
+    // Explicit paths are already ordered by slot. Merge only the component
+    // bits here. append_row still validates and retains every physical path.
     for (std::size_t i = 0; i < explicit_routes.size();) {
-      auto const slot = explicit_slot(i);
-      while (base != even_keys.end() && base->first < slot)
-        ++base;
-      count += base == even_keys.end() || base->first != slot;
+      auto const& cell = explicit_routes[i].slot_cell;
+      ReflectedPopulationGather::DirectionMask mask;
       do {
-        ++i;
-      } while (i < explicit_routes.size() && explicit_slot(i) == slot);
+        mask.Add(explicit_routes[i++].slot_component);
+      } while (i < explicit_routes.size() &&
+               explicit_routes[i].slot_cell == cell);
+      slot_masks[cell].Merge(mask);
     }
+    // Sort one record per predecessor. Increasing component bits recover
+    // the original lexicographic slot order without storing expanded keys.
+    std::vector<std::pair<CellIndex, unsigned>> even_cells;
+    even_cells.reserve(slot_masks.size());
+    auto const limit = std::min(m_rows.max_size(),
+                                std::size_t(std::numeric_limits<int>::max()));
+    std::size_t count = 0;
+    for (auto const& [cell, mask] : slot_masks) {
+      auto const bits = static_cast<unsigned>(mask.Bits());
+      auto const width = std::size_t(std::popcount(bits));
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(width <= limit - count,
+                                       "Too many reflected even target rows.");
+      count += width;
+      even_cells.emplace_back(cell, bits);
+    }
+    decltype(slot_masks)().swap(slot_masks);
+    std::sort(even_cells.begin(), even_cells.end());
     m_rows.reserve(count);
-    auto append_explicit = [&] {
-      auto const& route = explicit_routes[route_index];
-      AMREX_ALWAYS_ASSERT(route.slot_component ==
-                          d3q19::opposite[route.outgoing_direction]);
-      append_row(explicit_slot(route_index),
-                 {route.target_cell, route.outgoing_direction});
-    };
-    for (auto const& [slot, key] : even_keys) {
-      while (route_index < explicit_routes.size() &&
-             explicit_slot(route_index) < slot)
-        append_explicit();
-      // Equal slots consume every physical path, checking the row key.
-      append_row(slot, key);
+    for (auto const& [cell, mask] : even_cells) {
+      for (auto bits = mask; bits; bits &= bits - 1) {
+        SlotKey const slot{cell, std::countr_zero(bits)};
+        append_row(slot, physical_row(slot));
+      }
     }
-    while (route_index < explicit_routes.size())
-      append_explicit();
     AMREX_ALWAYS_ASSERT(m_rows.size() == count);
   } else {
     struct OddProposal {
@@ -409,11 +463,6 @@ ReflectedTargetRows::ReflectedTargetRows(
           bits && bits < (1u << d3q19::ndir),
           "Invalid reflected odd direction mask or proposal count.");
     }
-    for (auto const& row : received)
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          lookup.Owner(row.target, mapping) == my_rank,
-          "Reflected target row reached the wrong AA slot owner.");
-
     auto by_target = [](OddProposal const& a, OddProposal const& b) {
       return a.target < b.target;
     };
@@ -430,18 +479,24 @@ ReflectedTargetRows::ReflectedTargetRows(
             b == received.end() || (a != local.end() && a->target < b->target)
                 ? a->target
                 : b->target;
+        bool const known_local = a != local.end() && a->target == target;
         int bits = 0;
         while (a != local.end() && a->target == target)
           bits |= (a++)->directions;
         while (b != received.end() && b->target == target)
           bits |= (b++)->directions;
-        emit(target, static_cast<unsigned>(bits));
+        emit(target, static_cast<unsigned>(bits), known_local);
       }
     };
     auto const limit = std::min(m_rows.max_size(),
                                 std::size_t(std::numeric_limits<int>::max()));
     std::size_t count = 0;
-    visit_merged([&](CellIndex const&, unsigned bits) {
+    // Local candidates and bound explicit routes already prove ownership.
+    // Validate remote-only targets once during the count, before expansion.
+    visit_merged([&](CellIndex const& target, unsigned bits, bool known_local) {
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          known_local || lookup.Owner(target, mapping) == my_rank,
+          "Reflected target row reached the wrong AA slot owner.");
       auto const width = std::size_t(std::popcount(bits));
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           width <= limit - count,
@@ -449,7 +504,7 @@ ReflectedTargetRows::ReflectedTargetRows(
       count += width;
     });
     m_rows.reserve(count);
-    visit_merged([&](CellIndex const& target, unsigned bits) {
+    visit_merged([&](CellIndex const& target, unsigned bits, bool) {
       for (; bits; bits &= bits - 1) {
         RowKey const key{target, std::countr_zero(bits)};
         SlotKey slot;
@@ -536,6 +591,15 @@ ReflectedTargetRows::ReflectedTargetRows(
   // Even targets index the first row. Odd remote predecessors index the
   // reply buffer, since each direction must check the full source mask.
   std::unordered_map<amrex::IntVect, int, amrex::IntVect::hasher> queried_cells;
+  // Seed the even deduplication table with known grid IDs. A negative
+  // entry encodes an unvisited grid. First use replaces it with a row.
+  // Remote and explicit targets need not appear in the local candidates.
+  if (old_step_even && !m_rows.empty()) {
+    queried_cells.reserve(candidates.size());
+    for (auto const& c : candidates)
+      if (c.grid >= 0)
+        queried_cells.emplace(amrex::IntVect(c.target), -1 - c.grid);
+  }
   std::vector<int> repeated_predecessors;
   // Resolve rank-local volume queries immediately. Remote and local rows
   // share the exact same reply validation and closure audit.
@@ -560,7 +624,7 @@ ReflectedTargetRows::ReflectedTargetRows(
     masks[i].expected |= 1;
     apply_reply({static_cast<int>(i), 0, m_rows[first].target_volume, 0});
   };
-  grid::BlockCellLookup odd_predecessors(boxes);
+  PredecessorLookup odd_predecessors(boxes);
   auto candidate = candidates.begin();
   // Only duplicates of remote even targets must wait for the first reply.
   std::vector<std::pair<int, int>> pending_targets;
@@ -568,12 +632,15 @@ ReflectedTargetRows::ReflectedTargetRows(
     auto& row = m_rows[index];
     // Slot binding already established local ownership of the successor
     // on odd steps and of its predecessor on even steps.
-    bool first;
     if (old_step_even) {
       auto const [it, inserted] = queried_cells.try_emplace(
           amrex::IntVect(row.target_cell), static_cast<int>(index));
-      first = inserted;
-      if (!first) {
+      if (inserted || it->second < 0) {
+        int const owner = inserted ? lookup.Owner(row.target_cell, mapping)
+                                   : mapping[-1 - it->second];
+        it->second = static_cast<int>(index);
+        request_volume(owner, {static_cast<int>(index), 0, row.target_cell});
+      } else {
         if (masks[it->second].seen & 1)
           replay_target(index, it->second);
         else
@@ -582,8 +649,7 @@ ReflectedTargetRows::ReflectedTargetRows(
     } else {
       // Odd targets are local and contiguous. The previous row already
       // has its validated target reply, even if its predecessor is remote.
-      first = index == 0 || m_rows[index - 1].target_cell != row.target_cell;
-      if (!first) {
+      if (index && m_rows[index - 1].target_cell == row.target_cell) {
         replay_target(index, index - 1);
       } else {
         // Both ranges are in physical target order. A target supplied only
@@ -595,12 +661,8 @@ ReflectedTargetRows::ReflectedTargetRows(
                                       candidate->target == row.target_cell
                                   ? candidate->grid
                                   : -1);
+        request_volume(my_rank, {static_cast<int>(index), 0, row.target_cell});
       }
-    }
-    if (first) {
-      int const owner =
-          old_step_even ? lookup.Owner(row.target_cell, mapping) : my_rank;
-      request_volume(owner, {static_cast<int>(index), 0, row.target_cell});
     }
     CellIndex predecessor = row.slot_cell;
     if (old_step_even || ShiftCell(row.target_cell, row.outgoing_direction, -1,
@@ -655,6 +717,10 @@ ReflectedTargetRows::ReflectedTargetRows(
   for (auto const& [row, first] : pending_targets)
     replay_target(row, first);
   decltype(pending_targets)().swap(pending_targets);
+  auto const empty_row = [](ReflectedTargetRow const& row) {
+    return row.target_volume == 0.0;
+  };
+  std::size_t retained = 0;
   std::string mismatch;
   for (std::size_t index = 0; index < m_rows.size(); ++index) {
     auto const& row = m_rows[index];
@@ -678,18 +744,31 @@ ReflectedTargetRows::ReflectedTargetRows(
       mismatch = message.str();
       break;
     }
+    retained += !empty_row(row);
   }
   // Construction is collective. Report the first bad row on every rank so
   // callers can catch the failure without leaving peers in a later MPI call.
   int const failing_rank = case_io::FirstFailure(!mismatch.empty());
   if (failing_rank < ranks)
     throw std::runtime_error(case_io::FailureMessage(failing_rank, mismatch));
-  // A validated zero-volume row carries no population and must not be written.
-  m_rows.erase(std::remove_if(m_rows.begin(), m_rows.end(),
-                              [](ReflectedTargetRow const& row) {
-                                return row.target_volume == 0.0;
-                              }),
-               m_rows.end());
+  if (retained == m_rows.size())
+    return;
+
+  // Both AA plans stay live until writer setup. Only allocate a compact
+  // result when it costs at most a quarter of the original row storage.
+  if (retained <= m_rows.size() / 4) {
+    decltype(masks)().swap(masks);
+    decltype(repeated_predecessors)().swap(repeated_predecessors);
+    decltype(queried_cells)().swap(queried_cells);
+    std::vector<ReflectedTargetRow> compact;
+    compact.reserve(retained);
+    std::remove_copy_if(m_rows.begin(), m_rows.end(),
+                        std::back_inserter(compact), empty_row);
+    m_rows.swap(compact);
+  } else {
+    m_rows.erase(std::remove_if(m_rows.begin(), m_rows.end(), empty_row),
+                 m_rows.end());
+  }
 }
 
 } // namespace lbm3d::ibm

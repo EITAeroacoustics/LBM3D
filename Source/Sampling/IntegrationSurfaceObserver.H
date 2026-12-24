@@ -9,7 +9,6 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <mpi.h>
 #include <algorithm>
-#include <DeviceTable.H>
 #include <ArchiveCollectives.H>
 #include <array>
 #include <string>
@@ -78,7 +77,7 @@ class IntegrationSurfaceSampler {
   std::vector<int> send_index;
   std::vector<OwnedPoint> owned;
   std::vector<std::vector<points::BoxBatch>> batches;
-  amrex::Gpu::DeviceVector<points::DeviceCell> cells;
+  amrex::Gpu::DeviceVector<amrex::Long> cells;
   amrex::Gpu::DeviceVector<amrex::Real> device;
   using HostAllocator = amrex::PolymorphicArenaAllocator<double>;
   std::optional<amrex::PODVector<double, HostAllocator>> incoming;
@@ -675,21 +674,19 @@ public:
   void Initialize(std::vector<LBM3D const*> const& levels,
                   bool report_storage) {
     std::vector<int> inverse;
-    std::vector<points::DeviceCell> local;
     batches =
-        points::BuildPointBatches(levels, std::move(owned), local, &inverse);
+        points::BuildPointBatches(levels, std::move(owned), cells, &inverse);
     for (auto& index : send_index)
       if (index >= 0)
         index = inverse[index];
     for (auto& t : source_terms)
       for (auto& slot : t.slots)
         slot = inverse[slot];
-    device.resize(4 * local.size());
+    device.resize(4 * cells.size());
     for (auto& t : terms)
       for (auto& slot : t.slots)
         if (slot >= local_offset / 4)
           slot = local_offset / 4 + inverse[slot - local_offset / 4];
-    lbm3d::detail::CopyToDevice(local, cells);
     if (report_storage) {
       int local_rows = peers.receives.empty() ? int(rows.size()) : 0;
       for (auto run : local_runs)
@@ -710,7 +707,7 @@ public:
           (peers.receives.capacity() + peers.sends.capacity()) *
               sizeof(PeerExchange::Peer) +
           peers.messages.capacity() * sizeof(pd::Message);
-      auto const device_bytes = cells.capacity() * sizeof(points::DeviceCell) +
+      auto const device_bytes = cells.capacity() * sizeof(amrex::Long) +
                                 device.capacity() * sizeof(amrex::Real);
       amrex::AllPrint() << "FWH_BATCH rank=" << pd::MyProc()
                         << " level=" << level << " surfaces=" << segments.size()

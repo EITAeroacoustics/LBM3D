@@ -44,18 +44,12 @@ Long CoveredCells(BoxArray const& boxes, Box const& bounds) {
 
 using Hits = std::vector<std::pair<int, Box>>;
 
-void MarkIntersections(BaseFab<unsigned char>& dst, BoxArray const& boxes,
-                       unsigned char value, Hits& hits) {
-  hits.clear();
-  boxes.intersections(dst.box(), hits);
-  for (auto const& hit : hits)
-    dst.setVal<RunOn::Host>(value, hit.second);
-}
-
 // Use the union of all shell segments and covered parents, including those
 // owned by other ranks. One parent ghost covers two fine ghost cells.
 void FillShellMask(detail::ShellMask& mask, BoxArray const& shell,
-                   BoxArray const& covered) {
+                   BoxArray const& covered, DistributionMapping const& owners,
+                   detail::CoarseFineExchange::RemoteOrigins& origins) {
+  int const rank = ParallelDescriptor::MyProc();
   BaseFab<unsigned char> host(The_Cpu_Arena());
   BaseFab<unsigned char> region(The_Cpu_Arena());
   Hits hits;
@@ -66,8 +60,19 @@ void FillShellMask(detail::ShellMask& mask, BoxArray const& shell,
     region.resize(amrex::grow(box, 1), 1);
     region.setVal<RunOn::Host>(0);
     constexpr unsigned char interface_cell = 1, covered_cell = 2;
-    MarkIntersections(region, shell, interface_cell, hits);
-    MarkIntersections(region, covered, covered_cell, hits);
+    hits.clear();
+    shell.intersections(region.box(), hits);
+    for (auto const& hit : hits)
+      region.setVal<RunOn::Host>(interface_cell, hit.second);
+    hits.clear();
+    covered.intersections(region.box(), hits);
+    for (auto const& [id, part] : hits) {
+      region.setVal<RunOn::Host>(covered_cell, part);
+      // The mask FAB has one ghost, exactly two refined cells. Exclude
+      // the extra layer used only for the centered gradient stencil.
+      if (origins && owners[id] != rank && part.intersects(box))
+        origins->push_back(id);
+    }
     for (BoxIterator it(box); it.ok(); ++it) {
       auto const tag = region(it());
       if (tag != interface_cell) {
@@ -185,8 +190,16 @@ CoarseFineInterface::CoarseFineInterface(
   // the union, so bound the resulting slabs by the parent-scale patch size.
   BoxArray shell_boxes(amrex::GetBndryCells(coarse_covered, 1));
   IntVect limit(1);
-  for (int i = 0; i < coarse_covered.size(); ++i)
-    limit.max(coarse_covered[i].length());
+  // Equal coverage alone does not imply identical block numbering.
+  auto const& level = Access::State(fine);
+  bool reuse_ids = level.IndexArray().size() != fine_boxes.size() &&
+                   fine_boxes.size() == coarse_covered.size();
+  for (int i = 0; i < coarse_covered.size(); ++i) {
+    auto const block = coarse_covered[i];
+    limit.max(block.length());
+    if (reuse_ids && amrex::refine(block, 2) != fine_boxes[i])
+      reuse_ids = false;
+  }
   shell_boxes.maxSize(limit);
   // Parent snapshots copy all directions. Keep the shell next to those
   // donors and reuse its ownership when refining the same boxes.
@@ -199,7 +212,11 @@ CoarseFineInterface::CoarseFineInterface(
 #endif
   m_coarse_shell.define(shell_boxes, shell_mapping, d3q19::ndir, 2);
   m_shell_mask.define(shell_boxes, shell_mapping, 1, 1);
-  FillShellMask(m_shell_mask, shell_boxes, coarse_covered);
+  detail::CoarseFineExchange::RemoteOrigins origins;
+  if (reuse_ids)
+    origins.emplace();
+  FillShellMask(m_shell_mask, shell_boxes, coarse_covered,
+                level.DistributionMap(), origins);
   m_restrict_shell_values.define(shell_boxes, shell_mapping, d3q19::ndir, 0);
   {
     std::vector<detail::RestrictionGroup> groups;
@@ -216,8 +233,8 @@ CoarseFineInterface::CoarseFineInterface(
   m_fine_transfer_stage.define(fine_shell, shell_mapping, d3q19::ndir, 0);
 
   m_exchange = std::make_unique<detail::CoarseFineExchange>(
-      Access::State(fine), m_fine_transfer_stage, Access::State(coarse),
-      m_coarse_shell, hierarchy_workspace);
+      level, m_fine_transfer_stage, Access::State(coarse), m_coarse_shell,
+      hierarchy_workspace, std::move(origins));
 #if LBM_ENABLE_TEST_HOOKS
   profile::ReportInterface(coarse.DomainGeometry().CellSize(0), shell_boxes,
                            m_coarse_shell.IndexArray().size(), mapped - start,

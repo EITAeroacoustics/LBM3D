@@ -69,15 +69,17 @@ bool HaloExchange::ForwardTargetsDisjoint(Plan const& plan) {
   if (plan.local.empty() || plan.recv.empty()) {
     return true;
   }
-  std::unordered_map<int, std::array<std::vector<Box>, d3q19::ndir>> incoming;
+  // The completed receive list stays immutable throughout this check.
+  using Targets = std::array<std::vector<Box const*>, d3q19::ndir>;
+  std::unordered_map<int, Targets> incoming;
   for (auto const& segment : plan.recv) {
-    incoming[segment.dst][segment.q].push_back(segment.box);
+    incoming[segment.dst][segment.q].push_back(&segment.box);
   }
   for (auto const& segment : plan.local) {
     auto const it = incoming.find(segment.dst);
     if (it != incoming.end()) {
-      for (auto const& target : it->second[segment.q]) {
-        if (target.intersects(segment.box)) {
+      for (auto const* target : it->second[segment.q]) {
+        if (target->intersects(segment.box)) {
           return false;
         }
       }
@@ -96,17 +98,23 @@ void HaloExchange::CheckReverseTargets(Plan const& plan,
   std::unordered_map<int, std::array<std::vector<Box>, d3q19::ndir>> targets;
   targets.reserve(f.IndexArray().size());
   auto check = [&](std::vector<Segment> const& segments) {
+    int previous_src = -1;
+    Box valid;
     for (auto const& segment : segments) {
-      int const source = f.IndexArray()[segment.src];
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          distribution[source] == ParallelDescriptor::MyProc(),
-          "AA reverse halo target must belong to the writing rank.");
+      if (segment.src != previous_src) {
+        int const source = f.IndexArray()[segment.src];
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            distribution[source] == ParallelDescriptor::MyProc(),
+            "AA reverse halo target must belong to the writing rank.");
+        valid = boxes[source];
+        previous_src = segment.src;
+      }
       Box target = segment.box;
       target.shift(segment.shift);
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          boxes[source].contains(target),
+          valid.contains(target),
           "AA reverse halo target must be in a valid FAB.");
-      auto& same_population = targets[source][segment.q];
+      auto& same_population = targets[segment.src][segment.q];
       for (Box const& previous : same_population) {
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
             !(target & previous).ok(),

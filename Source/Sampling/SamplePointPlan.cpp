@@ -1,7 +1,6 @@
 #include "PointGather.H"
 #include "OutputMask.H"
 
-#include <DeviceTable.H>
 #include <LBM3D.H>
 #include <PeerLayout.H>
 #include <PhysicalPopulations.H>
@@ -299,11 +298,7 @@ namespace lbm3d::sample_point_detail {
 void PointGather::Bind(std::vector<LBM3D const*> const& levels,
                        DistributedPoints& points) {
   m_width = m_extent = 0;
-  {
-    std::vector<DeviceCell> cells;
-    m_batches = BuildPointBatches(levels, std::move(points.local), cells);
-    detail::CopyToDevice(cells, m_cells);
-  }
+  m_batches = BuildPointBatches(levels, std::move(points.local), m_cells);
   auto const total = points.all.size();
   namespace pd = amrex::ParallelDescriptor;
   m_points = std::move(points.owner_counts);
@@ -368,10 +363,8 @@ void PointGather::Collect(PointBuffers& buffers,
   }
   if (m_extent > buffers.received.size())
     buffers.received.resize(m_extent, amrex::GrowthStrategy::Exact);
-  auto const type = pd::Mpi_typemap<amrex::Real>::type();
-  BL_MPI_REQUIRE(MPI_Gatherv(host.data(), local, type, buffers.received.data(),
-                             m_counts.data(), m_offsets.data(), type,
-                             pd::IOProcessorNumber(), pd::Communicator()));
+  pd::Gatherv(host.data(), local, buffers.received.data(), m_counts, m_offsets,
+              pd::IOProcessorNumber());
 }
 
 std::span<amrex::Real const> PointGather::Values(PointBuffers const& buffers,
@@ -384,10 +377,9 @@ std::span<amrex::Real const> PointGather::Values(PointBuffers const& buffers,
       .subspan(offset, m_fields);
 }
 
-std::vector<std::vector<BoxBatch>>
-BuildPointBatches(std::vector<LBM3D const*> const& levels,
-                  std::vector<OwnedPoint> owned, std::vector<DeviceCell>& cells,
-                  std::vector<int>* inverse) {
+std::vector<std::vector<BoxBatch>> BuildPointBatches(
+    std::vector<LBM3D const*> const& levels, std::vector<OwnedPoint> owned,
+    amrex::Gpu::DeviceVector<amrex::Long>& cells, std::vector<int>* inverse) {
   if (inverse) {
     inverse->resize(owned.size());
     std::sort(owned.begin(), owned.end(), [](auto const& a, auto const& b) {
@@ -396,7 +388,11 @@ BuildPointBatches(std::vector<LBM3D const*> const& levels,
     });
   }
   std::vector<std::vector<BoxBatch>> batches(levels.size());
-  cells.reserve(owned.size());
+  using Allocator = amrex::PolymorphicArenaAllocator<amrex::Long>;
+  amrex::PODVector<amrex::Long, Allocator> offsets{
+      Allocator{amrex::The_Cpu_Arena()}};
+  offsets.resize(owned.size(), amrex::GrowthStrategy::Exact);
+  int position = 0;
   amrex::Box box;
   int previous_box = -1;
   for (auto const& point : owned) {
@@ -408,25 +404,28 @@ BuildPointBatches(std::vector<LBM3D const*> const& levels,
       int const local = state.localindex(point.box);
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           local >= 0, "Sample point owner must hold its grid block.");
-      level.push_back(
-          {local, static_cast<int>(cells.size()), 0, amrex::BoxIndexer(box)});
+      level.push_back({local, position, 0, amrex::BoxIndexer(box)});
     }
     ++level.back().count;
-    cells.push_back({box.index(
-        amrex::IntVect(point.cell[0], point.cell[1], point.cell[2]))});
+    offsets[position] = box.index(amrex::IntVect(point.cell));
     if (inverse) {
       AMREX_ALWAYS_ASSERT(point.position >= 0 &&
                           point.position < inverse->size());
-      (*inverse)[point.position] = int(cells.size() - 1);
+      (*inverse)[point.position] = position;
     }
+    ++position;
   }
+  cells.resize(offsets.size());
+  if (!offsets.empty())
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, offsets.begin(), offsets.end(),
+                     cells.begin());
   return batches;
 }
 
 void LaunchPointSampling(LBM3D const& solver,
                          std::vector<BoxBatch> const& batches,
-                         DeviceCell const* cells, amrex::Real* values, int slot,
-                         int local_point_count, int field_count,
+                         amrex::Long const* cells, amrex::Real* values,
+                         int slot, int local_point_count, int field_count,
                          amrex::GpuArray<int, 4> fields) {
   if (batches.empty())
     return;
@@ -438,7 +437,7 @@ void LaunchPointSampling(LBM3D const& solver,
 
     amrex::ParallelFor(batch.count, [=] AMREX_GPU_DEVICE(int index) noexcept {
       int const position = batch.first + index;
-      auto const cell = batch.indexer(cells[position].offset);
+      auto const cell = batch.indexer(cells[position]);
       auto const macro =
           physical.ReadMoments(field, local_box, cell.x, cell.y, cell.z);
       int const offset = field_count * (slot * local_point_count + position);

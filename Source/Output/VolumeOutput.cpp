@@ -170,8 +170,9 @@ using volume::max_tiles;
 using volume::side;
 using Parts = std::vector<std::pair<int, Box>>;
 
-std::vector<Batch> LocalBatches(DistributionFab const& state,
-                                Box const& region) {
+std::vector<Batch> LocalBatches(DistributionFab const& state, Box const& region,
+                                bool full_level) {
+  auto const& ids = state.IndexArray();
   std::vector<Batch> result;
   // Treat consecutive x-neighbours as one unit when they fit. Splitting
   // a full-width strip would turn a contiguous slab into many short writes.
@@ -185,16 +186,14 @@ std::vector<Batch> LocalBatches(DistributionFab const& state,
       int const round = static_cast<int>(result.size());
       result.emplace_back().round = round;
     }
-    for (auto const& [id, box] : strip) {
-      result.back().tiles.emplace_back(Tile{id, state.localindex(id), box, {}});
+    for (auto const& [local, box] : strip) {
+      result.back().tiles.emplace_back(Tile{ids[local], local, box, {}});
     }
     result.back().count += pending;
     strip.clear();
     pending = 0;
   };
-  for (auto const& [id, part] : state.boxArray().intersections(region)) {
-    if (state.DistributionMap()[id] != mpi::MyProc())
-      continue;
+  auto append = [&](int local, Box const& part) {
     amrex::BoxList tiles(part);
     tiles.maxSize(side);
     for (auto const& box : tiles.data()) {
@@ -202,9 +201,22 @@ std::vector<Batch> LocalBatches(DistributionFab const& state,
           (!strip.empty() &&
            amrex::adjCellHi(strip.back().second, 0, box.length(0)) != box))
         flush();
-      strip.emplace_back(id, box);
+      strip.emplace_back(local, box);
       pending += box.numPts();
     }
+  };
+  // A single simplified region contains every valid box. Use the local
+  // FAB order directly and leave sparse region clipping to AMReX.
+  auto const& dm = state.DistributionMap();
+  int const me = mpi::MyProc();
+  if (full_level) {
+    for (int local = 0; local < int(ids.size()); ++local)
+      if (dm[ids[local]] == me)
+        append(local, state.boxArray()[ids[local]]);
+  } else {
+    for (auto const& [id, part] : state.boxArray().intersections(region))
+      if (dm[id] == me)
+        append(state.localindex(id), part);
   }
   flush();
 
@@ -212,7 +224,7 @@ std::vector<Batch> LocalBatches(DistributionFab const& state,
 }
 
 std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
-                           amrex::BoxArray const* covered) {
+                           amrex::BoxArray const* covered, bool full_level) {
   auto const& state = solver.DistributionState();
   auto const& dm = state.DistributionMap();
   std::vector<Batch> result;
@@ -259,7 +271,7 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
   };
   if (!volume::TryStrips(state.boxArray(), dm, region, stage)) {
     std::vector<Batch>().swap(result);
-    result = LocalBatches(state, region);
+    result = LocalBatches(state, region, full_level);
   }
   for (auto& batch : result) {
     for (auto& tile : batch.tiles)
@@ -606,9 +618,9 @@ void VolumePlan::Write(std::string const& path,
       while (regions.simplify() > 0) {
       }
       for (auto const& region : regions.data()) {
-        auto batches =
-            Batches(solver, region,
-                    lev < int(covered.size()) ? &covered[lev] : nullptr);
+        auto batches = Batches(
+            solver, region, lev < int(covered.size()) ? &covered[lev] : nullptr,
+            regions.data().size() == 1);
         int rounds = batches.empty() ? 0 : batches.back().round + 1;
         storage->regions.push_back({lev, region, std::move(batches), rounds});
       }

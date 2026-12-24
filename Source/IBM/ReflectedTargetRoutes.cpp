@@ -107,12 +107,16 @@ detail::LocalReflectedSources::LocalReflectedSources(
           "Reflected source must belong to its current MPI rank.");
       checked_cell = &source.source_cell;
     }
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        source.targets.size() <=
-            std::size_t(std::numeric_limits<int>::max()) - route_count,
-        "Too many reflected paths for GPU indices.");
-    route_count += source.targets.size();
+    CountPaths(route_count, source.targets.size());
   }
+}
+
+void detail::LocalReflectedSources::CountPaths(std::size_t& total,
+                                               std::size_t count) {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      count <= std::size_t(std::numeric_limits<int>::max()) - total,
+      "Too many reflected paths for GPU indices.");
+  total += count;
 }
 
 void detail::OrderReflectedSources(
@@ -218,9 +222,7 @@ void ReflectedTargetRoutes::BindSlots(amrex::BoxArray const& boxes,
     for (int index = receive_offsets[rank]; index < receive_offsets[rank + 1];
          ++index) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          m_received_routes[index].source_rank == rank &&
-              lookup.Owner(m_received_routes[index].slot_cell, mapping) ==
-                  my_rank,
+          m_received_routes[index].source_rank == rank,
           "Reflected route reached the wrong AA slot owner.");
       m_target_sources.push_back(-1 - index);
     }
@@ -229,6 +231,21 @@ void ReflectedTargetRoutes::BindSlots(amrex::BoxArray const& boxes,
             [this](int left, int right) {
               return Before(RecordAt(left), RecordAt(right));
             });
+  // The first entry of each sorted slot proves its owner for the group.
+  // Local entries were already checked when routing the source records.
+  if (!m_received_routes.empty()) {
+    for (std::size_t i = 0; i < m_target_sources.size(); ++i) {
+      int const index = m_target_sources[i];
+      if (index >= 0)
+        continue;
+      auto const& cell = RecordAt(index).slot_cell;
+      if (i && RecordAt(m_target_sources[i - 1]).slot_cell == cell)
+        continue;
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          lookup.Owner(cell, mapping) == my_rank,
+          "Reflected route reached the wrong AA slot owner.");
+    }
+  }
   m_receive_count = receive_offsets.back();
   lbm3d::detail::CopyToDevice(m_target_sources, m_device_target_sources);
   m_device_send_indices.Upload(m_send_indices);

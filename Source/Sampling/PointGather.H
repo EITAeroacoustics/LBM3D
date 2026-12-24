@@ -44,7 +44,7 @@ private:
   std::vector<Row> m_rows;
   std::vector<int> m_points, m_counts, m_offsets;
   std::vector<std::vector<BoxBatch>> m_batches;
-  amrex::Gpu::DeviceVector<DeviceCell> m_cells;
+  amrex::Gpu::DeviceVector<amrex::Long> m_cells;
   int m_fields = 0, m_width = 0, m_extent = 0;
 };
 

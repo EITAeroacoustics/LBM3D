@@ -13,8 +13,8 @@
 namespace lbm3d::ibm::detail {
 
 // Build once per rank. Group by AMReX's sorted local FAB indices, preserving
-// input order within each box. Only counts and one local index per job are
-// needed before materializing the single contiguous upload.
+// input order within each box. Store one local index per group of jobs at
+// the same cell and replay group boundaries from the input on upload.
 class LocalBoxJobs {
   DistributionFab const& m_field;
   grid::CellLookup m_lookup;
@@ -22,6 +22,10 @@ class LocalBoxJobs {
 
 public:
   LocalBoxJobs(DistributionFab const& field, std::size_t size)
+      : LocalBoxJobs(field, size, size) {}
+
+  LocalBoxJobs(DistributionFab const& field, std::size_t size,
+               std::size_t groups)
       : m_field(field), m_lookup(field.boxArray()) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         size <= std::size_t(std::numeric_limits<int>::max()),
@@ -30,7 +34,7 @@ public:
       auto const& ids = field.IndexArray();
       AMREX_ASSERT(std::is_sorted(ids.begin(), ids.end()));
       m_cursor.resize(ids.size());
-      m_local.reserve(size);
+      m_local.reserve(groups);
     }
   }
 
@@ -56,9 +60,20 @@ public:
     return true;
   }
 
-  // Invoke build in input order so implicit requests retain first-use IDs.
+  void RepeatCell() {
+    AMREX_ASSERT(!m_local.empty());
+    ++m_cursor[m_local.back()];
+  }
+
   template <class Job, class Build>
   std::size_t Upload(lbm3d::detail::BoundaryPlan<Job>& plan, Build build) {
+    return Upload(plan, [](std::size_t) { return true; }, build);
+  }
+
+  // Invoke build in input order so implicit requests retain first-use IDs.
+  template <class Job, class StartsCell, class Build>
+  std::size_t Upload(lbm3d::detail::BoundaryPlan<Job>& plan,
+                     StartsCell starts_cell, Build build) {
     int first = 0;
     std::size_t boxes = 0;
     for (int& count : m_cursor) {
@@ -67,11 +82,18 @@ public:
       count = first;
       first += n;
     }
-    std::vector<Job> jobs(m_local.size());
-    for (std::size_t i = 0; i < m_local.size(); ++i) {
-      int const local = m_local[i];
+    std::vector<Job> jobs(static_cast<std::size_t>(first));
+    std::size_t group = 0;
+    int local = -1;
+    for (std::size_t i = 0; i < jobs.size(); ++i) {
+      if (starts_cell(i)) {
+        AMREX_ASSERT(group < m_local.size());
+        local = m_local[group++];
+      }
+      AMREX_ASSERT(local >= 0);
       build(jobs[m_cursor[local]++], i, local);
     }
+    AMREX_ASSERT(group == m_local.size());
     plan.Upload(jobs);
     return boxes;
   }

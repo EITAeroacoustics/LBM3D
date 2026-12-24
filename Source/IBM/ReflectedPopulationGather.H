@@ -28,6 +28,7 @@ public:
 
   public:
     void Add(int direction);
+    void Merge(DirectionMask other) noexcept { m_bits |= other.m_bits; }
     int Bits() const noexcept { return m_bits; }
   };
 
@@ -43,6 +44,8 @@ public:
     DirectionMask directions;
     // Only a writer on the odd AA step can have a remote implicit predecessor.
     bool odd_only = false;
+    // A premerged cell can have additional directions on the odd step.
+    DirectionMask additional_odd;
   };
 
   // The transport plan has a closed request set. Standalone clients
@@ -51,10 +54,12 @@ public:
   using Staging = lbm3d::detail::ExchangeStaging<double>;
   // A supplied workspace must outlive this plan. Reuse its device buffer
   // only on the unpack stream or after synchronizing that stream.
+  // Optional output records AMReX box indices in Cells() order for setup.
   ReflectedPopulationGather(DistributionFab const& distribution,
                             std::vector<DirectionRequest> requested_values,
                             LocalValues local_values = LocalValues::All,
-                            Staging* workspace = nullptr);
+                            Staging* workspace = nullptr,
+                            std::vector<int>* cell_grids = nullptr);
 
   std::vector<CellIndex> const& Cells() const noexcept { return m_cells; }
 

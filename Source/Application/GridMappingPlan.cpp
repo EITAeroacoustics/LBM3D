@@ -99,13 +99,29 @@ amrex::Vector<double> Costs(std::string const& directory,
   // The shifted interior is already covered by the source box. Only
   // its adjacent layer can contribute exposed faces, even for a clipped hit.
   grid::Hits neighbors, faces, overlaps;
-  auto exposed = [&](amrex::Box const& source, int d, int sign) {
+  auto exposed = [&](amrex::Box const& source, amrex::Box const& candidate,
+                     int d, int sign) {
     auto const layer =
         sign < 0 ? amrex::adjCellLo(source, d) : amrex::adjCellHi(source, d);
+    // A face introduced by clipping can still lie inside the same child.
+    if (candidate.contains(layer))
+      return amrex::Long{0};
     auto count = layer.numPts();
-    grid::Intersections(covered, layer, overlaps);
-    for (auto const& overlap : overlaps)
-      count -= overlap.second.numPts();
+    // The layer faces back into the parent, so all its hits are in faces.
+    // Bound the scan for fragmented coverage. A regular 2:1 layout with
+    // equal block sizes touches at most two children plus two halos per axis.
+    constexpr std::size_t max_scan = 4 * 4 * 4;
+    if (faces.size() > max_scan) {
+      grid::Intersections(covered, layer, overlaps);
+      for (auto const& overlap : overlaps)
+        count -= overlap.second.numPts();
+    } else {
+      for (auto const& hit : faces) {
+        auto const part = layer & hit.second;
+        if (part.ok())
+          count -= part.numPts();
+      }
+    }
     return count;
   };
   for (int b = 0; b < boxes.size(); ++b) {
@@ -124,6 +140,10 @@ amrex::Vector<double> Costs(std::string const& directory,
       cost[b] = box.numPts();
       continue;
     }
+    // One envelope contains all six shifted boxes. Clip each hit before
+    // testing its exposed face, including hits that span parent boxes.
+    if (!covered.empty())
+      grid::Intersections(covered, amrex::grow(box, 1), faces);
     amrex::Long interface_cells = 0;
     // Number of exposed cell faces at either side of a refinement interface.
     for (int d = 0; d < 3; ++d)
@@ -140,9 +160,12 @@ amrex::Vector<double> Costs(std::string const& directory,
         }
         if (covered.empty())
           continue;
-        grid::Intersections(covered, amrex::shift(box, d, sign), faces);
-        for (auto const& hit : faces)
-          interface_cells += exposed(hit.second, d, -sign);
+        auto const shifted = amrex::shift(box, d, sign);
+        for (auto const& hit : faces) {
+          auto const part = shifted & hit.second;
+          if (part.ok())
+            interface_cells += exposed(part, hit.second, d, -sign);
+        }
       }
     cost[b] = box.numPts() + weights[0] * interface_cells;
   }
