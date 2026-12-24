@@ -387,33 +387,50 @@ private:
       unique.clear();
     else
       CellIndex{}.swap(unique);
-    peer_layout::ExchangeCounts(requests_per_rank, supplies_per_rank);
-    int const ni =
-        peer_layout::ScaleCounts(requests_per_rank, request_offsets, 4);
-    int const no =
-        peer_layout::ScaleCounts(supplies_per_rank, supply_offsets, 4);
-    std::vector<int> supply;
-    {
+    int const total = int(cells.size());
+    int const local = requests_per_rank[rank];
+    requests_per_rank[rank] = 0;
+    if (nr > 1) {
+      peer_layout::ExchangeCounts(requests_per_rank, supplies_per_rank);
+      int const ni =
+          peer_layout::ScaleCounts(requests_per_rank, request_offsets, 4);
+      int const no =
+          peer_layout::ScaleCounts(supplies_per_rank, supply_offsets, 4);
+      AMREX_ALWAYS_ASSERT(peer_layout::Fits(no / 4, local, 4));
       std::vector<int> request(ni), cursor = request_offsets;
-      for (auto const& key : cells) {
-        auto& offset = cursor[layer.mapping[key[0]]];
-        std::copy(key.begin(), key.end(), request.begin() + offset);
-        offset += 4;
+      // Retain local records in encounter order and pack only remote ones.
+      int kept = 0;
+      for (int i = 0; i < total; ++i) {
+        int const owner = routing.slots[base_slot + i].first;
+        if (owner == rank) {
+          if (kept != i)
+            cells[kept] = cells[i];
+          ++kept;
+        } else {
+          auto& offset = cursor[owner];
+          std::copy(cells[i].begin(), cells[i].end(), request.begin() + offset);
+          offset += 4;
+        }
       }
-      std::vector<Cell>().swap(cells);
-      supply.resize(no);
+      AMREX_ALWAYS_ASSERT(kept == local);
+      // Reuse the request storage for the local prefix and incoming tail.
+      cells.resize(local + no / 4);
+      static_assert(sizeof(Cell) == 4 * sizeof(int));
+      auto const received = std::span(cells).subspan(local);
       BL_MPI_REQUIRE(MPI_Alltoallv(
           request.data(), requests_per_rank.data(), request_offsets.data(),
-          MPI_INT, supply.data(), supplies_per_rank.data(),
+          MPI_INT, received.data(), supplies_per_rank.data(),
           supply_offsets.data(), MPI_INT, pd::Communicator()));
     }
-    // Different output ranks can request the same cell. Read it once on
-    // its owner, then fan out in the original MPI request order.
+    // Consume self in its original rank position. This preserves first reads
+    // and the first invalid support even when a peer asks for the same cell.
     for (int r = 0; r < nr && error.empty(); ++r) {
-      for (int i = supply_offsets[r];
-           i < supply_offsets[r] + supplies_per_rank[r]; i += 4) {
-        int id = supply[i];
-        amrex::IntVect iv(supply[i + 1], supply[i + 2], supply[i + 3]);
+      auto const records = r == rank ? std::span<Cell const>(cells).first(local)
+                                     : std::span<Cell const>(cells).subspan(
+                                           local + supply_offsets[r] / 4,
+                                           supplies_per_rank[r] / 4);
+      for (auto const& [id, i, j, k] : records) {
+        amrex::IntVect iv(i, j, k);
         auto [entry, inserted] =
             routing.owners.try_emplace(iv, int(owned.size()));
         if (inserted) {
@@ -436,7 +453,7 @@ private:
     }
     Check(error);
     int const reads = int(merge ? unique.size() : owned.size());
-    return {ni / 4, (ni - requests_per_rank[rank]) / 4, reads};
+    return {total, total - local, reads};
   }
 
   void Compact(int& in_size, int& out_size, std::int64_t frames) {
