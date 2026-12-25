@@ -1,4 +1,5 @@
 #include "TestMesh.H"
+#include "ValidBoxPack.H"
 
 #include <CaseData.H>
 #include <InitialStateWriter.H>
@@ -7,6 +8,7 @@
 #include <ReflectedTargetRows.H>
 #include <ReflectedTargetRoutes.H>
 #include <ReflectedTargetWriter.H>
+#include <ReflectedSampleIndex.H>
 #include <LatticeShift.H>
 #include <SurfelData.H>
 
@@ -472,6 +474,30 @@ void CheckImplicitPopulationRejected(TestMesh const& mesh, bool old_step_even) {
   }
   AMREX_ALWAYS_ASSERT(checked > 1);
   prepare();
+
+  // Each sample and physical direction has a distinct value. Both AA
+  // mappings must write exactly the same slots from direct and copied input.
+  for (std::size_t i = 0; i + 1 < values.size(); ++i)
+    for (int q = 0; q < lbm3d::d3q19::ndir; ++q)
+      values[i].populations[q] = 1. + i + q / 32.;
+  prepare();
+  using Writer = lbm3d::ibm::ReflectedTargetWriter;
+  static_assert(sizeof(Writer::SlotJob) == 48);
+  lbm3d::ibm::detail::ReflectedSampleIndex const samples(sample_cells);
+  Writer direct(rows, samples, state, 0, Writer::Samples::Borrow);
+  direct.PrepareImplicit(device);
+  lbm3d::DistributionFab copied(state.boxArray(), state.DistributionMap(),
+                                state.nComp(), 0);
+  lbm3d::DistributionFab borrowed(state.boxArray(), state.DistributionMap(),
+                                  state.nComp(), 0);
+  copied.setVal(0.);
+  borrowed.setVal(0.);
+  writer.Apply(copied, {});
+  direct.Apply(borrowed, {});
+  using lbm3d::test::PackValidBox;
+  for (int id : state.IndexArray())
+    AMREX_ALWAYS_ASSERT(PackValidBox<lbm3d::Population>(copied, id) ==
+                        PackValidBox<lbm3d::Population>(borrowed, id));
 }
 
 } // namespace

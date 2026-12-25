@@ -137,11 +137,11 @@ detail::LocalReflectedSources::LocalReflectedSources(
     std::vector<case_io::GradientStencilData>& gradients,
     amrex::BoxArray const& layout, amrex::DistributionMapping const& owners,
     amrex::Geometry const& geometry)
-    : records(sources), boxes(layout), mapping(owners) {
+    : records(sources), boxes(layout), mapping(owners), ordered(true) {
   AMREX_ALWAYS_ASSERT(sources.empty() && gradients.empty());
   int const my_rank = amrex::ParallelDescriptor::MyProc();
   grid::BlockCellLookup lookup(boxes);
-  std::size_t directions = 0, stencils = 0, paths = 0;
+  std::size_t directions = 0, stencils = 0;
   for (auto const& box : transport_boxes) {
     stencils += box.gradients.size();
     lookup.Bind(box.box_id);
@@ -152,7 +152,7 @@ detail::LocalReflectedSources::LocalReflectedSources(
       for (int q = 1; q < d3q19::ndir; ++q) {
         auto const count = cell.directions[q].routes.size();
         if (count) {
-          CountPaths(paths, count);
+          CountPaths(count);
           ++directions;
         }
       }
@@ -188,18 +188,20 @@ struct ReflectedTransportCorrection::Impl {
     detail::LocalReflectedSources const local(std::move(transport_boxes),
                                               sources, gradients, boxes,
                                               mapping, geometry);
-    even_routes = std::make_unique<ReflectedTargetRoutes>(local, geometry, true,
-                                                          &exchange_workspace);
+    std::vector<double> volumes;
+    even_routes = std::make_unique<ReflectedTargetRoutes>(
+        local, geometry, true, &exchange_workspace, &volumes);
     std::map<CellIndex, ReflectedPopulationGather::DirectionMask> source_masks;
     {
       BL_PROFILE("LBM.ReflectedTransportCorrection::Rows");
-      ReflectedRowInputs inputs(local, surfel_boxes, *even_routes);
+      ReflectedRowInputs inputs(local, surfel_boxes, std::move(volumes));
       auto const candidates = inputs.BaseCandidates(geometry, boxes);
       even_rows = std::make_unique<ReflectedTargetRows>(
           inputs, *even_routes, boxes, mapping, geometry, true, candidates);
       even_routes->ReleaseHostTargets();
       odd_routes = std::make_unique<ReflectedTargetRoutes>(
-          *even_routes, boxes, mapping, geometry, exchange_workspace);
+          *even_routes, boxes, mapping, geometry, exchange_workspace,
+          candidates);
       odd_rows = std::make_unique<ReflectedTargetRows>(
           inputs, *odd_routes, boxes, mapping, geometry, false, candidates);
       odd_routes->ReleaseHostTargets();
@@ -231,10 +233,8 @@ struct ReflectedTransportCorrection::Impl {
 
     // Gather sorts the unique cells before assigning sample indices.
     needed_values.reserve(requests.size());
-    for (auto const& [cell, masks] : requests) {
-      auto& request = needed_values.emplace_back(cell, masks.common);
-      request.additional_odd = masks.odd;
-    }
+    for (auto const& [cell, masks] : requests)
+      needed_values.emplace_back(cell, masks.common, masks.odd);
   }
 
   void Initialize(DistributionFab const& distribution) {
@@ -254,7 +254,8 @@ struct ReflectedTransportCorrection::Impl {
       // GPU job outputs are numbered, before releasing the route records.
       gpu = std::make_unique<ReflectedPopulationGpu>(
           std::move(sources), std::move(gradients), samples,
-          odd_routes->SourceRoutes());
+          odd_routes->SourceRoutes(),
+          ReflectedPopulationGpu::SourceOrder::Canonical);
       if (collect_loads)
         gpu->ReserveLoads();
       even_routes->ReleaseRouteRecords();
@@ -362,7 +363,7 @@ void ReflectedTransportCorrection::Prepare(
     return state.gather->Gather(physical, tau, old_step_even);
   }();
   if (auto* stats = profile::current) {
-    stats->sources += state.gpu->Sources().size();
+    stats->sources += state.gpu->SourceCount();
     stats->ibm_source_storage_bytes = state.gpu->SourceStorageBytes();
 #if LBM_ENABLE_TEST_HOOKS
     stats->even_target_slots = state.even_writer->TargetSlots();

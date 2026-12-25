@@ -321,9 +321,11 @@ private:
       throw std::runtime_error(describe(0) + "outside grid");
     auto const& layer = grid[level];
     auto const& g = layer.geometry;
-    // First request to a peer carries box and cell. Later faces reference
-    // the same peer slot with one negative word. Count words for MPI but
-    // keep the logical request count for each face's diagnostics.
+    // First requests carry the AMReX grid and low/high words of its valid
+    // box offset. Later faces use one negative peer slot. Count MPI words
+    // separately from the logical requests used in face diagnostics.
+    static_assert(std::numeric_limits<unsigned int>::digits == 32);
+    constexpr int cell_words = 3;
     std::vector<int> cells;
     int local = 0;
     constexpr auto bounds = points::PointLookup::Bounds::Surface;
@@ -361,7 +363,9 @@ private:
               break;
             }
             route = {id, routing.requests[layer.mapping[id]]++};
-            cells.insert(cells.end(), {id, iv[0], iv[1], iv[2]});
+            std::uint64_t const offset = layer.boxes[id].index(iv);
+            cells.insert(cells.end(), {id, static_cast<int>(offset),
+                                       static_cast<int>(offset >> 32)});
           } else {
             route = routing.slots[slot];
             cells.push_back(-1 - route.peer_index);
@@ -369,7 +373,7 @@ private:
           slot = int(routing.slots.size());
           routing.slots.push_back(route);
           int const owner = layer.mapping[route.box];
-          requests_per_rank[owner] += inserted ? 4 : 1;
+          requests_per_rank[owner] += inserted ? cell_words : 1;
           local += owner == rank;
         }
         stencils[row - first].slots[k] = slot;
@@ -402,7 +406,7 @@ private:
       int kept = 0, pos = 0;
       for (int i = 0; i < total; ++i) {
         int const owner = layer.mapping[routing.slots[base_slot + i].box];
-        int const width = cells[pos] < 0 ? 1 : 4;
+        int const width = cells[pos] < 0 ? 1 : cell_words;
         auto const src = cells.begin() + pos;
         if (owner == rank) {
           if (kept != pos)
@@ -437,8 +441,16 @@ private:
         if (id < 0) {
           read = indices[-1 - id];
         } else {
-          amrex::IntVect iv(cells[pos], cells[pos + 1], cells[pos + 2]);
-          pos += 3;
+          AMREX_ALWAYS_ASSERT(id < layer.boxes.size() &&
+                              layer.mapping[id] == rank);
+          auto const valid = layer.boxes[id];
+          auto const offset =
+              (static_cast<std::uint64_t>(cells[pos + 1]) << 32) |
+              static_cast<std::uint32_t>(cells[pos]);
+          pos += cell_words - 1;
+          AMREX_ALWAYS_ASSERT(offset <
+                              static_cast<std::uint64_t>(valid.numPts()));
+          auto const iv = valid.atOffset(static_cast<amrex::Long>(offset));
           auto [entry, inserted] =
               routing.owners.try_emplace(iv, int(owned.size()));
           if (inserted) {

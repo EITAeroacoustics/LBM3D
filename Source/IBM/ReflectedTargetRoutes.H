@@ -9,6 +9,7 @@
 #include <AMReX_GpuContainers.H>
 
 #include <cstddef>
+#include <span>
 #include <vector>
 
 namespace amrex {
@@ -22,6 +23,8 @@ struct EbBlock;
 }
 
 namespace lbm3d::ibm {
+
+struct ReflectedRowCandidate;
 
 namespace detail {
 // The correction owns these records. Keep every path and preserve the
@@ -47,9 +50,12 @@ struct LocalReflectedSources {
   std::vector<case_io::TransportSourceData> const& records;
   amrex::BoxArray const& boxes;
   amrex::DistributionMapping const& mapping;
+  // Only the EB constructor sorts both the records and their path lists.
+  bool const ordered = false;
+  std::size_t path_count = 0;
 
 private:
-  static void CountPaths(std::size_t& total, std::size_t count);
+  void CountPaths(std::size_t count);
 };
 } // namespace detail
 
@@ -99,9 +105,11 @@ public:
       amrex::Geometry const& geometry, bool old_step_even,
       Staging* workspace = nullptr);
 
+  // Ordered EB sources can emit audit volumes alongside the canonical keys.
   ReflectedTargetRoutes(detail::LocalReflectedSources const& local,
                         amrex::Geometry const& geometry, bool old_step_even,
-                        Staging* workspace = nullptr);
+                        Staging* workspace = nullptr,
+                        std::vector<double>* volumes = nullptr);
 
   // Same layout and canonical source order, opposite AA phase. Build before
   // the first plan releases its records. Slot ownership can change by phase.
@@ -115,7 +123,8 @@ public:
   ReflectedTargetRoutes(ReflectedTargetRoutes& audited,
                         amrex::BoxArray const& boxes,
                         amrex::DistributionMapping const& mapping,
-                        amrex::Geometry const& geometry, Staging& workspace);
+                        amrex::Geometry const& geometry, Staging& workspace,
+                        std::span<ReflectedRowCandidate const> candidates = {});
 
   std::vector<ReflectedTargetRoute> const& SourceRoutes() const noexcept {
     return m_source_routes;
@@ -179,7 +188,8 @@ public:
 private:
   void BindSlots(amrex::BoxArray const& boxes,
                  amrex::DistributionMapping const& mapping,
-                 amrex::Geometry const& geometry);
+                 amrex::Geometry const& geometry,
+                 std::span<ReflectedRowCandidate const> candidates = {});
   // Same signed source indices as RoutedMassView, before and after sorting.
   ReflectedTargetRoute const& RecordAt(int index) const noexcept {
     return index >= 0 ? m_source_routes[index] : m_received_routes[-1 - index];

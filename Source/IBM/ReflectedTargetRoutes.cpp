@@ -2,6 +2,7 @@
 #include <GridQuery.H>
 #include <AMReX_BLProfiler.H>
 #include "ReflectedTargetRoutes.H"
+#include "ReflectedTargetRows.H"
 #include <MpiProfile.H>
 
 #include "MpiOffsets.H"
@@ -48,8 +49,9 @@ bool TargetBefore(case_io::TransportTargetData const& a,
 // The correction supplies ordered records. Standalone plans may borrow
 // unsorted input, so sort references only in that case.
 template <class T, class Less, class Visit>
-void ForEachOrdered(std::vector<T> const& records, Less less, Visit visit) {
-  if (std::is_sorted(records.begin(), records.end(), less)) {
+void VisitOrdered(std::vector<T> const& records, bool ordered, Less less,
+                  Visit visit) {
+  if (ordered || std::is_sorted(records.begin(), records.end(), less)) {
     for (auto const& record : records)
       visit(record);
     return;
@@ -64,15 +66,28 @@ void ForEachOrdered(std::vector<T> const& records, Less less, Visit visit) {
     visit(*record);
 }
 
-std::vector<ReflectedTargetRoute> CanonicalRoutes(
-    std::vector<case_io::TransportSourceData> const& local_sources) {
+std::vector<ReflectedTargetRoute>
+CanonicalRoutes(detail::LocalReflectedSources const& local,
+                std::vector<double>* volumes) {
   std::vector<ReflectedTargetRoute> routes;
+  if (volumes) {
+    AMREX_ALWAYS_ASSERT(local.ordered && volumes->empty());
+    volumes->reserve(local.path_count);
+  }
   int const my_rank = amrex::ParallelDescriptor::MyProc();
-  ForEachOrdered(local_sources, SourceBefore, [&](auto const& source) {
+  bool const sorted = local.ordered;
+  VisitOrdered(local.records, sorted, SourceBefore, [&](auto const& source) {
     // One mass per key. The GPU still limits each physical path separately.
     case_io::TransportTargetData const* previous = nullptr;
-    ForEachOrdered(source.targets, TargetBefore, [&](auto const& target) {
-      if (previous && !TargetBefore(*previous, target))
+    VisitOrdered(source.targets, sorted, TargetBefore, [&](auto const& target) {
+      bool const same = previous && !TargetBefore(*previous, target);
+      if (volumes) {
+        // Accumulate every physical path in stable order, including repeats.
+        if (!same)
+          volumes->push_back(0.0);
+        volumes->back() += target.moment.volume;
+      }
+      if (same)
         return;
       previous = &target;
       int const index = static_cast<int>(routes.size());
@@ -96,7 +111,6 @@ detail::LocalReflectedSources::LocalReflectedSources(
     : records(sources), boxes(layout), mapping(owners) {
   int const my_rank = amrex::ParallelDescriptor::MyProc();
   grid::CellLookup lookup(boxes);
-  std::size_t route_count = 0;
   // A cell's directions share its AMReX owner. Only reuse adjacent hits so
   // standalone plans can still supply sources in any order.
   case_io::CellIndex const* checked_cell = nullptr;
@@ -107,16 +121,15 @@ detail::LocalReflectedSources::LocalReflectedSources(
           "Reflected source must belong to its current MPI rank.");
       checked_cell = &source.source_cell;
     }
-    CountPaths(route_count, source.targets.size());
+    CountPaths(source.targets.size());
   }
 }
 
-void detail::LocalReflectedSources::CountPaths(std::size_t& total,
-                                               std::size_t count) {
+void detail::LocalReflectedSources::CountPaths(std::size_t count) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      count <= std::size_t(std::numeric_limits<int>::max()) - total,
+      count <= std::size_t(std::numeric_limits<int>::max()) - path_count,
       "Too many reflected paths for GPU indices.");
-  total += count;
+  path_count += count;
 }
 
 void detail::OrderReflectedSources(
@@ -151,9 +164,9 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
 
 ReflectedTargetRoutes::ReflectedTargetRoutes(
     detail::LocalReflectedSources const& local, amrex::Geometry const& geometry,
-    bool old_step_even, Staging* workspace)
+    bool old_step_even, Staging* workspace, std::vector<double>* volumes)
     : m_even(old_step_even), m_workspace(workspace),
-      m_source_routes(CanonicalRoutes(local.records)) {
+      m_source_routes(CanonicalRoutes(local, volumes)) {
   BindSlots(local.boxes, local.mapping, geometry);
 }
 
@@ -168,21 +181,41 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
 ReflectedTargetRoutes::ReflectedTargetRoutes(
     ReflectedTargetRoutes& audited, amrex::BoxArray const& boxes,
     amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
-    Staging& workspace)
+    Staging& workspace, std::span<ReflectedRowCandidate const> candidates)
     : m_even(!audited.m_even), m_workspace(&workspace),
       m_source_routes(std::move(audited.m_source_routes)) {
   AMREX_ALWAYS_ASSERT(audited.m_host_released &&
                       audited.m_workspace == &workspace &&
                       m_source_routes.size() == audited.m_source_count);
-  BindSlots(boxes, mapping, geometry);
+  BindSlots(boxes, mapping, geometry, candidates);
 }
 
-void ReflectedTargetRoutes::BindSlots(amrex::BoxArray const& boxes,
-                                      amrex::DistributionMapping const& mapping,
-                                      amrex::Geometry const& geometry) {
+void ReflectedTargetRoutes::BindSlots(
+    amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
+    amrex::Geometry const& geometry,
+    std::span<ReflectedRowCandidate const> candidates) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const my_rank = amrex::ParallelDescriptor::MyProc();
   grid::CellLookup lookup(boxes);
+  // Odd slots coincide with physical targets. Consult the sorted row plan
+  // only on a box crossing. Explicit routes may lack a local proposal.
+  int last = -1;
+  auto owner_of = [&](case_io::CellIndex const& cell) {
+    if (m_even || candidates.empty())
+      return lookup.Owner(cell, mapping);
+    auto const iv = amrex::IntVect(cell);
+    if (last < 0 || !boxes[last].contains(iv)) {
+      auto const it = std::lower_bound(
+          candidates.begin(), candidates.end(), cell,
+          [](auto const& row, auto const& key) { return row.target < key; });
+      last = it != candidates.end() && it->target == cell ? it->grid : -1;
+      if (last < 0 || last >= boxes.size() || !boxes[last].contains(iv))
+        last = lookup.Find(iv);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(last >= 0,
+                                       "Cell outside the valid grid layout.");
+    }
+    return mapping[last];
+  };
   detail::RankedRecords<int> remote;
   for (auto& route : m_source_routes) {
     int const q = route.outgoing_direction;
@@ -190,7 +223,7 @@ void ReflectedTargetRoutes::BindSlots(amrex::BoxArray const& boxes,
         ReflectedSlot(route.target_cell, q, geometry, m_even, route.slot_cell,
                       route.slot_component),
         "Reflected target even AA slot leaves the physical domain.");
-    int const owner = lookup.Owner(route.slot_cell, mapping);
+    int const owner = owner_of(route.slot_cell);
     if (owner == my_rank)
       m_target_sources.push_back(route.source_route_index);
     else

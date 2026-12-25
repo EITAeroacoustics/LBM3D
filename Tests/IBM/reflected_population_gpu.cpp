@@ -176,8 +176,11 @@ void CheckValues(lbm3d::ibm::ReflectedPopulationGpu& gpu,
       result.route_masses.size() != gpu.Routes().size()) {
     throw std::runtime_error("Reflected GPU output size mismatch.");
   }
-  for (std::size_t index = 0; index < gpu.Sources().size(); ++index) {
-    auto const& key = gpu.Sources()[index];
+  auto const keys = gpu.Sources();
+  AMREX_ALWAYS_ASSERT(keys.size() == gpu.SourceCount() &&
+                      keys.size() == sources.size());
+  for (std::size_t index = 0; index < keys.size(); ++index) {
+    auto const& key = keys[index];
     auto const source = std::find_if(
         sources.begin(), sources.end(), [&](auto const& candidate) {
           return candidate.source_cell == key.cell &&
@@ -497,6 +500,63 @@ void CheckBodyLoad() {
   amrex::Array<int, 3> const periodic{1, 1, 1};
   amrex::Geometry const geometry(domain, bounds, 0, periodic);
   std::array<double, 3> const center{-0.5, 2.25, 3.125};
+  // Two directions on one cell, opposite body order, nonconsecutive bits.
+  // Each named impulse must keep all and only that body's source jobs.
+  {
+    auto first = TetrahedronSource({10, 20, 30}, 1.);
+    auto last = TetrahedronSource({13, 20, 30}, 0.5);
+    auto extra = first;
+    extra.incoming_direction = 18;
+    for (auto& target : extra.targets)
+      target.outgoing_direction =
+          target.outgoing_direction == incoming_direction
+              ? 18
+              : lbm3d::d3q19::opposite[18];
+    auto const cells = SampleCells({first, last});
+    lbm3d::ibm::ReflectedPopulationGpu gpu(
+        {last, extra, first},
+        {TetrahedronGradient(first.source_cell),
+         TetrahedronGradient(last.source_cell)},
+        cells);
+    auto const keys = gpu.Sources();
+    AMREX_ALWAYS_ASSERT(keys.size() == 3 && keys[0].incoming_direction == 7 &&
+                        keys[1].incoming_direction == 18 &&
+                        keys[1].cell == first.source_cell &&
+                        keys[2].cell == last.source_cell);
+    amrex::IntVect const a(first.source_cell), b(last.source_cell);
+    gpu.PlanBodyLoads(
+        {{"left", amrex::Box(b, b)}, {"right", amrex::Box(a, a)}});
+    using Plan = lbm3d::ibm::ReflectedPopulationGpu;
+    auto const bytes = 2 * sizeof(CellIndex) + 3 * sizeof(Plan::LoadMoments);
+    AMREX_ALWAYS_ASSERT(gpu.SourceStorageBytes() == bytes);
+    std::vector<CellValues> values(cells.size());
+    for (auto& v : values) {
+      v.populations[7] = 1.;
+      v.populations[18] = 0.25;
+    }
+    gpu.Compute(values, false);
+    std::array<double, 12> named{};
+    gpu.ReduceBodyLoad(geometry, center, named);
+    CheckNear(named[0], 1. / 6., 1.);
+    CheckNear(named[1], 1. / 6., 1.);
+    CheckNear(named[2], 0., 1.);
+    // The half-volume body is three cells to the right of the first.
+    CheckNear(named[5], 11. / 24., 1.);
+    AMREX_ALWAYS_ASSERT(gpu.SourceStorageBytes() == bytes);
+    CheckNear(named[6], 1. / 3., 1.);
+    CheckNear(named[7], 0.25, 1.);
+    CheckNear(named[8], 1. / 12., 1.);
+    values.front().populations[18] = -0.01;
+    bool rejected = false;
+    try {
+      gpu.Compute(values, false);
+    } catch (std::runtime_error const& error) {
+      rejected =
+          std::string(error.what()).find("source 1 cell=(10,20,30) q=18") !=
+          std::string::npos;
+    }
+    AMREX_ALWAYS_ASSERT(rejected);
+  }
   for (int count : {1, 33}) {
     std::vector<TransportSource> sources;
     std::vector<Gradient> gradients;
@@ -528,10 +588,11 @@ void CheckBodyLoad() {
                                    transport.route_masses.begin(),
                                    transport.route_masses.end()));
     using Plan = lbm3d::ibm::ReflectedPopulationGpu;
-    static_assert(sizeof(Plan::LoadGeometry) == 16);
+    static_assert(sizeof(Plan::SourceJob) == 128);
+    static_assert(sizeof(CellIndex) == 12);
     static_assert(sizeof(Plan::LoadMoments) == 32);
-    auto const load_bytes = sources.size() * (sizeof(Plan::LoadGeometry) +
-                                              sizeof(Plan::LoadMoments));
+    auto const load_bytes = gradients.size() * sizeof(CellIndex) +
+                            sources.size() * sizeof(Plan::LoadMoments);
     AMREX_ALWAYS_ASSERT(gpu.SourceStorageBytes() == load_bytes);
     if (transport.route_masses.size() != gpu.Routes().size() ||
         !transport.source_masses.empty()) {

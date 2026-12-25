@@ -452,6 +452,32 @@ void CheckSharedGrid() {
   check(high, 6, 2);
   check(low, 1, 2);
   check(high, 6, 3);
+  // Fill the two missing blocks, then reuse that full selection in a union.
+  auto middle = make(4);
+  ShareMomentGrid({&low, &middle, &high}, boxes, mapping);
+  assert(high.grid->patches.size() == boxes.size());
+  assert(high.grid->selected_to_original.empty());
+  check(middle, 4, 4);
+  assert(frame.storage->binding->local_sources.empty());
+  auto extra = make(1);
+  ShareMomentGrid({&high, &extra}, boxes, mapping);
+  assert(high.grid->patches.size() == boxes.size());
+  check(high, 6, 5);
+  check(extra, 1, 5);
+}
+
+void CheckSliceCounts() {
+  using lbm3d::OutputMask;
+  amrex::Box valid(amrex::IntVect(0), amrex::IntVect(3, 1, 0));
+  amrex::Box slice(amrex::IntVect(1, 0, 0), amrex::IntVect(2, 1, 0));
+  std::vector<OutputMask::Entry> entries{{1, 0.}, {2, .5}, {3, 0.}, {6, 0.}};
+  std::array<std::uint8_t, 4> kinds;
+  std::array<double, 4> fractions;
+  assert(OutputMask::FillSlice(entries, valid, slice, kinds, fractions) == 2);
+  assert((kinds == std::array<std::uint8_t, 4>{1, 2, 3, 1}));
+  assert((fractions == std::array<double, 4>{0., .5, 1., 0.}));
+  assert(OutputMask::FillSlice(entries, valid, slice, kinds, {}) == 2);
+  assert((kinds == std::array<std::uint8_t, 4>{1, 3, 3, 1}));
 }
 
 int main(int argc, char** argv) {
@@ -463,6 +489,7 @@ int main(int argc, char** argv) {
   CheckReadback({0, 0, 0, 0, 512, 512}, false); // Exactly 4096 values.
   CheckReadback({0, 0, 0, 0, 0, 1025}, false);  // One oversized box.
   CheckSharedGrid();
+  CheckSliceCounts();
   {
     using namespace lbm3d;
     using namespace lbm3d::support;

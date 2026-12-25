@@ -680,10 +680,20 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
     }
     amrex::Print() << report.str() << "\n";
   }
+  // Reuse the last L0 block's clipped sponge patches during support binding.
+  auto const& sponge = package.sponge_layout.boxes;
+  int sponge_block = -1;
+  grid::Hits patches;
   auto reject = [&](int l, int id, amrex::IntVect const& iv) -> std::string {
-    if (l == 0 && !package.sponge_layout.boxes.empty() &&
-        package.sponge_layout.boxes.contains(iv))
-      return "sponge";
+    if (l == 0 && !sponge.empty()) {
+      if (sponge_block != id) {
+        grid::Intersections(sponge, grid[l].boxes[id], patches);
+        sponge_block = id;
+      }
+      for (auto const& patch : patches)
+        if (patch.second.contains(iv))
+          return "sponge";
+    }
     auto const offset = grid[l].boxes[id].index(iv);
     if (auto const* entry = prepared.mask.Find(l, id, offset))
       return entry->fraction == 0 ? "solid" : "cut";

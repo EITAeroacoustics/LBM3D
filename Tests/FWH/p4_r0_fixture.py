@@ -56,7 +56,7 @@ def stage(path, r4=False):
     file = path / "Source/Sampling/SurfelSampler.cpp"
     text = file.read_text()
     # Inject after computing physical moments and before invalidating EB slots.
-    marker = "    auto const local = mfi.LocalIndex();\n    auto const start = work.starts[local];"
+    marker = "    auto const start = work.starts[local];"
     if text.count(marker) != 1:
         raise RuntimeError("review moment injection point")
     file.write_text(

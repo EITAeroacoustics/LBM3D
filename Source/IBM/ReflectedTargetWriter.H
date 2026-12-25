@@ -49,9 +49,13 @@ public:
   struct SlotJob {
     case_io::CellIndex slot_cell{};
     int local_box = 0;
-    int slot_component = 0;
+    // Both D3Q19 directions fit in the old component word. The physical
+    // sample direction can differ from the AA storage component.
+    unsigned char slot_component = 0;
+    unsigned char implicit_direction = 0;
     int first_route = 0;
     int end_route = 0;
+    // Borrow indexes the sample cell directly. Snapshot indexes the copy.
     int implicit_sample_index = -1;
     double implicit_volume = 0.0;
     double target_volume = 0.0;

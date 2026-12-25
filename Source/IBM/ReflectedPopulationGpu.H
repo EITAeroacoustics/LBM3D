@@ -64,17 +64,21 @@ public:
   ReflectedPopulationGpu(std::vector<case_io::TransportSourceData> sources,
                          std::vector<case_io::GradientStencilData> gradients,
                          std::vector<case_io::CellIndex> const& cells);
+  // Only the correction passes the same records it already canonicalized
+  // before constructing both AA plans. Direct callers may provide any order.
+  enum class SourceOrder { Unspecified, Canonical };
   // Borrow the AA plan only during construction. Even an empty plan must
   // match exactly. Standalone callers omit it to retain keys and offsets.
   ReflectedPopulationGpu(std::vector<case_io::TransportSourceData> sources,
                          std::vector<case_io::GradientStencilData> gradients,
                          detail::ReflectedSampleIndex const& cells,
                          std::optional<std::span<ReflectedTargetRoute const>>
-                             expected_routes = std::nullopt);
+                             expected_routes = std::nullopt,
+                         SourceOrder order = SourceOrder::Unspecified);
 
-  std::vector<ReflectedSourceKey> const& Sources() const noexcept {
-    return m_source_keys;
-  }
+  std::size_t SourceCount() const noexcept { return m_jobs.size(); }
+  // Materialize the canonical keys only for a host reference comparison.
+  std::vector<ReflectedSourceKey> Sources() const;
   std::vector<ReflectedRouteKey> const& Routes() const noexcept {
     return m_route_keys;
   }
@@ -83,9 +87,7 @@ public:
   }
 
   std::size_t SourceStorageBytes() const noexcept {
-    return m_load_geometry.size() * sizeof(LoadGeometry) +
-           m_load_moments.size() * sizeof(LoadMoments) +
-           m_source_masses.size() * sizeof(ReflectedSourceMass);
+    return detail::PayloadBytes(m_load_cells, m_load_moments, m_source_masses);
   }
 
   // Reserve once during setup if any step can consume loads. RoutesOnly
@@ -120,35 +122,31 @@ public:
                                    std::span<double> loads = {});
 
   // CUDA extended lambdas require their device record types to be accessible.
-  // Static load geometry and this step's moments are indexed by source.
-  // D3Q19 velocities fit signed bytes. Keep the cell indices full width.
-  struct alignas(16) LoadGeometry {
-    int source_cell[3];
-    signed char velocity[3];
-  };
   struct alignas(16) LoadMoments {
     double reflected_mass;
     std::array<double, 3> reflected_first_mass_moment;
   };
 
   struct SourceJob {
-    int cell_index;
-    int incoming_direction;
-    int first_neighbor;
-    int neighbor_count;
+    // A direction and a warp-local stride share one word. This leaves
+    // room for the full-width index of the cell shared by all its jobs.
+    unsigned short incoming_direction;
+    unsigned short route_stride;
+    int source_cell_index;
+    unsigned int first_term;
     int first_route;
     int route_count;
-    int route_stride;
     int first_output;
     double fluid_volume;
     double hit_first_moment[3];
     double hit_offset[3][3];
-    double source_coefficient[3];
   };
 
-  struct NeighborJob {
+  // One row per source cell. Only its leading term has a neighbor count.
+  struct GradientTerm {
     int cell_index;
-    double coefficient[3];
+    int neighbor_count;
+    std::array<double, 3> coefficient;
   };
 
   struct RouteFlags {
@@ -166,12 +164,12 @@ public:
                 SourceOutput output);
 
   void AddStorage(detail::ReflectedStorage& bytes) const {
-    bytes.host += detail::PayloadBytes(m_source_keys, m_route_keys,
+    bytes.host += detail::PayloadBytes(m_source_cells, m_route_keys,
                                        m_route_offsets, m_result.source_masses);
     m_first_failure.AddStorage(bytes);
     bytes.device += SourceStorageBytes();
     bytes.device += detail::PayloadBytes(
-        m_jobs, m_neighbors, m_route_volumes, m_route_flags, m_route_masses,
+        m_jobs, m_terms, m_route_volumes, m_route_flags, m_route_masses,
         m_body_indices, m_body_chunks, m_body_ranges, m_body_totals,
         m_load_partials, m_load_total);
     for (auto const& axis : m_route_moments)
@@ -181,7 +179,13 @@ public:
   }
 
 private:
-  std::vector<ReflectedSourceKey> m_source_keys;
+  // Source jobs are contiguous by cell, then ascending incoming direction.
+  struct SourceCell {
+    case_io::CellIndex cell;
+    unsigned directions;
+  };
+  std::vector<SourceCell> m_source_cells;
+  ReflectedSourceKey FailedSource(int index) const;
   std::vector<ReflectedRouteKey> m_route_keys;
   std::vector<int> m_route_offsets;
   std::size_t m_cell_count = 0;
@@ -189,12 +193,12 @@ private:
   bool m_same_load_chunks = false;
   bool m_loads_valid = false;
   lbm3d::detail::BoundaryPlan<SourceJob> m_jobs;
-  amrex::Gpu::DeviceVector<NeighborJob> m_neighbors;
+  amrex::Gpu::DeviceVector<GradientTerm> m_terms;
   amrex::Gpu::DeviceVector<double> m_route_volumes;
   std::array<amrex::Gpu::DeviceVector<double>, 3> m_route_moments;
   amrex::Gpu::DeviceVector<RouteFlags> m_route_flags;
   amrex::Gpu::DeviceVector<double> m_route_masses;
-  amrex::Gpu::DeviceVector<LoadGeometry> m_load_geometry;
+  amrex::Gpu::DeviceVector<case_io::CellIndex> m_load_cells;
   amrex::Gpu::DeviceVector<LoadMoments> m_load_moments;
   // Full per-source records are requested only by the host reference.
   amrex::Gpu::DeviceVector<ReflectedSourceMass> m_source_masses;

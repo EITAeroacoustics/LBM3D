@@ -4,6 +4,7 @@
 #include "ScientificOutput.H"
 #include "FieldReadback.H"
 #include <cstdint>
+#include <limits>
 #include "OutputMask.H"
 #include <string>
 #include <vector>
@@ -19,14 +20,19 @@ struct PlanePlan {
     int level, local;
     amrex::Box box;
     // Host fallback for mixed tiles without cached device offsets.
-    // One kind per cell, or a shorter list of visible Box offsets.
+    // Small tiles store visible byte offsets. Larger tiles store a bitmap.
     std::vector<std::uint8_t> kinds;
     std::uint32_t first_visible = 0, visible_count = 0;
 
+    bool FitsByteOffsets() const {
+      return box.numPts() <= 1u + std::numeric_limits<std::uint8_t>::max();
+    }
+    bool HasBitmap() const { return !kinds.empty() && !FitsByteOffsets(); }
     std::size_t ReadCount() const {
       if (visible_count)
         return visible_count;
-      return kinds.empty() ? std::size_t(box.numPts()) : kinds.size();
+      return kinds.empty() || HasBitmap() ? std::size_t(box.numPts())
+                                          : kinds.size();
     }
   };
   std::size_t batch_size = 0;

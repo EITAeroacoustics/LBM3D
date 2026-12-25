@@ -28,6 +28,13 @@ namespace detail {
 struct LocalReflectedSources;
 }
 
+// Sorted by physical target. Valid on the layout used by BaseCandidates.
+struct ReflectedRowCandidate {
+  case_io::CellIndex target;
+  ReflectedPopulationGather::DirectionMask directions;
+  int grid; // AMReX valid box, or -1 for a physical hole.
+};
+
 // Host setup shared by AA phases with the same layout and canonical source
 // order. Destroy once both row plans have completed their volume audits.
 struct ReflectedRowInputs {
@@ -39,15 +46,11 @@ struct ReflectedRowInputs {
 
   ReflectedRowInputs(detail::LocalReflectedSources const& local,
                      std::vector<SurfelBoxData> const& local_surfel_boxes,
-                     ReflectedTargetRoutes const& routes);
+                     std::vector<double> volumes);
 
   // Moving successors are phase independent. Explicit routes are owned by
   // the phase-specific AA slot rank and must be overlaid separately.
-  struct Candidate {
-    case_io::CellIndex target;
-    ReflectedPopulationGather::DirectionMask directions;
-    int grid; // AMReX valid box, or -1 for a physical hole.
-  };
+  using Candidate = ReflectedRowCandidate;
   using Candidates = std::vector<Candidate>;
   Candidates BaseCandidates(amrex::Geometry const& geometry,
                             amrex::BoxArray const& boxes) const;
@@ -59,8 +62,11 @@ struct ReflectedRowInputs {
       return amrex::IntVect::hasher{}(amrex::IntVect(cell));
     }
   };
-  std::unordered_map<case_io::CellIndex, double, FluidCellHash>
-      local_fluid_volumes;
+  struct Fluid {
+    double volume;
+    int grid;
+  };
+  std::unordered_map<case_io::CellIndex, Fluid, FluidCellHash> local_fluids;
   std::map<case_io::CellIndex, ReflectedPopulationGather::DirectionMask>
       source_masks;
   std::vector<double> source_route_volumes;

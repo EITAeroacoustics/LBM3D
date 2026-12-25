@@ -19,6 +19,7 @@
 #include <type_traits>
 #include <span>
 #include <utility>
+#include <variant>
 
 namespace lbm3d {
 namespace {
@@ -126,12 +127,14 @@ struct Strip {
 struct Batch : Selection {
   int round = 0;
   std::unique_ptr<Strip> strip;
-  std::vector<Run> excluded;
+  using Runs = std::vector<Run>;
+  using Bitmap = std::vector<std::uint8_t>;
+  std::variant<Runs, Bitmap> excluded;
   bool regular = true;
 
   // Subsequent frames need only the union of covered and solid cells in
   // gather order. Limit retained runs to one bit per slot, rounded up to
-  // a whole run. Fragmented batches keep the original sparse box plan.
+  // a whole run. Switch to a bitmap only when runs exceed that budget.
   void PlanExclusions(std::span<std::uint8_t const> kinds) {
     constexpr int slots = 8 * sizeof(Run);
     int const limit = (count + slots - 1) / slots;
@@ -141,15 +144,19 @@ struct Batch : Selection {
         ++i;
         continue;
       }
-      if (int(compact.size()) == limit)
-        return;
+      if (int(compact.size()) == limit) {
+        excluded = FieldReadback::PackExclusions(kinds);
+        break;
+      }
       int const first = i;
       while (i < count && kinds[i] < 2)
         ++i;
       compact.push_back({first, i - first});
     }
-    excluded.assign(compact.begin(), compact.end());
-    regular = excluded.empty();
+    if (auto* runs = std::get_if<Runs>(&excluded)) {
+      runs->assign(compact.begin(), compact.end());
+      regular = runs->empty();
+    }
     for (auto& tile : tiles)
       std::vector<Box>().swap(tile.covered);
   }
@@ -237,6 +244,11 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
     batch.round = round;
     // Exchange leaves the writer's samples first, then receives in rank
     // order. Global block IDs fix the order within each message.
+    // Only the writer consumes the global row order. Other participants
+    // send a single subsequence in increasing global block order.
+    if (me != writer)
+      std::erase_if(parts,
+                    [&](auto const& part) { return dm[part.first] != me; });
     auto order = [&](int id) {
       int const peer = dm[id];
       return std::pair{peer == writer ? -1 : peer, id};
@@ -314,10 +326,11 @@ struct Workspace {
 
   bool PrepareMask(amrex::BoxArray const& boxes, int level, Batch const& batch,
                    OutputMask const& mask, std::span<double> fractions) {
-    if (!batch.excluded.empty()) {
+    auto const& runs = std::get<Batch::Runs>(batch.excluded);
+    if (!runs.empty()) {
       AMREX_ALWAYS_ASSERT(fractions.empty());
       std::fill_n(flags.data(), batch.count, 3);
-      for (auto const& run : batch.excluded)
+      for (auto const& run : runs)
         std::fill_n(flags.data() + run.offset, run.length, 0);
       return true;
     }
@@ -328,8 +341,9 @@ struct Workspace {
       auto kinds = std::span(flags.data() + base, std::size_t(box.numPts()));
       auto fluid = fractions.empty() ? std::span<double>{}
                                      : fractions.subspan(base, box.numPts());
-      masked |= OutputMask::FillSlice(mask.Entries(level, tile.block),
-                                      boxes[tile.block], box, kinds, fluid);
+      masked |=
+          OutputMask::FillSlice(mask.Entries(level, tile.block),
+                                boxes[tile.block], box, kinds, fluid) != 0;
       for (auto const& hit : tile.covered) {
         masked = true;
         ForEachRow(hit, [&](IntVect const& start) {
@@ -354,15 +368,26 @@ struct Workspace {
     auto const reader = solver.MakePhysicalPopulationReader();
     // Regular batches use implicit full-fluid values even on the first
     // frame. Their extent may exceed the shared mask capacity.
-    bool const masked = !batch.regular && PrepareMask(state.boxArray(), level,
-                                                      batch, mask, fractions);
-    auto const* kinds =
-        masked ? readback.UploadAsync({flags.data(), std::size_t(batch.count)})
-               : nullptr;
+    auto const* bits = std::get_if<Batch::Bitmap>(&batch.excluded);
+    std::size_t bytes = 0;
+    if (bits) {
+      // Stage the compact mask in the existing pinned batch buffer.
+      AMREX_ALWAYS_ASSERT(fractions.empty() && bits->size() <= flags.size());
+      std::copy(bits->begin(), bits->end(), flags.begin());
+      bytes = bits->size();
+    } else if (!batch.regular &&
+               PrepareMask(state.boxArray(), level, batch, mask, fractions)) {
+      bytes = batch.count;
+    }
+    auto const* kinds = readback.UploadAsync({flags.data(), bytes});
     int base = 0;
     for (auto const& tile : batch.tiles) {
-      readback.GatherAsync(state, reader, tile.local, tile.box,
-                           kinds ? kinds + base : nullptr, base);
+      if (bits)
+        readback.GatherAsync<true>(state, reader, tile.local, tile.box, kinds,
+                                   base, tile.box.numPts(), nullptr, base);
+      else
+        readback.GatherAsync(state, reader, tile.local, tile.box,
+                             kinds ? kinds + base : nullptr, base);
       base += tile.box.numPts();
     }
     amrex::Gpu::streamSynchronize();
@@ -613,7 +638,9 @@ void VolumePlan::AddStorage(SampleStorage& bytes) const {
   for (auto const& region : storage->regions) {
     bytes.host += CapacityBytes(region.batches);
     for (auto const& batch : region.batches) {
-      bytes.host += CapacityBytes(batch.tiles, batch.runs, batch.excluded);
+      bytes.host += CapacityBytes(batch.tiles, batch.runs);
+      std::visit([&](auto const& v) { bytes.host += CapacityBytes(v); },
+                 batch.excluded);
       if (batch.strip) {
         auto const& s = *batch.strip;
         bytes.host += sizeof(Strip) +

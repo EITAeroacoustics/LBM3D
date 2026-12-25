@@ -38,14 +38,14 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
       auto& tile =
           plan.tiles.emplace_back(PlanePlan::Tile{level, local, box, {}});
       auto const& entries = mask.Entries(level, id);
+      std::size_t solid = 0;
       if (!entries.empty()) {
         tile.kinds.resize(n);
         fractions.clear();
         fractions.resize(n);
-        OutputMask::FillSlice(entries, valid, box, tile.kinds, fractions);
+        solid =
+            OutputMask::FillSlice(entries, valid, box, tile.kinds, fractions);
       }
-      auto const solid =
-          std::size_t(std::count(tile.kinds.begin(), tile.kinds.end(), 1));
       if (solid == n) {
         plan.tiles.pop_back();
         return;
@@ -96,9 +96,8 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
       }
       auto const begin = cells.size();
       // A byte offset replaces a byte mask without another allocation.
-      // Larger mixed tiles retain their original dense mask.
-      bool const byte_offsets =
-          kinds.size() <= 1u + std::numeric_limits<std::uint8_t>::max();
+      // Larger mixed tiles use the volume writer's packed exclusions.
+      bool const byte_offsets = tile.FitsByteOffsets();
       std::size_t offset = 0;
       amrex::LoopOnCpu(box, [&](amrex::IntVect const& iv) {
         auto const q = offset++;
@@ -133,6 +132,8 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
         std::vector<std::uint8_t>().swap(kinds);
       else if (byte_offsets)
         kinds.resize(cells.size() - begin);
+      else
+        kinds = FieldReadback::PackExclusions(kinds);
       masked = std::max(masked, kinds.size());
       samples += tile.ReadCount();
       capacity = std::max(capacity, tile.ReadCount());
@@ -186,30 +187,36 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
           break;
         auto const& solver = *levels[tile.level];
         auto const* kinds = readback.UploadAsync(tile.kinds);
-        auto const* visible = tile.visible_count
-                                  ? plan.visible.data() + tile.first_visible
-                                  : nullptr;
-        readback.GatherAsync(solver.DistributionState(),
-                             solver.MakePhysicalPopulationReader(), tile.local,
-                             tile.box, kinds, offset, count, visible);
+        auto const& state = solver.DistributionState();
+        auto const reader = solver.MakePhysicalPopulationReader();
+        if (tile.HasBitmap())
+          readback.GatherAsync<true>(state, reader, tile.local, tile.box, kinds,
+                                     offset);
+        else {
+          auto const* visible = tile.visible_count
+                                    ? plan.visible.data() + tile.first_visible
+                                    : nullptr;
+          readback.GatherAsync(state, reader, tile.local, tile.box, kinds,
+                               offset, count, visible);
+        }
         offset += count;
         ++end;
       }
       AMREX_ALWAYS_ASSERT(end > first);
       amrex::Gpu::streamSynchronize();
-      // Only the dense masks can leave holes in the completed batch.
+      // Only bitmap tiles can leave holes in the completed batch.
       auto* data = readback.host.data();
       std::size_t used = 0;
       offset = 0;
       for (; first < end; ++first) {
         auto const& tile = plan.tiles[first];
         auto const count = tile.ReadCount();
-        bool const masked = tile.kinds.size() == std::size_t(tile.box.numPts());
+        bool const masked = tile.HasBitmap();
         if (!masked && used == offset)
           used += count;
         else
           for (std::size_t q = 0; q < count; ++q)
-            if (!masked || tile.kinds[q] != 1)
+            if (!masked || !FieldReadback::Excluded(tile.kinds.data(), q))
               data[used++] = data[offset + q];
         offset += count;
       }

@@ -25,15 +25,13 @@ using Groups = std::map<int, std::vector<Tile>>;
 struct Endpoints {
   int level_local, shell_local, peer;
 
-  Endpoints(DistributionFab const& level, int i, DistributionFab const& shell,
-            int j) {
-    int const owner = level.DistributionMap()[i];
-    int const consumer = shell.DistributionMap()[j];
-    int const rank = ParallelDescriptor::MyProc();
-    level_local = owner == rank ? level.localindex(i) : -1;
-    shell_local = consumer == rank ? shell.localindex(j) : -1;
-    peer = owner == rank ? consumer : owner;
-  }
+  // A bound endpoint is a local FAB slot or -1-owner for a remote box.
+  // Only pairs with at least one local endpoint will emit tiles.
+  Endpoints(int level, int shell, int rank)
+      : level_local(std::max(level, -1)), shell_local(std::max(shell, -1)),
+        peer(level < 0   ? -1 - level
+             : shell < 0 ? -1 - shell
+                         : rank) {}
 
   bool Involved() const { return level_local >= 0 || shell_local >= 0; }
 };
@@ -152,6 +150,11 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
                                        DistributionFab const& coarse_shell,
                                        PopulationStaging* workspace,
                                        RemoteOrigins origins) {
+  int const my_rank = ParallelDescriptor::MyProc();
+  auto const bind = [my_rank](DistributionFab const& field, int id) {
+    int const owner = field.DistributionMap()[id];
+    return owner == my_rank ? field.localindex(id) : -1 - owner;
+  };
   auto const& valid = level.boxArray();
   auto const& exterior = shell.boxArray();
   // A two-step route may start or end on this rank. Only remote origins
@@ -180,9 +183,16 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
     Box const origin = valid[i];
     Box const neighborhood = amrex::grow(origin, 2);
     SortedIntersections(exterior, neighborhood, hits);
+    if (hits.empty())
+      continue;
+    // Global order is fixed. Reuse the consumed IDs for bound shell slots
+    // so both B and C reuse every lookup without a second neighborhood.
+    int const source = bind(level, i);
+    for (auto& hit : hits)
+      hit.first = bind(shell, hit.first);
     endpoints.clear();
     for (auto const& [middle, overlap] : hits) {
-      Endpoints const pair(level, i, shell, middle);
+      Endpoints const pair(source, middle, my_rank);
       for (int q = 1; q < d3q19::ndir; ++q) {
         IntVect const shift(d3q19::cx[q], d3q19::cy[q], d3q19::cz[q]);
         Box const region = amrex::shift(origin, shift) & overlap;
@@ -208,9 +218,7 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
             continue;
           Box b = part;
           b.shift(-shift);
-          snapshot.Add(b, q, false,
-                       target == middle ? pair
-                                        : Endpoints(level, i, shell, target));
+          snapshot.Add(b, q, false, Endpoints(source, target, my_rank));
           assigned += part.numPts();
           if (assigned == cells)
             break;
@@ -238,32 +246,32 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
   }
   Hits().swap(endpoints);
   Vector<int>().swap(candidates);
-  auto upload = [](Groups& groups, Batch& batch) {
-    // Local batches and single-peer transfers already have a contiguous
-    // upload. Only multiple peers need concatenation in rank order.
-    std::vector<Tile> tiles;
-    if (groups.size() > 1) {
-      std::size_t count = 0;
-      for (auto const& group : groups)
-        count += group.second.size();
-      tiles.reserve(count);
-    }
+  auto upload = [my_rank](Groups& groups, Batch& batch) {
+    std::size_t count = 0;
     for (auto& [rank, list] : groups) {
+      count += list.size();
       Long const start = batch.size;
       for (auto& tile : list) {
         tile.offset = batch.size;
         batch.size += tile.count;
       }
-      if (groups.size() == 1)
-        tiles = std::move(list);
-      else {
-        tiles.insert(tiles.end(), list.begin(), list.end());
-        std::vector<Tile>().swap(list);
-      }
-      if (rank != ParallelDescriptor::MyProc())
+      if (rank != my_rank)
         batch.peers.Add(rank, start, batch.size - start);
     }
-    CopyToDevice(tiles, batch.tiles);
+    if (groups.size() == 1) {
+      CopyToDevice(groups.begin()->second, batch.tiles);
+    } else if (count) {
+      // Scatter the ordered peer spans into one contiguous device table.
+      // Keep every source alive until the shared upload stream completes.
+      batch.tiles.resize(count);
+      auto next = batch.tiles.begin();
+      for (auto const& group : groups) {
+        auto const& list = group.second;
+        Gpu::copyAsync(Gpu::hostToDevice, list.begin(), list.end(), next);
+        next += list.size();
+      }
+      Gpu::streamSynchronize();
+    }
     groups.clear();
   };
   auto build = [&](Builder& builder, Plan& plan) {
@@ -314,8 +322,9 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
       donors.minBox(region);
       footprint[q] = amrex::grow(donors, 1);
     }
+    int const destination = bind(coarse_shell, index);
     for (auto const& [parent_index, overlap] : hits) {
-      Endpoints const pair(parent, parent_index, coarse_shell, index);
+      Endpoints const pair(bind(parent, parent_index), destination, my_rank);
       if (!pair.Involved())
         continue;
       for (int q = 0; q < d3q19::ndir; ++q) {
