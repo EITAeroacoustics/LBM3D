@@ -344,8 +344,8 @@ series.interval_steps = 100
 | `checkpoint.interval` | 可选正整数，额外按基础网格步数间隔保存。 |
 | `checkpoint.hdf5_driver` | 指定 `checkpoint.prefix` 后可选。`auto`（默认）和 `subfiling` 均使用 Subfiling，拒绝 `mpio`。 |
 | `restart.path` | 已完成的断点目录。保留原案例包与黏度，可更改进程数。停止步和时间均为绝对值。 |
-| `run.mapping` | 默认 `automatic`，可选 `weighted_sfc`、`weighted_knapsack` 或 `locality_sfc`。后者在启动时估算跨 rank 通信，适用于固定网格。多层 `weighted_sfc` 保留 AMReX 空间填充曲线分段的顺序，避免各层独立按负载重排 rank。 |
-| `run.mapping_weights` | 仅加权模式允许，依次为界面格、缓冲格、反射源和到达路线的额外成本，四个非负有限数，默认均为 1。 |
+| `run.mapping` | 默认 `weighted_sfc`，单层和多层均使用 AMReX 加权空间填充曲线分区。多层保留各层的分段顺序。可选 `automatic`（沿用原默认分区）、`weighted_knapsack`（按负载分配）或 `locality_sfc`（另估算跨 rank 通信）。 |
+| `run.mapping_weights` | 依次为界面格、缓冲格、反射源和到达路线的额外成本，四个非负有限数，默认均为 1。省略 `run.mapping` 时权重用于 `weighted_sfc`。显式选择 `automatic` 时不得设置权重。 |
 | `run.population_budget_mib` | 可选正整数，每个 rank 的 AA 分布函数存储上限，单位 MiB。按分区结果累计所有层和每块的 ghost。超限时预检和求解均拒绝运行。省略时不检查。需另留 Halo、几何、诊断和运行库空间。 |
 
 **断点和诊断输出必须使用不同路径。** 例如 `checkpoint.prefix = state` 且终步为 100 时，探针文件不能也叫 `state_100`。可改用 `centerline.csv`。程序会解析相对路径和目录别名，检查已计划的诊断文件与所有可达周期断点、终态断点及可能的壁钟停止步是否同名。续算时按恢复步号计算。

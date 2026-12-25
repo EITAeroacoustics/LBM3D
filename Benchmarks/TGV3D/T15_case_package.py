@@ -207,8 +207,11 @@ def main() -> None:
             )
             report["runs"].append({"mode": "reference_package", **direct})
             assert baseline is not None
-            if "CASE PACKAGE mapping=automatic" not in Path(direct["log"]).read_text():
-                raise ValueError("Solver did not assign package boxes automatically")
+            if (
+                "CASE PACKAGE mapping=weighted_sfc"
+                not in Path(direct["log"]).read_text()
+            ):
+                raise ValueError("Solver did not use the default weighted SFC")
             for ranks in ranks_to_test:
                 result, _ = run(
                     args.solver,
@@ -222,7 +225,7 @@ def main() -> None:
                 )
                 report["runs"].append({"mode": "package", **result})
                 log = Path(result["log"]).read_text()
-                if "CASE PACKAGE mapping=automatic" not in log:
+                if "CASE PACKAGE mapping=weighted_sfc" not in log:
                     raise ValueError(f"Unexpected mapping selection: {result['log']}")
             del baseline
         # Corrupt a single bound, index word or FP64 value independently.

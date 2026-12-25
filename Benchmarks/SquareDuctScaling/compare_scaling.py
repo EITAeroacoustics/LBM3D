@@ -66,6 +66,8 @@ def check_device_placement(mode, name):
 def check_workstation(report):
     """Require the release profile even if both runs used the same wrong launcher."""
     profile = json.loads((t16.HERE / "workstation.json").read_text())
+    if report.get("bind_local_core", False) != profile.get("bind_local_core", False):
+        raise ValueError("workstation CPU binding mismatch")
     for key in ("mpirun", "mpi_options", "rank_options", "gpu_maps"):
         if report.get(key) != profile[key]:
             raise ValueError(f"workstation.json mismatch: {key}")
@@ -129,6 +131,8 @@ def compare(before, after, *, compare_mpi=False, inspect_only=False):
             raise ValueError("MPI comparison requires different mpi_options")
     elif before["mpi_options"] != after["mpi_options"]:
         raise ValueError("different mpi_options")
+    if before.get("bind_local_core", False) != after.get("bind_local_core", False):
+        raise ValueError("different CPU binding")
     for key in ("gpu_maps", "preprocess_sha256"):
         if before[key] != after[key]:
             raise ValueError(f"different {key}")
@@ -161,7 +165,16 @@ def compare(before, after, *, compare_mpi=False, inspect_only=False):
         for ranks in (1, 2, 4):
             a, b = step_times(old, ranks), step_times(new, ranks)
             base, current = median(a), median(b)
+            # Pair corresponding repeats, not sorted samples. Execution order
+            # across reports still needs independent monitoring evidence.
+            changes = [100 * (y / x - 1) for x, y in zip(a, b, strict=True)]
+            paired = median(changes)
             row = {
+                "before_range_ms": [1000 * min(a), 1000 * max(a)],
+                "after_range_ms": [1000 * min(b), 1000 * max(b)],
+                "paired_change_percent": paired,
+                "slower_pairs": sum(change > 0 for change in changes),
+                "recheck": current > base or paired > 0,
                 "grid": old["grid_size"],
                 "mode": name,
                 "gpus": ranks,
@@ -198,6 +211,8 @@ def verify_command(record, launch, ranks, source, log):
         if Path(wrapper).name != t16.RANK_WRAPPER.name:
             raise ValueError(f"unexpected rank wrapper: {log}")
         prefix.extend(("python3", wrapper, "--require-unbound"))
+        if launch.bind_local_core:
+            prefix.append("--bind-local-core")
     executable = cmd[-3]
     if (
         record["exit_code"] != 0
@@ -216,6 +231,7 @@ def verify_files(report, root):
         report["mpi_options"],
         report["rank_options"],
         report["gpu_maps"],
+        report.get("bind_local_core", False),
     )
     binaries = {}
     first_mode = next(iter(report["modes"].values()))
@@ -279,9 +295,12 @@ def verify_files(report, root):
                     )
                 continue
             if (
-                t16.pure_step_timing(log, text)
+                t16.pure_step_timing(
+                    log, text, expected_mapping=mode.get("mapping", "automatic")
+                )
                 != (run["elapsed_max_s"], run["sec_per_step"])
-                or t16.device_placement(text, ranks) != mode["device_placement"][key]
+                or t16.device_placement(text, ranks, launch.bind_local_core)
+                != mode["device_placement"][key]
                 or t16.reflecting_work(text, ranks) != mode["reflecting_work"][key]
                 or t16.check_slab_halo(text, mode["grid_size"], ranks)
                 != run["rank0_halo_values"]

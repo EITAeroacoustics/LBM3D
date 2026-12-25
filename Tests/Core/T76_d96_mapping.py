@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -16,7 +17,7 @@ from T74_mpi_profile import summarize
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Benchmarks/TGV3D"))
-from rank_gpu import launch_prefix  # noqa: E402
+from rank_gpu import checked_affinity, launch_prefix  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
 from generate_d96_box_wake import REGIONS, d96_package_layout  # noqa: E402
@@ -112,6 +113,7 @@ def check_route_cut(package, text, levels, *, profile_only=False):
                 counts[1] += odd
         else:
             raise ValueError(path)
+    route_slots = counts
     rows = levels[-1]["rows"]
     steps = rows[0]["steps"]
     if steps % 2 or any(row["steps"] != steps for row in rows):
@@ -142,6 +144,13 @@ def check_route_cut(package, text, levels, *, profile_only=False):
         expected = slots * 8 * (steps // 2)
         if measured != expected:
             raise ValueError(f"{phase} samples {measured} expected {expected}")
+    # These edges come from the static package, independent of timing and
+    # MPI instrumentation. Report one even/odd pair, not an entire run.
+    return {
+        "route_slots": route_slots,
+        "sample_slots": counts,
+        "remote_bytes_per_aa_pair": 8 * (sum(route_slots) + sum(counts)),
+    }
 
 
 def rank_totals(levels):
@@ -213,6 +222,13 @@ def load_summary(rows):
         "cell_updates_max_over_mean": max(updates) / statistics.mean(updates),
         "idle_ranks": [row["rank"] for row in rows if not row["cell_updates"]],
         "send_bytes_total": sum(payload),
+        "halo_send_bytes": sum(row["send_bytes"] for row in rows),
+        "refinement_send_bytes": sum(
+            row["interface_send_bytes"] + row["parent_send_bytes"] for row in rows
+        ),
+        "ibm_send_bytes": sum(
+            row["sample_send_bytes"] + row["route_send_bytes"] for row in rows
+        ),
         "max_rank_send_bytes": max(payload),
         "send_bytes_max_over_mean": max(payload) / statistics.mean(payload)
         if any(payload)
@@ -231,8 +247,19 @@ def mapping_summary(rows, seconds):
     return {
         **load_summary(rows),
         "median_coarse_step_s": statistics.median(seconds),
+        "coarse_step_range_s": [min(seconds), max(seconds)],
         "windows": len(seconds),
     }
+
+
+def layout_digest(text, levels, ranks):
+    """Retain one digest per mapping instead of all block lists across windows."""
+    rows = re.findall(r"^CASE_MAPPING (?:level=(\d+) )?rank=(\d+) (.+)$", text, re.M)
+    rows = sorted((int(level or 0), int(rank), data) for level, rank, data in rows)
+    expected = [(level, rank) for level in range(levels) for rank in range(ranks)]
+    if [(level, rank) for level, rank, _ in rows] != expected:
+        raise ValueError("incomplete or duplicate level/rank mapping")
+    return hashlib.sha256(json.dumps(rows).encode()).hexdigest()
 
 
 def check_window(text, mode, levels, *, profile):
@@ -284,6 +311,11 @@ def main():
         metavar="LEVELS",
         help="Profile a supplied layout with unit weights, without D96 calibration or timing verdict",
     )
+    parser.add_argument(
+        "--bind-local-core",
+        action="store_true",
+        help="Bind each rank to a GPU-local CPU core",
+    )
     parser.add_argument("--nu", type=float, default=0.0048)
     args = parser.parse_args()
     if args.profile_only is not None and not 1 <= args.profile_only <= 31:
@@ -309,15 +341,20 @@ def main():
         "nu": args.nu,
         "manifest": sha256(package / "Manifest"),
         "profiles": {},
+        "bind_local_core": args.bind_local_core,
+        "static_cut": {},
         "rank_totals": {},
         "seconds": {},
         "summary": {},
     }
+    layouts = report["layout_sha256"] = {}
     modes = ["automatic", "weighted_sfc", "weighted_knapsack", "locality_sfc"]
 
     def launch(name, mode, profile):
         path = args.output / f"{name}.log"
         prefix, env = launch_prefix(os.environ, 4, gpu=True, unbound=True)
+        if args.bind_local_core:
+            prefix.append("--bind-local-core")
         cmd = [
             *prefix,
             str(solver),
@@ -349,9 +386,19 @@ def main():
             seconds = check_window(text, mode, level_count, profile=profile)
         except ValueError as error:
             raise ValueError(f"{path}: {error}") from error
+        # Only compare timing against the profiled static decomposition.
+        if args.bind_local_core:
+            binding = checked_affinity(text, 4)
+            if report.setdefault("affinity", binding) != binding:
+                raise ValueError(f"{path}: changed CPU/GPU binding")
+        layout = layout_digest(text, level_count, 4)
+        if layouts.setdefault(mode, layout) != layout:
+            raise ValueError(f"{path}: incomplete or changed rank ownership")
         if profile:
             levels = summarize(text, 4, level_count)
-            check_route_cut(package, text, levels, profile_only=bool(args.profile_only))
+            report["static_cut"][mode] = check_route_cut(
+                package, text, levels, profile_only=bool(args.profile_only)
+            )
             if args.profile_only:
                 report["weights"] = [1.0] * 4
             elif mode == modes[0]:

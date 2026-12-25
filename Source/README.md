@@ -111,7 +111,7 @@ if (package.has_surfels) {
 }
 ```
 
-应用层始终由 AMReX 按本次 MPI rank 数分配各层网格块，默认日志输出 `CASE PACKAGE mapping=automatic`，可选加权 SFC、通信感知 SFC 与背包分区。前处理 rank 归属只用于并行写包，不进入案例包。当前映射按同等 rank 容量工作；异构 GPU 的容量或算力权重尚未实现。`SurfelRunAdapter` 持有推进必需的反射修正器，并管理球体载荷采样、流体质量修正和终态面密度输出，不向通用驱动器增加问题选项。
+应用层始终由 AMReX 按本次 MPI rank 数分配各层网格块，默认日志输出 `CASE PACKAGE mapping=weighted_sfc`，可选 `automatic`、通信感知 SFC 与背包分区。前处理 rank 归属只用于并行写包，不进入案例包。当前映射按同等 rank 容量工作；异构 GPU 的容量或算力权重尚未实现。`SurfelRunAdapter` 持有推进必需的反射修正器，并管理球体载荷采样、流体质量修正和终态面密度输出，不向通用驱动器增加问题选项。
 
 前处理的功能、职责边界、CPU/OpenMP 构建、输入选项和案例包使用方法集中在[前处理说明](Preprocess/README.md)。它生成初始宏观场和静态几何，求解器读取案例包后独立解析黏度与停止条件。前处理各 rank 只写自己拥有的网格块；标准二进制 STL 通过 MPI-IO 分片读取，并按本地网格需要分发 Surfel 面片及切格体积支撑平面。ASCII STL 输入会被拒绝。
 
@@ -419,7 +419,7 @@ mpirun -np 2 exaflow --config first.inputs
 mpirun -np 4 exaflow --config resume.inputs
 ```
 
-多 GPU 须按机器设置每进程可见的 GPU。应用层在启动时统一读取分区模式、四项权重和详细日志开关，配置检查与正式运行使用相同的分区逻辑。默认的 `automatic` 由 AMReX 直接分区，不读取 `EbWork`。
+多 GPU 须按机器设置每进程可见的 GPU。应用层在启动时统一读取分区模式、四项权重和详细日志开关，配置检查与正式运行使用相同的分区逻辑。省略 `run.mapping` 时使用 `weighted_sfc`，四项额外成本默认均为 1。无反射面的案例包无需 `EbWork`，有反射面时只在对应层读取该表计算分区成本。显式指定 `automatic` 可恢复原默认分区，由 AMReX 直接分配，不接受 `run.mapping_weights`。
 
 求解器当前按 MPI rank 分区，`DistributionMapping.node_size` 省略或设为 `0`，显式传入非零值会在分区前报错。普通 MPI 分区可跨节点运行。[按节点分组的两级分区](../LBM3D实施任务.md#多节点两级分区)留到集群验证阶段评估。
 
@@ -443,9 +443,15 @@ mpirun -np 4 exaflow --config resume.inputs
 
 评分使用相邻块接触格数与反射密度、2:1 父子重叠格数，以及固定单域透声积分面按归档 rank 分层抽样的八格支撑。反射层额外比较加权切分，并在约束内逐块尝试一次向依赖更强的 rank 移动。只广播最终归属，案例包不保存 rank 信息。EB2 包使用必备的 `EbRoutes` 表时，再进行一次受限移块，只接受奇偶步合计跨 rank 反射路由数严格下降且综合评分改善的移动。路由数来自真实路径。有跨块路由时按 `EbSamples`，最后一次扫描按同格同方向的请求 rank 并集核算梯度和奇步隐式前驱。只允许奇偶步合计采样量严格下降、反射路由量不增加、综合评分改善的移动。层间、Halo 和积分面仍使用几何估计，未预测硬件延迟。应按实际案例比较通信和无剖析单步耗时后启用。
 
+#### 静态分区的专项验证
+
+[T76](../Tests/Core/T76_d96_mapping.py) 用 `--profile-only 5` 和同一份五层包检查四种映射，三种加权映射均用单位权重。常规计时模式会另行校准算例权重，校准结果不写回求解器默认配置。比较版本前先核对权重与 `layout_sha256`，跨分区还须比较实际场数据。Linux 单机可加 `--bind-local-core`，选核方式与 [T16](../Benchmarks/SquareDuctScaling/README.md#分区与绑核诊断) 相同。
+
+`static_cut` 按实际块归属复用包内 `EbRoutes` 和 `EbSamples`，输出偶、奇相位跨进程发送槽数和一对 AA 子步的远程字节数。只统计反射路由与采样，不含 Halo 和跨层通信。`summary` 分开记录整个剖析窗口内三类发送量及最大发送进程负载。比较候选时同时看最慢进程步时、峰值存储与实际数据交换量。统计只在测试端执行，不在求解循环中建表。
+
 #### 其他分区与断点
 
-多层 `weighted_sfc` 使用 AMReX 加权分段并关闭各层独立的负载重排序，以减少粗细层间的远程交换。单层仍按负载排序，默认 `automatic` 不变。按[实测分区](../Benchmarks/Refinement/m45_20261213.md)核对通信和单步时间后选择。开发接口用 `lbm3d.mapping` 和 `lbm3d.mapping_weights`，其余断点键与配置文件相同。默认不保存，纯计时禁止读写断点。每层默认通过并行 HDF5 写一个包含数据和索引的文件。开启后在同步的整粗步保存各层有效区 19 个原始 AA 存储分量，保持偏差编码、精度及奇偶相位。奇数步另存物理边界上位于本块有效区外的入射槽。粗细限制可能改变开放边界外推用的内层值，恢复时在 Halo 重建之后回填这些槽。普通 ghost 和界面暂存不入档。探针和载荷历史分段保留。启用探针时，应用在断点发布前汇集并刷新各组的 CSV 缓存，在 `ProbeSegments` 记录有效前缀。该清单独立于 AA 恢复状态，不改变断点格式。恢复操作见[用户输入说明](../Examples/InputNames.md)。
+多层 `weighted_sfc` 使用 AMReX 加权分段并关闭各层独立的负载重排序，以减少粗细层间的远程交换。单层也使用 AMReX 加权 SFC，分段后按负载排序。按[实测分区](../Benchmarks/Refinement/m45_20261213.md)核对通信和单步时间后选择。开发接口用 `lbm3d.mapping` 和 `lbm3d.mapping_weights`，其余断点键与配置文件相同。默认不保存，纯计时禁止读写断点。每层默认通过并行 HDF5 写一个包含数据和索引的文件。开启后在同步的整粗步保存各层有效区 19 个原始 AA 存储分量，保持偏差编码、精度及奇偶相位。奇数步另存物理边界上位于本块有效区外的入射槽。粗细限制可能改变开放边界外推用的内层值，恢复时在 Halo 重建之后回填这些槽。普通 ghost 和界面暂存不入档。探针和载荷历史分段保留。启用探针时，应用在断点发布前汇集并刷新各组的 CSV 缓存，在 `ProbeSegments` 记录有效前缀。该清单独立于 AA 恢复状态，不改变断点格式。恢复操作见[用户输入说明](../Examples/InputNames.md)。
 
 `Header` 绑定案例包头、静态几何及缓冲数据标识、黏度、格式、步号和各层时间尺度。`Complete` 最后发布并绑定头与各层索引。需保留原案例包，支持更换 rank 数和块归属，禁止改变分块和时间步。写入失败应从前一次完整目录恢复，文件系统故障下不保证断电持久性。
 
@@ -527,7 +533,7 @@ python3 Tests/Core/T77_checkpoint_io.py "$solver" "$package" "$out" \
 
 开发接口设置 `lbm3d.sample_plane_path=center_y lbm3d.sample_plane_axis=1 lbm3d.sample_plane_position=96`。第二截面使用 `sample_plane2_*`。输出仅含未被细层覆盖的单元，保留各层实际格宽，HDF5 数据与 XDMF 入口须一起移动。CPU 测试目标 `lbm3d_plane_reference` 用 MultiFabUtil 的切片和细层遮罩作独立计数。GPU 路径直接采样物理宏观量。
 
-使用启用 TinyProfiler 的独立 AMReX 安装可查看 `LBM.*` 区间。测试构建的 `lbm3d.mpi_profile=1` 与 `lbm3d.timing=1` 配合，按层输出 10 步预热后 20 步的逐 rank 统计。正式计时关闭剖析。分区默认保持自动，额外权重仅供实测调优，见 [T76](../Tests/Core/T76_d96_mapping.py)。
+使用启用 TinyProfiler 的独立 AMReX 安装可查看 `LBM.*` 区间。测试构建的 `lbm3d.mpi_profile=1` 与 `lbm3d.timing=1` 配合，按层输出 10 步预热后 20 步的逐 rank 统计。正式计时关闭剖析。分区默认使用 `weighted_sfc`，自定义权重仅供实测调优，见 [T76](../Tests/Core/T76_d96_mapping.py)。
 
 [回归选测](../Tools/regression_selection.md)中球体上限为 D96。默认 T76 计时使用五层六面缓冲案例，启动前核对案例包。可复用同一候选 [T72](../Tests/Preprocess/T72_eb_scale.py) 的 `np4/package`。复用静态数据时仍分别取证前处理、跨分区读取与推进计时。
 

@@ -254,6 +254,7 @@ boundary.z_max.type = periodic
             minimal + f"run.stop_simulation_time = {stop}\n"
         )
         result = launch(solver, "minimal.inputs", check=False)
+        assert "CASE PACKAGE mapping=weighted_sfc" in result.splitlines()
         assert "completed step=2 " in result
         assert reported_stop_time(result) == stop
         assert (
@@ -457,10 +458,18 @@ boundary.z_max.type = periodic
             launch(solver, control.name, error=message)
 
     if "control" in selected:
+        control.write_text(
+            minimal + "run.max_steps = 1\nrun.mapping_weights = 1 2 3 4\n"
+        )
+        report = launch(solver, control.name, 2)
+        assert "CASE PACKAGE mapping=weighted_sfc" in report.splitlines()
         invalid_settings(
             [
                 ("run.mapping = invalid", "Invalid lbm3d.mapping"),
-                ("run.mapping_weights = 1 1 1 1", "requires a weighted mapping"),
+                (
+                    "run.mapping = automatic\nrun.mapping_weights = 1 1 1 1",
+                    "requires a weighted mapping",
+                ),
             ]
         )
         control.write_text(
@@ -500,8 +509,9 @@ boundary.z_max.type = periodic
             ]
         )
         control.write_text(
-            minimal + "run.max_steps = 1\ncheckpoint.prefix = state\n"
-            "checkpoint.interval = 1\ncheckpoint.hdf5_driver = auto\n"
+            minimal + "run.max_steps = 1\nrun.mapping = automatic\n"
+            "checkpoint.prefix = state\ncheckpoint.interval = 1\n"
+            "checkpoint.hdf5_driver = auto\n"
         )
         launch(solver, control.name, 2)
         assert not (work / "state_1").exists()

@@ -13,7 +13,7 @@ namespace lbm3d {
 struct LoadedCasePackage;
 
 struct PartitionOptions {
-  std::string mode = "automatic";
+  std::string mode = "weighted_sfc";
   amrex::Vector<double> weights{1., 1., 1., 1.};
   int population_budget_mib = 0;
   bool report_details = false;

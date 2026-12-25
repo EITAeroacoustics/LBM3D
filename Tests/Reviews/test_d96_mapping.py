@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Core"))
 from T76_d96_mapping import (  # noqa: E402
     check_route_cut,
     check_window,
+    layout_digest,
     mapping_summary,
     rank_totals,
 )
@@ -49,6 +50,18 @@ class MappingWindowTest(unittest.TestCase):
         "LBM_REFINED_TIMING steps=20 elapsed_max_s=0.2 sec_per_step=0.01\n"
         "CASE PACKAGE completed step=30 time=60 fine_step=60 level_steps=30,60\n"
     )
+
+    def test_static_mapping_requires_each_level_and_rank(self):
+        a = "CASE_MAPPING rank=0 boxes=1 cells=8 box_ids=0\n"
+        b = "CASE_MAPPING level=1 rank=0 boxes=1 cells=8 box_ids=0\n"
+        self.assertEqual(layout_digest(a + b, 2, 1), layout_digest(b + a, 2, 1))
+        self.assertNotEqual(
+            layout_digest(a + b, 2, 1),
+            layout_digest(a + b.replace("ids=0", "ids=1"), 2, 1),
+        )
+        for bad in (a, b, a + a, b + b):
+            with self.assertRaises(ValueError):
+                layout_digest(bad, 2, 1)
 
     def test_profile_and_timing_are_independent(self):
         profile = self.window.replace(
@@ -126,7 +139,10 @@ class RankTotalsTest(unittest.TestCase):
             )
             for row in rows:
                 row.update(sample_even_send_bytes=16, sample_send_bytes=40)
-            check_route_cut(package, text, levels)
+            cut = check_route_cut(package, text, levels)
+            self.assertEqual(cut["route_slots"], [3, 2])
+            self.assertEqual(cut["sample_slots"], [2, 3])
+            self.assertEqual(cut["remote_bytes_per_aa_pair"], 80)
             rows[0]["sample_even_send_bytes"] += 8
             with self.assertRaisesRegex(ValueError, "even samples"):
                 check_route_cut(package, text, levels)
@@ -173,6 +189,10 @@ class RankTotalsTest(unittest.TestCase):
         other.update(wait_recv_s=3)
         rows = rank_totals([{"rows": [row, other]}])
         result = mapping_summary(rows, [0.1, 2, 0.2])
+        self.assertEqual(result["coarse_step_range_s"], [0.1, 2])
+        self.assertEqual(result["halo_send_bytes"], 1)
+        self.assertEqual(result["refinement_send_bytes"], 6)
+        self.assertEqual(result["ibm_send_bytes"], 24)
         self.assertEqual(result["send_bytes_total"], 31)
         self.assertEqual(result["send_bytes_max_over_mean"], 2)
         self.assertEqual(result["max_send_rank"], 0)

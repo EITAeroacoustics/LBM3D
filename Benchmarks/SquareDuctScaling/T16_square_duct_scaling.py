@@ -11,6 +11,7 @@ import re
 import shlex
 import statistics
 import subprocess
+import sys
 import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -18,6 +19,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RANK_WRAPPER = HERE.parent / "TGV3D" / "rank_gpu.py"
+sys.path.insert(0, str(RANK_WRAPPER.parent))
+from rank_gpu import checked_affinity  # noqa: E402
+
 RANKS = (1, 2, 4)
 RUN_ORDER = ((1, 2, 4), (4, 2, 1), (1, 2, 4))
 TIMING = re.compile(
@@ -87,6 +91,7 @@ class Launch:
     mpi_options: str = ""
     rank_options: dict[str, str] = field(default_factory=dict)
     gpu_maps: dict[str, str] = field(default_factory=dict)
+    bind_local_core: bool = False
 
     def prefix(self, ranks: int) -> list[str]:
         return [
@@ -112,10 +117,14 @@ class Launch:
                 raise ValueError("remove gpu_maps to respect CUDA_VISIBLE_DEVICES")
             env["LBM_GPU_MAP"] = ",".join(devices)
             command.extend(("python3", str(RANK_WRAPPER), "--require-unbound"))
+            if self.bind_local_core:
+                command.append("--bind-local-core")
+        elif self.bind_local_core:
+            raise ValueError("bind_local_core requires explicit gpu_maps")
         return command, env
 
 
-def device_placement(content: str, ranks: int) -> list[dict]:
+def device_placement(content: str, ranks: int, bind_local_core=False) -> list[dict]:
     """Check physical device identities even when every local ordinal is zero."""
     devices = re.findall(
         r"LBM_PROFILE_DEVICE rank=(\d+) device_id=\d+ visible_devices=\S* "
@@ -128,10 +137,14 @@ def device_placement(content: str, ranks: int) -> list[dict]:
         )
     if len({uuid for _, _, uuid in devices}) != ranks:
         raise ValueError("multiple ranks selected the same GPU, check launcher binding")
-    return [
+    placement = [
         {"host": host, "uuid": uuid}
         for _, host, uuid in sorted(devices, key=lambda item: int(item[0]))
     ]
+    if bind_local_core:
+        for rank, _, pci, cpu, siblings in checked_affinity(content, ranks):
+            placement[int(rank)].update(pci=pci, cpu=int(cpu), siblings=siblings)
+    return placement
 
 
 def reflecting_work(content: str, ranks: int) -> dict:
@@ -284,7 +297,9 @@ def valid_step_time(elapsed: float, seconds: float, steps: int = 20) -> bool:
     )
 
 
-def pure_step_timing(log: Path, content: str) -> tuple[float, float]:
+def pure_step_timing(
+    log: Path, content: str, *, expected_mapping: str = "weighted_sfc"
+) -> tuple[float, float]:
     # Check the effective configuration, including defaults printed by --config.
     if (
         re.findall(r"^turbulence\.model = (.*)$", content, re.M) != ["laminar"]
@@ -293,7 +308,9 @@ def pure_step_timing(log: Path, content: str) -> tuple[float, float]:
     ):
         raise RuntimeError(f"T16 requires laminar flow without wall functions: {log}")
     match = TIMING.search(content)
-    mapping = re.search(r"^CASE PACKAGE mapping=automatic$", content, re.M)
+    if expected_mapping not in ("weighted_sfc", "automatic"):
+        raise ValueError("unknown T16 default mapping")
+    mapping = re.search(rf"^CASE PACKAGE mapping={expected_mapping}$", content, re.M)
     start = re.search(r"^LBM_TIMING_START step=10$", content, re.M)
     done = re.search(r"^CASE PACKAGE completed step=30(?=\s|$)", content, re.M)
     final = re.search(r"^AMReX \([^)]+\) finalized$", content, re.M)
@@ -417,7 +434,7 @@ def run_mode(
             owners = solver_mapping(content, ranks, len(boxes))
             y_cells = strong_y_cells if mode == "strong" else ranks * grid
             slabs = check_y_slabs(boxes, owners, ranks, y_cells)
-            devices = device_placement(content, ranks)
+            devices = device_placement(content, ranks, launch.bind_local_core)
             workload = reflecting_work(content, ranks)
             check_duct_work(workload, boxes, owners, grid)
             for label, table, measured in (
@@ -444,6 +461,7 @@ def run_mode(
             )
 
     return {
+        "mapping": "weighted_sfc",
         "grid_size": grid,
         "strong_y_factor": strong_y_factor if mode == "strong" else None,
         "cells_per_gpu_at_four_ranks": (

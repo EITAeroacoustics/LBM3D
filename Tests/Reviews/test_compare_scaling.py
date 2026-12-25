@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from Benchmarks.TGV3D.rank_gpu import assigned_device
+from Benchmarks.TGV3D.rank_gpu import assigned_device, checked_affinity, local_core
 from Benchmarks.SquareDuctScaling.T16_square_duct_scaling import (
     HERE,
     Launch,
@@ -63,7 +63,7 @@ class ScalingSetupTest(unittest.TestCase):
             )
         else:
             print(
-                "turbulence.model = laminar\nwall.model = resolved\nCASE PACKAGE mapping=automatic",
+                "turbulence.model = laminar\nwall.model = resolved\nCASE PACKAGE mapping=weighted_sfc",
                 file=stdout,
             )
             per_rank = 4 // ranks
@@ -255,6 +255,32 @@ class ScalingSetupTest(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("CUDA_VISIBLE_DEVICES", result.stderr)
+
+    def test_local_core_respects_mask_and_smt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for cpu in (2, 3, 6):
+                path = root / f"cpu{cpu}/topology"
+                path.mkdir(parents=True)
+                (path / "thread_siblings_list").write_text(f"{cpu % 4},{cpu % 4 + 4}")
+            allowed = {0, 2, 3, 6}
+            self.assertEqual(local_core(0, allowed, "1-3,6", root), 2)
+            self.assertEqual(local_core(1, allowed, "1-3,6", root), 3)
+            self.assertEqual(local_core(2, allowed, "1-3,6", root), 2)
+            with self.assertRaisesRegex(ValueError, "no local CPU"):
+                local_core(0, {0}, "1-3", root)
+        launch = Launch(gpu_maps={"2": "2,0"}, bind_local_core=True)
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(launch.command(2, solver=True)[0][-1], "--bind-local-core")
+            self.assertNotIn("--bind-local-core", launch.command(2, solver=False)[0])
+
+    def test_affinity_rejects_missing_ranks_and_shared_physical_cores(self):
+        a = "LBM_AFFINITY rank=0 host=node pci=03 cpu=2 siblings=2,6\n"
+        b = "LBM_AFFINITY rank=1 host=node pci=04 cpu=3 siblings=3,7\n"
+        self.assertEqual(len(checked_affinity(b + a, 2)), 2)
+        for text in (a, a + a, a + b.replace("04", "03"), a + b.replace("3,7", "2,6")):
+            with self.assertRaises(ValueError):
+                checked_affinity(text, 2)
 
     def test_active_gpu_map_stays_inside_allocation(self):
         env = dict(
@@ -493,7 +519,7 @@ class ScalingComparisonTest(unittest.TestCase):
     def test_pure_step_output(self):
         content = (
             "turbulence.model = laminar\nwall.model = resolved\n"
-            "CASE PACKAGE mapping=automatic\nLBM_TIMING_START step=10\n"
+            "CASE PACKAGE mapping=weighted_sfc\nLBM_TIMING_START step=10\n"
             "LBM_SINGLE_LEVEL_TIMING steps=20 elapsed_max_s=0.2 sec_per_step=0.01\n"
             "CASE PACKAGE completed step=30\nAMReX (26.11) finalized\n"
         )
@@ -501,6 +527,10 @@ class ScalingComparisonTest(unittest.TestCase):
             log = Path(folder) / "run.log"
             log.write_text(content)
             self.assertEqual(pure_step_timing(log, content), (0.2, 0.01))
+            legacy = content.replace("weighted_sfc", "automatic")
+            self.assertEqual(
+                pure_step_timing(log, legacy, expected_mapping="automatic"), (0.2, 0.01)
+            )
             for changed in (
                 content.replace("laminar", "smagorinsky"),
                 content.replace("resolved", "spalding"),
@@ -515,7 +545,8 @@ class ScalingComparisonTest(unittest.TestCase):
                 content.replace("0.2 ", "1.5 "),
                 content.replace("step=30", "step=600"),
                 content.replace("step=30", "step=30.0"),
-                content.replace("automatic", "automatic_override"),
+                content.replace("weighted_sfc", "automatic"),
+                content.replace("weighted_sfc", "weighted_knapsack"),
                 content.replace("0.01", "0.01oops"),
                 content + "CASE PACKAGE completed step=600\n",
                 "LBM_TIMING_START step=1\n" + content,
@@ -542,10 +573,34 @@ class ScalingComparisonTest(unittest.TestCase):
         for row in rows:
             expected = 20 if row["mode"] == "weak" else 0
             self.assertAlmostEqual(row["saved_percent"], expected)
+            self.assertAlmostEqual(row["paired_change_percent"], -expected)
+            self.assertEqual(row["slower_pairs"], 0)
+            self.assertFalse(row["recheck"])
             if row["gpus"] > 1:
                 self.assertAlmostEqual(
                     row["before_efficiency"], row["after_efficiency"]
                 )
+
+    def test_paired_recheck_when_medians_hide_two_slow_windows(self):
+        for report, times in ((self.old, [1, 5, 8]), (self.new, [2, 4, 9])):
+            mode = report["modes"]["weak"]
+            for run in mode["runs"]:
+                if run["gpus"] == 4:
+                    run["sec_per_step"] = times[run["repeat"] - 1] / 1000
+                    run["elapsed_max_s"] = 20 * run["sec_per_step"]
+            mode["summary"] = timing_summary(mode["runs"], "weak")
+        row = next(
+            r
+            for r in compare(self.old, self.new)
+            if r["mode"] == "weak" and r["gpus"] == 4
+        )
+        self.assertGreater(row["saved_percent"], 0)
+        self.assertAlmostEqual(row["paired_change_percent"], 12.5)
+        self.assertEqual(row["slower_pairs"], 2)
+        self.assertTrue(row["recheck"])
+        self.new["bind_local_core"] = True
+        with self.assertRaisesRegex(ValueError, "CPU binding"):
+            compare(self.old, self.new)
 
     def test_excess_uses_each_versions_single_gpu_time(self):
         for name, mode in self.new["modes"].items():
