@@ -59,7 +59,7 @@ struct Selection {
     };
     if (std::adjacent_find(parts.begin(), parts.end(), overlaps) ==
         parts.end()) {
-      runs.push_back({0, count});
+      // Empty runs denote identity order, including empty ranks.
       return;
     }
     std::size_t n = 0;
@@ -416,21 +416,35 @@ class VolumeFile : public ScientificFile {
     ~SelectedRows() { file.Check(H5Sclose(memory) >= 0); }
 
     template <class T, class Generate>
-    void Write(Field const& field, FieldBuffer<T>& encoding,
-               Generate generate) const {
+    void Write(Field const& field, FieldBuffer<T>& encoding, Generate generate,
+               std::span<T const> ordered = {}) const {
       file.Check(field.components == components && field.dataset >= 0);
-      auto* buffer = encoding.ForWrite(std::max<hsize_t>(1, size));
-      auto* dest = buffer;
-      for (auto const& run : batch.runs)
-        for (int i = run.offset; i < run.offset + run.length; ++i) {
-          generate(i, [&](auto... values) {
-            AMREX_ALWAYS_ASSERT(int(sizeof...(values)) == field.components);
-            ((*dest++ = static_cast<T>(values)), ...);
-          });
-        }
-      file.Check(dest == buffer + size);
+      // Static scalar masks already have their on-disk representation.
+      // Borrow them only for this synchronous write in local file order.
+      T const* source = ordered.data();
+      if (!size || !batch.runs.empty() || ordered.empty()) {
+        auto* buffer = encoding.ForWrite(std::max<hsize_t>(1, size));
+        auto* dest = buffer;
+        auto append = [&](Selection::Run run) {
+          for (int i = run.offset; i < run.offset + run.length; ++i) {
+            generate(i, [&](auto... values) {
+              AMREX_ALWAYS_ASSERT(int(sizeof...(values)) == field.components);
+              ((*dest++ = static_cast<T>(values)), ...);
+            });
+          }
+        };
+        if (batch.runs.empty())
+          append({0, batch.count});
+        else
+          for (auto const& run : batch.runs)
+            append(run);
+        file.Check(dest == buffer + size);
+        source = buffer;
+      } else {
+        file.Check(components == 1 && ordered.size() >= size);
+      }
       file.Check(H5Dwrite(field.dataset, field.type, memory, space,
-                          file.m_archive.Transfer(), buffer) >= 0);
+                          file.m_archive.Transfer(), source) >= 0);
     }
   };
 
@@ -526,17 +540,25 @@ public:
         if (batch.strip)
           local.emplace(*this, fraction, region, batch);
         auto const& rows = batch.strip ? *local : rho;
-        auto cell_mask = [&](Field const& field, auto& buffer, auto encode) {
-          rows.Write(field, buffer, [&](int index, auto emit) {
-            encode(batch.regular
-                       ? CellMask{}
-                       : CellMask{fractions[index], work.flags[index]},
-                   emit);
-          });
+        auto cell_mask = [&](Field const& field, auto& buffer, auto encode,
+                             auto ordered) {
+          rows.Write(
+              field, buffer,
+              [&](int index, auto emit) {
+                encode(batch.regular
+                           ? CellMask{}
+                           : CellMask{fractions[index], work.flags[index]},
+                       emit);
+              },
+              ordered);
         };
-        cell_mask(fraction, values, GridFields::Fraction);
-        cell_mask(kind, m_flags, GridFields::Kind);
-        cell_mask(valid, m_flags, GridFields::Valid);
+        auto const n = batch.regular ? 0u : std::size_t(batch.count);
+        cell_mask(fraction, values, GridFields::Fraction,
+                  std::span<double const>(fractions.first(n)));
+        cell_mask(kind, m_flags, GridFields::Kind,
+                  std::span<std::uint8_t const>(work.flags.data(), n));
+        cell_mask(valid, m_flags, GridFields::Valid,
+                  std::span<std::uint8_t const>{});
         rows.Write(refinement, m_levels, [&](int, auto emit) {
           GridFields::Level(level, geom, emit);
         });
