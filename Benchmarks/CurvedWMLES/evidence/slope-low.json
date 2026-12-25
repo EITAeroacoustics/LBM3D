@@ -1,0 +1,67 @@
+{
+  "case": "low",
+  "plane": {
+    "nu": 0.0192,
+    "reflection_error": 3.469446951953614e-17,
+    "uniform": {
+      "negative": null,
+      "min_slope": 0.3332807766394413,
+      "slope_check": 9.722694871427962e-11,
+      "checked_points": 14367,
+      "fully_active": 0
+    },
+    "linear": {
+      "negative": null,
+      "min_slope": 0.019199999999999995,
+      "slope_check": 6.264495866492581e-12,
+      "checked_points": 14367,
+      "fully_active": 0
+    }
+  },
+  "frozen_uniform": {
+    "negative_area_fraction": 0.0,
+    "by_ring": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "frozen_linear": {
+    "negative_area_fraction": 0.0,
+    "by_ring": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ]
+  }
+}

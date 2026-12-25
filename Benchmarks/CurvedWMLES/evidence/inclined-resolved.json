@@ -1,0 +1,126 @@
+{
+  "along": {
+    "cuts": 88,
+    "min_volume_fraction": 0.0066666991706945495,
+    "max_volume_fraction": 0.985000104275763,
+    "predicted_min": -0.006954666666666677,
+    "predicted_max": 0.0042600924902672765,
+    "predicted_rms": 0.00361803358083354,
+    "audit": {
+      "log_sha256": "8bb09b6b14345c1af2343afd78701336a9d6ca66466bdec75dff9f7754db8979",
+      "coarse_steps": 1,
+      "levels_sampled": 19,
+      "max_ma": 0.23279820569215032,
+      "level": 3,
+      "level_step": 5,
+      "over_limit_level_steps": 0,
+      "min_f": 0.007005875723229513,
+      "min_rho": 0.8217511668335649,
+      "max_relative_residual": 6.281724618435085e-10,
+      "state_pass": true,
+      "cd_second_half": null,
+      "state_and_ledger_pass": true,
+      "sdf": []
+    },
+    "observed_rms": [
+      0.0036180333173087675,
+      0.00541111928912235,
+      0.00990092315294724
+    ],
+    "max_prediction_error": 1.7149478868244694e-09,
+    "first_rms_pressure_coefficient": 0.24120222115391785
+  },
+  "reverse": {
+    "cuts": 88,
+    "min_volume_fraction": 0.0066666991706945495,
+    "max_volume_fraction": 0.985000104275763,
+    "predicted_min": -0.0042600924902672765,
+    "predicted_max": 0.006954666666666677,
+    "predicted_rms": 0.00361803358083354,
+    "audit": {
+      "log_sha256": "f8e133397a696c24dd4b78a8c0189c537cb24936352db517b255d9d25c41f0db",
+      "coarse_steps": 1,
+      "levels_sampled": 19,
+      "max_ma": 0.23279820569215032,
+      "level": 3,
+      "level_step": 5,
+      "over_limit_level_steps": 0,
+      "min_f": 0.007005875723229513,
+      "min_rho": 0.8217511668335649,
+      "max_relative_residual": 6.281851461132344e-10,
+      "state_pass": true,
+      "cd_second_half": null,
+      "state_and_ledger_pass": true,
+      "sdf": []
+    },
+    "observed_rms": [
+      0.0036180335350662254,
+      0.00462863592841412,
+      0.009847264099848797
+    ],
+    "max_prediction_error": 2.034206202788935e-09,
+    "first_rms_pressure_coefficient": 0.2412022356710817
+  },
+  "span": {
+    "cuts": 88,
+    "min_volume_fraction": 0.0066666991706945495,
+    "max_volume_fraction": 0.985000104275763,
+    "predicted_min": -3.469446951953614e-18,
+    "predicted_max": 3.469446951953614e-18,
+    "predicted_rms": 1.8118595785761773e-18,
+    "audit": {
+      "log_sha256": "05d2d230d1e5c3db441e0fd6b5bf6ee63243856a3dd9b0150e28714d4cefe6f0",
+      "coarse_steps": 1,
+      "levels_sampled": 19,
+      "max_ma": 0.23267574560848373,
+      "level": 3,
+      "level_step": 8,
+      "over_limit_level_steps": 0,
+      "min_f": 0.01359345277564393,
+      "min_rho": 0.8307627631584185,
+      "max_relative_residual": 4.4854545356221357e-10,
+      "state_pass": true,
+      "cd_second_half": null,
+      "state_and_ledger_pass": true,
+      "sdf": []
+    },
+    "observed_rms": [
+      5.253367822782753e-10,
+      0.0007395219257317212,
+      0.0009731750698037125
+    ],
+    "max_prediction_error": 9.313225780849255e-10,
+    "first_rms_pressure_coefficient": 3.5022452151885024e-08
+  },
+  "half": {
+    "cuts": 88,
+    "min_volume_fraction": 0.0066666991706945495,
+    "max_volume_fraction": 0.985000104275763,
+    "predicted_min": -0.003369333333333337,
+    "predicted_max": 0.0021728672064385826,
+    "predicted_rms": 0.001776689136747553,
+    "audit": {
+      "log_sha256": "a26bc3bcf60ee728b69dd28728645ae9b3212165d4108f17f23c8730a89e9404",
+      "coarse_steps": 1,
+      "levels_sampled": 19,
+      "max_ma": 0.11640762444261388,
+      "level": 3,
+      "level_step": 5,
+      "over_limit_level_steps": 0,
+      "min_f": 0.017290241809354887,
+      "min_rho": 0.9050268898718061,
+      "max_relative_residual": 9.550922458402e-10,
+      "state_pass": true,
+      "cd_second_half": null,
+      "state_and_ledger_pass": true,
+      "sdf": []
+    },
+    "observed_rms": [
+      0.0017766888082332514,
+      0.0026512409671864087,
+      0.005183760679472552
+    ],
+    "max_prediction_error": 1.566016429380146e-09,
+    "first_rms_pressure_coefficient": 0.47378368219553374
+  }
+}

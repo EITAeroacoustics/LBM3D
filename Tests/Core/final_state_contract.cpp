@@ -82,6 +82,31 @@ void CheckModelInputs() {
   reject("wall.model = spalding", "model.inputs:4  wall.model");
   reject("wall.sample_layer = 2", "model.inputs:4  wall.sample_layer");
   std::string const les = "turbulence.model = smagorinsky\n";
+  auto const curved = les + "turbulence.cs = 0.16\nwall.model = eb_wmles\n";
+  auto const eb =
+      parse(curved + "wall.law = pge\nwall.pge.kappa = 0.43\n").parameters;
+  AMREX_ALWAYS_ASSERT(eb.at("wall.law").front() == "pge" &&
+                      eb.at("wall.pge.kappa").front() == "0.43" &&
+                      !eb.count("wall.kappa"));
+  parse(curved);
+  for (auto const* bad :
+       {"wall.law = unknown", "wall.sample_layer = 1",
+        "wall.reflection = same_cell", "wall.kappa = 0.4",
+        "wall.pge.intercept = 5", "wall.sample_height_over_h = 0",
+        "wall.sample_height_over_h = 2.1", "wall.spalding.kappa = -1",
+        "wall.spalding.intercept = 100000"})
+    reject(curved + bad, "model.inputs:7");
+  reject(curved + "wall.law = pge\nwall.pge.kappa = 0", "model.inputs:8");
+  reject("wall.law = pge", "model.inputs:4");
+  reject("wall.model = eb_wmles", "model.inputs:4");
+  reject(les + "turbulence.cs = 0\nwall.model = eb_wmles", "model.inputs:5");
+  auto const j = ModelOptions::Parse("smagorinsky", .16, "eb_wmles", {});
+  auto model = j;
+  model.eb.pge = true;
+  AMREX_ALWAYS_ASSERT(identity(j) != identity(model));
+  auto const before = identity(model);
+  model.eb.logarithmic.intercept += .1;
+  AMREX_ALWAYS_ASSERT(identity(model) != before);
   reject(les, "missing required key turbulence.cs");
   reject(les + "turbulence.cs = 1e300", "model.inputs:5  turbulence.cs");
   reject(les + "turbulence.cs = 0.125\nwall.model = eb_spalding",

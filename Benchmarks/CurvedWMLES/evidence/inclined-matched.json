@@ -1,0 +1,126 @@
+{
+  "along": {
+    "cuts": 88,
+    "min_volume_fraction": 0.0066666991706945495,
+    "max_volume_fraction": 0.985000104275763,
+    "predicted_min": -0.006954666666666677,
+    "predicted_max": 0.0042600924902672765,
+    "predicted_rms": 0.00361803358083354,
+    "audit": {
+      "log_sha256": "b9d3e3dfbe5f9b97a4a33d99cfaac9c041cce679d2a0ca3913f9e0730449b344",
+      "coarse_steps": 1,
+      "levels_sampled": 19,
+      "max_ma": 0.23596124182957057,
+      "level": 3,
+      "level_step": 8,
+      "over_limit_level_steps": 0,
+      "min_f": 0.007009174467788801,
+      "min_rho": 0.8233896419405939,
+      "max_relative_residual": 6.280564532563288e-10,
+      "state_pass": true,
+      "cd_second_half": null,
+      "state_and_ledger_pass": true,
+      "sdf": []
+    },
+    "observed_rms": [
+      0.003618033700559825,
+      0.006210085391682308,
+      0.0054366639307476565
+    ],
+    "max_prediction_error": 2.8473872981660264e-09,
+    "first_rms_pressure_coefficient": 0.24120224670398835
+  },
+  "reverse": {
+    "cuts": 88,
+    "min_volume_fraction": 0.0066666991706945495,
+    "max_volume_fraction": 0.985000104275763,
+    "predicted_min": -0.0042600924902672765,
+    "predicted_max": 0.006954666666666677,
+    "predicted_rms": 0.00361803358083354,
+    "audit": {
+      "log_sha256": "54e4dc50f5724983c774865f3c0ef86000651c1ae2865ef4587eba8b0fe29936",
+      "coarse_steps": 1,
+      "levels_sampled": 19,
+      "max_ma": 0.23596123741142405,
+      "level": 3,
+      "level_step": 8,
+      "over_limit_level_steps": 0,
+      "min_f": 0.007009174467788801,
+      "min_rho": 0.8233896419405939,
+      "max_relative_residual": 6.280954288805852e-10,
+      "state_pass": true,
+      "cd_second_half": null,
+      "state_and_ledger_pass": true,
+      "sdf": []
+    },
+    "observed_rms": [
+      0.0036180335170665078,
+      0.006243049325394468,
+      0.005606394464779496
+    ],
+    "max_prediction_error": 2.3364635989842064e-09,
+    "first_rms_pressure_coefficient": 0.24120223447110054
+  },
+  "span": {
+    "cuts": 88,
+    "min_volume_fraction": 0.0066666991706945495,
+    "max_volume_fraction": 0.985000104275763,
+    "predicted_min": -3.469446951953614e-18,
+    "predicted_max": 3.469446951953614e-18,
+    "predicted_rms": 1.8118595785761773e-18,
+    "audit": {
+      "log_sha256": "79e32cac6b73dcdb2e3cb8cb758b96cab9de774b42a9ce897e7f73f180bfa88f",
+      "coarse_steps": 1,
+      "levels_sampled": 19,
+      "max_ma": 0.22974999897539156,
+      "level": 3,
+      "level_step": 8,
+      "over_limit_level_steps": 0,
+      "min_f": 0.014609309637712106,
+      "min_rho": 0.8284194621955978,
+      "max_relative_residual": 4.4855000674591403e-10,
+      "state_pass": true,
+      "cd_second_half": null,
+      "state_and_ledger_pass": true,
+      "sdf": []
+    },
+    "observed_rms": [
+      7.48051312514237e-10,
+      4.2289134618796885e-05,
+      0.00010079510821440203
+    ],
+    "max_prediction_error": 1.3387762010097504e-09,
+    "first_rms_pressure_coefficient": 4.9870087500949136e-08
+  },
+  "half": {
+    "cuts": 88,
+    "min_volume_fraction": 0.0066666991706945495,
+    "max_volume_fraction": 0.985000104275763,
+    "predicted_min": -0.003369333333333337,
+    "predicted_max": 0.0021728672064385826,
+    "predicted_rms": 0.001776689136747553,
+    "audit": {
+      "log_sha256": "e4c16c755d7bab6cfa96e22136cd5702ae07d85577175074705aeb86fadf7d84",
+      "coarse_steps": 1,
+      "levels_sampled": 19,
+      "max_ma": 0.11783563288642271,
+      "level": 3,
+      "level_step": 8,
+      "over_limit_level_steps": 0,
+      "min_f": 0.01729031538383828,
+      "min_rho": 0.9063150826841595,
+      "max_relative_residual": 9.55008622735024e-10,
+      "state_pass": true,
+      "cd_second_half": null,
+      "state_and_ledger_pass": true,
+      "sdf": []
+    },
+    "observed_rms": [
+      0.0017766893029544128,
+      0.0031199000308219085,
+      0.0027398744702524526
+    ],
+    "max_prediction_error": 1.5318628171501203e-09,
+    "first_rms_pressure_coefficient": 0.47378381412117676
+  }
+}

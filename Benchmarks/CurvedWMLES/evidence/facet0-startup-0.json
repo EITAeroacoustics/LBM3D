@@ -1,0 +1,85 @@
+{
+  "log_sha256": "f7c713c30c432e738b19cb03517e6474a8a43ffc584fd46c0cb8b463fcfe1db4",
+  "finished": true,
+  "return": {
+    "sources": "21040",
+    "area": "451.9892684",
+    "eb_area": "451.9892684"
+  },
+  "support": [
+    {
+      "shared": "1",
+      "max_area_dt_over_volume": "0.9664571486"
+    }
+  ],
+  "first_mach_excess": {
+    "level": "3",
+    "step": "31",
+    "cells": "312576",
+    "min_rho": "0.90595019116881326",
+    "min_f": "0.0095277370678053946",
+    "max_ma": "0.3009950758050593",
+    "over_limit": "1",
+    "cell": "382,408,377"
+  },
+  "last_state": {
+    "level": "0",
+    "step": "60",
+    "cells": "1769472",
+    "min_rho": "0.99270550248911626",
+    "min_f": "0.019579630138145551",
+    "max_ma": "0.1789384646355057",
+    "over_limit": "0",
+    "cell": "0,0,0"
+  },
+  "peak": 0.339018049594555,
+  "min_f": 0.00852846706079112,
+  "audit": {
+    "log_sha256": "f7c713c30c432e738b19cb03517e6474a8a43ffc584fd46c0cb8b463fcfe1db4",
+    "coarse_steps": 60,
+    "levels_sampled": 904,
+    "max_ma": 0.339018049594555,
+    "level": 3,
+    "level_step": 86,
+    "over_limit_level_steps": 450,
+    "min_f": 0.00852846706079112,
+    "min_rho": 0.8388973444234582,
+    "max_relative_residual": 4.1254704594681063e-10,
+    "state_pass": false,
+    "cd_second_half": 0.15090418622695326,
+    "state_and_ledger_pass": false,
+    "sdf": []
+  },
+  "reproduction": {
+    "identical_lines": 1024,
+    "previous_log": "645eb36f9c6f2d61594870965a9b6c77b7c306cbd7e56e2dc4045238481e5516",
+    "archived_different_lines": {
+      "REFINED_SURFEL_LOAD": 60,
+      "REFINED_SURFEL_LEDGER": 60
+    },
+    "archived_max_abs_diff": {
+      "step": 0.0,
+      "force": 5.551115123125783e-17,
+      "torque": 2.7755575615628914e-17,
+      "mass_residual": 0.0,
+      "momentum_residual": 1.1102230246251565e-16,
+      "fluid_mass": 0.0,
+      "body_impulse": 1.1102230246251565e-16,
+      "open_exchange": 0.0
+    }
+  },
+  "recorded_over_limit": 450,
+  "positive_volume_over_limit": 450,
+  "worst": [
+    "L3 386,408,377",
+    {
+      "alpha": 1.0,
+      "count": 83,
+      "peak": 0.339018049594555,
+      "step": 86
+    }
+  ],
+  "baseline": "order2-shape0",
+  "baseline_peak": 0.339018049594555,
+  "mode": 0
+}

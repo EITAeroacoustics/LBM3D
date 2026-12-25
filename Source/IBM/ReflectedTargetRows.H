@@ -78,6 +78,10 @@ struct ReflectedRowInputs {
       std::unordered_map<case_io::CellIndex, RequestMasks, FluidCellHash>;
   Requests requests;
   std::vector<double> source_route_volumes;
+  bool isolate_solid = false;
+  // Optional compact copy from the physical row volume audit, consumed
+  // immediately by the arrival plan, before releasing the route records.
+  std::vector<double>* odd_volumes = nullptr;
 };
 
 struct ReflectedTargetRow {
@@ -127,7 +131,16 @@ public:
     return m_rows;
   }
 
+  // These addresses are excluded from Rows(). They carry no EB2 mass
+  // and are used only by the optional solid-side boundary condition.
+  struct BlockedLink {
+    case_io::CellIndex slot;
+    int component;
+  };
+  std::vector<BlockedLink> const& Blocked() const { return blocked; }
+
 private:
+  std::vector<BlockedLink> blocked;
   std::vector<ReflectedTargetRow> m_rows;
 };
 

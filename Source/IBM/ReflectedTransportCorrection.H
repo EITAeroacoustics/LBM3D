@@ -4,6 +4,7 @@
 #include <PopulationStepCorrection.H>
 #include <EbTransportData.H>
 #include <BodyRegion.H>
+#include "WallObservation.H"
 
 #include <array>
 #include <cstddef>
@@ -21,6 +22,9 @@ struct SurfelBoxData;
 }
 
 namespace lbm3d::ibm {
+namespace detail {
+class CurvedWall;
+}
 
 // Fixed EB2 reflected transport on the finest level. All
 // geometry and rank routing is planned once; each fine step only samples the
@@ -33,6 +37,13 @@ public:
       std::vector<SurfelBoxData> const& local_surfel_boxes,
       amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
       amrex::Geometry const& geometry, bool collect_loads);
+  // Configured wall constructor. Every rank provides a plan, even if empty.
+  ReflectedTransportCorrection(
+      std::vector<case_io::EbBlock> local_transport_boxes,
+      std::vector<SurfelBoxData> const& local_surfel_boxes,
+      amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
+      amrex::Geometry const& geometry, bool collect_loads,
+      std::unique_ptr<detail::CurvedWall> wall);
   ~ReflectedTransportCorrection() override;
 
   // Build distribution-dependent routes collectively after the finest level
@@ -63,6 +74,8 @@ public:
   std::vector<double> const& LocalBodyLoads() const;
   void SetCollectLoads(bool collect_loads);
   void ResetAccumulatedLoad();
+  void ObserveWallIn(int fine_steps);
+  std::vector<WallObservation> WallObservations() const;
 
 private:
   struct Impl;

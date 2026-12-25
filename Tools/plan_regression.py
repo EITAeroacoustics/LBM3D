@@ -61,6 +61,8 @@ P3_COMMANDS = {
     "history": "python3 -B Tests/FWH/check_p3_history.py --preprocess <preprocess> --build <cuda-build> --hdf5 <parallel-hdf5-prefix>",
 }
 EXTRA = {
+    "eb-long75": "按 Benchmarks/CurvedWMLES/long75/REPRODUCE.md 核对运行输入、时间窗与统计回读，保留原始参考",
+    "eb-wmles": "按 Benchmarks/CurvedWMLES/README.md 用生产程序运行 D48 两律单卡、双卡与续算检查，用验证构建复核 J 双卡启动段",
     "sponge-guard": "运行 1、2 秩 lbm3d_interface_diagnostics test.study=sponge_guard，核对稠密海绵守护区及空秩",
     "composite-force": "运行 1、2 秩 lbm3d_composite_force_contract，核对体积力、全空子域和全覆盖粗格",
     "layout-limits": "CPU_AMREX=<CPU前缀> bash Tests/Core/layout_limits.sh",
@@ -161,7 +163,7 @@ COARSE_FINE = f"{REFINEMENT} diag shear density 34 74 T76"
 ROUTES = "routes1 routes2 routes3 routes4"
 SPHERE = "61-base 61-side-symmetry 61-sparse-sponge 61-mixed-sponge"
 REFLECTION = f"{ROUTES} 33 34 71 73 61-sparse-sponge"
-REFLECTED_EXCHANGE = f"bodies {REFLECTION} {SPHERE} 74 T76"
+REFLECTED_EXCHANGE = f"bodies {REFLECTION} {SPHERE} 74 T76 eb-wmles"
 SURFACE_EXCHANGE = "67 82@probes fwh-p3 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4"
 FAR_FIELD = "far_field_response-1 far_field_response-2 far_field_response-4"
 OPEN_FACES = f"19@inlet,far-field 21 23@inlet,far-field 24 83@inlet user@boundary {SPHERE} {FAR_FIELD}"
@@ -188,13 +190,14 @@ SOURCE = {
         "Checkpoint CheckpointBlocks": CHECKPOINT_IO,
         "GridMappingPlan": "15 27 33 34 74 T76 81 T16 fwh-p4-r3",
         "PackageInitialState": "08 15 27 33 34 83",
-        "SurfelRunAdapter": f"bodies {REFLECTION} 67 78 82@restart fwh-p4-r4 fwh-p4@native",
+        "EbWallOutput": "eb-wmles 17@state 67 75@refined user@fields",
+        "SurfelRunAdapter": f"bodies {REFLECTION} 67 78 82@restart fwh-p4-r4 fwh-p4@native eb-wmles",
         "RunDiagnosticsInput": f"user 17 22 82 {FIELDS} installed T84",
         "RunDiagnostics": f"08 17 22 27 67 82 {FIELDS} 75 probe-fault T84 fwh-planar",
         "StateMetrics": "08 11 17@state 27 81",
         "StateSummary": "08 11 17@state 27",
         "SolverInput": "user 10 17 82 83 smaginput channel installed fwh-p3@les",
-        "ModelOptions": "user@input 17@state 75 82@restart 83 smaginput channel installed fwh-planar fwh-p3@les",
+        "ModelOptions": "user@input 17@state 75 82@restart 83 smaginput channel installed fwh-planar fwh-p3@les eb-wmles",
         "PlanarProfile": "channel installed fwh-planar",
         "RunPlan run": "08 10 17 22 27 34 75 80 81 82 83 user installed T84 verify@sphere fwh-p3 fwh-p4 fwh-planar",
     },
@@ -227,6 +230,7 @@ SOURCE = {
         "MultiRegionDriver": "consumer callback-mpi T16",
         "RunControl": "08 10 17@state 22 75 82@control,paths,restart 83@control user@control callback-mpi T16",
         "SingleLevelDriver": "08 10 17@state 22 75@single 82@control callback-mpi T16",
+        "HierarchyStepProbe": "eb-wmles 34",
         "FixedHierarchyDriver": f"sponge-guard 10 17@state 22 {REFINEMENT} 34 75@refined 82@restart T76 callback-mpi T16",
         "MetricReduction": "composite-force 08 11 17 27 structure 31 34 78 82@probes layout-limits fwh-p5",
         "CompositeMetrics CompositeMetricsPlan CoveredCellPlan": "composite-force 17@state 27 structure 31 34 78 82@probes",
@@ -267,6 +271,7 @@ SOURCE = {
         "EquilibriumSponge SpongeForceMask": SPONGE,
         "PhysicsParameters": "08 14 spalding smaginput smagsamples channel installed fwh-planar fwh-p3@les",
         "Smagorinsky": "aa T71-les 08 14 smaginput smagsamples channel fwh-p3@les",
+        "EbWallParameters": "eb-wmles 17@state 75@refined user@input,walls",
         "ChannelWall Spalding WallLaw WallEdge": "13 14 spalding channel fwh-planar",
         "PopulationStepCorrection": f"08 10 31 correction {REFLECTION}",
         "PopulationReserve": "08 81",
@@ -277,10 +282,13 @@ SOURCE = {
         "CoarseFineStateAccess VolumetricTransfer": COARSE_FINE,
     },
     "IBM": {
+        "CurvedWall IncidentReturn PressurePlan WallReturn WallStressProjection WallVelocityPlan": f"eb-wmles {REFLECTION} T71-les",
+        "WallObservation": "eb-wmles 67 75@refined",
+        "ReflectedLoadProbe": "eb-wmles 34 gradient-contract",
         "ReflectedStorage": f"81 34 {ROUTES} gradient-contract",
         "ReflectedSampleIndex ReflectedExchange LocalBoxJobs MpiOffsets": REFLECTED_EXCHANGE,
-        "ReflectedTargetRoutes ReflectedTargetRows ReflectedTargetWriter SurfelGrid": f"{REFLECTION} {SPHERE} T76",
-        "ReflectedPopulationGather ReflectedPopulationGpu ReflectedTransportCorrection PostCollisionCellSampler": f"bodies {REFLECTION} 74 T76",
+        "ReflectedTargetRoutes ReflectedTargetRows ReflectedTargetWriter SurfelGrid": f"{REFLECTION} {SPHERE} T76 eb-wmles",
+        "ReflectedPopulationGather ReflectedPopulationGpu ReflectedTransportCorrection PostCollisionCellSampler": f"bodies {REFLECTION} 74 T76 eb-wmles",
         "CompositeFluidVolumeCorrection": "27 31 33 34 71 82",
         "SurfelGpuSampler": "34 67 71 78 80",
     },
@@ -588,7 +596,12 @@ SCRIPTS = {
     "Tests/Preprocess/eb_package.cpp": "70 72",
     "Tests/Preprocess/eb_transport.cpp": "69",
     "Tests/IBM/reflected_target_routes.cpp": ROUTES,
-    "Tests/IBM/refined_surfel_contract.cpp": "34 61-sparse-sponge",
+    "Tests/IBM/refined_surfel_contract.cpp": "34 61-sparse-sponge eb-wmles",
+    "Tests/IBM/IncidentContract.H": "eb-wmles 34",
+    "Tests/IBM/PlateProbe.H": "eb-wmles 34",
+    "Tests/IBM/RingImpulseProbe.H": "eb-wmles 34",
+    "Tests/IBM/WallStateProbe.H": "eb-wmles 34",
+    "Tests/IBM/wall_channel_contract.cpp": "eb-wmles",
     "Tests/IBM/reflected_transport_distributed.cpp": "33",
     "Tools/runtime_candidate.py": "consumer installed install verify verify-state fwh-p3@r2",
     "Tools/package_runtime.sh": "installed install verify verify-state",
@@ -822,6 +835,17 @@ def affected(path: str) -> str | None:
         "Tests/FWH/P5_R8.md",
     ):
         return "fwh-p5"
+    if file.parent.as_posix() == "Benchmarks/CurvedWMLES/long75" and file.suffix in {
+        ".sh",
+        ".py",
+    }:
+        return "eb-long75"
+    if file.parent.as_posix() == "Benchmarks/CurvedWMLES" and file.suffix == ".py":
+        return "eb-wmles"
+    if path.startswith("Benchmarks/CurvedWMLES/") and (
+        file.suffix in {".json", ".png", ".csv", ".md"} or file.name == "matched48.txt"
+    ):
+        return ""
     if path in SCRIPTS:
         jobs = SCRIPTS[path]
         if path in (

@@ -106,6 +106,15 @@ ReflectedTargetWriter::ReflectedTargetWriter(
           ++next_request;
         }
       });
+  if (!rows.Blocked().empty()) {
+    auto const& blocked = rows.Blocked();
+    detail::LocalBoxJobs solid(distribution, blocked.size());
+    for (auto const& v : blocked)
+      AMREX_ALWAYS_ASSERT(solid.Add(v.slot));
+    solid.Upload(m_blocked, [&](auto& job, auto i, int local) {
+      job = {blocked[i].slot, local, blocked[i].component};
+    });
+  }
   m_device_requests.Upload(requests);
   m_route_count = route_count;
   m_sample_count = sample_cells.size();
@@ -113,6 +122,39 @@ ReflectedTargetWriter::ReflectedTargetWriter(
     m_first_failure.Define();
   if (mode == Samples::Snapshot)
     m_implicit_values.resize(requests.size());
+}
+
+void ReflectedTargetWriter::PlanReturn(
+    ReflectedTargetRows const& rows, ReflectedTargetRoutes& extra,
+    detail::ReflectedSampleIndex const& samples, DistributionFab const& state) {
+  // Mirror the writer's local-box ordering. The regular plan retains its
+  // original job width. Each corrective mass has exactly one physical row.
+  auto const& targets = rows.Rows();
+  auto const routes = extra.TargetRoutes();
+  detail::LocalBoxJobs order(state, targets.size(), targets.size());
+  std::size_t cursor = 0;
+  for (auto const& row : targets) {
+    bool const found =
+        order.Add(row.slot_cell, samples.MatchSlot(row.slot_cell, cursor).grid);
+    AMREX_ALWAYS_ASSERT(found);
+  }
+  std::size_t k = 0;
+  order.Upload(m_return, [&](ReturnRange& span, std::size_t i, int) {
+    auto const& t = targets[i];
+    span.first = int(k);
+    while (k < routes.size()) {
+      auto const& r = routes[k];
+      if (r.slot_cell != t.slot_cell || r.slot_component != t.slot_component)
+        break;
+      AMREX_ALWAYS_ASSERT(r.target_cell == t.target_cell &&
+                          r.outgoing_direction == t.outgoing_direction);
+      ++k;
+    }
+    span.end = int(k);
+  });
+  AMREX_ALWAYS_ASSERT(k == routes.size() && m_return.size() == m_jobs.size());
+  extra.ReleaseHostTargets();
+  extra.ReleaseRouteRecords();
 }
 
 void ReflectedTargetWriter::PrepareImplicit(
@@ -186,18 +228,38 @@ RowMass(ReflectedTargetWriter::SlotJob const& job,
 }
 } // namespace
 void ReflectedTargetWriter::Apply(DistributionFab& state,
-                                  RoutedMassView route_masses) {
+                                  RoutedMassView route_masses,
+                                  RoutedMassView const* correction) {
   BL_PROFILE("LBM.ReflectedTargetWriter::Apply");
   AMREX_ALWAYS_ASSERT(route_masses.size == m_route_count);
   auto const* implicit_values = m_implicit_values.data();
   auto const* samples = m_borrowed;
   AMREX_ALWAYS_ASSERT(m_mode == Samples::Snapshot ||
                       m_device_requests.empty() || samples);
+  if (!m_blocked.empty()) {
+    // Homogeneous rest inflow for the solid side of an impermeable
+    // stationary boundary. Slot ownership and parity are already resolved.
+    // No velocity is read, and no physical fluid population is replaced.
+    auto const fields = state.arrays();
+    auto const weights = rest_weights;
+    m_blocked.Submit([=] AMREX_GPU_DEVICE(SolidSlot const& job, int) noexcept {
+      auto const w = weights[job.component];
+      auto const& c = job.cell;
+      fields[job.local](c[0], c[1], c[2], job.component) =
+          EncodePopulation(w, w);
+    });
+  }
   if (!m_jobs.empty()) {
     auto const fields = state.arrays();
     auto const weights = rest_weights;
-    m_jobs.Submit([=] AMREX_GPU_DEVICE(SlotJob const& job, int) noexcept {
-      double const mass = RowMass(job, implicit_values, samples, route_masses);
+    auto const* ids = correction ? m_return.data() : nullptr;
+    auto const extra = correction ? *correction : RoutedMassView{};
+    AMREX_ALWAYS_ASSERT(!correction || m_return.size() == m_jobs.size());
+    m_jobs.Submit([=] AMREX_GPU_DEVICE(SlotJob const& job, int i) noexcept {
+      double mass = RowMass(job, implicit_values, samples, route_masses);
+      if (ids)
+        for (int j = ids[i].first; j < ids[i].end; ++j)
+          mass += extra[j];
       auto const stored = EncodePopulation(mass / job.target_volume,
                                            weights[job.slot_component]);
       fields[job.local_box](job.slot_cell[0], job.slot_cell[1],

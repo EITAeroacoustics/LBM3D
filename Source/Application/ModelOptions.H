@@ -1,7 +1,7 @@
 #ifndef LBM3D_MODEL_OPTIONS_H_
 #define LBM3D_MODEL_OPTIONS_H_
 
-#include <PhysicsParameters.H>
+#include <EbWallParameters.H>
 #include <cmath>
 #include <iosfwd>
 #include <optional>
@@ -14,7 +14,12 @@ class OptionReader;
 } // namespace input
 struct LoadedCasePackage;
 
-enum class WallModel { Resolved, Spalding };
+enum class WallModel { Resolved, Spalding, EbWmles };
+
+struct EbWallInput {
+  std::optional<std::string_view> law;
+  std::optional<double> height, kappa, intercept, pge_kappa, pge_intercept;
+};
 
 // Preserve which value failed validation. Only the user input adapter knows
 // the corresponding file, line number and original spelling.
@@ -27,7 +32,13 @@ struct ModelInputError : std::invalid_argument {
     Width,
     Kappa,
     Reflection,
-    Intercept
+    Intercept,
+    EbLaw,
+    EbHeight,
+    EbKappa,
+    EbIntercept,
+    PgeKappa,
+    PgeIntercept
   };
   ModelInputError(Field source, char const* message)
       : std::invalid_argument(message), field(source) {}
@@ -46,13 +57,14 @@ struct ModelOptions {
   WallLawParameters law{};
   WallReflection reflection = WallReflection::SameCell;
 
-  static ModelOptions Parse(std::string_view turbulence,
-                            std::optional<double> cs, std::string_view wall,
-                            std::optional<int> layer,
-                            std::optional<double> ratio = {},
-                            std::optional<double> kappa = {},
-                            std::optional<double> intercept = {},
-                            std::optional<std::string_view> reflection = {}) {
+  EbWallParameters eb{};
+
+  static ModelOptions
+  Parse(std::string_view turbulence, std::optional<double> cs,
+        std::string_view wall, std::optional<int> layer,
+        std::optional<double> ratio = {}, std::optional<double> kappa = {},
+        std::optional<double> intercept = {},
+        std::optional<std::string_view> reflection = {}, EbWallInput eb = {}) {
     using Field = ModelInputError::Field;
     if (reflection &&
         (wall != "spalding" ||
@@ -81,9 +93,9 @@ struct ModelOptions {
     if (wall == "eb_spalding")
       throw ModelInputError(Field::Wall,
                             "eb_spalding is excluded from the LES baseline");
-    if (wall != "resolved" && wall != "spalding")
-      throw ModelInputError(Field::Wall,
-                            "wall.model: expected resolved or spalding");
+    if (wall != "resolved" && wall != "spalding" && wall != "eb_wmles")
+      throw ModelInputError(
+          Field::Wall, "wall.model: expected resolved, spalding or eb_wmles");
     if (wall != "spalding" && layer)
       throw ModelInputError(Field::Layer,
                             "Only a planar wall accepts wall.sample_layer.");
@@ -93,6 +105,60 @@ struct ModelOptions {
           Field::Width,
           "turbulence.filter_width_ratio requires smagorinsky, positive width "
           "and representable effective Cs squared and 18 times its square");
+    if (wall != "eb_wmles" &&
+        (eb.law || eb.height || eb.kappa || eb.intercept || eb.pge_kappa ||
+         eb.pge_intercept))
+      throw ModelInputError(
+          eb.law         ? Field::EbLaw
+          : eb.height    ? Field::EbHeight
+          : eb.kappa     ? Field::EbKappa
+          : eb.intercept ? Field::EbIntercept
+          : eb.pge_kappa ? Field::PgeKappa
+                         : Field::PgeIntercept,
+          "Curved wall parameters require wall.model=eb_wmles.");
+    if (wall == "eb_wmles") {
+      if (!cs || coefficient == 0)
+        throw ModelInputError(cs ? Field::Coefficient : Field::Wall,
+                              "wall.model=eb_wmles requires Smagorinsky and "
+                              "positive turbulence.cs.");
+      if (kappa || intercept)
+        throw ModelInputError(kappa ? Field::Kappa : Field::Intercept,
+                              "Use wall.spalding.kappa and "
+                              "wall.spalding.intercept for eb_wmles.");
+      ModelOptions result{cs, WallModel::EbWmles, 0, width};
+      auto& w = result.eb;
+      if (eb.law && *eb.law != "pge" && *eb.law != "spalding")
+        throw ModelInputError(Field::EbLaw,
+                              "wall.law: expected spalding or pge.");
+      w.pge = eb.law == "pge";
+      if (!w.pge && (eb.pge_kappa || eb.pge_intercept))
+        throw ModelInputError(eb.pge_kappa ? Field::PgeKappa
+                                           : Field::PgeIntercept,
+                              "wall.pge parameters require wall.law=pge.");
+      w.height = eb.height.value_or(w.height);
+      if (!(w.height > 0 && w.height <= 2))
+        throw ModelInputError(Field::EbHeight,
+                              "wall.sample_height_over_h must be in (0,2].");
+      w.inner.kappa = eb.kappa.value_or(w.inner.kappa);
+      w.inner.intercept = eb.intercept.value_or(w.inner.intercept);
+      if (!w.inner.Valid())
+        throw ModelInputError(
+            !eb.intercept || !(w.inner.kappa > 0) ||
+                    !std::isfinite(w.inner.kappa)
+                ? Field::EbKappa
+                : Field::EbIntercept,
+            "Invalid wall.spalding constants or unrepresentable exponential.");
+      w.logarithmic.kappa = eb.pge_kappa.value_or(w.logarithmic.kappa);
+      w.logarithmic.intercept =
+          eb.pge_intercept.value_or(w.logarithmic.intercept);
+      if (!w.Valid())
+        throw ModelInputError(!eb.pge_intercept || !(w.logarithmic.kappa > 0) ||
+                                      !std::isfinite(w.logarithmic.kappa)
+                                  ? Field::PgeKappa
+                                  : Field::PgeIntercept,
+                              "Invalid wall.pge constants.");
+      return result;
+    }
     if (wall == "resolved") {
       if (kappa || intercept)
         throw ModelInputError(

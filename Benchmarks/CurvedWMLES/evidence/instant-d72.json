@@ -1,0 +1,83 @@
+{
+  "share-1-d72-t0": {
+    "log_sha256": "515e22c5f13b3d7a27236000208b3994f942b933fa7be5bd0c47989f5bb059c6",
+    "finished": true,
+    "return": {
+      "sources": "46792",
+      "area": "452.0034078",
+      "eb_area": "452.0034078"
+    },
+    "support": [
+      {
+        "shared": "1",
+        "max_area_dt_over_volume": "0.9666492422"
+      }
+    ],
+    "first_mach_excess": {
+      "level": "3",
+      "step": "32",
+      "cells": "1054944",
+      "min_rho": "0.88539982819929741",
+      "min_f": "0.012091094421015844",
+      "max_ma": "0.30345375540801706",
+      "over_limit": "1",
+      "cell": "579,612,567"
+    },
+    "last_state": {
+      "level": "0",
+      "step": "90",
+      "cells": "5971968",
+      "min_rho": "0.99241928360424958",
+      "min_f": "0.019609136299954519",
+      "max_ma": "0.18061119254244901",
+      "over_limit": "0",
+      "cell": "0,0,0"
+    },
+    "peak": 0.35222036402310214,
+    "min_f": 0.007418097721205816,
+    "audit": {
+      "log_sha256": "515e22c5f13b3d7a27236000208b3994f942b933fa7be5bd0c47989f5bb059c6",
+      "coarse_steps": 90,
+      "levels_sampled": 1354,
+      "max_ma": 0.35222036402310214,
+      "level": 3,
+      "level_step": 93,
+      "over_limit_level_steps": 687,
+      "min_f": 0.007418097721205816,
+      "min_rho": 0.8337701389100405,
+      "max_relative_residual": 4.14041913453166e-10,
+      "state_pass": false,
+      "cd_second_half": 0.1228361927651711,
+      "state_and_ledger_pass": false,
+      "sdf": []
+    }
+  },
+  "share-0-d72-t0": {
+    "log_sha256": "a1f27ac1c264367882b156c0073cda2f4b71cc281b440c7c84068ddc1d234133",
+    "finished": false,
+    "return": {
+      "sources": "46792",
+      "area": "452.0034078",
+      "eb_area": "452.0034078"
+    },
+    "support": [
+      {
+        "shared": "0",
+        "max_area_dt_over_volume": "141188.761"
+      }
+    ],
+    "first_mach_excess": null,
+    "last_state": {
+      "level": "3",
+      "step": "1",
+      "cells": "1054944",
+      "min_rho": "0.89611655877160978",
+      "min_f": "-0.85898562934663558",
+      "max_ma": "0.17406848507331915",
+      "over_limit": "0",
+      "cell": "0,0,0"
+    },
+    "peak": 0.17406874266735012,
+    "min_f": -0.8589856293466356
+  }
+}

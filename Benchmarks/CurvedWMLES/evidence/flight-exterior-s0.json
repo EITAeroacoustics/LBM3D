@@ -1,0 +1,14 @@
+{
+  "reference_sha256": "0f279db22ca24d9d0c9548484deada23aedb3033dfc2a8e27a2e781dae58ca41",
+  "trace_lines": 429,
+  "log": "7cb624feee8a60bd9ef90a5b194fb3b1fe957b31e52c5594ed5f77090ffbd564",
+  "data": "a1c5916d3b09bcab717bacf0c812b8bed2d1be96fd9a35a081c1810045f9d177",
+  "sites": 100,
+  "peak": {
+    "step": "161",
+    "cell": "783,729,791",
+    "rho": "0.98313153279013954",
+    "velocity": "0.16035385689711554,0.066742055715691473,-0.0028309879602612378"
+  },
+  "ma": 0.3008780944956024
+}

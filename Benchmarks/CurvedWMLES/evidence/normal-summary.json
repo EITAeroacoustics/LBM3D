@@ -1,0 +1,1321 @@
+{
+  "builds": {
+    "prop01": {
+      "sources": {
+        "Tests/IBM/ContactReturn.H": "a06a6f8cd1e40f9ddf88ca55f648c0969c7dadfa23e8ec34b663466d09609b23",
+        "Tests/IBM/refined_surfel_contract.cpp": "f1319e316b81b8c59fdb85e013af4e6a56faa1d730464b20d6f9deba09a52a0b"
+      },
+      "binaries": {
+        "surfel": "bfab727f3f1d1eb725a3ca1e8f175f4265e4b507ea10c4f3d8e480a40c85c3f1"
+      }
+    },
+    "prop02": {
+      "sources": {
+        "Benchmarks/CurvedWMLES/contact_study.py": "1be9f8eb4005bda178bc2d1d79522ada8af95c77664823d686321b390224e819",
+        "Tests/IBM/ContactChecks.H": "463f14e59add8453f1567a4f38a84482195bce6791cd20881659abf22889f88b",
+        "Tests/IBM/ContactReturn.H": "a959a650cafc5d60bb7a2b3c7c79e256d970edcdd48f820c6e2d5c73c2825283",
+        "Tests/IBM/refined_surfel_contract.cpp": "6a520373169f563088d7568736656fdaed938165dfd8a90f27d215852d0f4457",
+        "Tests/IBM/wall_channel_contract.cpp": "cfd9214cc681dba7825bd1653da76c596b42603265698bfce50eed55e0887dbe"
+      },
+      "binaries": {
+        "surfel": "0fd7447b181918fb3fd21ecde7f785ee41303faf12d5afa270b986987921f27e",
+        "wave": "efdc39b9fe26f544987b6880f6a6e7d0161f0218dd480608174c23c56487368e"
+      }
+    },
+    "prop04": {
+      "sources": {
+        "Benchmarks/CurvedWMLES/contact_study.py": "f8b5864be4f9cddd6cf6755413250de79e02d36f258caea95e5f8871b4579bdc",
+        "Tests/IBM/ContactChecks.H": "51a673dea1599d2fdffdb34d1820cd67811a6f11d93adc6963a91a9cf4ad1a56",
+        "Tests/IBM/ContactReturn.H": "ffac5c4617a0c4e0554f36d1f2e21778077d7d9997cf93758038c23e301f5175",
+        "Tests/IBM/refined_surfel_contract.cpp": "6a520373169f563088d7568736656fdaed938165dfd8a90f27d215852d0f4457",
+        "Tests/IBM/wall_channel_contract.cpp": "c86a85a5262714256bf3f58e50a67f2daa31112075ae8ad1e3114bfc84a35539"
+      },
+      "binaries": {
+        "surfel": "e9da9c05030d7a99b74d5e0e0c8a617f11b446c3a9b1a16671a6d7ed073387db",
+        "wave": "82509cdf64b16ef0b00ae6ee18f675ddf0044598d458c95594b5e9740e2aa34f"
+      }
+    },
+    "prop05": {
+      "sources": {
+        "Benchmarks/CurvedWMLES/contact_study.py": "f73daabaa99c06c6909a534da044abcfc0938dce19a606f950ae22c66038329c",
+        "Tests/IBM/ContactChecks.H": "51a673dea1599d2fdffdb34d1820cd67811a6f11d93adc6963a91a9cf4ad1a56",
+        "Tests/IBM/ContactReturn.H": "ffac5c4617a0c4e0554f36d1f2e21778077d7d9997cf93758038c23e301f5175",
+        "Tests/IBM/refined_surfel_contract.cpp": "ba9ee9656bb7a29b16b2f1c5c29c056d885f9feb1ba7c31491eb69e1c0a0f564",
+        "Tests/IBM/wall_channel_contract.cpp": "5bcbb3938c9af519fca6bb43f83bde2c675f8a432b1ba652382694a78e1800c6"
+      },
+      "binaries": {
+        "surfel": "1908ddc1ab86192a5f0849ba5ecd8089383d198e4ff0523d75481b576c61e2b9",
+        "wave": "7dcedfba1b55ab6923c3ea6feb340035c38ecc678fd6cefa87696cd003e71841"
+      }
+    }
+  },
+  "logs": {
+    "prop2-plate-j": "7ca79bfeaf582e12bfb68da210dae947ced966c71b7a7ced09a6ab7a976c10ac",
+    "prop2-wave-j-24-0.375": "c864be0c12d1938c18ee4a4cb5ba5a0747acef96f675bc0059df6922bb8a001c",
+    "prop2-wave-j-40-0.375": "c0253b07a72214c4c49cdb398c1d85778d859bcaf63e111f85050c16de5c6d21",
+    "prop2-wave-j-72-0.375": "9d7c68cbcce1105103210681f34bca769b34cec6275445903a9385ed94e1f458",
+    "prop2-plate-patch": "5b25de119d0b5aa4276954ca93cdcce22883387b22f8e9e864b282cc07701e87",
+    "prop2-wave-patch-24-0.375": "74eeb97785813d00ad795a939ba51c4b05e1476dd23ac2f6ce9bfd62e4a09ef0",
+    "prop2-wave-patch-40-0.375": "584a47226d2bcbdb425ba9dc84716922c38a63395780ec34fb834214c324180c",
+    "prop2-wave-patch-72-0.375": "e8a749b8db553b147dcbc7b9ec3327bbdfd6b7f579fc45b3813b76f7f00325ba",
+    "prop2-plate-convective": "372f053809ef056d4bce3f337546c2328dec216c4429e812b731749f54d97897",
+    "prop2-wave-convective-24-0.375": "3a97f0269bfbd913b16eb56f15a54263cbb7c2c79698a0175a2dda3b26f83150",
+    "prop2-wave-convective-40-0.375": "26266edb514e6ffd1bc40469688c540eda3e2944e2be7fd2894e21408166b9ce",
+    "prop2-wave-convective-72-0.375": "0068ce5c5a7758e9ea0694608b06630d0ac5a5149e7e82c642286106d5417be3",
+    "prop2-plate-combined": "029f86437fe1a18481791f75b34df2bc120e95d7385724a7d704c55e0990a7f8",
+    "prop2-wave-combined-24-0.375": "2fad7b175ed7da2da3d34741237f24b03daebd95a1cb7dd3c25676363a371d54",
+    "prop2-wave-combined-40-0.375": "5e55ece6f5decd921461f1929018fbefa0f52948a9c6eaa9deaa12db95e78029",
+    "prop2-wave-combined-72-0.375": "42ee1c8b6e6ef5fc4c4fee6ffe0b790aa2acd6b267228cbd1bcae18307a656d1",
+    "prop4-plate-fit": "25c10aca375ee72fa586b5b9cf9c50d355f8b3f106b0e8c9b66cea4e82de2541",
+    "prop4-wave-fit-24-0.375": "f48d7f3f577294b4abd4e98c7173938a9f955f6530b07fc2a8a436a9d93e2967",
+    "prop4-wave-fit-40-0.375": "0d822f1e263d3c52e821267199dd4db0ba2241d246b7ebcd434533288757cd31",
+    "prop4-wave-fit-72-0.375": "053906c2d5fc566403250416959ab458d2e57a76aec8777ee64b4a39747982ad",
+    "prop5-plate-fit-single": "f35b238972ff0e5ca8d4a747e39d07a941d20aad6fda60be2e1630767ea7d9dd",
+    "prop5-wave-fit-single-24-0.375": "3857ad6914f9dfab58e6c8bb3cb3127d7e6dc848a6ee5fa8e03be18e383c744b",
+    "prop5-wave-fit-single-40-0.375": "7338f3a504375b49d5a9b5b470826234c944d34e94100c753cb177dd7c025bad",
+    "prop5-wave-fit-single-72-0.375": "49c74520413ddbc568007b011d375bb36397358092902c8b527e784cffb266c8",
+    "prop2-sphere-j-D96-s0": "a9717801156d3cf811390aca7d6707058e87569fc585f2f34cbfd28ab1b734b6",
+    "prop5-sphere-j-D96-s0": "4ffd6cfacc02ef5c0985212cb511bcc9c1bfe17c65139e7791ac37e5801aa013",
+    "prop5-sphere-j-D96-s1": "d995933a5a51981ee09a22b1a6e871825cc228a5e5df23528ce6b8ebbf13db6b",
+    "contact5-sphere-j-D96-s1": "8f092892ebc4bd433889fe31af7f50f494608c9b2ed15483f5fbcf822c58baed",
+    "prop5-sphere-fit-D96-s1": "1ec36f17f4b7b375ad28ad5222ab3ef04b2123d4aa658668361b53aecdf18e8a",
+    "prop4-sphere-fit-D96-s1": "e597ef9212f3812afd54ab0f5aae345a86e312c85c6618d4a13760d82dbaa6d0",
+    "contact5-sphere-j-D48-s0": "f673b01cf4c30fa0ae853b081afb4d98764fd2f16e2e0e685140c9860cc7cc44",
+    "contact5-sphere-coupled-D48-s0": "6869036239d18202fad98bc0f959db39548f353588bb994eb2c9490b3be6123d",
+    "prop2-sphere-patch-D48-s0": "ef2b60457e2073c2b125541633fc7dbfbcb94903c9c843b73ffc8af032abc257",
+    "prop2-sphere-combined-D48-s0": "95941c4b2323a866b1da16f153dafe511420c409542cd86335d2d74d16c94156",
+    "prop4-sphere-fit-D48-s0": "cad488d1cc6a66a0e3745ba074aa2d6dbcd12bdbe4bdc9531e303348a1112319",
+    "prop5-sphere-fit-single-D48-s0": "563085d881f6d6f297417fc3c7e381ca7971bc5a0de9090b6e0fdd9d776803b2",
+    "contact5-sphere-j-D72-s0": "4946bde6318f2e957f27d8f22f987d54d14b713f398ce923d75505e3ca8dc26e",
+    "contact5-sphere-coupled-D72-s0": "7ee2009ebf5c2a490a2eaf4b2a11b8798f45d86287996692da5a2af839e2d511",
+    "prop2-sphere-patch-D72-s0": "1b4d702b07cf18222bd1fab8f23fe22735efa1d8a7ea6e5a262ce9aa8bce9135",
+    "prop2-sphere-combined-D72-s0": "6495b2f7620e79eb2532b29e4fbccb33e6407b4507c92816606197e567110dd4",
+    "prop4-sphere-fit-D72-s0": "223de40292f75c5197877f5205fea40bedbf710a55d7d8bea94c7a541f9b6f34",
+    "prop5-sphere-fit-single-D72-s0": "c45fd82faf47b035d43516249acf0eb8cf7e5f43b153c0088e5d401fc94388fc",
+    "contact5-sphere-j-D96-s0": "836b82b88b5b372215be16e438c24181df83e40e918cc8dd23358742b1502498",
+    "contact5-sphere-coupled-D96-s0": "55f108fdb436678cbba2ac6c979d7fd073cd8744ec950e3820ac1378d50bf58d",
+    "prop2-sphere-patch-D96-s0": "c04a88d4cec1227ef187e57ffbd1e4443bd6725225c76e903a6bbe990b7116c0",
+    "prop2-sphere-combined-D96-s0": "725f298bf418143c6869c340c483a6ea0c0c80f7c42fb0ea193612bd96fef8eb",
+    "prop2-sphere-convective-D96-s0": "b194f363da2fa4fc02a405e1c6484d9c2fa20562692ae7d780e8899756237a33",
+    "prop4-sphere-fit-D96-s0": "0cc8da7201196fed07c4aaeac7f8ccbaf2b0d26e26a29ba2e3ffd11007510ff0",
+    "prop5-sphere-fit-single-D96-s0": "e3b0d0701dba92c13baadd68651bfeec362424b920404b07fe42f8303d70b0f1",
+    "contact5-sphere-j-D48-s1": "0f355c980e0a0ff8ee79b05d6c7b2008ee6a2ccb4c1ebb6ad6f8865b3ccb88bd",
+    "contact5-sphere-coupled-D48-s1": "5e0802791f5a0d70579cfee3675ed57417ea0d9a58fe98ba1d41d3c622413ac1",
+    "prop2-sphere-patch-D48-s1": "1a9bf7d7b60acef7305de7702beb39741163366f27a1b9cd857ee4c4aa618250",
+    "prop2-sphere-combined-D48-s1": "35c0c2e65a8b6d689c7ec6d424e4d04d659c5a8c50105fc49ff52ad5429e3cc4",
+    "prop4-sphere-fit-D48-s1": "4be88818403ee42f68805930edb93f603c2f5092bb19967ac169e0d3e01abcd5",
+    "contact5-sphere-j-D72-s1": "80506655c0576d21b5819f5bda1eef77589cdc1edc2ec210d71955f59e63535a",
+    "contact5-sphere-coupled-D72-s1": "dbdbda1a065f010416653c38d9951015f17b988b07e1928f84bd4d99c3f31288",
+    "prop2-sphere-patch-D72-s1": "c6e91405872ccecd48c697db982ce787bde94627f1d898f239aa54308b083b89",
+    "prop2-sphere-combined-D72-s1": "1d2ff107536fcf5cf98d8447442e771df6775ce82c1fc65c40445dd61cf94d92",
+    "prop4-sphere-fit-D72-s1": "9cb22903723d576cf3d301c95ee51020c139d849a84bf89334ec4e23a2ae24d4",
+    "contact5-sphere-coupled-D96-s1": "09dfce540687c0ad89e69ef7cf5ba0ca09f3f56a209ad7a20b1df0d9d9e9a8de",
+    "prop2-sphere-patch-D96-s1": "afe72c3eebce85f19de970703707ae17ff8d3787cda05f5878f11acc13a2268d",
+    "prop2-sphere-combined-D96-s1": "6446baa6d7ea1823a7de5430c37d8f571fd621f7ba0666c5d1477535de322bef"
+  },
+  "control": {
+    "prop2-": {
+      "WALL_STATE": {
+        "changed": 0,
+        "max_abs": {}
+      },
+      "REFINED_SURFEL_LEDGER": {
+        "changed": 0,
+        "max_abs": {}
+      },
+      "REFINED_SURFEL_LOAD": {
+        "changed": 0,
+        "max_abs": {}
+      }
+    },
+    "prop5-": {
+      "WALL_STATE": {
+        "changed": 0,
+        "max_abs": {}
+      },
+      "REFINED_SURFEL_LEDGER": {
+        "changed": 0,
+        "max_abs": {}
+      },
+      "REFINED_SURFEL_LOAD": {
+        "changed": 0,
+        "max_abs": {}
+      }
+    },
+    "prop5-sphere-j-D96-s1": {
+      "WALL_STATE": {
+        "changed": 0,
+        "max_abs": {}
+      },
+      "REFINED_SURFEL_LEDGER": {
+        "changed": 0,
+        "max_abs": {}
+      },
+      "REFINED_SURFEL_LOAD": {
+        "changed": 0,
+        "max_abs": {}
+      }
+    },
+    "prop5-sphere-fit-D96-s1": {
+      "WALL_STATE": {
+        "changed": 0,
+        "max_abs": {}
+      },
+      "REFINED_SURFEL_LEDGER": {
+        "changed": 0,
+        "max_abs": {}
+      },
+      "REFINED_SURFEL_LOAD": {
+        "changed": 0,
+        "max_abs": {}
+      }
+    }
+  },
+  "acoustic_orders": {
+    "j": {
+      "normal_l2": [
+        1.9797153246104093,
+        1.8954652479048761
+      ],
+      "pressure_l2": [
+        1.9633089989181391,
+        1.9219557765642323
+      ],
+      "rho_l2": [
+        1.9238054676540162,
+        1.8569980249677007
+      ],
+      "cut_normal_rms": [
+        0.6918822323120881,
+        0.9262360932339534
+      ]
+    },
+    "patch": {
+      "normal_l2": [
+        1.690485921494623,
+        1.746940831998344
+      ],
+      "pressure_l2": [
+        1.6539959925030219,
+        1.7714359873536958
+      ],
+      "rho_l2": [
+        1.6220503852921477,
+        1.7103845559722923
+      ],
+      "cut_normal_rms": [
+        0.9547176503030675,
+        0.9821849543413466
+      ]
+    },
+    "convective": {
+      "normal_l2": [
+        1.8541454772632588,
+        1.822978867434578
+      ],
+      "pressure_l2": [
+        1.8060878112904948,
+        1.8413081964686988
+      ],
+      "rho_l2": [
+        1.783850582872939,
+        1.787386017066124
+      ],
+      "cut_normal_rms": [
+        1.2302203084876853,
+        1.0905063927493026
+      ]
+    },
+    "combined": {
+      "normal_l2": [
+        1.6904973251784452,
+        1.746964624177418
+      ],
+      "pressure_l2": [
+        1.6540217952500758,
+        1.7714219998152483
+      ],
+      "rho_l2": [
+        1.622047764100247,
+        1.7103952655147459
+      ],
+      "cut_normal_rms": [
+        0.9547157509419403,
+        0.9821876251872527
+      ]
+    },
+    "fit": {
+      "normal_l2": [
+        1.7386526255391135,
+        1.7703646829020088
+      ],
+      "pressure_l2": [
+        1.7059986678685712,
+        1.796457977017863
+      ],
+      "rho_l2": [
+        1.6731779608407935,
+        1.7366382746678588
+      ],
+      "cut_normal_rms": [
+        0.9146666354396135,
+        0.9723941582171944
+      ]
+    },
+    "fit-single": {
+      "normal_l2": [
+        1.7386526255391135,
+        1.7703646829020088
+      ],
+      "pressure_l2": [
+        1.7059986678685712,
+        1.796457977017863
+      ],
+      "rho_l2": [
+        1.6731779608407935,
+        1.7366382746678588
+      ],
+      "cut_normal_rms": [
+        0.9146666354396135,
+        0.9723941582171944
+      ]
+    }
+  },
+  "sphere": {
+    "D48-s0": {
+      "j": {
+        "label": "contact5-sphere-j-D48-s0",
+        "peak": 0.29199763256841144,
+        "step": 83,
+        "over": 0,
+        "radial": 0.02971393451087176,
+        "cp": 0.35413792831766905,
+        "gap": -0.10635795490795871,
+        "delta_ma": 0.0,
+        "radial_percent": 0.0,
+        "cp_percent": 0.0,
+        "gap_percent": 0.0,
+        "cp_better": 0,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.09101746713486158,
+          "rest": 1.0080825063596421e-13,
+          "isotropic": -0.03763095924708205,
+          "isotropic_normal": -0.04702514424437618,
+          "surface": -0.049742075994020786,
+          "excess_normal": 0.10364102315831418,
+          "shear": 0.025007403223620744,
+          "target": 0.025007403223619218,
+          "full_error": 5.906849193565378e-15,
+          "return_normal": 2.4301697078976863e-15,
+          "normal": 0.05661587891393791,
+          "oblique": 0.009394184997294197,
+          "tangent": 0.03440158822091495
+        }
+      },
+      "coupled": {
+        "label": "contact5-sphere-coupled-D48-s0",
+        "peak": 0.2919622845576873,
+        "step": 83,
+        "over": 0,
+        "radial": 0.03078566109280268,
+        "cp": 0.35080220667503825,
+        "gap": -0.09904675481979808,
+        "delta_ma": -3.5348010724134404e-05,
+        "radial_percent": 3.6068147809197093,
+        "cp_percent": -0.9419272480858276,
+        "gap_percent": -6.874145045838542,
+        "cp_better": 10,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.09161235248375266,
+          "rest": 1.0080825063596421e-13,
+          "isotropic": -0.028872229236982995,
+          "isotropic_normal": -0.03838445676828523,
+          "surface": -0.04186750394085341,
+          "excess_normal": 0.09556370764722984,
+          "shear": 0.024920874073485394,
+          "target": 0.02492087407348386,
+          "full_error": 5.951220529979203e-15,
+          "return_normal": 0.18779433421432562,
+          "normal": 0.05717925087894458,
+          "oblique": 0.009512227531302235,
+          "tangent": 0.03443310160478763
+        }
+      },
+      "patch": {
+        "label": "prop2-sphere-patch-D48-s0",
+        "peak": 0.291442396068855,
+        "step": 83,
+        "over": 0,
+        "radial": 0.030276091513526678,
+        "cp": 0.3546133262158309,
+        "gap": -0.0951730274990718,
+        "delta_ma": -0.0005552364995564107,
+        "radial_percent": 1.8918968891488808,
+        "cp_percent": 0.13424088756046615,
+        "gap_percent": -10.516305450369224,
+        "cp_better": 5,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.08892179066339345,
+          "rest": 1.0080825063596421e-13,
+          "isotropic": -0.02766123382354202,
+          "isotropic_normal": -0.037096835495582736,
+          "surface": -0.040756251341094604,
+          "excess_normal": 0.09151361165355995,
+          "shear": 0.025069412833363176,
+          "target": 0.025069412833361636,
+          "full_error": 5.965550233462889e-15,
+          "return_normal": 0.1689834546028318,
+          "normal": 0.05441677615797723,
+          "oblique": 0.00943560167204074,
+          "tangent": 0.034505014505403914
+        }
+      },
+      "combined": {
+        "label": "prop2-sphere-combined-D48-s0",
+        "peak": 0.2916308928162442,
+        "step": 83,
+        "over": 0,
+        "radial": 0.030047145941465504,
+        "cp": 0.34609075767567643,
+        "gap": -0.09572647249783389,
+        "delta_ma": -0.0003667397521672222,
+        "radial_percent": 1.121397876379615,
+        "cp_percent": -2.2723266836231493,
+        "gap_percent": -9.995944750277697,
+        "cp_better": 10,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.08980053428103485,
+          "rest": 1.0080825063596421e-13,
+          "isotropic": -0.02852447172166674,
+          "isotropic_normal": -0.03789876970771472,
+          "surface": -0.04033135304022349,
+          "excess_normal": 0.09329388916532518,
+          "shear": 0.025031116837365943,
+          "target": 0.025031116837364413,
+          "full_error": 5.945027087874742e-15,
+          "return_normal": 0.12221006737999214,
+          "normal": 0.0553951194576104,
+          "oblique": 0.009374297986047962,
+          "tangent": 0.0344054148234139
+        }
+      },
+      "fit": {
+        "label": "prop4-sphere-fit-D48-s0",
+        "peak": 0.2921163313870261,
+        "step": 83,
+        "over": 0,
+        "radial": 0.029647633471001772,
+        "cp": 0.3362130144352914,
+        "gap": -0.09762619990861042,
+        "delta_ma": 0.0001186988186146487,
+        "radial_percent": -0.22313113682649321,
+        "cp_percent": -5.061562868323621,
+        "gap_percent": -8.209780835767933,
+        "cp_better": 10,
+        "radial_better": 5,
+        "cd": {
+          "raw": 0.09058139010679289,
+          "rest": 1.0080825063596421e-13,
+          "isotropic": -0.028713557160470537,
+          "isotropic_normal": -0.03838833044053562,
+          "surface": -0.04169422349868587,
+          "excess_normal": 0.09432030685046014,
+          "shear": 0.024974640416835614,
+          "target": 0.024974640416834094,
+          "full_error": 5.943272844393903e-15,
+          "return_normal": 0.15244257639020306,
+          "normal": 0.05593197640992447,
+          "oblique": 0.009674773280065128,
+          "tangent": 0.03464941369690074
+        }
+      },
+      "fit-single": {
+        "label": "prop5-sphere-fit-single-D48-s0",
+        "peak": 0.2903128994756555,
+        "step": 83,
+        "over": 0,
+        "radial": 0.029954230246225566,
+        "cp": 0.3425062954792711,
+        "gap": -0.10287081374826051,
+        "delta_ma": -0.0016847330927559634,
+        "radial_percent": 0.8086971291731304,
+        "cp_percent": -3.2844922580459013,
+        "gap_percent": -3.27868391481948,
+        "cp_better": 10,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.08889107842084232,
+          "rest": 1.0080825063596421e-13,
+          "isotropic": -0.03491620891178726,
+          "isotropic_normal": -0.044535589165188336,
+          "surface": -0.048820315905157494,
+          "excess_normal": 0.09858608700829141,
+          "shear": 0.025221200324348356,
+          "target": 0.025221200324346806,
+          "full_error": 5.9730841409352e-15,
+          "return_normal": 0.15538074617448508,
+          "normal": 0.05405049784310303,
+          "oblique": 0.009619380253401144,
+          "tangent": 0.034840580577749504
+        }
+      }
+    },
+    "D72-s0": {
+      "j": {
+        "label": "contact5-sphere-j-D72-s0",
+        "peak": 0.2984347943577311,
+        "step": 122,
+        "over": 0,
+        "radial": 0.02449022821741966,
+        "cp": 0.32194046783052105,
+        "gap": -0.04346909153429066,
+        "delta_ma": 0.0,
+        "radial_percent": 0.0,
+        "cp_percent": 0.0,
+        "gap_percent": 0.0,
+        "cp_better": 0,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.09935415419063398,
+          "rest": 8.570921750106208e-14,
+          "isotropic": 0.01885961238774729,
+          "isotropic_normal": 0.003368518369940371,
+          "surface": 0.013693050583285765,
+          "excess_normal": 0.0537936237476361,
+          "shear": 0.02670091805524506,
+          "target": 0.026700918055245226,
+          "full_error": 5.167892661020742e-15,
+          "return_normal": 2.3797380191697443e-15,
+          "normal": 0.05716214211757648,
+          "oblique": 0.015491094017806881,
+          "tangent": 0.042192012073051934
+        }
+      },
+      "coupled": {
+        "label": "contact5-sphere-coupled-D72-s0",
+        "peak": 0.29909216214376805,
+        "step": 122,
+        "over": 0,
+        "radial": 0.025179877691677545,
+        "cp": 0.3168342186084739,
+        "gap": -0.038915200262348015,
+        "delta_ma": 0.000657367786036922,
+        "radial_percent": 2.816018977591006,
+        "cp_percent": -1.5860849232334662,
+        "gap_percent": -10.476159292057673,
+        "cp_better": 10,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.100180449599236,
+          "rest": 8.570921750106208e-14,
+          "isotropic": 0.0243726872277688,
+          "isotropic_normal": 0.008796360737169232,
+          "surface": 0.0190909336738879,
+          "excess_normal": 0.04920977319906672,
+          "shear": 0.02659798917240239,
+          "target": 0.02659798917240256,
+          "full_error": 5.222109226904615e-15,
+          "return_normal": 0.14666562991680468,
+          "normal": 0.058006133936235965,
+          "oblique": 0.015576326490599562,
+          "tangent": 0.04217431566300195
+        }
+      },
+      "patch": {
+        "label": "prop2-sphere-patch-D72-s0",
+        "peak": 0.29870864500633615,
+        "step": 122,
+        "over": 0,
+        "radial": 0.024909541885354852,
+        "cp": 0.3192180549898022,
+        "gap": -0.036196587704399236,
+        "delta_ma": 0.00027385064860502295,
+        "radial_percent": 1.7121672538638721,
+        "cp_percent": -0.8456261678019272,
+        "gap_percent": -16.730287137826426,
+        "cp_better": 10,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.0987952050578973,
+          "rest": 8.570921750106208e-14,
+          "isotropic": 0.02560117977283354,
+          "isotropic_normal": 0.010027340682317896,
+          "surface": 0.02031073961840742,
+          "excess_normal": 0.046479986640488816,
+          "shear": 0.026714038644553295,
+          "target": 0.02671403864455349,
+          "full_error": 5.236108634311034e-15,
+          "return_normal": 0.13319872169532823,
+          "normal": 0.05650732732280674,
+          "oblique": 0.015573839090515663,
+          "tangent": 0.04228787773506896
+        }
+      },
+      "combined": {
+        "label": "prop2-sphere-combined-D72-s0",
+        "peak": 0.2989245373251243,
+        "step": 122,
+        "over": 0,
+        "radial": 0.024715774907761234,
+        "cp": 0.3133377937330411,
+        "gap": -0.03809445387023107,
+        "delta_ma": 0.0004897429673931808,
+        "radial_percent": 0.9209660618072268,
+        "cp_percent": -2.6721319489442563,
+        "gap_percent": -12.364274187372427,
+        "cp_better": 10,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.09908032919023735,
+          "rest": 8.570921750106208e-14,
+          "isotropic": 0.02347060950744006,
+          "isotropic_normal": 0.007981730845929999,
+          "surface": 0.018822989851257573,
+          "excess_normal": 0.048935712875558555,
+          "shear": 0.02667400680727324,
+          "target": 0.026674006807273422,
+          "full_error": 5.215363399732292e-15,
+          "return_normal": 0.1169238959768835,
+          "normal": 0.05691744372148859,
+          "oblique": 0.015488878661509924,
+          "tangent": 0.04216288546878317
+        }
+      },
+      "fit": {
+        "label": "prop4-sphere-fit-D72-s0",
+        "peak": 0.2995857885096252,
+        "step": 122,
+        "over": 0,
+        "radial": 0.024338193088444433,
+        "cp": 0.303309663210474,
+        "gap": -0.04048042689459383,
+        "delta_ma": 0.0011509941518940692,
+        "radial_percent": -0.6207991515043809,
+        "cp_percent": -5.787034089126964,
+        "gap_percent": -6.875378652298769,
+        "cp_better": 10,
+        "radial_better": 5,
+        "cd": {
+          "raw": 0.09982352923230842,
+          "rest": 8.570921750106208e-14,
+          "isotropic": 0.02273794617028112,
+          "isotropic_normal": 0.007061390898305719,
+          "surface": 0.017065996622028626,
+          "excess_normal": 0.05048503261831673,
+          "shear": 0.026600550443736885,
+          "target": 0.02660055044373706,
+          "full_error": 5.2128948334746366e-15,
+          "return_normal": 0.15330948414668782,
+          "normal": 0.0575464235166224,
+          "oblique": 0.01567655527197548,
+          "tangent": 0.04227710571571237
+        }
+      },
+      "fit-single": {
+        "label": "prop5-sphere-fit-single-D72-s0",
+        "peak": 0.29799782227026134,
+        "step": 122,
+        "over": 0,
+        "radial": 0.0245407602462083,
+        "cp": 0.3076778565239653,
+        "gap": -0.044705881064194666,
+        "delta_ma": -0.0004369720874697891,
+        "radial_percent": 0.2063354752761981,
+        "cp_percent": -4.430201460123373,
+        "gap_percent": 2.8452159597776694,
+        "cp_better": 10,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.0990242314343821,
+          "rest": 8.570921750106208e-14,
+          "isotropic": 0.018937966070589656,
+          "isotropic_normal": 0.003075679805571274,
+          "surface": 0.011665781350026879,
+          "excess_normal": 0.05329598260865027,
+          "shear": 0.026790282755134755,
+          "target": 0.02679028275513493,
+          "full_error": 5.239019402834232e-15,
+          "return_normal": 0.15588046028698876,
+          "normal": 0.056371662414221514,
+          "oblique": 0.015862286265018344,
+          "tangent": 0.042652569020153096
+        }
+      }
+    },
+    "D96-s0": {
+      "j": {
+        "label": "contact5-sphere-j-D96-s0",
+        "peak": 0.2992736247163131,
+        "step": 145,
+        "over": 0,
+        "radial": 0.02222325272812853,
+        "cp": 0.3014126000595251,
+        "gap": -0.01148173787710682,
+        "delta_ma": 0.0,
+        "radial_percent": 0.0,
+        "cp_percent": 0.0,
+        "gap_percent": 0.0,
+        "cp_better": 0,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.1018353843497033,
+          "rest": 6.505906924303417e-14,
+          "isotropic": 0.043021357594775225,
+          "isotropic_normal": 0.027485937602824573,
+          "surface": 0.04687118188464741,
+          "excess_normal": 0.030866982158929655,
+          "shear": 0.02794704459603397,
+          "target": 0.027947044596035225,
+          "full_error": 5.703334918599328e-15,
+          "return_normal": 2.330826254262048e-15,
+          "normal": 0.05835291976175422,
+          "oblique": 0.015535419991950681,
+          "tangent": 0.04348246458798465
+        }
+      },
+      "coupled": {
+        "label": "contact5-sphere-coupled-D96-s0",
+        "peak": 0.30007406900346645,
+        "step": 154,
+        "over": 2,
+        "radial": 0.0226794589064412,
+        "cp": 0.2965344674723744,
+        "gap": -0.00829873611512123,
+        "delta_ma": 0.0008004442871533679,
+        "radial_percent": 2.0528326068813385,
+        "cp_percent": -1.6184235782403689,
+        "gap_percent": -27.722299499034087,
+        "cp_better": 10,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.1025648922636877,
+          "rest": 6.505906924303417e-14,
+          "isotropic": 0.04655151216253937,
+          "isotropic_normal": 0.030945529079278902,
+          "surface": 0.05083027264369053,
+          "excess_normal": 0.028183479679532802,
+          "shear": 0.027829900421684303,
+          "target": 0.027829900421685577,
+          "full_error": 5.7498313731120755e-15,
+          "return_normal": 0.13143139912443602,
+          "normal": 0.05912900875881167,
+          "oblique": 0.015605983083260411,
+          "tangent": 0.043435883504944706
+        }
+      },
+      "patch": {
+        "label": "prop2-sphere-patch-D96-s0",
+        "peak": 0.29945756576928123,
+        "step": 156,
+        "over": 0,
+        "radial": 0.02252870873092858,
+        "cp": 0.2981829306304006,
+        "gap": -0.006067685230297076,
+        "delta_ma": 0.00018394105296815066,
+        "radial_percent": 1.374488273777441,
+        "cp_percent": -1.07151108762098,
+        "gap_percent": -47.15359908716172,
+        "cp_better": 10,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.10172495307554974,
+          "rest": 6.505906924303417e-14,
+          "isotropic": 0.047701046803560035,
+          "isotropic_normal": 0.03209031946422083,
+          "surface": 0.05212205890575099,
+          "excess_normal": 0.026099424671827215,
+          "shear": 0.027924481600178134,
+          "target": 0.027924481600179386,
+          "full_error": 5.765513520009081e-15,
+          "return_normal": 0.12085385123087776,
+          "normal": 0.05818974413604803,
+          "oblique": 0.015610727339339207,
+          "tangent": 0.043535208939517345
+        }
+      },
+      "combined": {
+        "label": "prop2-sphere-combined-D96-s0",
+        "peak": 0.2994973369959991,
+        "step": 156,
+        "over": 0,
+        "radial": 0.022365647008758663,
+        "cp": 0.293849273804589,
+        "gap": -0.008814811212955272,
+        "delta_ma": 0.00022371227968603913,
+        "radial_percent": 0.640744549738681,
+        "cp_percent": -2.509293325309714,
+        "gap_percent": -23.227552245980753,
+        "cp_better": 10,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.10185728691434526,
+          "rest": 6.505906924303417e-14,
+          "isotropic": 0.045136530699992114,
+          "isotropic_normal": 0.029593608381629853,
+          "surface": 0.0496116964624902,
+          "excess_normal": 0.028832899293815606,
+          "shear": 0.02788785692050902,
+          "target": 0.02788785692051029,
+          "full_error": 5.747860280442942e-15,
+          "return_normal": 0.11573222662391698,
+          "normal": 0.058426507675445466,
+          "oblique": 0.01554292231836214,
+          "tangent": 0.04343077923887116
+        }
+      },
+      "convective": {
+        "label": "prop2-sphere-convective-D96-s0",
+        "peak": 0.2999214066411358,
+        "step": 156,
+        "over": 0,
+        "radial": 0.02248133606264278,
+        "cp": 0.29331504973980926,
+        "gap": -0.010596282778717069,
+        "delta_ma": 0.0006477819248227323,
+        "radial_percent": 1.1613211516403599,
+        "cp_percent": -2.68653344887263,
+        "gap_percent": -7.711856061051881,
+        "cp_better": 10,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.10240685655468051,
+          "rest": 6.505906924303417e-14,
+          "isotropic": 0.04443136771936795,
+          "isotropic_normal": 0.028865817885047253,
+          "surface": 0.0483816904904263,
+          "excess_normal": 0.030112155384096107,
+          "shear": 0.02786333345126789,
+          "target": 0.027863333451269148,
+          "full_error": 5.738679083424051e-15,
+          "return_normal": 0.12151482673192789,
+          "normal": 0.058977973269143405,
+          "oblique": 0.015565549834320638,
+          "tangent": 0.04342888328558854
+        }
+      },
+      "fit": {
+        "label": "prop4-sphere-fit-D96-s0",
+        "peak": 0.3000681317888968,
+        "step": 156,
+        "over": 1,
+        "radial": 0.022034130151416944,
+        "cp": 0.28441219060801176,
+        "gap": -0.011461705266398307,
+        "delta_ma": 0.0007945070725837167,
+        "radial_percent": -0.8510121314158847,
+        "cp_percent": -5.6402451152194555,
+        "gap_percent": -0.17447368092643467,
+        "cp_better": 10,
+        "radial_better": 5,
+        "cd": {
+          "raw": 0.10246896191460686,
+          "rest": 6.505906924303417e-14,
+          "isotropic": 0.043691808843540486,
+          "isotropic_normal": 0.028013003069664984,
+          "surface": 0.04752919530223275,
+          "excess_normal": 0.03097789749896612,
+          "shear": 0.02779925557211603,
+          "target": 0.027799255572117296,
+          "full_error": 5.7493418663097e-15,
+          "return_normal": 0.154348649999846,
+          "normal": 0.05899090056863113,
+          "oblique": 0.015678805773875534,
+          "tangent": 0.04347806134599157
+        }
+      },
+      "fit-single": {
+        "label": "prop5-sphere-fit-single-D96-s0",
+        "peak": 0.2975661415904332,
+        "step": 441,
+        "over": 0,
+        "radial": 0.022210405310023412,
+        "cp": 0.29071090035908353,
+        "gap": -0.0159356264658243,
+        "delta_ma": -0.0017074831258798717,
+        "radial_percent": -0.057810700630944734,
+        "cp_percent": -3.550515040953195,
+        "gap_percent": 38.791066617171154,
+        "cp_better": 10,
+        "radial_better": 3,
+        "cd": {
+          "raw": 0.10178747214757,
+          "rest": 6.505906924303417e-14,
+          "isotropic": 0.03953057591699253,
+          "isotropic_normal": 0.023583168605130676,
+          "surface": 0.04190088492070197,
+          "excess_normal": 0.034253342781395524,
+          "shear": 0.028003553449225668,
+          "target": 0.028003553449226923,
+          "full_error": 5.780458192180559e-15,
+          "return_normal": 0.157527255513075,
+          "normal": 0.05783651138652618,
+          "oblique": 0.015947407311861846,
+          "tangent": 0.04395096076108751
+        }
+      }
+    },
+    "D48-s1": {
+      "j": {
+        "label": "contact5-sphere-j-D48-s1",
+        "peak": 0.2768847840143,
+        "step": 67,
+        "over": 0,
+        "radial": 0.03173225702782237,
+        "cp": 0.3867021780701572,
+        "gap": -0.13493433009318018,
+        "delta_ma": 0.0,
+        "radial_percent": 0.0,
+        "cp_percent": 0.0,
+        "gap_percent": 0.0,
+        "cp_better": 0,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.0899128378247005,
+          "rest": 1.0080825063596421e-13,
+          "isotropic": -0.06219034407471438,
+          "isotropic_normal": -0.07118426416111863,
+          "surface": -0.07975275566451309,
+          "excess_normal": 0.12636583858978567,
+          "shear": 0.025737343309664013,
+          "target": 0.025737343309662434,
+          "full_error": 6.061986865719591e-15,
+          "return_normal": 2.5977726371811956e-15,
+          "normal": 0.05518157442866711,
+          "oblique": 0.008993920086404265,
+          "tangent": 0.03473126339606828
+        }
+      },
+      "coupled": {
+        "label": "contact5-sphere-coupled-D48-s1",
+        "peak": 0.27290186081851253,
+        "step": 67,
+        "over": 0,
+        "radial": 0.032944454767491575,
+        "cp": 0.3800511138720516,
+        "gap": -0.12015396749567239,
+        "delta_ma": -0.003982923195787469,
+        "radial_percent": 3.8200804266975696,
+        "cp_percent": -1.7199448504008563,
+        "gap_percent": -10.953745119793512,
+        "cp_better": 10,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.09026223959121515,
+          "rest": 1.0080825063596421e-13,
+          "isotropic": -0.04712292700033861,
+          "isotropic_normal": -0.05624708548987249,
+          "surface": -0.06469278850955426,
+          "excess_normal": 0.11170826447599061,
+          "shear": 0.025676902115587406,
+          "target": 0.02567690211558582,
+          "full_error": 6.100955098022652e-15,
+          "return_normal": 0.20918948012311997,
+          "normal": 0.055461178986118104,
+          "oblique": 0.009124158489533869,
+          "tangent": 0.03480106060512127
+        }
+      },
+      "patch": {
+        "label": "prop2-sphere-patch-D48-s1",
+        "peak": 0.2761658734891579,
+        "step": 67,
+        "over": 0,
+        "radial": 0.03209209424451211,
+        "cp": 0.38635408852586106,
+        "gap": -0.11500068329745998,
+        "delta_ma": -0.0007189105251421135,
+        "radial_percent": 1.1339792702871332,
+        "cp_percent": -0.09001489105473492,
+        "gap_percent": -14.77285045396144,
+        "cp_better": 10,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.08743865341971357,
+          "rest": 1.0080825063596421e-13,
+          "isotropic": -0.04432479712251653,
+          "isotropic_normal": -0.053304583552348794,
+          "surface": -0.06229080856829436,
+          "excess_normal": 0.10601445828151441,
+          "shear": 0.025748992260726078,
+          "target": 0.025748992260724485,
+          "full_error": 6.1002975046830244e-15,
+          "return_normal": 0.1891897863164725,
+          "normal": 0.05270987472916567,
+          "oblique": 0.00897978642983223,
+          "tangent": 0.034728778690558314
+        }
+      },
+      "combined": {
+        "label": "prop2-sphere-combined-D48-s1",
+        "peak": 0.27598253537098005,
+        "step": 67,
+        "over": 0,
+        "radial": 0.03204132646785702,
+        "cp": 0.3797324059023081,
+        "gap": -0.11816691509373717,
+        "delta_ma": -0.0009022486433199473,
+        "radial_percent": 0.9739913544872136,
+        "cp_percent": -1.8023617561793603,
+        "gap_percent": -12.426352128375417,
+        "cp_better": 10,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.08827299403692979,
+          "rest": 1.0080825063596421e-13,
+          "isotropic": -0.0472729137227564,
+          "isotropic_normal": -0.05627237922885368,
+          "surface": -0.0646722905939906,
+          "excess_normal": 0.10976700372860024,
+          "shear": 0.025778904031073697,
+          "target": 0.02577890403107211,
+          "full_error": 6.104753185622485e-15,
+          "return_normal": 0.1385738493507817,
+          "normal": 0.05349462449974661,
+          "oblique": 0.008999465506097338,
+          "tangent": 0.03477836953717103
+        }
+      },
+      "fit": {
+        "label": "prop4-sphere-fit-D48-s1",
+        "peak": 0.2730954896530463,
+        "step": 81,
+        "over": 0,
+        "radial": 0.03156883819388882,
+        "cp": 0.36721085220171384,
+        "gap": -0.11835855740293956,
+        "delta_ma": -0.0037892943612536922,
+        "radial_percent": -0.514992784125845,
+        "cp_percent": -5.040397229132543,
+        "gap_percent": -12.284325774466776,
+        "cp_better": 10,
+        "radial_better": 5,
+        "cd": {
+          "raw": 0.08892967582625966,
+          "rest": 1.0080825063596421e-13,
+          "isotropic": -0.04613565004516741,
+          "isotropic_normal": -0.05547641617541148,
+          "surface": -0.06451864298438847,
+          "excess_normal": 0.10931633059396265,
+          "shear": 0.025748995277404964,
+          "target": 0.025748995277403375,
+          "full_error": 6.1029031757135965e-15,
+          "return_normal": 0.16515182514435842,
+          "normal": 0.05383991441855113,
+          "oblique": 0.009340766130244047,
+          "tangent": 0.035089761407649016
+        }
+      }
+    },
+    "D72-s1": {
+      "j": {
+        "label": "contact5-sphere-j-D72-s1",
+        "peak": 0.2759550406066692,
+        "step": 81,
+        "over": 0,
+        "radial": 0.027056446306259443,
+        "cp": 0.3835020424963501,
+        "gap": -0.06542348542701013,
+        "delta_ma": 0.0,
+        "radial_percent": 0.0,
+        "cp_percent": 0.0,
+        "gap_percent": 0.0,
+        "cp_better": 0,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.09979894484094798,
+          "rest": 8.570921750106208e-14,
+          "isotropic": 0.0027310982865616715,
+          "isotropic_normal": -0.014619782900901098,
+          "surface": -0.011081269775927244,
+          "excess_normal": 0.06896199855198397,
+          "shear": 0.02810584800240721,
+          "target": 0.028105848002407417,
+          "full_error": 5.388647519106924e-15,
+          "return_normal": 2.59141175140796e-15,
+          "normal": 0.05434221565108294,
+          "oblique": 0.01735088118746277,
+          "tangent": 0.045456729189869975
+        }
+      },
+      "coupled": {
+        "label": "contact5-sphere-coupled-D72-s1",
+        "peak": 0.2743380393357295,
+        "step": 117,
+        "over": 0,
+        "radial": 0.02783939830835389,
+        "cp": 0.3742100624359989,
+        "gap": -0.05524255857132297,
+        "delta_ma": -0.001617001270939722,
+        "radial_percent": 2.893772497806979,
+        "cp_percent": -2.422928441232397,
+        "gap_percent": -15.561578214975313,
+        "cp_better": 10,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.10029419474496226,
+          "rest": 8.570921750106208e-14,
+          "isotropic": 0.013087360052822301,
+          "isotropic_normal": -0.004322337737403821,
+          "surface": -0.0004029801447278797,
+          "excess_normal": 0.05916191616399884,
+          "shear": 0.028044918528093363,
+          "target": 0.028044918528093564,
+          "full_error": 5.4287300814390244e-15,
+          "return_normal": 0.16919910106406866,
+          "normal": 0.05483957842659516,
+          "oblique": 0.017409697790226077,
+          "tangent": 0.04545461631831943
+        }
+      },
+      "patch": {
+        "label": "prop2-sphere-patch-D72-s1",
+        "peak": 0.2744609953045572,
+        "step": 82,
+        "over": 0,
+        "radial": 0.02724107450202712,
+        "cp": 0.3788826975180882,
+        "gap": -0.05154980117771611,
+        "delta_ma": -0.0014940453021120015,
+        "radial_percent": 0.6823815429336744,
+        "cp_percent": -1.204516395321653,
+        "gap_percent": -21.205969322396044,
+        "cp_better": 10,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.09863233740749533,
+          "rest": 8.570921750106208e-14,
+          "isotropic": 0.01562296107871939,
+          "isotropic_normal": -0.0017312030930340706,
+          "surface": 0.0016225957779879112,
+          "excess_normal": 0.054903600048738094,
+          "shear": 0.02810577628001089,
+          "target": 0.0281057762800111,
+          "full_error": 5.4330592413979066e-15,
+          "return_normal": 0.15540353880206711,
+          "normal": 0.05317239695570402,
+          "oblique": 0.017354164171753558,
+          "tangent": 0.04545994045176445
+        }
+      },
+      "combined": {
+        "label": "prop2-sphere-combined-D72-s1",
+        "peak": 0.27430623657836434,
+        "step": 82,
+        "over": 0,
+        "radial": 0.027197631821744058,
+        "cp": 0.37458752493465364,
+        "gap": -0.05458398583496418,
+        "delta_ma": -0.0016488040283048622,
+        "radial_percent": 0.5218184010069127,
+        "cp_percent": -2.3245032813042465,
+        "gap_percent": -16.56820868117621,
+        "cp_better": 10,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.0991534222820174,
+          "rest": 8.570921750106208e-14,
+          "isotropic": 0.012623535093159877,
+          "isotropic_normal": -0.004740630696172629,
+          "surface": -0.0009206991665960777,
+          "excess_normal": 0.05840391736454069,
+          "shear": 0.02812596982429457,
+          "target": 0.028125969824294793,
+          "full_error": 5.430941649003507e-15,
+          "return_normal": 0.12906155225731633,
+          "normal": 0.05366328666836803,
+          "oblique": 0.017364165789332472,
+          "tangent": 0.04549013561362704
+        }
+      },
+      "fit": {
+        "label": "prop4-sphere-fit-D72-s1",
+        "peak": 0.273618438234768,
+        "step": 134,
+        "over": 0,
+        "radial": 0.026712755828033542,
+        "cp": 0.36113533944766146,
+        "gap": -0.055471967102175196,
+        "delta_ma": -0.0023366023719011975,
+        "radial_percent": -1.2702720613622764,
+        "cp_percent": -5.83222527397661,
+        "gap_percent": -15.210926565411075,
+        "cp_better": 10,
+        "radial_better": 5,
+        "cd": {
+          "raw": 0.09982197951270377,
+          "rest": 8.570921750106208e-14,
+          "isotropic": 0.013044281907986947,
+          "isotropic_normal": -0.004541488610740444,
+          "surface": -0.001335877599706669,
+          "excess_normal": 0.05867757811320906,
+          "shear": 0.028100119491493162,
+          "target": 0.02810011949149337,
+          "full_error": 5.4324702617436655e-15,
+          "return_normal": 0.17340892027153007,
+          "normal": 0.05413608950246859,
+          "oblique": 0.01758577051872742,
+          "tangent": 0.04568589001022058
+        }
+      }
+    },
+    "D96-s1": {
+      "j": {
+        "label": "contact5-sphere-j-D96-s1",
+        "peak": 0.2884053847278335,
+        "step": 181,
+        "over": 0,
+        "radial": 0.024887050260682705,
+        "cp": 0.3888092831379619,
+        "gap": -0.02416448485984896,
+        "delta_ma": 0.0,
+        "radial_percent": 0.0,
+        "cp_percent": 0.0,
+        "gap_percent": 0.0,
+        "cp_better": 0,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.10371565872490329,
+          "rest": 6.505906924303417e-14,
+          "isotropic": 0.03490400080086433,
+          "isotropic_normal": 0.016433798982126258,
+          "surface": 0.03134472203060314,
+          "excess_normal": 0.039075407908325845,
+          "shear": 0.029736250015699676,
+          "target": 0.02973625001570101,
+          "full_error": 5.959602223061319e-15,
+          "return_normal": 2.558425444823561e-15,
+          "normal": 0.05550920689045207,
+          "oblique": 0.018470201818738072,
+          "tangent": 0.048206451834437745
+        }
+      },
+      "coupled": {
+        "label": "contact5-sphere-coupled-D96-s1",
+        "peak": 0.28689782489871163,
+        "step": 181,
+        "over": 0,
+        "radial": 0.025437934490042773,
+        "cp": 0.37828165371053185,
+        "gap": -0.016633133444699754,
+        "delta_ma": -0.001507559829121874,
+        "radial_percent": 2.21353765749559,
+        "cp_percent": -2.7076589690618436,
+        "gap_percent": -31.167026563281265,
+        "cp_better": 10,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.10423283856441423,
+          "rest": 6.505906924303417e-14,
+          "isotropic": 0.04248024768792175,
+          "isotropic_normal": 0.023971212501776164,
+          "surface": 0.039416552611969836,
+          "excess_normal": 0.032078473554893426,
+          "shear": 0.029674117321621042,
+          "target": 0.02967411732162238,
+          "full_error": 5.995249309924389e-15,
+          "return_normal": 0.1480014157229675,
+          "normal": 0.056049686056669545,
+          "oblique": 0.01850903518614552,
+          "tangent": 0.04818315250776656
+        }
+      },
+      "patch": {
+        "label": "prop2-sphere-patch-D96-s1",
+        "peak": 0.2860967550487594,
+        "step": 181,
+        "over": 0,
+        "radial": 0.024977253522319713,
+        "cp": 0.38217438256241393,
+        "gap": -0.013829411600801023,
+        "delta_ma": -0.0023086296790740812,
+        "radial_percent": 0.36245059455484174,
+        "cp_percent": -1.7064666054266264,
+        "gap_percent": -42.76968170018972,
+        "cp_better": 10,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.10312405360813215,
+          "rest": 6.505906924303417e-14,
+          "isotropic": 0.04459344270689719,
+          "isotropic_normal": 0.026112688410018795,
+          "surface": 0.0410878652880795,
+          "excess_normal": 0.028804588478861907,
+          "shear": 0.02972602242234553,
+          "target": 0.029726022422346874,
+          "full_error": 5.9973657508621814e-15,
+          "return_normal": 0.13829496854805964,
+          "normal": 0.05491727688888057,
+          "oblique": 0.018480754296878555,
+          "tangent": 0.04820677671922409
+        }
+      },
+      "combined": {
+        "label": "prop2-sphere-combined-D96-s1",
+        "peak": 0.28604197061055914,
+        "step": 181,
+        "over": 0,
+        "radial": 0.02493790686813581,
+        "cp": 0.37903067753755254,
+        "gap": -0.016728992329855953,
+        "delta_ma": -0.002363414117274365,
+        "radial_percent": 0.20434967953373295,
+        "cp_percent": -2.5150134074704233,
+        "gap_percent": -30.770333293335028,
+        "cp_better": 10,
+        "radial_better": 0,
+        "cd": {
+          "raw": 0.1035030300011861,
+          "rest": 6.505906924303417e-14,
+          "isotropic": 0.04172101720891348,
+          "isotropic_normal": 0.02323519275073304,
+          "surface": 0.03854779803376514,
+          "excess_normal": 0.032041597612888106,
+          "shear": 0.029740415179304154,
+          "target": 0.029740415179305497,
+          "full_error": 5.999450594970431e-15,
+          "return_normal": 0.12403931616537583,
+          "normal": 0.05527679036362104,
+          "oblique": 0.018485824458180446,
+          "tangent": 0.0482262396374846
+        }
+      },
+      "fit": {
+        "label": "prop4-sphere-fit-D96-s1",
+        "peak": 0.284989067503598,
+        "step": 181,
+        "over": 0,
+        "radial": 0.024462125674250032,
+        "cp": 0.3652121610853198,
+        "gap": -0.018121711563547405,
+        "delta_ma": -0.003416317224235521,
+        "radial_percent": -1.7074124172280158,
+        "cp_percent": -6.069073727406127,
+        "gap_percent": -25.006836815884537,
+        "cp_better": 10,
+        "radial_better": 5,
+        "cd": {
+          "raw": 0.10404464359588617,
+          "rest": 6.505906924303417e-14,
+          "isotropic": 0.041380872205328725,
+          "isotropic_normal": 0.022740096136440714,
+          "surface": 0.037560215256346834,
+          "excess_normal": 0.03294183068345345,
+          "shear": 0.029721940707091273,
+          "target": 0.029721940707092605,
+          "full_error": 6.000657048988491e-15,
+          "return_normal": 0.17783689841010664,
+          "normal": 0.05568192681989423,
+          "oblique": 0.018640776068888015,
+          "tangent": 0.04836271677597929
+        }
+      }
+    }
+  },
+  "direct_fraction": 0.002214209570342979,
+  "pulse_7_10_fraction": 0.8948134515210148,
+  "normal_flight": "4e22ba63874947d7b4d9f6b7d93e3415cc034c74e305a1d4e5ea544f4bc2e917"
+}

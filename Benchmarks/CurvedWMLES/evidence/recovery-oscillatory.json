@@ -1,0 +1,213 @@
+{
+  "analytic_error": 1.6479873021779667e-16,
+  "cases": [
+    {
+      "h_over_delta": 0.25,
+      "equilibrium": {
+        "relative_l2": 0.1626488337893606,
+        "phase_error_deg": -6.863557537599221,
+        "opposite_fraction": 0.0380859375
+      },
+      "steady_gradient": {
+        "relative_l2": 0.01957174043270373,
+        "phase_error_deg": 1.1178894148789964,
+        "opposite_fraction": 0.00634765625
+      },
+      "space_16_32_64_time_4096": [
+        {
+          "relative_l2": 0.00016593949063484244,
+          "phase_error_deg": -0.009506658626145489,
+          "opposite_fraction": 0.0
+        },
+        {
+          "relative_l2": 4.172994378199713e-05,
+          "phase_error_deg": -0.0023904853671048347,
+          "opposite_fraction": 0.0
+        },
+        {
+          "relative_l2": 1.0465753364305605e-05,
+          "phase_error_deg": -0.0005994928807735718,
+          "opposite_fraction": 0.0
+        }
+      ],
+      "time_32_64_128_space_512": [
+        {
+          "relative_l2": 6.46692816343745e-05,
+          "phase_error_deg": -0.003655570965882907,
+          "opposite_fraction": 0.0
+        },
+        {
+          "relative_l2": 1.6001845718753212e-05,
+          "phase_error_deg": -0.0009126498579727594,
+          "opposite_fraction": 0.0
+        },
+        {
+          "relative_l2": 4.099402254926342e-06,
+          "phase_error_deg": -0.00023427398535357137,
+          "opposite_fraction": 0.0
+        }
+      ],
+      "joint_128_1024": {
+        "relative_l2": 2.680356698528466e-06,
+        "phase_error_deg": -0.00015353737795005415,
+        "opposite_fraction": 0.0
+      }
+    },
+    {
+      "h_over_delta": 1,
+      "equilibrium": {
+        "relative_l2": 0.5080421871741501,
+        "phase_error_deg": -23.875763912038494,
+        "opposite_fraction": 0.1328125
+      },
+      "steady_gradient": {
+        "relative_l2": 0.2601300475114445,
+        "phase_error_deg": 13.540267564590831,
+        "opposite_fraction": 0.0751953125
+      },
+      "space_16_32_64_time_4096": [
+        {
+          "relative_l2": 0.002770327914209111,
+          "phase_error_deg": -0.15871591125761716,
+          "opposite_fraction": 0.0009765625
+        },
+        {
+          "relative_l2": 0.0007079281212056614,
+          "phase_error_deg": -0.04055231456589992,
+          "opposite_fraction": 0.0
+        },
+        {
+          "relative_l2": 0.00017895959130256097,
+          "phase_error_deg": -0.010249208592081224,
+          "opposite_fraction": 0.0
+        }
+      ],
+      "time_32_64_128_space_512": [
+        {
+          "relative_l2": 0.0008142305696100296,
+          "phase_error_deg": -0.04214686378889666,
+          "opposite_fraction": 0.0
+        },
+        {
+          "relative_l2": 0.00020430133292868087,
+          "phase_error_deg": -0.010566223575925631,
+          "opposite_fraction": 0.0
+        },
+        {
+          "relative_l2": 5.284708944126835e-05,
+          "phase_error_deg": -0.0027518914308219664,
+          "opposite_fraction": 0.0
+        }
+      ],
+      "joint_128_1024": {
+        "relative_l2": 4.567141058634194e-05,
+        "phase_error_deg": -0.0026158311874208695,
+        "opposite_fraction": 0.0
+      }
+    },
+    {
+      "h_over_delta": 2,
+      "equilibrium": {
+        "relative_l2": 0.7427494025133692,
+        "phase_error_deg": -38.35505931889789,
+        "opposite_fraction": 0.212890625
+      },
+      "steady_gradient": {
+        "relative_l2": 0.8214253646959948,
+        "phase_error_deg": 30.630022132263996,
+        "opposite_fraction": 0.17041015625
+      },
+      "space_16_32_64_time_4096": [
+        {
+          "relative_l2": 0.010876298231578867,
+          "phase_error_deg": -0.6213681976499341,
+          "opposite_fraction": 0.00341796875
+        },
+        {
+          "relative_l2": 0.002834195708500348,
+          "phase_error_deg": -0.1622421040336466,
+          "opposite_fraction": 0.0009765625
+        },
+        {
+          "relative_l2": 0.0007233923374600337,
+          "phase_error_deg": -0.04143504938892794,
+          "opposite_fraction": 0.0
+        }
+      ],
+      "time_32_64_128_space_512": [
+        {
+          "relative_l2": 0.002018916610383352,
+          "phase_error_deg": -0.06069546446498629,
+          "opposite_fraction": 0.0
+        },
+        {
+          "relative_l2": 0.0005070784927936389,
+          "phase_error_deg": -0.015509138163013173,
+          "opposite_fraction": 0.0
+        },
+        {
+          "relative_l2": 0.0001313382472469663,
+          "phase_error_deg": -0.004350496097272988,
+          "opposite_fraction": 0.0
+        }
+      ],
+      "joint_128_1024": {
+        "relative_l2": 0.00018375058554879927,
+        "phase_error_deg": -0.010525383975952166,
+        "opposite_fraction": 0.0
+      }
+    },
+    {
+      "h_over_delta": 4,
+      "equilibrium": {
+        "relative_l2": 0.8845769433664077,
+        "phase_error_deg": -45.78475058550034,
+        "opposite_fraction": 0.25439453125
+      },
+      "steady_gradient": {
+        "relative_l2": 2.1837169598985797,
+        "phase_error_deg": 41.377833568018055,
+        "opposite_fraction": 0.22998046875
+      },
+      "space_16_32_64_time_4096": [
+        {
+          "relative_l2": 0.03961640788357772,
+          "phase_error_deg": -2.2491749306035524,
+          "opposite_fraction": 0.012451171875
+        },
+        {
+          "relative_l2": 0.010772533385364491,
+          "phase_error_deg": -0.6153026713427611,
+          "opposite_fraction": 0.00341796875
+        },
+        {
+          "relative_l2": 0.002807921978073652,
+          "phase_error_deg": -0.16072032509722184,
+          "opposite_fraction": 0.0009765625
+        }
+      ],
+      "time_32_64_128_space_512": [
+        {
+          "relative_l2": 0.002267710098384397,
+          "phase_error_deg": -0.016950107481124427,
+          "opposite_fraction": 0.0
+        },
+        {
+          "relative_l2": 0.0005702381307028451,
+          "phase_error_deg": -0.006043728987980955,
+          "opposite_fraction": 0.0
+        },
+        {
+          "relative_l2": 0.00015255538200519383,
+          "phase_error_deg": -0.0034469676586655106,
+          "opposite_fraction": 0.0
+        }
+      ],
+      "joint_128_1024": {
+        "relative_l2": 0.0007170764992522353,
+        "phase_error_deg": -0.041067766775202845,
+        "opposite_fraction": 0.0
+      }
+    }
+  ]
+}

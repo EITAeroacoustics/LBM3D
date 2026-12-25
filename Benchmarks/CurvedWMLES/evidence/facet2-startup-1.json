@@ -1,0 +1,60 @@
+{
+  "log_sha256": "07d9a7e7a0d4fb6cfedfe2f02dd9b4106fb92b0f4436137bf4af3ec7b830277c",
+  "finished": false,
+  "return": {
+    "sources": "21040",
+    "area": "451.9892684",
+    "eb_area": "451.9892684"
+  },
+  "support": [
+    {
+      "shared": "1",
+      "max_area_dt_over_volume": "0.9664571486"
+    }
+  ],
+  "first_mach_excess": {
+    "level": "3",
+    "step": "9",
+    "cells": "312576",
+    "min_rho": "0.84948681853711627",
+    "min_f": "0.0013485083149539084",
+    "max_ma": "0.30531486854506135",
+    "over_limit": "1",
+    "cell": "375,404,390"
+  },
+  "last_state": {
+    "level": "3",
+    "step": "14",
+    "cells": "312576",
+    "min_rho": "0.84306882414966844",
+    "min_f": "-0.00012538602782620478",
+    "max_ma": "0.32866480830852801",
+    "over_limit": "1",
+    "cell": "0,0,0"
+  },
+  "peak": 0.328664808308528,
+  "min_f": -0.00012538602782620478,
+  "plan": {
+    "mode": "2",
+    "faces": "10736",
+    "rows": "21040",
+    "sources": "166616",
+    "mixed": "41688",
+    "geometry": "3.5527136788005009e-15"
+  },
+  "unlocated_invalid_maxima": 1,
+  "recorded_over_limit": 5,
+  "positive_volume_over_limit": 0,
+  "worst": [
+    "L3 375,404,390",
+    {
+      "alpha": 0.0,
+      "count": 5,
+      "peak": 0.3267941409330444,
+      "step": 13
+    }
+  ],
+  "baseline": "filter1-order2-shape0",
+  "baseline_peak": 0.32674980195046344,
+  "mode": 2
+}

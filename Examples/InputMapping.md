@@ -44,7 +44,11 @@
 | `initial.velocity` | `case.ux`、`case.uy`、`case.uz` | 拆成三个分量。逐面模式单独读取面值，共用参考模式默认使用初速，可按下一行覆盖 |
 | `turbulence.model` | 同名 | laminar（缺省）或 smagorinsky |
 | `turbulence.cs` | 同名 | 仅 smagorinsky 必填，有限非负，零值使用分子松弛 |
-| `wall.model` | 同名 | resolved（缺省）、单层平壁通道 spalding。平壁函数要求正的 Smagorinsky 系数 |
+| `wall.model` | 同名 | resolved（缺省）、单层平壁通道 spalding、固定加密 EB2 单体 eb_wmles。两类壁面函数均要求正的 Smagorinsky 系数 |
+| `wall.law`、`wall.sample_height_over_h` | 同名 | 仅 eb_wmles，缺省 spalding 和 1，可选 pge |
+| `wall.spalding.kappa`、`wall.spalding.intercept` | 同名 | 两种曲壁律共用的内层参数 |
+| `wall.pge.kappa`、`wall.pge.intercept` | 同名 | 仅曲壁 pge |
+| `wall.output`、`log.wall_interval_steps` | `lbm3d.wall_path`、`lbm3d.wall_interval` | 曲壁面元输出前缀和粗步间隔。平壁仅支持间隔 |
 | `wall.sample_layer` | 同名 | 仅 spalding，缺省 1，从两壁各自向内的采样格层号 |
 | `wall.reflection` | 同名 | 仅平壁 spalding。same_cell（缺省）或 shifted_centered，切换算法须从案例包重新开始 |
 | `fluid.kinematic_viscosity` | `physics.nu` | 无量纲运动黏度 ν，必须为正 |

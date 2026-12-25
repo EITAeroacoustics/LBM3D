@@ -1,0 +1,81 @@
+{
+  "gap": 33.25,
+  "steps": 230,
+  "nu": 0.003,
+  "amplitude": 0.0001,
+  "log": "7338f3a504375b49d5a9b5b470826234c944d34e94100c753cb177dd7c025bad",
+  "inputs": "9f11ebd83109d57c9f08fef9997ba24d1ec7ead12ff4856ecbb366f65c25b6f2",
+  "max_ma": 9.972201526277401e-05,
+  "min_f": 0.027772971671715316,
+  "min_rho": 0.999900058106505,
+  "mass_drift": 4.010452788574376e-12,
+  "impulse_residual": 2.882723299834604e-13,
+  "rho_l2": 0.0016594997325726133,
+  "normal_l2": 0.001759751736684149,
+  "pressure_l2": 0.001900184917349613,
+  "peak_load_error": 0.0029995184048517906,
+  "cut_normal_rms": 0.0009218723832482889,
+  "law": {
+    "name": "spalding",
+    "transition": "spalding"
+  },
+  "oblique": {
+    "removed": "7.597984124e-05",
+    "error": "9.025983086e-18"
+  },
+  "plan": {
+    "rule": "8",
+    "sites": "256",
+    "arrivals": "3968",
+    "bins": "1280",
+    "limited": "0",
+    "min_gain": "1",
+    "geometry": "0",
+    "plan_bytes": "43008"
+  },
+  "check": {
+    "steps": "230",
+    "mass": "1.5407439555097887e-33",
+    "momentum": "1.5407439555097887e-33",
+    "change": "5.782411586589358e-18"
+  },
+  "plane": {
+    "legacy": "1e-05",
+    "corrected": "8.67361738e-19"
+  },
+  "sparse": {
+    "error": "4.33680869e-19"
+  },
+  "contact": {
+    "coupled": "1",
+    "grouped": "1",
+    "convective": "1",
+    "sources": "256",
+    "targets": "256",
+    "samples": "384",
+    "neighbors": "5504",
+    "links": "1280",
+    "bytes": "325632"
+  },
+  "correction": {
+    "steps": "230",
+    "mass": "0",
+    "impulse": "9.9261673506363321e-24",
+    "change": "2.3938418328745805e-08",
+    "changed": "256"
+  },
+  "fit": {
+    "sources": "256",
+    "linear_error": "4.4408920985006262e-16",
+    "max_row_norm": "1.0000000000000002"
+  },
+  "groups": {
+    "patches": "128",
+    "multi": "128",
+    "fraction_error": "0"
+  },
+  "binary": "7dcedfba1b55ab6923c3ea6feb340035c38ecc678fd6cefa87696cd003e71841",
+  "case": "wave",
+  "rule": "fit-single",
+  "grid": 40
+}

@@ -1,0 +1,66 @@
+{
+  "t08": {
+    "status": "passed",
+    "cases": 5,
+    "sha256": "57fae53b8b8a8fe3c9ba5e5ee8c5d109cc8d3167b7ebc9e7fb6175fb5538524f"
+  },
+  "t10": {
+    "status": "passed",
+    "cases": 37,
+    "sha256": "17921a77fec964820b75cb5b7e23c499a7a0afdeb67adece0a8bdbbba7cec4ee"
+  },
+  "t17": {
+    "status": "selected_passed",
+    "cases": 22,
+    "sha256": "eeab46e9aa8ba1c0c12cbbf0ab5d5649d9ae977dcd5f03de734de56a29911d22"
+  },
+  "aa": {
+    "sha256": "83c24f7b81865ece9ccaad1a11a392b33924e92c96b566423f555413018bac76",
+    "checks": [
+      "AA_DOUBLE_BUFFER step=0 mismatches=0",
+      "AA_DOUBLE_BUFFER step=1 mismatches=0",
+      "AA_DOUBLE_BUFFER step=2 mismatches=0",
+      "AA_DOUBLE_BUFFER step=10 mismatches=0",
+      "AA_DOUBLE_BUFFER step=100 mismatches=0",
+      "AA_DOUBLE_BUFFER step=1000 mismatches=0",
+      "AA_MOMENTUM shear_amplitude=0 cs=0.1 steps=32 passed",
+      "AA_MOMENTUM shear_amplitude=0.01 cs=0.1 steps=32 passed",
+      "AA_SAMPLING forced=0 cs=0 steps=1,2 mismatches=0",
+      "AA_SAMPLING forced=1 cs=0 steps=1,2 mismatches=0",
+      "AA_SAMPLING forced=0 cs=0.1 steps=1,2 mismatches=0",
+      "AA_SAMPLING forced=1 cs=0.1 steps=1,2 mismatches=0"
+    ]
+  },
+  "t69": {
+    "sha256": "66f4a41891c8188c6092126d340305b722a8e34cf439b2a9f5c909b21403a367",
+    "checks": [
+      "Corner relative repeated-reflection volume errors [0.28852984981818175, 0.02130113454545457, 0.01009072763636365]"
+    ]
+  },
+  "t70": {
+    "sha256": "13b6ebf7f63fab726fab561b96d6270dc61ceda3fb93ffb210f63252215b04a0",
+    "checks": [
+      "V24 empty owners passed",
+      "V24 rejection checks passed"
+    ]
+  },
+  "test_ledger": {
+    "matched_loads": 77,
+    "step77": [
+      "REFINED_SURFEL_LEDGER step=77 mass_residual=0.019466004785499536 momentum_residual=-0.023937219281464195,-0.00020738951366422453,-1.2821469516227646e-06 fluid_mass=14154872.746023903 body_impulse=0.25045510100008528,-0.0044022131535825793,8.4810096723231254e-09 open_exchange=0.050060453373589553,0.050879337099104305,-0.0027194263484163206,-1.3254311378163575e-06",
+      "REFINED_SURFEL_LEDGER step=77 mass_residual=-3.838719567283988e-05 momentum_residual=-1.1063121377219431e-05,-9.5294098909903813e-06,-8.9585703393069149e-07 fluid_mass=14154872.746023903 body_impulse=0.25045510100008528,-0.0044022131535825793,8.4810096723231254e-09 open_exchange=0.069564845354761928,0.026953180939017329,-0.0029172864521895547,-1.7117210555084306e-06"
+    ]
+  },
+  "sha256": {
+    "cpu/lbm3d_preprocess_contract": "07ad27d40a57efc59b7179f9bab4f05af17c3d6154179f02759536f7938c5249",
+    "sdf/lbm3d_preprocess_contract": "57e14e5f5b600ef44436baef9ccaf9b5948baf91d6807c0555dd92304ae782af",
+    "gpu/exaflow": "bc32dcd3f7cc5146e15383052d59ff87932d50e0137dac64623c0403887d02e0",
+    "test/lbm3d_refined_surfel_contract": "4c9e6637001d3bf5cfe5298a4bd7e5fd699c22a71f816ec2e89ab94da54d2452",
+    "before-probe/lbm3d_refined_surfel_contract": "db1eaf26760dc6c14b453a5e85f0bd3a5ea1ab45ede506ffd4803ad105e7bee8",
+    "test/lbm3d_final_state_contract": "c1988bef727c90ead734c6fe85d402357a47a417708e8e6a5163ddf1129feac3",
+    "test/lbm3d_lifecycle_contract": "90e45f0c944875eeff77d9cde3c099650036f1a9eaee684a09e6d1a31562382a",
+    "test/lbm3d_aa_double_buffer_contract": "54ea9136b8fe98a107d4ffaceba343317c9c22f3623daeeaf0420436670c6566",
+    "cpu/lbm3d_eb_transport_contract": "af7973deafd147d5dd2f863ef4fe97a9837175d68baaee2e481817242cff9a74",
+    "cpu/lbm3d_eb_package_contract": "84ffe9d823153037eec5a8750f8e886549911bb64e08b67fc64d9e68fac70514"
+  }
+}

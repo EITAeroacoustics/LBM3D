@@ -1,0 +1,94 @@
+{
+  "log_sha256": "af886cf0efe09078f7bc8e5b3f44f85a4392821d886cf56f4cd936433b1503f9",
+  "finished": true,
+  "return": {
+    "sources": "21040",
+    "area": "451.9892684",
+    "eb_area": "451.9892684"
+  },
+  "support": [
+    {
+      "shared": "1",
+      "max_area_dt_over_volume": "0.9664571486"
+    }
+  ],
+  "first_mach_excess": null,
+  "last_state": {
+    "level": "0",
+    "step": "60",
+    "cells": "1769472",
+    "min_rho": "0.99254234379623107",
+    "min_f": "0.019577687399254903",
+    "max_ma": "0.17906519587525005",
+    "over_limit": "0",
+    "cell": "0,0,0"
+  },
+  "peak": 0.27688477420180785,
+  "min_f": 0.011365255133973226,
+  "audit": {
+    "log_sha256": "af886cf0efe09078f7bc8e5b3f44f85a4392821d886cf56f4cd936433b1503f9",
+    "coarse_steps": 60,
+    "levels_sampled": 904,
+    "max_ma": 0.27688477420180785,
+    "level": 3,
+    "level_step": 67,
+    "over_limit_level_steps": 0,
+    "min_f": 0.011365255133973226,
+    "min_rho": 0.8394650998525324,
+    "max_relative_residual": 4.12545730042948e-10,
+    "state_pass": true,
+    "cd_second_half": 0.08991284093074838,
+    "state_and_ledger_pass": true
+  },
+  "law": {
+    "name": "spalding",
+    "transition": "spalding",
+    "snapshot": "spalding"
+  },
+  "oblique": {
+    "removed": "7.597984124e-05",
+    "error": "9.025983086e-18"
+  },
+  "plan": {
+    "rule": "1",
+    "sites": "21040",
+    "arrivals": "504144",
+    "bins": "140376",
+    "limited": "0",
+    "min_gain": "1",
+    "geometry": "2.2204460492503131e-16",
+    "plan_bytes": "4097536"
+  },
+  "check": {
+    "steps": "480",
+    "mass": "1.9081958235744878e-17",
+    "momentum": "2.5153490401663703e-17",
+    "change": "0.019228411122347466"
+  },
+  "plane": {
+    "legacy": "1e-05",
+    "corrected": "8.67361738e-19"
+  },
+  "joint_plan": {
+    "patches": "10736",
+    "multi": "8816",
+    "selected": "2256",
+    "members": "5472",
+    "sparse": "2256",
+    "isolated": "0",
+    "bytes": "425088"
+  },
+  "joint_check": {
+    "steps": "480",
+    "mass": "5.6954495373379155e-18",
+    "momentum": "5.4752209710517974e-18",
+    "patch": "4.6831922258098232e-18",
+    "normal": "4.4444735779471438e-18",
+    "change": "1.0520918374368033e-05",
+    "changed": "2256"
+  },
+  "reference": {
+    "log": "ff7cab0ef71ce572edcee9463071ce7543f9cc5a11894a7490859a2912bb8fc6",
+    "peak": 0.2768847840143
+  }
+}

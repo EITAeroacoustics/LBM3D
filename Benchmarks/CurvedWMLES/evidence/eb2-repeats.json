@@ -1,0 +1,22 @@
+{
+  "spalding-0.log": {
+    "sha256": "d12dc1744a3c5f2370892a619c3a2a905147010e3c5ee2a27e054788a02c054e",
+    "reference": "971d6c0648e2db6818cf1271d464fb125296cb8a169905a30c5334ece446a3ca",
+    "matched_lines": 1024
+  },
+  "spalding-1.log": {
+    "sha256": "9a19cc33cad8a876375118cb35a56e0dfa56fe711c501460cedc563ac1b6ae3e",
+    "reference": "6117c98c0f88e9808b875281b93a109cc52e73417a5af3916ef6c67130f6ca8e",
+    "matched_lines": 1024
+  },
+  "pge-0.log": {
+    "sha256": "36e730e742f00617038dbd0a47268e1da523ab1521f316240ae1c6391a3414ce",
+    "reference": "11a45a197424d292f3c9f2e81cae854c63eb92793250ba1357a9203db219600b",
+    "matched_lines": 1024
+  },
+  "pge-1.log": {
+    "sha256": "2e4d60c566e2b7516efcfae4a45ab4ff55bab63c2573d1113a438a613d599bd6",
+    "reference": "4999f0e6493ece734c030a6e013514d0e253e1a5ffe7bd09646d6352bd8564b1",
+    "matched_lines": 1024
+  }
+}

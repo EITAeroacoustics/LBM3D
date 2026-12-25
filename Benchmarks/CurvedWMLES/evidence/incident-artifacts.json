@@ -1,0 +1,65 @@
+{
+  "source_base": "19b699478dd0b7bed1cdb6ed1c0ea4e4c80bc351",
+  "dirty_worktree": true,
+  "hardware": "Tesla V100-SXM2-32GB, single device except partition pair 0,2",
+  "source_sha256": {
+    "Source/IBM/IncidentReturn.H": "f2c3e61fcefe9f73a4f59e880d17a1fbcea6857eeb0f9646dce5b885f32b770c",
+    "Source/IBM/ReflectedLoadProbe.H": "1a3b21a940b4247284252b4116f7d46f1b766e0ed0e61589ed1672f20032dceb",
+    "Source/IBM/ReflectedTargetRows.H": "bc787e9dda8243d01808f90c5ba8c372e3b507ecbd3808036503fb7440116dbe",
+    "Source/IBM/ReflectedTargetRows.cpp": "c4af2b7db80563ae0bbf6bcd0bcb3fe3b919bdcb8d1c7657b8142a7c85645a76",
+    "Source/IBM/ReflectedTransportCorrection.cpp": "ea6dca04cf12d9a07cea0633a6ef125b84d538c0b16fd9361a2f04ea784750b3",
+    "Source/IBM/WallReturn.H": "3388834c30b3eca11a6e430b696037f7ea38b102a685825e019d78e33983389a",
+    "Source/IBM/WallReturn.cpp": "2b231b036120dfb268712ed30fc87fb985fc063d6f3d9bf31e661eb79f76bc19",
+    "Tests/IBM/IncidentContract.H": "1227265e8db0f7115753ba51a4e396afe9048b06c8e7bb3968a67384a2b32ac3",
+    "Tests/IBM/refined_surfel_contract.cpp": "23d5a4c59415797bc2c7a2ff7110db3e53ffd1ea2c6186333df17a72bdb913bc",
+    "Tests/IBM/wall_channel_contract.cpp": "7cfdf6cb1858ac30cd8b3af65783112451d7ed57b2d65cfaffdfea29b51fd4fa",
+    "Benchmarks/CurvedWMLES/channel.py": "b9398a0c4cc8b35b90688abf418565b2b44106e99c5a46a550bb317b6cf841f4",
+    "Benchmarks/CurvedWMLES/channel.sh": "2c3a718e08502caabafe0f1e6adb35e0ee13633505279d511346e695591a3cf1",
+    "Benchmarks/CurvedWMLES/match.sh": "c95209855a387ca9bf566c91ca423802fef1f585b62975d9e5496bd0e2323a93",
+    "Benchmarks/CurvedWMLES/partition.py": "5d49fb745c5ee1cbbc07e6af1b31b4f9259f19a00c7141bb0f1a4fa2c2229651",
+    "Benchmarks/CurvedWMLES/split.py": "265f7a44eec4c9cad099559f81be3c1d68579ff486eea7ec447c2feabfad3ddb",
+    "Benchmarks/CurvedWMLES/incident_geometry.py": "a1eb980c0b0d6dc207917527f8de5fe847871d2a9b10afc8051ff37bba18f125",
+    "Benchmarks/CurvedWMLES/oblique.py": "1c2da153289b30a9b86cfd7222780fd9756decb8542bf341f52831dba01d3699",
+    "Benchmarks/CurvedWMLES/incident_study.py": "cf493329b5ea9569d187f19f19d2363d0d06e31624310407964e61a93a4e488c"
+  },
+  "build03_changed_since": {
+    "Source/IBM/IncidentReturn.H": "fc6cf38018bf67ece6d5c44b26b6770a12b40926d488e6f36e7820df4e416977",
+    "Source/IBM/ReflectedTargetRows.H": "dc0db8abf0ed50fc0370638ad00542a850b7d58d979470a361f443238cec7f7a",
+    "Source/IBM/WallReturn.H": "be775aaf85777ba870d4aae9ef79df895ab767887fa70c61e9c446d4b6028060",
+    "Source/IBM/WallReturn.cpp": "9e414c530c1f5c39aa2a4d67cd0df80ed04e6507942b01a3ce5a148e0e91be85",
+    "Tests/IBM/refined_surfel_contract.cpp": "8bab4136c8d36ba3d4ed450ee115a65719aa4c12402a6d77cf5a0b3437c717ce",
+    "Tests/IBM/wall_channel_contract.cpp": "80820a48b0a0b0e6826f82479c95a8c777fa6dc9a26f67955b1c1ab27d658290"
+  },
+  "build05_changed_since": {
+    "Tests/IBM/refined_surfel_contract.cpp": "393a905fc453d8ee4c1a46a6bcee4840c1887d8939788c8ddeb3c6cd8307b018"
+  },
+  "binary_sha256": {
+    "incident05-bin/lbm3d_refined_surfel_contract": "d1da9b7969600f127d228dbb86433795221ce7cbb48103eb6bd2c985a41d9a78",
+    "incident05-bin/lbm3d_wall_channel_contract": "b291ab0e5d7fadaf3573c0818f74435698c47e433d6df7f86bf84d3458b535db",
+    "gpu/lbm3d_refined_surfel_contract": "740d3f6fac7f3f317eaed06b22ed0987d79542d48ac0d1595e67759c4cdde1e5",
+    "test/lbm3d_refined_surfel_contract": "89e6e3209175e3b1c3b632482d6ec7644d7a46d351409dc9c7e3fe7f47a4f818"
+  },
+  "no_hooks": {
+    "steps": 1,
+    "log_sha256": "e66a13a878a19ff4f57e15575d4352fbb42c31bdfd059abe0dbf90e8fe24c1fb"
+  },
+  "j_s0_03_vs_05": {
+    "matched_lines": 1024,
+    "logs": [
+      "eda4ef9f506a550fa737e3554e72fa976cd4b2b5937b1ded136203a2ff50ff7b",
+      "109c03dcdc2be9655ae4556100c7e8170992c87f0a00deb342b6697cd4940966"
+    ]
+  },
+  "quadratic_s0_03_vs_05": {
+    "matched_lines": 1024,
+    "logs": [
+      "b56d361f1acae03ca17c427a604a21eb117d43714e93101b6fe89bab6beba358",
+      "c338a4d414844c1feb76aca643bcc7145c8ee8f5c06a101596986348128fbb74"
+    ]
+  },
+  "incident03_build_log_sha256": "8ba12f830f73d59de55c1a9e2d03148bf1d19aaa507fad1da49aeb8e3e8bf54f",
+  "incident04_build_log_sha256": "cba2bb6e65724d1fdd15e4b99ab27804feefaa80a9f4e01e22f8c210b0e29f77",
+  "incident05_build_log_sha256": "671721259c0029281f21629e6d96250b0a0eb4dbb9f490f8a8c9e2dcc2020724",
+  "incident04-prod_build_log_sha256": "8fbb555779a2f31e8fa486d9f9afb46c25720913df503e9f7190d4c860b5adf9",
+  "incident06_build_log_sha256": "860f98c393be53b3fa763d69bbb7da399b4493efe71814793907f054f99e7dbd"
+}

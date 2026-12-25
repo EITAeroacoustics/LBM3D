@@ -1,0 +1,677 @@
+{
+  "test_sha256": "098aecf30336a2bab7d4e77fbdd2abf0f26e43975b5aa72ab1b5d515d86606a3",
+  "cases": {
+    "normal-D96": {
+      "audit": {
+        "log_sha256": "8b0c15797530989a67d4bef2c83813d54f8232fb0193aedc21d7898b38d32176",
+        "coarse_steps": 60,
+        "levels_sampled": 904,
+        "max_ma": 0.29170764405952676,
+        "level": 3,
+        "level_step": 168,
+        "over_limit_level_steps": 0,
+        "min_f": 0.012308920526670084,
+        "min_rho": 0.8312968323007228,
+        "max_relative_residual": 4.151385890371569e-10,
+        "state_pass": true,
+        "cd_second_half": -0.1706245285839613,
+        "state_and_ledger_pass": true,
+        "sdf": []
+      },
+      "matching_lines": 1024,
+      "peak_error": 5.551115123125783e-17,
+      "sources": 82600,
+      "samples": 26360,
+      "both": 26360,
+      "parity_max": [
+        0.29170764405952676,
+        0.2916358944534301
+      ],
+      "near_cells": {
+        "759,814,771": 50,
+        "759,814,764": 14
+      },
+      "original_sha256": "8a1cc21ff0df0633eeb557c6732d15699e467fda60f9b1dff28e894e47ec0484",
+      "all_steps": {
+        "peak": {
+          "step": 168,
+          "time": 0.17500000000000002,
+          "cell": [
+            759,
+            814,
+            764
+          ],
+          "alpha": 0.00107186494141559,
+          "kind": "cut",
+          "ma": 0.29170764405952676,
+          "distance": -0.013565231869847594,
+          "angle": 79.26632037827616,
+          "rho": 0.9974926209542903,
+          "velocity": [
+            0.16567419884661563,
+            0.028874787219956767,
+            -0.009097052661208761
+          ],
+          "radial": -0.0018503022163933063,
+          "tangent": 0.1684073224337188,
+          "eb_normal_speed": -0.00024319652697878374,
+          "selected_donor": [
+            758,
+            815,
+            763
+          ],
+          "rest_support_fraction": 0.3333333333333333,
+          "incident": true,
+          "sample": false,
+          "recipient": true
+        },
+        "steps": 481,
+        "kind": {
+          "full": 1,
+          "cut": 480
+        },
+        "sample": 0,
+        "incident": 480,
+        "recipient": 480,
+        "nearest_direct_cell_linf": 0,
+        "nearest_direct_cell_l2": 0.0
+      },
+      "near_peak": {
+        "peak": {
+          "step": 168,
+          "time": 0.17500000000000002,
+          "cell": [
+            759,
+            814,
+            764
+          ],
+          "alpha": 0.00107186494141559,
+          "kind": "cut",
+          "ma": 0.29170764405952676,
+          "distance": -0.013565231869847594,
+          "angle": 79.26632037827616,
+          "rho": 0.9974926209542903,
+          "velocity": [
+            0.16567419884661563,
+            0.028874787219956767,
+            -0.009097052661208761
+          ],
+          "radial": -0.0018503022163933063,
+          "tangent": 0.1684073224337188,
+          "eb_normal_speed": -0.00024319652697878374,
+          "selected_donor": [
+            758,
+            815,
+            763
+          ],
+          "rest_support_fraction": 0.3333333333333333,
+          "incident": true,
+          "sample": false,
+          "recipient": true
+        },
+        "steps": 64,
+        "kind": {
+          "cut": 64
+        },
+        "sample": 0,
+        "incident": 64,
+        "recipient": 64,
+        "nearest_direct_cell_linf": 0,
+        "nearest_direct_cell_l2": 0.0
+      },
+      "windows": [
+        {
+          "peak": {
+            "step": 96,
+            "time": 0.10000000000000002,
+            "cell": [
+              759,
+              814,
+              771
+            ],
+            "alpha": 0.00107186494141559,
+            "kind": "cut",
+            "ma": 0.27504165605460373,
+            "distance": -0.013565231869847594,
+            "angle": 79.26632037827616,
+            "rho": 1.0083504279318733,
+            "velocity": [
+              0.1561780047537664,
+              0.027305426526014125,
+              0.00887780200563626
+            ],
+            "radial": -0.001636046331537088,
+            "tangent": 0.15878694596057755,
+            "eb_normal_speed": -0.00033632483019214933,
+            "selected_donor": [
+              758,
+              815,
+              772
+            ],
+            "rest_support_fraction": 0.3333333333333333,
+            "incident": true,
+            "sample": false,
+            "recipient": true
+          },
+          "steps": 96,
+          "kind": {
+            "cut": 96
+          },
+          "sample": 0,
+          "incident": 96,
+          "recipient": 96,
+          "nearest_direct_cell_linf": 0,
+          "nearest_direct_cell_l2": 0.0
+        },
+        {
+          "peak": {
+            "step": 168,
+            "time": 0.17500000000000002,
+            "cell": [
+              759,
+              814,
+              764
+            ],
+            "alpha": 0.00107186494141559,
+            "kind": "cut",
+            "ma": 0.29170764405952676,
+            "distance": -0.013565231869847594,
+            "angle": 79.26632037827616,
+            "rho": 0.9974926209542903,
+            "velocity": [
+              0.16567419884661563,
+              0.028874787219956767,
+              -0.009097052661208761
+            ],
+            "radial": -0.0018503022163933063,
+            "tangent": 0.1684073224337188,
+            "eb_normal_speed": -0.00024319652697878374,
+            "selected_donor": [
+              758,
+              815,
+              763
+            ],
+            "rest_support_fraction": 0.3333333333333333,
+            "incident": true,
+            "sample": false,
+            "recipient": true
+          },
+          "steps": 96,
+          "kind": {
+            "cut": 96
+          },
+          "sample": 0,
+          "incident": 96,
+          "recipient": 96,
+          "nearest_direct_cell_linf": 0,
+          "nearest_direct_cell_l2": 0.0
+        },
+        {
+          "peak": {
+            "step": 195,
+            "time": 0.203125,
+            "cell": [
+              759,
+              814,
+              771
+            ],
+            "alpha": 0.00107186494141559,
+            "kind": "cut",
+            "ma": 0.29064923336652365,
+            "distance": -0.013565231869847594,
+            "angle": 79.26632037827616,
+            "rho": 0.9979418480652387,
+            "velocity": [
+              0.16510627678843956,
+              0.028751880188643022,
+              0.008499355045712002
+            ],
+            "radial": -0.0019129119255273997,
+            "tangent": 0.16779550963443912,
+            "eb_normal_speed": -0.0001758923670516768,
+            "selected_donor": [
+              758,
+              815,
+              772
+            ],
+            "rest_support_fraction": 0.3333333333333333,
+            "incident": true,
+            "sample": false,
+            "recipient": true
+          },
+          "steps": 96,
+          "kind": {
+            "cut": 96
+          },
+          "sample": 0,
+          "incident": 96,
+          "recipient": 96,
+          "nearest_direct_cell_linf": 0,
+          "nearest_direct_cell_l2": 0.0
+        },
+        {
+          "peak": {
+            "step": 289,
+            "time": 0.3010416666666667,
+            "cell": [
+              759,
+              814,
+              771
+            ],
+            "alpha": 0.00107186494141559,
+            "kind": "cut",
+            "ma": 0.2779806676209162,
+            "distance": -0.013565231869847594,
+            "angle": 79.26632037827616,
+            "rho": 1.0034373074886391,
+            "velocity": [
+              0.15794482804761104,
+              0.027632510891649774,
+              0.006901170805754452
+            ],
+            "radial": -0.0018036604740283408,
+            "tangent": 0.1604820779169786,
+            "eb_normal_speed": -0.00020040316450948604,
+            "selected_donor": [
+              758,
+              815,
+              772
+            ],
+            "rest_support_fraction": 0.3333333333333333,
+            "incident": true,
+            "sample": false,
+            "recipient": true
+          },
+          "steps": 96,
+          "kind": {
+            "cut": 96
+          },
+          "sample": 0,
+          "incident": 96,
+          "recipient": 96,
+          "nearest_direct_cell_linf": 0,
+          "nearest_direct_cell_l2": 0.0
+        },
+        {
+          "peak": {
+            "step": 389,
+            "time": 0.4052083333333334,
+            "cell": [
+              759,
+              814,
+              771
+            ],
+            "alpha": 0.00107186494141559,
+            "kind": "cut",
+            "ma": 0.2751722130671681,
+            "distance": -0.013565231869847594,
+            "angle": 79.26632037827616,
+            "rho": 1.0097296264093532,
+            "velocity": [
+              0.15633854504836003,
+              0.02731349568883824,
+              0.0072213503016193975
+            ],
+            "radial": -0.001791154013388017,
+            "tangent": 0.15886065397719257,
+            "eb_normal_speed": -0.0001906745111545351,
+            "selected_donor": [
+              758,
+              815,
+              772
+            ],
+            "rest_support_fraction": 0.3333333333333333,
+            "incident": true,
+            "sample": false,
+            "recipient": true
+          },
+          "steps": 96,
+          "kind": {
+            "cut": 96
+          },
+          "sample": 0,
+          "incident": 96,
+          "recipient": 96,
+          "nearest_direct_cell_linf": 0,
+          "nearest_direct_cell_l2": 0.0
+        }
+      ]
+    },
+    "patch-D96": {
+      "audit": {
+        "log_sha256": "46c3fc511eae3a0818dbb83d5f13f6614ef37dbf6782fc6b51cd5c567e4201e1",
+        "coarse_steps": 60,
+        "levels_sampled": 904,
+        "max_ma": 0.2918994138056492,
+        "level": 3,
+        "level_step": 168,
+        "over_limit_level_steps": 0,
+        "min_f": 0.012308841364251241,
+        "min_rho": 0.832399979233742,
+        "max_relative_residual": 4.151384574467703e-10,
+        "state_pass": true,
+        "cd_second_half": -0.19277213115779018,
+        "state_and_ledger_pass": true,
+        "sdf": []
+      },
+      "matching_lines": 1024,
+      "peak_error": 5.551115123125783e-17,
+      "sources": 82600,
+      "samples": 26360,
+      "both": 26360,
+      "parity_max": [
+        0.2918994138056492,
+        0.2918132687423834
+      ],
+      "near_cells": {
+        "759,814,771": 46,
+        "759,814,764": 15
+      },
+      "original_sha256": "43f237dc94ed2a2ce724d8643c8487bae5bfecd93e4d6dd2c326df50e48b1265",
+      "all_steps": {
+        "peak": {
+          "step": 168,
+          "time": 0.17500000000000002,
+          "cell": [
+            759,
+            814,
+            764
+          ],
+          "alpha": 0.00107186494141559,
+          "kind": "cut",
+          "ma": 0.2918994138056492,
+          "distance": -0.013565231869847594,
+          "angle": 79.26632037827616,
+          "rho": 0.9974876395426693,
+          "velocity": [
+            0.1657828490313071,
+            0.028892203115642195,
+            -0.009112820248484655
+          ],
+          "radial": -0.0018522167771655113,
+          "tangent": 0.16851802639392696,
+          "eb_normal_speed": -0.00024260684940807754,
+          "selected_donor": [
+            758,
+            815,
+            763
+          ],
+          "rest_support_fraction": 0.3333333333333333,
+          "incident": true,
+          "sample": false,
+          "recipient": true
+        },
+        "steps": 481,
+        "kind": {
+          "full": 1,
+          "cut": 480
+        },
+        "sample": 0,
+        "incident": 480,
+        "recipient": 480,
+        "nearest_direct_cell_linf": 0,
+        "nearest_direct_cell_l2": 0.0
+      },
+      "near_peak": {
+        "peak": {
+          "step": 168,
+          "time": 0.17500000000000002,
+          "cell": [
+            759,
+            814,
+            764
+          ],
+          "alpha": 0.00107186494141559,
+          "kind": "cut",
+          "ma": 0.2918994138056492,
+          "distance": -0.013565231869847594,
+          "angle": 79.26632037827616,
+          "rho": 0.9974876395426693,
+          "velocity": [
+            0.1657828490313071,
+            0.028892203115642195,
+            -0.009112820248484655
+          ],
+          "radial": -0.0018522167771655113,
+          "tangent": 0.16851802639392696,
+          "eb_normal_speed": -0.00024260684940807754,
+          "selected_donor": [
+            758,
+            815,
+            763
+          ],
+          "rest_support_fraction": 0.3333333333333333,
+          "incident": true,
+          "sample": false,
+          "recipient": true
+        },
+        "steps": 61,
+        "kind": {
+          "cut": 61
+        },
+        "sample": 0,
+        "incident": 61,
+        "recipient": 61,
+        "nearest_direct_cell_linf": 0,
+        "nearest_direct_cell_l2": 0.0
+      },
+      "windows": [
+        {
+          "peak": {
+            "step": 96,
+            "time": 0.10000000000000002,
+            "cell": [
+              759,
+              814,
+              771
+            ],
+            "alpha": 0.00107186494141559,
+            "kind": "cut",
+            "ma": 0.27517467655987304,
+            "distance": -0.013565231869847594,
+            "angle": 79.26632037827616,
+            "rho": 1.0084803245554215,
+            "velocity": [
+              0.15625316954310361,
+              0.02731813665015353,
+              0.008890104478645983
+            ],
+            "radial": -0.0016366108292404469,
+            "tangent": 0.15886374364510358,
+            "eb_normal_speed": -0.00033667237579201675,
+            "selected_donor": [
+              758,
+              815,
+              772
+            ],
+            "rest_support_fraction": 0.3333333333333333,
+            "incident": true,
+            "sample": false,
+            "recipient": true
+          },
+          "steps": 96,
+          "kind": {
+            "cut": 96
+          },
+          "sample": 0,
+          "incident": 96,
+          "recipient": 96,
+          "nearest_direct_cell_linf": 0,
+          "nearest_direct_cell_l2": 0.0
+        },
+        {
+          "peak": {
+            "step": 168,
+            "time": 0.17500000000000002,
+            "cell": [
+              759,
+              814,
+              764
+            ],
+            "alpha": 0.00107186494141559,
+            "kind": "cut",
+            "ma": 0.2918994138056492,
+            "distance": -0.013565231869847594,
+            "angle": 79.26632037827616,
+            "rho": 0.9974876395426693,
+            "velocity": [
+              0.1657828490313071,
+              0.028892203115642195,
+              -0.009112820248484655
+            ],
+            "radial": -0.0018522167771655113,
+            "tangent": 0.16851802639392696,
+            "eb_normal_speed": -0.00024260684940807754,
+            "selected_donor": [
+              758,
+              815,
+              763
+            ],
+            "rest_support_fraction": 0.3333333333333333,
+            "incident": true,
+            "sample": false,
+            "recipient": true
+          },
+          "steps": 96,
+          "kind": {
+            "cut": 96
+          },
+          "sample": 0,
+          "incident": 96,
+          "recipient": 96,
+          "nearest_direct_cell_linf": 0,
+          "nearest_direct_cell_l2": 0.0
+        },
+        {
+          "peak": {
+            "step": 195,
+            "time": 0.203125,
+            "cell": [
+              759,
+              814,
+              771
+            ],
+            "alpha": 0.00107186494141559,
+            "kind": "cut",
+            "ma": 0.29077001678766334,
+            "distance": -0.013565231869847594,
+            "angle": 79.26632037827616,
+            "rho": 0.998039224999957,
+            "velocity": [
+              0.1651747359836901,
+              0.028762796280859027,
+              0.008509349586782785
+            ],
+            "radial": -0.0019141697436512789,
+            "tangent": 0.16786523416645419,
+            "eb_normal_speed": -0.0001754689229036949,
+            "selected_donor": [
+              758,
+              815,
+              772
+            ],
+            "rest_support_fraction": 0.3333333333333333,
+            "incident": true,
+            "sample": false,
+            "recipient": true
+          },
+          "steps": 96,
+          "kind": {
+            "cut": 96
+          },
+          "sample": 0,
+          "incident": 96,
+          "recipient": 96,
+          "nearest_direct_cell_linf": 0,
+          "nearest_direct_cell_l2": 0.0
+        },
+        {
+          "peak": {
+            "step": 289,
+            "time": 0.3010416666666667,
+            "cell": [
+              759,
+              814,
+              771
+            ],
+            "alpha": 0.00107186494141559,
+            "kind": "cut",
+            "ma": 0.27809892178840445,
+            "distance": -0.013565231869847594,
+            "angle": 79.26632037827616,
+            "rho": 1.0034646565618461,
+            "velocity": [
+              0.15801160192809854,
+              0.027644374608978887,
+              0.006913198142123951
+            ],
+            "radial": -0.0018035131347438008,
+            "tangent": 0.160550357957653,
+            "eb_normal_speed": -0.00020135730931287,
+            "selected_donor": [
+              758,
+              815,
+              772
+            ],
+            "rest_support_fraction": 0.3333333333333333,
+            "incident": true,
+            "sample": false,
+            "recipient": true
+          },
+          "steps": 96,
+          "kind": {
+            "cut": 96
+          },
+          "sample": 0,
+          "incident": 96,
+          "recipient": 96,
+          "nearest_direct_cell_linf": 0,
+          "nearest_direct_cell_l2": 0.0
+        },
+        {
+          "peak": {
+            "step": 389,
+            "time": 0.4052083333333334,
+            "cell": [
+              759,
+              814,
+              771
+            ],
+            "alpha": 0.00107186494141559,
+            "kind": "cut",
+            "ma": 0.2752700696820708,
+            "distance": -0.013565231869847594,
+            "angle": 79.26632037827616,
+            "rho": 1.009566570261086,
+            "velocity": [
+              0.15639473878116847,
+              0.027322821206171497,
+              0.007212457544395078
+            ],
+            "radial": -0.0017932027185794271,
+            "tangent": 0.1589171320057536,
+            "eb_normal_speed": -0.00018938846070026447,
+            "selected_donor": [
+              758,
+              815,
+              772
+            ],
+            "rest_support_fraction": 0.3333333333333333,
+            "incident": true,
+            "sample": false,
+            "recipient": true
+          },
+          "steps": 96,
+          "kind": {
+            "cut": 96
+          },
+          "sample": 0,
+          "incident": 96,
+          "recipient": 96,
+          "nearest_direct_cell_linf": 0,
+          "nearest_direct_cell_l2": 0.0
+        }
+      ]
+    }
+  }
+}

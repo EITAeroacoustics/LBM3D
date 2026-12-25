@@ -1,0 +1,88 @@
+{
+  "log_sha256": "a9b319e5e334d74fd433f0d468b4848ef52787628ef647bbcff03df5b6d389a2",
+  "finished": true,
+  "return": {
+    "sources": "21040",
+    "area": "451.9892684",
+    "eb_area": "451.9892684"
+  },
+  "support": [
+    {
+      "shared": "1",
+      "max_area_dt_over_volume": "0.9664571486"
+    }
+  ],
+  "first_mach_excess": null,
+  "last_state": {
+    "level": "0",
+    "step": "60",
+    "cells": "1769472",
+    "min_rho": "0.99254787276731826",
+    "min_f": "0.019577685536609754",
+    "max_ma": "0.17905792819504585",
+    "over_limit": "0",
+    "cell": "0,0,0"
+  },
+  "peak": 0.27167448998226457,
+  "min_f": 0.011342918293343648,
+  "audit": {
+    "log_sha256": "a9b319e5e334d74fd433f0d468b4848ef52787628ef647bbcff03df5b6d389a2",
+    "coarse_steps": 60,
+    "levels_sampled": 904,
+    "max_ma": 0.27167448998226457,
+    "level": 3,
+    "level_step": 81,
+    "over_limit_level_steps": 0,
+    "min_f": 0.011342918293343648,
+    "min_rho": 0.8393465096596631,
+    "max_relative_residual": 4.1254730912758315e-10,
+    "state_pass": true,
+    "cd_second_half": 0.1097523994023549,
+    "state_and_ledger_pass": true
+  },
+  "law": {
+    "name": "pge",
+    "transition": "spalding",
+    "snapshot": "spalding"
+  },
+  "oblique": {
+    "removed": "7.597984124e-05",
+    "error": "3.75369088e-14"
+  },
+  "plan": {
+    "rule": "4",
+    "sites": "21040",
+    "arrivals": "504144",
+    "bins": "140376",
+    "limited": "0",
+    "min_gain": "1",
+    "geometry": "2.2204460492503131e-16",
+    "plan_bytes": "4097536"
+  },
+  "check": {
+    "steps": "480",
+    "mass": "2.3418766925686896e-17",
+    "momentum": "2.6020852139652106e-17",
+    "change": "0.018671646653265837"
+  },
+  "plane": {
+    "legacy": "1e-05",
+    "corrected": "8.67361738e-19"
+  },
+  "gradient": {
+    "steps": "480",
+    "root": "3.7214675785435247e-13",
+    "adverse": "2200236",
+    "max_gradient": "0.024971067496543813",
+    "max_extra": "0.00014968350094612089"
+  },
+  "patches": {
+    "patches": "10736",
+    "recipients": "31776",
+    "stencil_error": "5.551115123e-16"
+  },
+  "reference": {
+    "log": "a907ebbefb621f5db5256fd972e9a7d076757cc23c9bf585ae7f307fb98279fb",
+    "peak": 0.2769921443002933
+  }
+}

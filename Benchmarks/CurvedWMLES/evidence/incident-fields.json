@@ -1,0 +1,53 @@
+{
+  "bytes": [
+    134479872,
+    8852480,
+    17121280,
+    23755776
+  ],
+  "runs": {
+    "old-s0": {
+      "level_sha256": [
+        "e003ce21620e8210383ba6829a96ce4cb18c838ef6e6a7608989db13a72d2dda",
+        "cfcef0530bbd33b663e9f9f1a020a11a635b339f414f21218c063953f3ea81b5",
+        "ec2130bf1c5147682519aaded4b233f763888a2045e57940a2c320cad3ad89a1",
+        "0bbe94e982ada3d932486d442063fddc5fd6f627e8867184dab4fae24ccb79f8"
+      ],
+      "log": "3dec80f2e16c321bb8ba1d1807d389137a832d8c767c3c5d03eeabd2f2c2b963",
+      "trace_match": true
+    },
+    "j-s0": {
+      "level_sha256": [
+        "e003ce21620e8210383ba6829a96ce4cb18c838ef6e6a7608989db13a72d2dda",
+        "cfcef0530bbd33b663e9f9f1a020a11a635b339f414f21218c063953f3ea81b5",
+        "ec2130bf1c5147682519aaded4b233f763888a2045e57940a2c320cad3ad89a1",
+        "0bbe94e982ada3d932486d442063fddc5fd6f627e8867184dab4fae24ccb79f8"
+      ],
+      "log": "544113f3f937425af98d919da7df6a638a40c03cfad71131fe8c1d5ac0daaa8d",
+      "trace_match": true
+    },
+    "equal-s0": true,
+    "old-s1": {
+      "level_sha256": [
+        "32d5e4fa417f2466738bb3e90dc5a334b883485486a9f93379fae56c27e6706f",
+        "12d59219ab3a0b44aa243d63c627ee386b9fa51f9f876bdf749042329f2d7917",
+        "57e44826c36957688772714af9bf1fb67de3f2f5a1c8fe050f1fccaf108c8c60",
+        "ee65f16ea8516d3c064949f143de5499340e93bd537b4f5d6d9db4f8df010d0b"
+      ],
+      "log": "b2517e537584fe70c8178dff59db1b5b83af25dd1fe190c257f7bc9ca42e43c9",
+      "trace_match": true
+    },
+    "j-s1": {
+      "level_sha256": [
+        "32d5e4fa417f2466738bb3e90dc5a334b883485486a9f93379fae56c27e6706f",
+        "12d59219ab3a0b44aa243d63c627ee386b9fa51f9f876bdf749042329f2d7917",
+        "57e44826c36957688772714af9bf1fb67de3f2f5a1c8fe050f1fccaf108c8c60",
+        "ee65f16ea8516d3c064949f143de5499340e93bd537b4f5d6d9db4f8df010d0b"
+      ],
+      "log": "b216a833909d404576fad8efba0eb4823b0fe3dcf911824d4b10d2942d9e8b00",
+      "trace_match": true
+    },
+    "equal-s1": true
+  },
+  "binary": "89e6e3209175e3b1c3b632482d6ec7644d7a46d351409dc9c7e3fe7f47a4f818"
+}

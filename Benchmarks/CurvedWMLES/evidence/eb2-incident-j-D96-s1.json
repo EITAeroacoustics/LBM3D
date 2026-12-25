@@ -1,0 +1,72 @@
+{
+  "log_sha256": "7fc1c243719d40e951b927eb3ccf066c6a32016493f05b8de03d7d809a3bb9de",
+  "finished": true,
+  "return": {
+    "sources": "82600",
+    "area": "452.0110084",
+    "eb_area": "452.0110084"
+  },
+  "support": [
+    {
+      "shared": "1",
+      "max_area_dt_over_volume": "0.9666661918"
+    }
+  ],
+  "first_mach_excess": null,
+  "last_state": {
+    "level": "0",
+    "step": "120",
+    "cells": "14155776",
+    "min_rho": "0.99097385175991826",
+    "min_f": "0.019605776088105306",
+    "max_ma": "0.18185237248487338",
+    "over_limit": "0",
+    "cell": "0,0,0"
+  },
+  "peak": 0.2884053847278335,
+  "min_f": 0.009789259897338018,
+  "audit": {
+    "log_sha256": "7fc1c243719d40e951b927eb3ccf066c6a32016493f05b8de03d7d809a3bb9de",
+    "coarse_steps": 120,
+    "levels_sampled": 1804,
+    "max_ma": 0.2884053847278335,
+    "level": 3,
+    "level_step": 181,
+    "over_limit_level_steps": 0,
+    "min_f": 0.009789259897338018,
+    "min_rho": 0.8343172906897964,
+    "max_relative_residual": 4.1513885221793005e-10,
+    "state_pass": true,
+    "cd_second_half": 0.10371565872488975,
+    "state_and_ledger_pass": true
+  },
+  "law": {
+    "name": "spalding",
+    "transition": "spalding",
+    "snapshot": "spalding"
+  },
+  "oblique": {
+    "removed": "7.597984124e-05",
+    "error": "9.025983086e-18"
+  },
+  "plan": {
+    "rule": "1",
+    "sites": "82600",
+    "arrivals": "2011296",
+    "bins": "558144",
+    "limited": "0",
+    "min_gain": "1",
+    "geometry": "2.2204460492503131e-16",
+    "plan_bytes": "16199104"
+  },
+  "check": {
+    "steps": "960",
+    "mass": "2.3852447794681098e-17",
+    "momentum": "2.9490299091605721e-17",
+    "change": "0.018697511356285123"
+  },
+  "plane": {
+    "legacy": "1e-05",
+    "corrected": "8.67361738e-19"
+  }
+}

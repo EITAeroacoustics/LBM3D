@@ -1,6 +1,6 @@
 # exaflow 求解器
 
-> 本版本以[LES 冻结范围](https://github.com/EITAeroacoustics/LBM3D/blob/exaflow-les-baseline-20261219/Release/LES/README.md)为准。仅接受 resolved 和平壁 spalding。曲面壁面函数及其专用采样已退出。普通固定 STL 的质心输出、载荷与 FW-H 固壁采样继续保留。
+> 原基线以[LES 冻结范围](https://github.com/EITAeroacoustics/LBM3D/blob/exaflow-les-baseline-20261219/Release/LES/README.md)为准。生产程序另提供[固定 EB2 曲壁 WMLES](../Benchmarks/CurvedWMLES/wall_io.md)。默认 resolved 和平壁 spalding 保持原义。普通固定 STL 的质心输出、载荷与 FW-H 固壁采样继续保留。
 
 当前范围见[项目目标](../项目目标.md)，进度见[实施任务](../LBM3D实施任务.md)。[核心开发基线](../BASELINE.md)仅记录对应版本。
 
@@ -53,6 +53,7 @@
 | [`LBM3D/Collision.H`](LBM3D/Collision.H) | AA 和 IBM 采样共用的格点碰撞准备、局部松弛时间及逐方向 BGK 和源项计算 |
 | `LBM3D/HaloExchangePlan.cpp`、`HaloExchange.cpp`、`HaloExchange.H` | 前者从 AMReX 通信标签建立紧凑分量和 AA 依赖计划；后者执行每步的打包、主机暂存、MPI 收发及本地拷贝 |
 | `LBM3D/PopulationMessages.H` | Halo 和粗细层交换共享分段规则。两者与 IBM 入射、反射路由共用同一暂存区类型，分别按 Population 和 double 分配。独立求解器持有自己的工作区。固定层级由每个 rank 的 L0 Halo 持有共享暂存，各细层 Halo 和粗细层交换按执行顺序借用。收发完成后才能复用，消息长度仍由各自计划确定。容量与记账规则见[通信暂存记账](#通信暂存记账)。 |
+| `IBM/CurvedWall.*`、`WallVelocityPlan.*`、`PressurePlan.*`、`WallReturn.*` | 固定 EB2 连通采样与正则化、PGE 邻域、共享摩擦和 J 再入射。面元诊断见 `Application/EbWallOutput.cpp` |
 | `LBM3D/ChannelWall.*` | 单层 x/z 周期平行板的可选 Spalding 壁面，采样与应力交换独立于 AA 碰撞。见[通道试验](../Benchmarks/ChannelWMLES/README.md) |
 | `LBM3D/ReflectingBoundary.*` | 反射链接计划、AA 奇偶步的静止无滑移回弹与镜面对称反射 |
 | `LBM3D/SpecularSource.H` | 对称面斜向反射的切向源格位置与开放交线归属判定；两个边界模块共用 |
@@ -265,7 +266,7 @@ mpiexec -n 4 build/lbm3d/lbm3d_solver_contract \
 
 用 `surface.eb_subdivisions=2/4/8` 选择每轴几何分辨率，默认 4。更改后须重新生成包。EB2 小格处理和输运守恒检查各自固定，旧切割容差不再使用。
 
-固定 STL 仅支持普通 V24 反射块。旧研究包含曲面采样或保护表时，需使用原始 STL、布局和配置重新前处理，移除旧曲面选项。普通反射保留逐源正性限幅、载荷与力矩计算，见[并行步序](IBM/PARALLEL_SCHEDULE.md)。
+固定 STL 的普通反射和曲壁 WMLES 共用普通 V24 反射块。旧研究包含曲面采样或保护表时，需使用原始 STL、布局和配置重新前处理，移除旧曲面选项。普通反射保留逐源正性限幅、载荷与力矩计算，见[并行步序](IBM/PARALLEL_SCHEDULE.md)。
 
 TGV、方管案例脚本先调用前处理程序生成临时包，再调用同一个 `exaflow`；脚本不运行 CMake。求解器的可选运行诊断为 `lbm3d.metrics_interval`（在线密度、动能与正性）、单层的 `lbm3d.field_summary=1`（最终 23 个紧凑字段摘要），以及 `lbm3d.sample_plane_path` 配合 `lbm3d.sample_plane_axis` 和单层的 `lbm3d.sample_plane_index` 或分层必需的物理坐标 `lbm3d.sample_plane_position`（最终宏观场截面）；截面位置会在推进前按案例几何校验。`lbm3d.sample_points_input/output` 可读取 CSV 中的物理坐标，按 65,536 点一批输出终态稀疏宏观量并保持输入顺序，分层时取最细有效层；输入与输出必须指向不同文件。验证构建启用 `-DLBM_ENABLE_TEST_HOOKS=ON` 后，另可使用 `lbm3d.timing=1`（第 11～30 步计时）和 `LBM_FIELD_FIFO`（向 FIFO 输出有效区 19 个存储分量，仅用于逐字节测试）。通用诊断的调度与输出集中在应用层 `RunDiagnostics`，只读状态归约由 Solver 提供；Surfel 修正器及其专项输出由 `SurfelRunAdapter` 管理，求解驱动器与数值核心不解析案例种类。生产构建默认关闭测试钩子。
 

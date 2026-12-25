@@ -1,0 +1,47 @@
+{
+  "supportA": {
+    "cases": "7-9",
+    "build_log": "supportA.build",
+    "manifest": "a22e8b0b364c59211742fc7f9a2f90df7b353f49327376f3b6f2f403f877bdc5",
+    "source": {
+      "Tests/IBM/FacetScatter.H": "6ded7c0578e27e1b0ef4dcf5f288067ccb2a1100d3eeb777c62381e1ccebcdfc",
+      "Tests/IBM/SupportedReturn.H": "30425922129a897111da3d1849f7f9580a3d5260fe4fcb3f633466a90ae2c6e4",
+      "Tests/IBM/refined_surfel_contract.cpp": "01cfa6815e2ef26abb4ec4dec6938dfcaadfdc14af00477e9a9b707673d878e0",
+      "Tests/IBM/wall_channel_contract.cpp": "351f807f4c6301cb307f0dbb1312701bfaa093cec45ad3b6f1481def7e0d9a4b"
+    },
+    "binaries": {
+      "lbm3d_wall_channel_contract": "e97679c5063d16fe7c9d06b0b041859054d502e424daee498e866a24bf06cb00",
+      "lbm3d_refined_surfel_contract": "2149ea6fd09649ea44bb577c21198dcb8e6a5cb3785cbdb27ee542b7a7b85c4a"
+    }
+  },
+  "supportB": {
+    "cases": "10-11",
+    "build_log": "supportB.build",
+    "manifest": "05da808496e4a0245d482e0e8bbaf1e5719e61fc07a4df47336c58354106de9f",
+    "source": {
+      "Tests/IBM/FacetScatter.H": "c4f8d4524d46a9e4128a57a3e9139068170507ab80f9599142c84e516a18382b",
+      "Tests/IBM/SupportedReturn.H": "9581b06c97e9e9b28bc1677739bb83289d039e1b990af56f8be8207c44981d4d",
+      "Tests/IBM/refined_surfel_contract.cpp": "01cfa6815e2ef26abb4ec4dec6938dfcaadfdc14af00477e9a9b707673d878e0",
+      "Tests/IBM/wall_channel_contract.cpp": "351f807f4c6301cb307f0dbb1312701bfaa093cec45ad3b6f1481def7e0d9a4b"
+    },
+    "binaries": {
+      "lbm3d_wall_channel_contract": "0cac66425cd4bf1635ba1b019c057de15f6d6b42f506ec8710e78214f684bd7f",
+      "lbm3d_refined_surfel_contract": "2b8a49d5c91cde7ab27878d84f3fc11a7e45746e847ea732222a7f12d91b7a5f"
+    }
+  },
+  "supportC": {
+    "cases": "12-14, grid, fixed",
+    "build_log": "supportC.build",
+    "manifest": "de7551033dfe6c15b0e35ee626f82a7658bb79742e634363f93ddc5954cd2bd5",
+    "source": {
+      "Tests/IBM/FacetScatter.H": "e99cedcce99fd910f523650160fe73b9b43073cf5fecd54a402d977407d3ea40",
+      "Tests/IBM/SupportedReturn.H": "49fbb65c9f94af8c79b171759aa0cdd5cc9b7ee642450fb1c83f35b16338d71a",
+      "Tests/IBM/refined_surfel_contract.cpp": "01cfa6815e2ef26abb4ec4dec6938dfcaadfdc14af00477e9a9b707673d878e0",
+      "Tests/IBM/wall_channel_contract.cpp": "351f807f4c6301cb307f0dbb1312701bfaa093cec45ad3b6f1481def7e0d9a4b"
+    },
+    "binaries": {
+      "lbm3d_wall_channel_contract": "7ce79a35917119972cdec701d2ee1f9e6b0986657dd379d24a13bfa2f022209b",
+      "lbm3d_refined_surfel_contract": "380f484e9640ca1772f4a4618fe4e2b173164800706df11d83c3b824557857e4"
+    }
+  }
+}

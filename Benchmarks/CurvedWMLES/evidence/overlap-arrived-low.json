@@ -1,0 +1,85 @@
+{
+  "audit": {
+    "log_sha256": "6e8a70e09acc3e8b6cb780faabd9b8a1b41370b1c8c0f09323607632a8185210",
+    "coarse_steps": 30,
+    "levels_sampled": 454,
+    "max_ma": 0.2526483401833823,
+    "level": 3,
+    "level_step": 60,
+    "over_limit_level_steps": 0,
+    "min_f": 0.011341064961420164,
+    "min_rho": 0.8367841495200994,
+    "max_relative_residual": 4.126388960364221e-10,
+    "state_pass": true,
+    "cd_second_half": 0.6123171154763632,
+    "state_and_ledger_pass": true,
+    "sdf": []
+  },
+  "transfer": {
+    "pairs": 10736.0,
+    "sites": 17656.0,
+    "max_demand": 2.539638596,
+    "provisional": 1.0,
+    "steps": 240.0,
+    "readback": 7.497688796e-09,
+    "peak": 9.842350734e-07,
+    "mass": 1.919059021e-22,
+    "normal": 2.935426044e-22,
+    "moment": 4.235164736e-22,
+    "balance": 5.29395592e-22,
+    "growth": 0.0
+  },
+  "matched_lines": 514,
+  "csv_sha256": "df726d2b47a31d4db925f71a4c1a6ebd60a73ede67b2d09196c80fb11defde26",
+  "geometry_sha256": "f8c17d3a0d7eaecbf030b6098fc94a83dc62e2c8dc8e483534a58c57032f58ae",
+  "donors": [
+    {
+      "cell": [
+        381,
+        408,
+        384
+      ],
+      "assigned": 0.8504216806654359,
+      "cuts": [
+        {
+          "cell": [
+            381,
+            407,
+            384
+          ],
+          "alpha": 0.1495783193345641,
+          "share": 0.8504216806654359,
+          "peak": 7.350700099442811e-08,
+          "max_error": 6.617444900424221e-23,
+          "steps_on": 240,
+          "steps_off": 0,
+          "off_error": 0.0
+        }
+      ]
+    },
+    {
+      "cell": [
+        382,
+        408,
+        383
+      ],
+      "assigned": 0.9339130426768945,
+      "cuts": [
+        {
+          "cell": [
+            382,
+            407,
+            383
+          ],
+          "alpha": 0.06608695732310554,
+          "share": 0.9339130426768945,
+          "peak": 5.279188570302172e-08,
+          "max_error": 5.955700410381799e-23,
+          "steps_on": 240,
+          "steps_off": 0,
+          "off_error": 0.0
+        }
+      ]
+    }
+  ]
+}

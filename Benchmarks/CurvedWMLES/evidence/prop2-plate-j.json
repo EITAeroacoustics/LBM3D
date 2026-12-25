@@ -1,0 +1,50 @@
+{
+  "audit": {
+    "log_sha256": "7ca79bfeaf582e12bfb68da210dae947ced966c71b7a7ced09a6ab7a976c10ac",
+    "coarse_steps": 1,
+    "levels_sampled": 19,
+    "max_ma": 0.23341253012068844,
+    "level": 3,
+    "level_step": 8,
+    "over_limit_level_steps": 0,
+    "min_f": 0.009382150860296354,
+    "min_rho": 0.8315820880234244,
+    "max_relative_residual": 6.280050181090137e-10,
+    "state_pass": true,
+    "cd_second_half": null,
+    "state_and_ledger_pass": true
+  },
+  "law": {
+    "name": "spalding",
+    "transition": "spalding",
+    "snapshot": "spalding"
+  },
+  "oblique": {
+    "removed": "7.597984124e-05",
+    "error": "9.025983086e-18"
+  },
+  "plan": {
+    "rule": "1",
+    "sites": "5132",
+    "arrivals": "104050",
+    "bins": "29940",
+    "limited": "0",
+    "min_gain": "1",
+    "geometry": "2.2204460492503131e-16",
+    "plan_bytes": "930656"
+  },
+  "check": {
+    "steps": "8",
+    "mass": "1.6479873021779667e-17",
+    "momentum": "1.6479873021779667e-17",
+    "change": "0.011512077852419381"
+  },
+  "plane": {
+    "legacy": "1e-05",
+    "corrected": "8.67361738e-19"
+  },
+  "binary": "0fd7447b181918fb3fd21ecde7f785ee41303faf12d5afa270b986987921f27e",
+  "case": "plate",
+  "rule": "j",
+  "grid": null
+}

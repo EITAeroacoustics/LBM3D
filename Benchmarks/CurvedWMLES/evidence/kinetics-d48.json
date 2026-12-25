@@ -1,0 +1,783 @@
+{
+  "spec": {
+    "log_sha256": "28ca14e4cb9609cef9dabff3dba2df7ab77f43575a0b5f516aed637e57b50d2d",
+    "finished": false,
+    "return": {
+      "sources": "21040",
+      "area": "451.9892684",
+      "eb_area": "451.9892684"
+    },
+    "support": [
+      {
+        "shared": "1",
+        "max_area_dt_over_volume": "0.9664571486"
+      }
+    ],
+    "first_mach_excess": null,
+    "last_state": {
+      "level": "3",
+      "step": "1",
+      "cells": "312576",
+      "min_rho": "0.89616521570133068",
+      "min_f": "-0.012432551218403712",
+      "max_ma": "0.17406790141292083",
+      "over_limit": "0",
+      "cell": "0,0,0"
+    },
+    "peak": 0.1740684814684878,
+    "min_f": -0.012432551218403712,
+    "diagnostic": "0::Assertion `state.Valid()' failed, file \"/home/hanbo/workspace/LBM/runs/curved-wmles-19b69947.6oXIVUdh/src/Tests/IBM/refined_surfel_contract.cpp\", line 64, Msg: Invalid subcycle state. !!!"
+  },
+  "shape1": {
+    "log_sha256": "d62e08d96c2455612246a4522a2ab633fd30971222acd97ffcbfa96e16e6611f",
+    "finished": false,
+    "return": {
+      "sources": "21040",
+      "area": "451.9892684",
+      "eb_area": "451.9892684"
+    },
+    "support": [
+      {
+        "shared": "1",
+        "max_area_dt_over_volume": "0.9664571486"
+      }
+    ],
+    "first_mach_excess": {
+      "level": "3",
+      "step": "50",
+      "cells": "312576",
+      "min_rho": "0.86745597058325097",
+      "min_f": "0.011085619943009481",
+      "max_ma": "0.30432532980331856",
+      "over_limit": "1",
+      "cell": "379,409,383"
+    },
+    "last_state": {
+      "level": "3",
+      "step": "71",
+      "cells": "312576",
+      "min_rho": "0.88300717576930787",
+      "min_f": "0.0016158742623196692",
+      "max_ma": "0.32207236800667594",
+      "over_limit": "1",
+      "cell": "378,409,383"
+    },
+    "peak": 0.32207236800667594,
+    "min_f": 0.0009023675488101096,
+    "diagnostic": "what():  Invalid postcollision implicit predecessor population at cell=(361,373,383) q=8; check the previous AA step and its boundary or Surfel inputs."
+  },
+  "shape2": {
+    "log_sha256": "15cbbf456227dedd105bd012e3951cd824e3d0e625de997bef0aac572f022e10",
+    "finished": false,
+    "return": {
+      "sources": "21040",
+      "area": "451.9892684",
+      "eb_area": "451.9892684"
+    },
+    "support": [
+      {
+        "shared": "1",
+        "max_area_dt_over_volume": "0.9664571486"
+      }
+    ],
+    "first_mach_excess": null,
+    "last_state": {
+      "level": "3",
+      "step": "2",
+      "cells": "312576",
+      "min_rho": "0.8541622191842182",
+      "min_f": "-0.00091172402931584406",
+      "max_ma": "0.23286216542224994",
+      "over_limit": "0",
+      "cell": "0,0,0"
+    },
+    "peak": 0.23286216542224994,
+    "min_f": -0.0009117240293158441,
+    "diagnostic": "0::Assertion `state.Valid()' failed, file \"/home/hanbo/workspace/LBM/runs/curved-wmles-19b69947.6oXIVUdh/src/Tests/IBM/refined_surfel_contract.cpp\", line 64, Msg: Invalid subcycle state. !!!"
+  },
+  "order2-shape0": {
+    "log_sha256": "27834961562b7666458b0493af9c62de9819ee1a831f414bd47b774af56bfd3a",
+    "finished": true,
+    "return": {
+      "sources": "21040",
+      "area": "451.9892684",
+      "eb_area": "451.9892684"
+    },
+    "support": [
+      {
+        "shared": "1",
+        "max_area_dt_over_volume": "0.9664571486"
+      }
+    ],
+    "first_mach_excess": {
+      "level": "3",
+      "step": "31",
+      "cells": "312576",
+      "min_rho": "0.90595019116881326",
+      "min_f": "0.0095277370678053946",
+      "max_ma": "0.3009950758050593",
+      "over_limit": "1",
+      "cell": "382,408,377"
+    },
+    "last_state": {
+      "level": "0",
+      "step": "60",
+      "cells": "1769472",
+      "min_rho": "0.99270550248911626",
+      "min_f": "0.019579630138145551",
+      "max_ma": "0.1789384646355057",
+      "over_limit": "0",
+      "cell": "0,0,0"
+    },
+    "peak": 0.339018049594555,
+    "min_f": 0.00852846706079112,
+    "audit": {
+      "log_sha256": "27834961562b7666458b0493af9c62de9819ee1a831f414bd47b774af56bfd3a",
+      "coarse_steps": 60,
+      "levels_sampled": 904,
+      "max_ma": 0.339018049594555,
+      "level": 3,
+      "level_step": 86,
+      "over_limit_level_steps": 450,
+      "min_f": 0.00852846706079112,
+      "min_rho": 0.8388973444234582,
+      "max_relative_residual": 4.1254704594681063e-10,
+      "state_pass": false,
+      "cd_second_half": 0.15090418622695326,
+      "state_and_ledger_pass": false,
+      "sdf": []
+    },
+    "diagnostic": null
+  },
+  "order2-shape1": {
+    "log_sha256": "ec65b1624ea2c31d315d38320071cee367ceb89a420097cb6290b4e42c3decd2",
+    "finished": false,
+    "return": {
+      "sources": "21040",
+      "area": "451.9892684",
+      "eb_area": "451.9892684"
+    },
+    "support": [
+      {
+        "shared": "1",
+        "max_area_dt_over_volume": "0.9664571486"
+      }
+    ],
+    "first_mach_excess": {
+      "level": "3",
+      "step": "56",
+      "cells": "312576",
+      "min_rho": "0.88153304817387856",
+      "min_f": "0.011353082747923002",
+      "max_ma": "0.30021353909468529",
+      "over_limit": "1",
+      "cell": "378,409,384"
+    },
+    "last_state": {
+      "level": "3",
+      "step": "85",
+      "cells": "312576",
+      "min_rho": "0.89225437154527776",
+      "min_f": "0.00090714523361788701",
+      "max_ma": "0.36353121645977959",
+      "over_limit": "1",
+      "cell": "409,384,383"
+    },
+    "peak": 0.3635312164597796,
+    "min_f": 0.0004788877235518546,
+    "diagnostic": "what():  Invalid postcollision implicit predecessor population at cell=(408,383,382) q=11; check the previous AA step and its boundary or Surfel inputs."
+  },
+  "order2-shape2": {
+    "log_sha256": "898ed75292ff7e89cf369c95850293970d5aa1eac08ed3576fb5200b522b36b0",
+    "finished": false,
+    "return": {
+      "sources": "21040",
+      "area": "451.9892684",
+      "eb_area": "451.9892684"
+    },
+    "support": [
+      {
+        "shared": "1",
+        "max_area_dt_over_volume": "0.9664571486"
+      }
+    ],
+    "first_mach_excess": null,
+    "last_state": {
+      "level": "3",
+      "step": "3",
+      "cells": "312576",
+      "min_rho": "0.83672719472087942",
+      "min_f": "-0.002132361961735621",
+      "max_ma": "0.28271238833814283",
+      "over_limit": "0",
+      "cell": "0,0,0"
+    },
+    "peak": 0.28271238833814283,
+    "min_f": -0.002132361961735621,
+    "diagnostic": "0::Assertion `state.Valid()' failed, file \"/home/hanbo/workspace/LBM/runs/curved-wmles-19b69947.6oXIVUdh/src/Tests/IBM/refined_surfel_contract.cpp\", line 64, Msg: Invalid subcycle state. !!!"
+  },
+  "order1-shape0": {
+    "log_sha256": "4cfad3515b4cd2e753f5c1c34ea6cc74080c21fc8b4c0368a02e5be7dcdb0ae6",
+    "finished": true,
+    "return": {
+      "sources": "21040",
+      "area": "451.9892684",
+      "eb_area": "451.9892684"
+    },
+    "support": [
+      {
+        "shared": "1",
+        "max_area_dt_over_volume": "0.9664571486"
+      }
+    ],
+    "first_mach_excess": null,
+    "last_state": {
+      "level": "0",
+      "step": "60",
+      "cells": "1769472",
+      "min_rho": "0.99263746797805674",
+      "min_f": "0.019583682322667703",
+      "max_ma": "0.17893868905285054",
+      "over_limit": "0",
+      "cell": "0,0,0"
+    },
+    "peak": 0.26263163406762535,
+    "min_f": 0.0017487386034594626,
+    "audit": {
+      "log_sha256": "4cfad3515b4cd2e753f5c1c34ea6cc74080c21fc8b4c0368a02e5be7dcdb0ae6",
+      "coarse_steps": 60,
+      "levels_sampled": 904,
+      "max_ma": 0.26263163406762535,
+      "level": 3,
+      "level_step": 76,
+      "over_limit_level_steps": 0,
+      "min_f": 0.0017487386034594626,
+      "min_rho": 0.8521130611188712,
+      "max_relative_residual": 4.1254678276603806e-10,
+      "state_pass": true,
+      "cd_second_half": 0.29740147699147473,
+      "state_and_ledger_pass": true,
+      "sdf": []
+    },
+    "diagnostic": null
+  },
+  "order1-shape1": {
+    "log_sha256": "954d2dbe76f9abedab4d06565d333c8ec5245f2a815ff055caa1973574539f4a",
+    "finished": true,
+    "return": {
+      "sources": "21040",
+      "area": "451.9892684",
+      "eb_area": "451.9892684"
+    },
+    "support": [
+      {
+        "shared": "1",
+        "max_area_dt_over_volume": "0.9664571486"
+      }
+    ],
+    "first_mach_excess": null,
+    "last_state": {
+      "level": "0",
+      "step": "60",
+      "cells": "1769472",
+      "min_rho": "0.99263746594078861",
+      "min_f": "0.019583682322667703",
+      "max_ma": "0.17893868837269813",
+      "over_limit": "0",
+      "cell": "0,0,0"
+    },
+    "peak": 0.26263163950773616,
+    "min_f": 0.012205721603499517,
+    "audit": {
+      "log_sha256": "954d2dbe76f9abedab4d06565d333c8ec5245f2a815ff055caa1973574539f4a",
+      "coarse_steps": 60,
+      "levels_sampled": 904,
+      "max_ma": 0.26263163950773616,
+      "level": 3,
+      "level_step": 76,
+      "over_limit_level_steps": 0,
+      "min_f": 0.012205721603499517,
+      "min_rho": 0.8416789516340943,
+      "max_relative_residual": 4.1254770389874193e-10,
+      "state_pass": true,
+      "cd_second_half": 0.29740147416712925,
+      "state_and_ledger_pass": true,
+      "sdf": []
+    },
+    "diagnostic": null
+  },
+  "order1-shape2": {
+    "log_sha256": "532bdaf8e4c66f239b518e3949e16c54d513b615994a27ee67a0a118a154b890",
+    "finished": true,
+    "return": {
+      "sources": "21040",
+      "area": "451.9892684",
+      "eb_area": "451.9892684"
+    },
+    "support": [
+      {
+        "shared": "1",
+        "max_area_dt_over_volume": "0.9664571486"
+      }
+    ],
+    "first_mach_excess": {
+      "level": "3",
+      "step": "27",
+      "cells": "312576",
+      "min_rho": "0.87748929415829502",
+      "min_f": "0.0034812072085009665",
+      "max_ma": "0.30197952080603352",
+      "over_limit": "1",
+      "cell": "378,406,384"
+    },
+    "last_state": {
+      "level": "0",
+      "step": "60",
+      "cells": "1769472",
+      "min_rho": "0.9926374731003309",
+      "min_f": "0.019583682322667703",
+      "max_ma": "0.17893869788816516",
+      "over_limit": "0",
+      "cell": "0,0,0"
+    },
+    "peak": 0.32993775864240443,
+    "min_f": 0.002246102111207113,
+    "audit": {
+      "log_sha256": "532bdaf8e4c66f239b518e3949e16c54d513b615994a27ee67a0a118a154b890",
+      "coarse_steps": 60,
+      "levels_sampled": 904,
+      "max_ma": 0.32993775864240443,
+      "level": 3,
+      "level_step": 64,
+      "over_limit_level_steps": 130,
+      "min_f": 0.002246102111207113,
+      "min_rho": 0.837195636937395,
+      "max_relative_residual": 4.1254770389874193e-10,
+      "state_pass": false,
+      "cd_second_half": 0.2974014704433478,
+      "state_and_ledger_pass": false,
+      "sdf": []
+    },
+    "diagnostic": null
+  },
+  "filter1-order2-shape1": {
+    "log_sha256": "e37ae4736ebe4e2c5e76de9801eb60b13d1db5fb6f3b790f44eb507b26f82c7c",
+    "finished": true,
+    "return": {
+      "sources": "21040",
+      "area": "451.9892684",
+      "eb_area": "451.9892684"
+    },
+    "support": [
+      {
+        "shared": "1",
+        "max_area_dt_over_volume": "0.9664571486"
+      }
+    ],
+    "first_mach_excess": null,
+    "last_state": {
+      "level": "0",
+      "step": "60",
+      "cells": "1769472",
+      "min_rho": "0.99254300346365221",
+      "min_f": "0.019577723720835313",
+      "max_ma": "0.17906422682508383",
+      "over_limit": "0",
+      "cell": "0,0,0"
+    },
+    "peak": 0.27788089398655924,
+    "min_f": 0.012205721603499517,
+    "audit": {
+      "log_sha256": "e37ae4736ebe4e2c5e76de9801eb60b13d1db5fb6f3b790f44eb507b26f82c7c",
+      "coarse_steps": 60,
+      "levels_sampled": 904,
+      "max_ma": 0.27788089398655924,
+      "level": 3,
+      "level_step": 63,
+      "over_limit_level_steps": 0,
+      "min_f": 0.012205721603499517,
+      "min_rho": 0.8394121213350447,
+      "max_relative_residual": 4.125474407179694e-10,
+      "state_pass": true,
+      "cd_second_half": 0.0909984636728894,
+      "state_and_ledger_pass": true,
+      "sdf": []
+    },
+    "diagnostic": null
+  },
+  "filter1-order2-shape0": {
+    "log_sha256": "f37a169b42d2b0322c551e5cf45b9ec43b99ebf204673f2ef6d08670b3c15e73",
+    "finished": true,
+    "return": {
+      "sources": "21040",
+      "area": "451.9892684",
+      "eb_area": "451.9892684"
+    },
+    "support": [
+      {
+        "shared": "1",
+        "max_area_dt_over_volume": "0.9664571486"
+      }
+    ],
+    "first_mach_excess": {
+      "level": "3",
+      "step": "33",
+      "cells": "312576",
+      "min_rho": "0.90530422283336542",
+      "min_f": "0.0032213365452157111",
+      "max_ma": "0.30120272217026889",
+      "over_limit": "1",
+      "cell": "385,408,383"
+    },
+    "last_state": {
+      "level": "0",
+      "step": "60",
+      "cells": "1769472",
+      "min_rho": "0.99253609904553763",
+      "min_f": "0.019576514864133462",
+      "max_ma": "0.17907070415332829",
+      "over_limit": "0",
+      "cell": "0,0,0"
+    },
+    "peak": 0.32674980195046344,
+    "min_f": 0.0003489905761347861,
+    "audit": {
+      "log_sha256": "f37a169b42d2b0322c551e5cf45b9ec43b99ebf204673f2ef6d08670b3c15e73",
+      "coarse_steps": 60,
+      "levels_sampled": 904,
+      "max_ma": 0.32674980195046344,
+      "level": 3,
+      "level_step": 62,
+      "over_limit_level_steps": 448,
+      "min_f": 0.0003489905761347861,
+      "min_rho": 0.8400388122536244,
+      "max_relative_residual": 4.1254730912758315e-10,
+      "state_pass": false,
+      "cd_second_half": 0.09402046703220372,
+      "state_and_ledger_pass": false,
+      "sdf": []
+    },
+    "diagnostic": null
+  },
+  "filter1-order0-shape1": {
+    "log_sha256": "10d48130d47c6c3ba1d264bb00726309c4f0e12269ff2d04b414bafa9a82b238",
+    "finished": true,
+    "return": {
+      "sources": "21040",
+      "area": "451.9892684",
+      "eb_area": "451.9892684"
+    },
+    "support": [
+      {
+        "shared": "1",
+        "max_area_dt_over_volume": "0.9664571486"
+      }
+    ],
+    "first_mach_excess": {
+      "level": "3",
+      "step": "63",
+      "cells": "312576",
+      "min_rho": "0.86861102798138767",
+      "min_f": "0.01366952879147397",
+      "max_ma": "0.30030977208068615",
+      "over_limit": "1",
+      "cell": "378,406,384"
+    },
+    "last_state": {
+      "level": "0",
+      "step": "60",
+      "cells": "1769472",
+      "min_rho": "0.99253858224255986",
+      "min_f": "0.019577592404352293",
+      "max_ma": "0.17904090058513061",
+      "over_limit": "0",
+      "cell": "0,0,0"
+    },
+    "peak": 0.30251644588985604,
+    "min_f": 0.011410059200392828,
+    "audit": {
+      "log_sha256": "10d48130d47c6c3ba1d264bb00726309c4f0e12269ff2d04b414bafa9a82b238",
+      "coarse_steps": 60,
+      "levels_sampled": 904,
+      "max_ma": 0.30251644588985604,
+      "level": 3,
+      "level_step": 130,
+      "over_limit_level_steps": 31,
+      "min_f": 0.011410059200392828,
+      "min_rho": 0.840121867367998,
+      "max_relative_residual": 4.1254823026028697e-10,
+      "state_pass": false,
+      "cd_second_half": 0.09220225068623515,
+      "state_and_ledger_pass": false,
+      "sdf": []
+    },
+    "diagnostic": null
+  },
+  "filter1-order0-shape0": {
+    "log_sha256": "1e1fcc949c85a0079a2ed7797e3903a8af9cbcacada7add0e6a9a4257c000926",
+    "finished": false,
+    "return": {
+      "sources": "21040",
+      "area": "451.9892684",
+      "eb_area": "451.9892684"
+    },
+    "support": [
+      {
+        "shared": "1",
+        "max_area_dt_over_volume": "0.9664571486"
+      }
+    ],
+    "first_mach_excess": {
+      "level": "3",
+      "step": "33",
+      "cells": "312576",
+      "min_rho": "0.90549941380277255",
+      "min_f": "0.0029419397728310676",
+      "max_ma": "0.30220271847292923",
+      "over_limit": "1",
+      "cell": "386,409,383"
+    },
+    "last_state": {
+      "level": "3",
+      "step": "86",
+      "cells": "312576",
+      "min_rho": "0.92980391471064672",
+      "min_f": "-3.2512678040400034e-05",
+      "max_ma": "0.32896140122185846",
+      "over_limit": "1",
+      "cell": "0,0,0"
+    },
+    "peak": 0.32896140122185846,
+    "min_f": -3.2512678040400034e-05,
+    "diagnostic": "0::Assertion `state.Valid()' failed, file \"/home/hanbo/workspace/LBM/runs/curved-wmles-19b69947.6oXIVUdh/src/Tests/IBM/refined_surfel_contract.cpp\", line 64, Msg: Invalid subcycle state. !!!"
+  },
+  "filter2-order2-shape1": {
+    "log_sha256": "44e4c7b4d5358c8ca1adde9974ce5ecdc2521046e2616c0506744ce6b16c0064",
+    "finished": false,
+    "return": {
+      "sources": "21040",
+      "area": "451.9892684",
+      "eb_area": "451.9892684"
+    },
+    "support": [
+      {
+        "shared": "1",
+        "max_area_dt_over_volume": "0.9664571486"
+      }
+    ],
+    "first_mach_excess": {
+      "level": "3",
+      "step": "129",
+      "cells": "312576",
+      "min_rho": "0.90917356271529592",
+      "min_f": "0.0064235383437739463",
+      "max_ma": "0.30478832081752066",
+      "over_limit": "1",
+      "cell": "409,384,383"
+    },
+    "last_state": {
+      "level": "3",
+      "step": "153",
+      "cells": "312576",
+      "min_rho": "0.90575571092631457",
+      "min_f": "-0.0010334646536244302",
+      "max_ma": "0.47476342872212213",
+      "over_limit": "1",
+      "cell": "0,0,0"
+    },
+    "peak": 0.4747634287221221,
+    "min_f": -0.0010334646536244302,
+    "diagnostic": "0::Assertion `state.Valid()' failed, file \"/home/hanbo/workspace/LBM/runs/curved-wmles-19b69947.6oXIVUdh/src/Tests/IBM/refined_surfel_contract.cpp\", line 64, Msg: Invalid subcycle state. !!!"
+  },
+  "filter2-order2-shape0": {
+    "log_sha256": "cff7b4db1883784526bd4b5c2c544c4e819196a2525f2a25b0e5d1c20a4aee0b",
+    "finished": true,
+    "return": {
+      "sources": "21040",
+      "area": "451.9892684",
+      "eb_area": "451.9892684"
+    },
+    "support": [
+      {
+        "shared": "1",
+        "max_area_dt_over_volume": "0.9664571486"
+      }
+    ],
+    "first_mach_excess": {
+      "level": "3",
+      "step": "65",
+      "cells": "312576",
+      "min_rho": "0.92849290656158723",
+      "min_f": "0.011635346131192312",
+      "max_ma": "0.30008137278291447",
+      "over_limit": "1",
+      "cell": "379,405,396"
+    },
+    "last_state": {
+      "level": "0",
+      "step": "60",
+      "cells": "1769472",
+      "min_rho": "0.9927969812997619",
+      "min_f": "0.019587589220868215",
+      "max_ma": "0.17882013123962906",
+      "over_limit": "0",
+      "cell": "0,0,0"
+    },
+    "peak": 0.30008137278291447,
+    "min_f": 0.009355013983117208,
+    "audit": {
+      "log_sha256": "cff7b4db1883784526bd4b5c2c544c4e819196a2525f2a25b0e5d1c20a4aee0b",
+      "coarse_steps": 60,
+      "levels_sampled": 904,
+      "max_ma": 0.30008137278291447,
+      "level": 3,
+      "level_step": 65,
+      "over_limit_level_steps": 1,
+      "min_f": 0.009355013983117208,
+      "min_rho": 0.8549276834819468,
+      "max_relative_residual": 4.1254612481410676e-10,
+      "state_pass": false,
+      "cd_second_half": 0.3131218741667473,
+      "state_and_ledger_pass": false,
+      "sdf": []
+    },
+    "diagnostic": null
+  },
+  "filter2-order0-shape1": {
+    "log_sha256": "d76d4d47c797a2d0c87191c745e00fa8d481c32305fdec05ff1a438f1b031b06",
+    "finished": false,
+    "return": {
+      "sources": "21040",
+      "area": "451.9892684",
+      "eb_area": "451.9892684"
+    },
+    "support": [
+      {
+        "shared": "1",
+        "max_area_dt_over_volume": "0.9664571486"
+      }
+    ],
+    "first_mach_excess": {
+      "level": "3",
+      "step": "97",
+      "cells": "312576",
+      "min_rho": "0.89236947282915957",
+      "min_f": "0.0026849021928177924",
+      "max_ma": "0.30712862290188297",
+      "over_limit": "1",
+      "cell": "409,384,384"
+    },
+    "last_state": {
+      "level": "2",
+      "step": "57",
+      "cells": "225280",
+      "min_rho": "0.96637675439706094",
+      "min_f": "0.0158086528794633",
+      "max_ma": "0.21743821406424241",
+      "over_limit": "0",
+      "cell": "0,0,0"
+    },
+    "peak": 0.40881186976289596,
+    "min_f": 0.00012027451561556768,
+    "diagnostic": "what():  Invalid postcollision implicit predecessor population at cell=(408,382,383) q=9; check the previous AA step and its boundary or Surfel inputs."
+  },
+  "filter2-order0-shape0": {
+    "log_sha256": "982a00f52247f90450ec4af11a60df5184936983bab7cdd3946c34d6b7f43789",
+    "finished": true,
+    "return": {
+      "sources": "21040",
+      "area": "451.9892684",
+      "eb_area": "451.9892684"
+    },
+    "support": [
+      {
+        "shared": "1",
+        "max_area_dt_over_volume": "0.9664571486"
+      }
+    ],
+    "first_mach_excess": {
+      "level": "3",
+      "step": "37",
+      "cells": "312576",
+      "min_rho": "0.91776445606956281",
+      "min_f": "0.012121250645981893",
+      "max_ma": "0.3019544216692574",
+      "over_limit": "1",
+      "cell": "385,409,380"
+    },
+    "last_state": {
+      "level": "0",
+      "step": "60",
+      "cells": "1769472",
+      "min_rho": "0.99279015581123553",
+      "min_f": "0.019583536105023489",
+      "max_ma": "0.17879094410752711",
+      "over_limit": "0",
+      "cell": "0,0,0"
+    },
+    "peak": 0.3111984270741119,
+    "min_f": 0.007683498577939138,
+    "audit": {
+      "log_sha256": "982a00f52247f90450ec4af11a60df5184936983bab7cdd3946c34d6b7f43789",
+      "coarse_steps": 60,
+      "levels_sampled": 904,
+      "max_ma": 0.3111984270741119,
+      "level": 3,
+      "level_step": 59,
+      "over_limit_level_steps": 49,
+      "min_f": 0.007683498577939138,
+      "min_rho": 0.8571682141628119,
+      "max_relative_residual": 4.1254691435642437e-10,
+      "state_pass": false,
+      "cd_second_half": 0.3178890595209646,
+      "state_and_ledger_pass": false,
+      "sdf": []
+    },
+    "diagnostic": null
+  },
+  "match": {
+    "log_sha256": "8e95fa0c11ae0ec6216e6b4d59c5b67ef654fcda922054f12e5ff32994b1f588",
+    "finished": true,
+    "return": {
+      "sources": "21040",
+      "area": "451.9892684",
+      "eb_area": "451.9892684"
+    },
+    "support": [
+      {
+        "shared": "1",
+        "max_area_dt_over_volume": "0.9664571486"
+      }
+    ],
+    "first_mach_excess": null,
+    "last_state": {
+      "level": "0",
+      "step": "60",
+      "cells": "1769472",
+      "min_rho": "0.99254456744529329",
+      "min_f": "0.019577751660512552",
+      "max_ma": "0.1790477844036831",
+      "over_limit": "0",
+      "cell": "0,0,0"
+    },
+    "peak": 0.27783952054953015,
+    "min_f": 0.012205721603499517,
+    "audit": {
+      "log_sha256": "8e95fa0c11ae0ec6216e6b4d59c5b67ef654fcda922054f12e5ff32994b1f588",
+      "coarse_steps": 60,
+      "levels_sampled": 904,
+      "max_ma": 0.27783952054953015,
+      "level": 3,
+      "level_step": 63,
+      "over_limit_level_steps": 0,
+      "min_f": 0.012205721603499517,
+      "min_rho": 0.8351514954119923,
+      "max_relative_residual": 4.1254730912758315e-10,
+      "state_pass": true,
+      "cd_second_half": 0.09412830253296359,
+      "state_and_ledger_pass": true,
+      "sdf": []
+    },
+    "diagnostic": null
+  }
+}

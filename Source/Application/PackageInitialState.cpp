@@ -2,6 +2,7 @@
 
 #include <CasePackage.H>
 #include <GridLayout.H>
+#include <SurfelData.H>
 #include <InitialStateWriter.H>
 #include <SpongePackage.H>
 
@@ -10,9 +11,9 @@
 
 namespace lbm3d {
 
-CaseDefinition MakePackageCaseDefinition(LoadedCasePackage const& package,
-                                         std::string const& directory,
-                                         int level, GridLayout const& layout) {
+CaseDefinition MakePackageCaseDefinition(
+    LoadedCasePackage const& package, std::string const& directory, int level,
+    GridLayout const& layout, std::vector<SurfelBoxData> const* rest) {
   CaseDefinition definition;
   definition.boundary = package.boundary;
   if (level == 0) {
@@ -28,11 +29,24 @@ CaseDefinition MakePackageCaseDefinition(LoadedCasePackage const& package,
   }
   definition.uniform_body_force = package.uniform_body_force;
   definition.initial_condition = [directory, level, boxes = layout.boxes,
-                                  mapping = layout.mapping](
-                                     InitialStateWriter& writer) {
+                                  mapping = layout.mapping,
+                                  rest](InitialStateWriter& writer) {
     amrex::MultiFab macros(boxes, mapping, 4, 0,
                            amrex::MFInfo().SetArena(amrex::The_Cpu_Arena()));
     ReadLevelInitialMacros(directory, level, macros);
+    // Only fresh stationary EB2 starts use this borrowed level. A checkpoint
+    // replaces the initializer before it runs. Never modify positive cuts.
+    if (rest)
+      for (auto const& box : *rest) {
+        auto const field = macros[box.box_id].array();
+        for (auto const& cell : box.fluid_cells)
+          if (cell.volume == 0.) {
+            auto const& c = cell.cell;
+            field(c[0], c[1], c[2], 0) = 1.;
+            for (int d = 1; d <= 3; ++d)
+              field(c[0], c[1], c[2], d) = 0.;
+          }
+      }
     writer.FillFromMacroField(macros);
   };
   return definition;

@@ -1,0 +1,42 @@
+[
+  {
+    "path": "fast/sdf1/package",
+    "manifest": "21e41a2861b17f6d4a58efa234f7c1150a31ad90652b41425e400de3b2380a85",
+    "bytes": 277811448
+  },
+  {
+    "path": "fast/quad/package",
+    "manifest": "21e41a2861b17f6d4a58efa234f7c1150a31ad90652b41425e400de3b2380a85",
+    "bytes": 277811448
+  },
+  {
+    "path": "d48/sdf1/package",
+    "manifest": "f0d42373d058259832ff80e32cfb9d772cf172c0a211745fe63378903f99e594",
+    "bytes": 286714145
+  },
+  {
+    "path": "d48/quad/package",
+    "manifest": "f0d42373d058259832ff80e32cfb9d772cf172c0a211745fe63378903f99e594",
+    "bytes": 286714145
+  },
+  {
+    "path": "d72/sdf1/package",
+    "manifest": "a5643bb905a3a59431b7325cf2a34776391e061c9e5f3b154c4aebae3932570d",
+    "bytes": 751853390
+  },
+  {
+    "path": "d72/quad/package",
+    "manifest": "a5643bb905a3a59431b7325cf2a34776391e061c9e5f3b154c4aebae3932570d",
+    "bytes": 751853390
+  },
+  {
+    "path": "d96/sdf1/package",
+    "manifest": "22bc6627b83a0fd61b39b8ec93e4fc670c6c062356387143d33fab2b4db3a915",
+    "bytes": 1453234101
+  },
+  {
+    "path": "d96/quad/package",
+    "manifest": "22bc6627b83a0fd61b39b8ec93e4fc670c6c062356387143d33fab2b4db3a915",
+    "bytes": 1453234101
+  }
+]

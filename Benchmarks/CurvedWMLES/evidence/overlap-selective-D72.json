@@ -1,0 +1,90 @@
+{
+  "audit": {
+    "log_sha256": "16b481597d062fd62f1cc454c995a2a9d7920fb352b347cb914fd2a82ffc69f2",
+    "coarse_steps": 18,
+    "levels_sampled": 274,
+    "max_ma": 0.2840272186415383,
+    "level": 3,
+    "level_step": 135,
+    "over_limit_level_steps": 0,
+    "min_f": 0.01225993109660016,
+    "min_rho": 0.8320344022940847,
+    "max_relative_residual": 4.1404204504355257e-10,
+    "state_pass": true,
+    "cd_second_half": 0.21364553497255356,
+    "state_and_ledger_pass": true,
+    "sdf": []
+  },
+  "transfer": {
+    "pairs": 24296.0,
+    "sites": 39304.0,
+    "max_demand": 2.769809223,
+    "provisional": 1.0,
+    "selective": 1.0,
+    "steps": 144.0,
+    "readback": 8.577779082e-09,
+    "peak": 0.0009472784014,
+    "mass": 5.448751191e-18,
+    "normal": 3.782998926e-18,
+    "moment": 3.683666878e-18,
+    "balance": 3.68348159e-18,
+    "growth": 7.600708219e-20
+  },
+  "matched_lines": 310,
+  "csv_sha256": "8133971482270ab9cdea42c4053cc75324247c8a5f6190d3dfa5c72a5cd2229f",
+  "geometry_sha256": "d17d1bac56788281f40ae5c9eba77c77086c0260be18abf18348affacfbcd69a",
+  "donors": [
+    {
+      "cell": [
+        567,
+        611,
+        572
+      ],
+      "assigned": 0.9999999999999999,
+      "cuts": [
+        {
+          "cell": [
+            567,
+            610,
+            572
+          ],
+          "alpha": 0.20844463386915604,
+          "share": 0.2857797423133374,
+          "peak": 0.00012447277326631256,
+          "max_error": 1.7370274055933388e-16,
+          "steps_on": 144,
+          "steps_off": 0,
+          "off_error": 0.0
+        },
+        {
+          "cell": [
+            568,
+            610,
+            572
+          ],
+          "alpha": 0.020611093357230534,
+          "share": 0.3535943552919408,
+          "peak": 0.0006382237648644429,
+          "max_error": 1.6534083130403943e-16,
+          "steps_on": 144,
+          "steps_off": 0,
+          "off_error": 0.0
+        },
+        {
+          "cell": [
+            568,
+            610,
+            573
+          ],
+          "alpha": 0.0011350493369184202,
+          "share": 0.3606259023947217,
+          "peak": 0.0009073897666209418,
+          "max_error": 1.4821043697876846e-16,
+          "steps_on": 144,
+          "steps_off": 0,
+          "off_error": 0.0
+        }
+      ]
+    }
+  ]
+}

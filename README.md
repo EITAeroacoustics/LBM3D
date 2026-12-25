@@ -4,6 +4,8 @@
 
 **固定 L 形单体已通过流程验收。** 原试验只采集了启动阶段的 32 帧数据，可用于复跑和检查流程，尚不能据此比较真实外形的声级或设计优劣。[验收报告](Docs/P0.7-signoff.md) · [支持清单](Docs/LBM-support.md)
 
+可在固定加密 EB2 单体上启用[曲壁 Spalding 或 PGE-WM](Benchmarks/CurvedWMLES/wall_io.md)。[单卡和双卡验证](Benchmarks/CurvedWMLES/production_results.md)覆盖数值回归，压力和气动力尚待物理验收。
+
 ## 从哪里开始
 
 | 目的 | 入口 |

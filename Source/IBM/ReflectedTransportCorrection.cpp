@@ -2,6 +2,7 @@
 #include "ReflectedTransportCorrection.H"
 #include <MpiProfile.H>
 
+#include "CurvedWall.H"
 #include "ReflectedPopulationGather.H"
 #include "ReflectedPopulationGpu.H"
 #include "ReflectedSampleIndex.H"
@@ -171,9 +172,10 @@ struct ReflectedTransportCorrection::Impl {
   Impl(std::vector<case_io::EbBlock> transport_boxes,
        std::vector<SurfelBoxData> const& surfel_boxes,
        amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
-       amrex::Geometry const& geometry, bool record_loads)
+       amrex::Geometry const& geometry, bool record_loads,
+       std::unique_ptr<detail::CurvedWall> model)
       : geometry(geometry), route_boxes(boxes), route_mapping(mapping),
-        collect_loads(record_loads) {
+        collect_loads(record_loads), wall(std::move(model)) {
     BL_PROFILE("LBM.ReflectedTransportCorrection::Plan");
     auto const layout_error =
         grid::CellLayoutError(boxes, mapping, &geometry.Domain());
@@ -183,11 +185,30 @@ struct ReflectedTransportCorrection::Impl {
     detail::LocalReflectedSources const local(std::move(transport_boxes),
                                               sources, gradients, boxes,
                                               mapping, geometry);
+    response = wall ? wall->Return() : nullptr;
+    if (response)
+      response->Plan(sources, boxes, mapping, geometry, moment_center);
     canonical.path_count = local.path_count;
     ReflectedRowInputs::Requests requests;
     {
       BL_PROFILE("LBM.ReflectedTransportCorrection::Rows");
       ReflectedRowInputs inputs(local, surfel_boxes, {});
+      inputs.isolate_solid = wall && wall->Isolated();
+      if (wall) {
+        // Include every moving successor of a modeled regular cell, even
+        // for straight paths that would normally bypass the EB writer.
+        double const h = geometry.CellSize(0);
+        // BaseCandidates resolves missing grid hints on the current layout.
+        ReflectedRowInputs::Fluid const full{h * h * h, -1};
+        if (response)
+          for (auto const& r : wall->Outer()->LocalReads())
+            inputs.local_fluids.try_emplace(r.cell, full);
+        if (response)
+          for (auto const& row : response->Cells())
+            inputs.local_fluids.try_emplace(row.cell, full);
+        for (auto const& job : wall->Sites())
+          inputs.local_fluids.try_emplace(job.cell, full);
+      }
       auto const candidates = inputs.BaseCandidates(geometry, boxes);
       ReflectedRowInputs::Neighborhoods neighborhoods;
       even_routes = std::make_unique<ReflectedTargetRoutes>(
@@ -200,9 +221,14 @@ struct ReflectedTransportCorrection::Impl {
       odd_routes = std::make_unique<ReflectedTargetRoutes>(
           *even_routes, boxes, mapping, geometry, exchange_workspace,
           candidates);
+      std::vector<double> odd_volumes;
+      if (response)
+        inputs.odd_volumes = &odd_volumes;
       odd_rows = std::make_unique<ReflectedTargetRows>(
           inputs, *odd_routes, boxes, mapping, geometry, false, candidates,
           &neighborhoods);
+      if (response)
+        response->PlanArrival(*odd_routes, sources, odd_volumes);
       odd_routes->ReleaseHostTargets();
       requests = std::move(inputs.requests);
     }
@@ -215,6 +241,19 @@ struct ReflectedTransportCorrection::Impl {
       for (auto const& neighbor : gradient.neighbors)
         requests[neighbor.cell].common.Merge(directions);
     }
+    if (wall)
+      for (auto const& site : wall->Sites())
+        for (int q = 0; q < d3q19::ndir; ++q)
+          requests[site.cell].common.Add(q);
+    if (response)
+      for (auto const& row : response->Cells())
+        if (!row.traction_only)
+          for (int q = 0; q < d3q19::ndir; ++q)
+            requests[row.cell].common.Add(q);
+    if (response)
+      for (auto const& patch : response->Patches())
+        for (int q = 0; q < d3q19::ndir; ++q)
+          requests[patch].common.Add(q);
     for (auto const& row : even_rows->Rows())
       if (row.has_implicit_predecessor)
         requests[row.implicit_predecessor_cell].common.Add(
@@ -245,6 +284,8 @@ struct ReflectedTransportCorrection::Impl {
         &cell_grids);
     {
       detail::ReflectedSampleIndex const samples(gather->Cells(), cell_grids);
+      if (wall)
+        wall->Bind(distribution, samples);
       // Both phases bind the same canonical sequence. Verify it as the
       // GPU job outputs are numbered, before releasing the route records.
       gpu = std::make_unique<ReflectedPopulationGpu>(
@@ -257,10 +298,16 @@ struct ReflectedTransportCorrection::Impl {
       even_writer = std::make_unique<ReflectedTargetWriter>(
           *even_rows, samples, distribution, even_routes->TargetCount(),
           ReflectedTargetWriter::Samples::Borrow);
+      if (response)
+        even_writer->PlanReturn(*even_rows, response->Routes(true), samples,
+                                distribution);
       even_rows.reset();
       odd_writer = std::make_unique<ReflectedTargetWriter>(
           *odd_rows, samples, distribution, odd_routes->TargetCount(),
           ReflectedTargetWriter::Samples::Borrow);
+      if (response)
+        odd_writer->PlanReturn(*odd_rows, response->Routes(false), samples,
+                               distribution);
       odd_rows.reset();
     }
     gather->ReleaseCellMetadata();
@@ -270,9 +317,12 @@ struct ReflectedTransportCorrection::Impl {
   void AccumulateLoad() {
     ReflectedBodyLoad const load =
         gpu->ReduceBodyLoad(geometry, moment_center, body_loads);
+    auto const emitted = response ? response->Load() : ReflectedBodyLoad{};
     for (int axis = 0; axis < 3; ++axis) {
-      accumulated_body_impulse[axis] += load.impulse[axis];
-      accumulated_body_torque_impulse[axis] += load.torque_impulse[axis];
+      accumulated_body_impulse[axis] +=
+          load.impulse[axis] + emitted.impulse[axis];
+      accumulated_body_torque_impulse[axis] +=
+          load.torque_impulse[axis] + emitted.torque_impulse[axis];
     }
   }
 
@@ -292,12 +342,15 @@ struct ReflectedTransportCorrection::Impl {
   std::unique_ptr<ReflectedTargetRoutes> odd_routes;
   std::unique_ptr<ReflectedTargetRows> even_rows;
   std::unique_ptr<ReflectedTargetRows> odd_rows;
+  std::unique_ptr<detail::CurvedWall> wall;
   std::unique_ptr<ReflectedPopulationGather> gather;
   std::unique_ptr<ReflectedPopulationGpu> gpu;
   std::unique_ptr<ReflectedTargetWriter> even_writer;
   std::unique_ptr<ReflectedTargetWriter> odd_writer;
   std::array<double, 3> accumulated_body_impulse{};
   std::array<double, 3> accumulated_body_torque_impulse{};
+  detail::WallReturn* response = nullptr;
+  RoutedMassView returns;
   RoutedMassView prepared_masses;
   bool prepared_even = false;
   bool prepared = false;
@@ -308,9 +361,19 @@ ReflectedTransportCorrection::ReflectedTransportCorrection(
     std::vector<SurfelBoxData> const& local_surfel_boxes,
     amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
     amrex::Geometry const& geometry, bool collect_loads)
-    : m_impl(std::make_unique<Impl>(std::move(local_transport_boxes),
-                                    local_surfel_boxes, boxes, mapping,
-                                    geometry, collect_loads)) {}
+    : ReflectedTransportCorrection(std::move(local_transport_boxes),
+                                   local_surfel_boxes, boxes, mapping, geometry,
+                                   collect_loads, nullptr) {}
+
+ReflectedTransportCorrection::ReflectedTransportCorrection(
+    std::vector<case_io::EbBlock> local_transport_boxes,
+    std::vector<SurfelBoxData> const& local_surfel_boxes,
+    amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
+    amrex::Geometry const& geometry, bool collect_loads,
+    std::unique_ptr<detail::CurvedWall> model)
+    : m_impl(std::make_unique<Impl>(
+          std::move(local_transport_boxes), local_surfel_boxes, boxes, mapping,
+          geometry, collect_loads, std::move(model))) {}
 
 ReflectedTransportCorrection::~ReflectedTransportCorrection() = default;
 
@@ -329,6 +392,8 @@ ReflectedTransportCorrection::StorageBytes() const {
   detail::ReflectedStorage bytes;
   bytes.host += detail::PayloadBytes(state.body_loads);
   state.gather->AddStorage(bytes);
+  if (state.wall)
+    state.wall->AddStorage(bytes);
   state.gpu->AddStorage(bytes);
   bytes.device += state.exchange_workspace.DeviceBytes();
   bytes.pinned += state.exchange_workspace.PinnedBytes();
@@ -341,7 +406,7 @@ ReflectedTransportCorrection::StorageBytes() const {
 
 bool ReflectedTransportCorrection::AllowsOddCollisionSplit() const {
   // The fixed writer consumes prepared masses only after reverse scatter.
-  return true;
+  return !m_impl->wall;
 }
 
 void ReflectedTransportCorrection::Prepare(
@@ -355,7 +420,7 @@ void ReflectedTransportCorrection::Prepare(
       state.gather, "Initialize reflected transport before its first step.");
   auto const& samples = [&]() -> auto const& {
     profile::HostTimer const timer(&profile::Metrics::gather_s);
-    return state.gather->Gather(physical, tau, old_step_even);
+    return state.gather->Gather(physical, tau, old_step_even, state.wall.get());
   }();
   if (auto* stats = profile::current) {
     stats->sources += state.gpu->SourceCount();
@@ -373,6 +438,13 @@ void ReflectedTransportCorrection::Prepare(
     return state.gpu->ComputeDevice(
         samples, state.collect_loads ? Output::Loads : Output::RoutesOnly);
   }();
+  bool const arrival = state.response != nullptr;
+  RoutedMassView const physical_masses =
+      arrival ? state.odd_routes->RouteDevice(masses) : RoutedMassView{};
+  if (state.response)
+    state.returns = state.response->Compute(
+        samples.data(), state.wall->Velocities(), (tau - .5) / 3.,
+        old_step_even, physical_masses);
   if (state.collect_loads) {
     state.AccumulateLoad();
   }
@@ -381,7 +453,9 @@ void ReflectedTransportCorrection::Prepare(
   auto& writer = old_step_even ? *state.even_writer : *state.odd_writer;
   {
     profile::HostTimer const timer(&profile::Metrics::route_s);
-    state.prepared_masses = routes.RouteDevice(masses);
+    state.prepared_masses = arrival && !old_step_even
+                                ? physical_masses
+                                : routes.RouteDevice(masses);
   }
   {
     profile::HostTimer const timer(&profile::Metrics::writer_s);
@@ -406,8 +480,12 @@ void ReflectedTransportCorrection::Apply(DistributionFab& next_state,
       "Reflected transport correction AA parity differs.");
   {
     profile::HostTimer const timer(&profile::Metrics::apply_s);
+    if (state.wall)
+      state.wall->WriteRest(next_state);
     (old_step_even ? state.even_writer : state.odd_writer)
-        ->Apply(next_state, state.prepared_masses);
+        ->Apply(next_state, state.prepared_masses,
+                state.response ? &state.returns : nullptr);
+    state.returns = {};
     state.prepared_masses = {};
   }
 
@@ -435,12 +513,25 @@ void ReflectedTransportCorrection::SetCollectLoads(bool collect_loads) {
 void ReflectedTransportCorrection::PlanBodyLoads(
     std::vector<BodyRegion> const& bodies) {
   AMREX_ALWAYS_ASSERT(m_impl->gpu);
-  m_impl->gpu->PlanBodyLoads(bodies);
-  m_impl->body_loads.assign(6 * bodies.size(), 0.);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!m_impl->response || bodies.size() <= 1,
+                                   "EB2 wall functions require a single body.");
+  if (!m_impl->response)
+    m_impl->gpu->PlanBodyLoads(bodies);
+  if (!m_impl->response)
+    m_impl->body_loads.assign(6 * bodies.size(), 0.);
 }
 std::vector<double> const&
 ReflectedTransportCorrection::LocalBodyLoads() const {
   return m_impl->body_loads;
+}
+void ReflectedTransportCorrection::ObserveWallIn(int steps) {
+  AMREX_ALWAYS_ASSERT(m_impl->response && steps > 0);
+  m_impl->response->ObserveIn(steps);
+}
+std::vector<WallObservation>
+ReflectedTransportCorrection::WallObservations() const {
+  AMREX_ALWAYS_ASSERT(m_impl->response);
+  return m_impl->response->Observations();
 }
 void ReflectedTransportCorrection::ResetAccumulatedLoad() {
   std::fill(m_impl->body_loads.begin(), m_impl->body_loads.end(), 0.);

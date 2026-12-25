@@ -1,0 +1,117 @@
+{
+  "normal": {
+    "eb_fluid_volumes_44": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "audit": {
+      "log_sha256": "dc9d3ccfdfca48e22d44122b386a485128772fa88375e6d53a1ca4432c702806",
+      "coarse_steps": 12,
+      "levels_sampled": 184,
+      "max_ma": 0.2750633469914436,
+      "level": 2,
+      "level_step": 44,
+      "over_limit_level_steps": 0,
+      "min_f": 0.01232856118844615,
+      "min_rho": 0.8312968323007228,
+      "max_relative_residual": 4.151385890371569e-10,
+      "state_pass": true,
+      "cd_second_half": 4.745096186404026,
+      "state_and_ledger_pass": true,
+      "sdf": []
+    },
+    "matching_lines": 208,
+    "reference_sha256": "5798a151b379fb08decd50d381b6b618d66cb5d640d9b1b907edbb7b1d87e12e",
+    "transfer": null,
+    "peak": {
+      "step": "44",
+      "cell": "389,374,398",
+      "rho": "0.98503536650241608",
+      "velocity": "0.15644970421053572,0.026827595516402861,-0.0048701598833367204",
+      "children": 8,
+      "ma": 0.2750633469914436,
+      "time": 0.09166666666666667,
+      "distance_l3": -11.626933041053576
+    },
+    "at_44": {
+      "step": "44",
+      "cell": "389,374,398",
+      "rho": "0.98503536650241608",
+      "velocity": "0.15644970421053572,0.026827595516402861,-0.0048701598833367204",
+      "children": 8,
+      "ma": 0.2750633469914436,
+      "time": 0.09166666666666667,
+      "distance_l3": -11.626933041053576
+    }
+  },
+  "arrived": {
+    "eb_fluid_volumes_44": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "audit": {
+      "log_sha256": "97ed770ee7e773c1f8f3ed97ebdb57a1c4f8bdd2abbbf7cac325edec1eacce41",
+      "coarse_steps": 12,
+      "levels_sampled": 184,
+      "max_ma": 0.2750623871950111,
+      "level": 2,
+      "level_step": 44,
+      "over_limit_level_steps": 0,
+      "min_f": 0.011698126585947141,
+      "min_rho": 0.8312969200778755,
+      "max_relative_residual": 4.151385890371569e-10,
+      "state_pass": true,
+      "cd_second_half": 4.753938374687819,
+      "state_and_ledger_pass": true,
+      "sdf": []
+    },
+    "matching_lines": 208,
+    "reference_sha256": "23bd31074e63cd4937054ed505bf1ea522f8e9a168877dfc8cb19f5c78e94817",
+    "transfer": {
+      "pairs": 43256.0,
+      "sites": 69616.0,
+      "max_demand": 2.797668176,
+      "provisional": 1.0,
+      "steps": 96.0,
+      "readback": 8.646761272e-09,
+      "peak": 0.005172600882,
+      "mass": 6.70511281e-18,
+      "normal": 8.284174135e-18,
+      "moment": 6.179952383e-18,
+      "balance": 6.132518538e-18,
+      "growth": 0.0
+    },
+    "peak": {
+      "step": "44",
+      "cell": "389,374,398",
+      "rho": "0.985034755576635",
+      "velocity": "0.15644918668512572,0.026827414196918139,-0.0048697141814562656",
+      "children": 8,
+      "ma": 0.2750623871950111,
+      "time": 0.09166666666666667,
+      "distance_l3": -11.626933041053576
+    },
+    "at_44": {
+      "step": "44",
+      "cell": "389,374,398",
+      "rho": "0.985034755576635",
+      "velocity": "0.15644918668512572,0.026827414196918139,-0.0048697141814562656",
+      "children": 8,
+      "ma": 0.2750623871950111,
+      "time": 0.09166666666666667,
+      "distance_l3": -11.626933041053576
+    }
+  }
+}

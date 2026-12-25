@@ -1,0 +1,46 @@
+{
+  "binary_sha256": {
+    "terms-bin/lbm3d_refined_surfel_contract": "6ef51a92fa747d3185b86d65430a15479801d163d67bf0a7b51d7546a624a571",
+    "test/lbm3d_refined_surfel_contract": "c64389829c28889b2320998393289c188c1e33bd3095a6db12e24f582a82a30a",
+    "test/lbm3d_wall_channel_contract": "a779a1ed5839161bf13f96226e5fa550a16f956e3db5ef37d0979e33b3a40d0e",
+    "gpu/exaflow": "02e4e188ce7b608c43753e9a4373f1956c148709de5d7b90d8bbee51ce929bc8",
+    "test/lbm3d_reflected_population_gather_contract": "e07738644bb750f786b86bbdf08523157ec885c7e6bff32f715ffbf2ab017ede",
+    "test/lbm3d_reflected_target_routes_contract": "feb7a9f8806bec8ff48a94ec13b9b3076a5be8384a3f0d59abef13ff332c0e59",
+    "test/lbm3d_reflected_population_gpu_contract": "a8bbc3589e27b64ce965a40f305bc8ee567edfc8d9a357fd65238a3afd860d49",
+    "test/lbm3d_reflected_transport_distributed_contract": "6c914e069051cad15997ff58e1f643a2b5410351a6fcc18cfbf2ae06e676f213"
+  },
+  "regression_log_sha256": {
+    "reg-traction/population_gather-1.log": "cafc8ccb96f28788e1023359a3d978f604264527eea7f815c6f819c4a834313f",
+    "reg-traction/population_gather-2.log": "df4839cbb82c06aa787c5cc0d03e5d9e8a05461a49fa4f09ed59b6a5ec23d864",
+    "reg-traction/target_routes-1.log": "a4cb8d980fe6626cc7880df6a331d1d86e5d24e26b1b6e77588a14359d604f64",
+    "reg-traction/target_routes-2.log": "df4839cbb82c06aa787c5cc0d03e5d9e8a05461a49fa4f09ed59b6a5ec23d864",
+    "reg-traction/population_gpu-1.log": "ac361f5cc555bc2c4b43dfce0a8e2a6638c1ea9648e6dfb650adc2ed76bbf1ff",
+    "reg-traction/population_gpu-2.log": "eb7cbc8e0c552689258670a2d9ccda3a0af1fcad6d976f09ebabe6476e3a5a4f",
+    "reg-traction/transport_distributed-1.log": "b3e64fd91546994807d2e17ac84eefac718dda7402436fb71778073814ed162e",
+    "reg-traction/transport_distributed-2.log": "a4b4f9c0c0e4f1bdbf979c1ff8677e1d3a17ce2177925cb5527baba65ca60e66"
+  },
+  "single_double_same_fifo_as_normal": true,
+  "production_force_and_torque_120": "578f854c4afe2b5ce381aede44f6a22cbcecc9afe056bd70a3eb334e63aa1b30",
+  "rank_term_errors": {
+    "1": {
+      "surface": 0.0,
+      "normal": 3.3306690738754696e-15,
+      "tangent": 1.2286179018605736e-14,
+      "total": 4.5075054799781356e-14
+    },
+    "2": {
+      "surface": 0.0,
+      "normal": 1.7763568394002505e-15,
+      "tangent": 6.779733024986356e-15,
+      "total": 1.7319479184152442e-14
+    }
+  },
+  "rank_term_delta": 1.0658141036401503e-14,
+  "old_11_changed_lines": {
+    "REFINED_SURFEL_LOAD": 1216,
+    "REFINED_SURFEL_LEDGER": 646
+  },
+  "old_11_max_raw_ring_difference": 1.1102230246251565e-16,
+  "channel_profiles_identical": 10,
+  "channel_max_integral_difference": 1.8943180357666733e-15
+}

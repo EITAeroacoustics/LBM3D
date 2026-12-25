@@ -38,11 +38,19 @@ void ReadModelOptions(input::OptionReader& options) {
       return {};
     return options.Read(key, key).NumberAt<double>();
   };
+  EbWallInput eb;
+  if (options.Has("wall.law"))
+    eb.law = options.Read("wall.law", "wall.law").words.front();
+  eb.height = number("wall.sample_height_over_h");
+  eb.kappa = number("wall.spalding.kappa");
+  eb.intercept = number("wall.spalding.intercept");
+  eb.pge_kappa = number("wall.pge.kappa");
+  eb.pge_intercept = number("wall.pge.intercept");
   try {
     auto const model = ModelOptions::Parse(
         turbulence.words.front(), cs, wall.words.front(), layer,
         number("turbulence.filter_width_ratio"), number("wall.kappa"),
-        number("wall.intercept"), reflection);
+        number("wall.intercept"), reflection, eb);
     // Record active defaults for replay without forwarding them to ParmParse.
     // The current launch must still identify these values as defaults.
     auto record_default = [&](char const* key, double value) {
@@ -54,7 +62,19 @@ void ReadModelOptions(input::OptionReader& options) {
     };
     if (model.smagorinsky_cs)
       record_default("turbulence.filter_width_ratio", model.filter_width_ratio);
-    if (model.wall != WallModel::Resolved) {
+    if (model.wall == WallModel::EbWmles) {
+      auto const& e = model.eb;
+      if (!eb.law)
+        options.Read("wall.law", {}, 1, {"spalding"});
+      record_default("wall.sample_height_over_h", e.height);
+      record_default("wall.spalding.kappa", e.inner.kappa);
+      record_default("wall.spalding.intercept", e.inner.intercept);
+      if (e.pge) {
+        record_default("wall.pge.kappa", e.logarithmic.kappa);
+        record_default("wall.pge.intercept", e.logarithmic.intercept);
+      }
+    }
+    if (model.wall == WallModel::Spalding) {
       record_default("wall.kappa", model.law.kappa);
       record_default("wall.intercept", model.law.intercept);
     }
@@ -65,6 +85,18 @@ void ReadModelOptions(input::OptionReader& options) {
   } catch (ModelInputError const& error) {
     using Field = ModelInputError::Field;
     switch (error.field) {
+    case Field::EbLaw:
+      options.Entries().at("wall.law").Fail(error.what());
+    case Field::EbHeight:
+      options.Entries().at("wall.sample_height_over_h").Fail(error.what());
+    case Field::EbKappa:
+      options.Entries().at("wall.spalding.kappa").Fail(error.what());
+    case Field::EbIntercept:
+      options.Entries().at("wall.spalding.intercept").Fail(error.what());
+    case Field::PgeKappa:
+      options.Entries().at("wall.pge.kappa").Fail(error.what());
+    case Field::PgeIntercept:
+      options.Entries().at("wall.pge.intercept").Fail(error.what());
     case Field::Turbulence:
       turbulence.Fail(error.what());
     case Field::Coefficient:
@@ -118,6 +150,15 @@ void ModelOptions::ValidatePackage(LoadedCasePackage const& package, double nu,
   if (smagorinsky_cs.value_or(0.0) != 0 && !package.sponge_layout.boxes.empty())
     throw std::invalid_argument(
         "Smagorinsky LES with a Type II sponge is not supported.");
+  if (wall == WallModel::EbWmles) {
+    if (!package.has_surfels || LevelCount(package) < 2 ||
+        package.bodies.size() > 1 || !BodyForceZero(package.uniform_body_force))
+      throw std::invalid_argument(
+          "wall.model=eb_wmles requires refined stationary EB2 geometry, a "
+          "single body and zero body force.");
+    if (!eb.Valid())
+      throw std::invalid_argument("Invalid EB2 wall parameters.");
+  }
   if (wall == WallModel::Spalding &&
       (package.has_surfels || LevelCount(package) != 1 ||
        !ChannelWallValid(package.boundary,
@@ -144,6 +185,16 @@ void ModelOptions::AppendIdentity(std::ostream& out) const {
         << (reflection == WallReflection::ShiftedCentered
                 ? "shifted_centered_v1"
                 : "same_cell_v1");
+  } else if (wall == WallModel::EbWmles) {
+    out << "eb_wmles=v1 geometry=eb2_v24 reconstruction=j_v1 "
+           "sample=connected_v1 height="
+        << eb.height << " law=" << (eb.pge ? "pge" : "spalding")
+        << " inner_kappa=" << eb.inner.kappa
+        << " inner_B=" << (eb.inner.intercept == 0. ? 0. : eb.inner.intercept);
+    if (eb.pge)
+      out << " pge_kappa=" << eb.logarithmic.kappa << " pge_B="
+          << (eb.logarithmic.intercept == 0. ? 0. : eb.logarithmic.intercept)
+          << " yplus=5,35";
   } else
     out << "resolved";
   out.precision(precision);

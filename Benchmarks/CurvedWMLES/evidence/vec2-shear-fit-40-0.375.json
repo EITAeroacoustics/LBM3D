@@ -1,0 +1,80 @@
+{
+  "gap": 33.25,
+  "steps": 448,
+  "nu": 0.03,
+  "amplitude": 0.0001,
+  "log": "176601095d7e170425dae440df49980bce45547456d12f43faecdfd03c316399",
+  "inputs": "9f11ebd83109d57c9f08fef9997ba24d1ec7ead12ff4856ecbb366f65c25b6f2",
+  "profile": "4c8c014653fde9e5fb1263eeabeee467c2df9f5426e90b5456fe7b2e160f786f",
+  "history": "7d8d19f2e6e4a37752a89047220b591bafdffc9e9b3c5ae074e40896473a552d",
+  "max_ma": 0.00017294749424350944,
+  "min_f": 0.027769427060270066,
+  "min_rho": 0.9999999999918049,
+  "mass_drift": 1.8897231315267866e-12,
+  "impulse_residual": 5.458679192531538e-13,
+  "pressure_leak": 2.0377588505482436e-12,
+  "crossflow": 6.973199795368324e-12,
+  "profile_l2": 0.013894791781307727,
+  "shear_l2": 0.02528606300743728,
+  "shear_bias": 0.017281506666705804,
+  "law": {
+    "name": "spalding",
+    "transition": "spalding"
+  },
+  "oblique": {
+    "removed": "7.597984124e-05",
+    "error": "9.025983086e-18"
+  },
+  "plan": {
+    "rule": "1",
+    "sites": "256",
+    "arrivals": "3968",
+    "bins": "1280",
+    "limited": "0",
+    "min_gain": "1",
+    "geometry": "0",
+    "plan_bytes": "43008"
+  },
+  "check": {
+    "steps": "448",
+    "mass": "1.2021412029668396e-22",
+    "momentum": "4.4998625322884706e-22",
+    "change": "5.8623396908761346e-07"
+  },
+  "plane": {
+    "legacy": "1e-05",
+    "corrected": "8.67361738e-19"
+  },
+  "contact": {
+    "coupled": "1",
+    "grouped": "1",
+    "convective": "1",
+    "sources": "256",
+    "targets": "256",
+    "samples": "384",
+    "neighbors": "5504",
+    "links": "1280",
+    "bytes": "327680"
+  },
+  "correction": {
+    "steps": "448",
+    "mass": "1.0587912511210524e-22",
+    "impulse": "1.0586189638993521e-22",
+    "change": "1.2023809192077826e-13",
+    "changed": "256"
+  },
+  "fit": {
+    "sources": "256",
+    "linear_error": "4.4408920985006262e-16",
+    "max_row_norm": "1.0000000000000002"
+  },
+  "groups": {
+    "patches": "128",
+    "multi": "128",
+    "fraction_error": "0"
+  },
+  "binary": "2a6b7ea9a8aede2ee795e7ea660748539997153776368c867c05310e3bb97510",
+  "case": "shear",
+  "rule": "fit",
+  "grid": 40
+}

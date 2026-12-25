@@ -1,0 +1,23 @@
+{
+  "test_sha256": "098aecf30336a2bab7d4e77fbdd2abf0f26e43975b5aa72ab1b5d515d86606a3",
+  "archived_sha256": "1ea0f1e4246c767e65a7683501cb1403e84f52429a721c5bc4ff799d951feec3",
+  "ranks": {
+    "1": {
+      "matching_state_load_ledger": 38,
+      "matching_ring_lines": 74,
+      "log_sha256": {
+        "rank-reversal-1/trace.log": "5948d1d0d7c5003fd5a1d2cbd3a144a8eb28518114b7d283112257381e9b1b2b",
+        "rank-peak-1/trace.log": "c38da081b9e4591ba856b6796648932c57b21d8400dfc88630d323c4d0db57a4"
+      }
+    },
+    "2": {
+      "matching_state_load_ledger": 38,
+      "matching_ring_lines": 74,
+      "log_sha256": {
+        "rank-reversal-2/trace.log": "693ad7f98257322643d9b98bf0fb57e68b923810e56572c576d2b5d9ce9c6aae",
+        "rank-peak-2/trace.log": "1cd1e7371d690f0def388653657770558a44209bca387390a7713d7d1e8feb2c"
+      }
+    }
+  },
+  "identical_partition": true
+}

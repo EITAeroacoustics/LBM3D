@@ -1,0 +1,89 @@
+{
+  "gap": 65.25,
+  "steps": 452,
+  "nu": 0.003,
+  "amplitude": 0.0001,
+  "log": "1d04c7f5ffabb2a034bd35f61970f3048db3bf657f1bda0bc90b63af3d032068",
+  "inputs": "9f11ebd83109d57c9f08fef9997ba24d1ec7ead12ff4856ecbb366f65c25b6f2",
+  "max_ma": 9.989980826439954e-05,
+  "min_f": 0.027772968748144597,
+  "min_rho": 0.9999000150928625,
+  "mass_drift": 3.4992460185310435e-12,
+  "impulse_residual": 2.3144874692825467e-13,
+  "rho_l2": 0.0005146462765565361,
+  "normal_l2": 0.0005334679514256683,
+  "pressure_l2": 0.0005659954917822305,
+  "peak_load_error": 0.0010711061471601639,
+  "cut_normal_rms": 0.0004785911039156473,
+  "law": {
+    "name": "spalding",
+    "transition": "spalding"
+  },
+  "oblique": {
+    "removed": "7.597984124e-05",
+    "error": "9.025983086e-18"
+  },
+  "plan": {
+    "rule": "1",
+    "sites": "256",
+    "arrivals": "3968",
+    "bins": "1280",
+    "limited": "0",
+    "min_gain": "1",
+    "geometry": "0",
+    "plan_bytes": "43008"
+  },
+  "check": {
+    "steps": "452",
+    "mass": "1.5407439555097887e-33",
+    "momentum": "1.9259299443872359e-33",
+    "change": "5.782411586589358e-18"
+  },
+  "plane": {
+    "legacy": "1e-05",
+    "corrected": "8.67361738e-19"
+  },
+  "contact": {
+    "coupled": "1",
+    "grouped": "1",
+    "convective": "1",
+    "sources": "256",
+    "targets": "256",
+    "samples": "384",
+    "neighbors": "5504",
+    "links": "1280",
+    "bytes": "327680"
+  },
+  "correction": {
+    "steps": "452",
+    "mass": "0",
+    "impulse": "2.481541837659083e-24",
+    "change": "8.5680623158980187e-09",
+    "changed": "256"
+  },
+  "fit": {
+    "sources": "256",
+    "linear_error": "4.4408920985006262e-16",
+    "max_row_norm": "1.0000000000000002"
+  },
+  "groups": {
+    "patches": "128",
+    "multi": "128",
+    "fraction_error": "0"
+  },
+  "vector": {
+    "mode": "2",
+    "faces": "128",
+    "terms": "128",
+    "support": "5.5511151231257827e-17",
+    "bytes": "56832"
+  },
+  "vector_check": {
+    "steps": "452",
+    "shear": "3.1016369664079322e-25"
+  },
+  "binary": "2a6b7ea9a8aede2ee795e7ea660748539997153776368c867c05310e3bb97510",
+  "case": "wave",
+  "rule": "anchor",
+  "grid": 72
+}

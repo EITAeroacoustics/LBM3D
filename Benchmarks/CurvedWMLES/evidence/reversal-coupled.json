@@ -1,0 +1,1274 @@
+{
+  "m3-n24": {
+    "trace_sha256": "0bc29d8df19654a2f3df2ca94c1bd57da50537ce55aa7d0dc0d2f53ea6d66541",
+    "profiles_sha256": "70722ac1b16494ddd6e6381feb38330f8d7e24141b782002c851d615df2bf98c",
+    "binary_sha256": "49d63607369dfd60bae5539695aa9132b71c869c01fbba18047e78c58c1c4b83",
+    "gap": 17.25,
+    "steps": 372,
+    "force": 8.60323461457677e-05,
+    "max_ma": 0.04126788897567273,
+    "min_f": 0.025836168464997575,
+    "min_rho": 0.9999999986175683,
+    "max_mass_step": 1.7132606444647536e-10,
+    "max_momentum_step": 1.9033420470954392e-10,
+    "pressure_error": 6.061270929613727e-10,
+    "max_crossflow": 9.85892256108536e-10,
+    "state_ledger_pass": true,
+    "profile_l2": 0.04243970568026357,
+    "analytic_defect": 9.82287168271867e-17,
+    "exact_reversal": 86.09124919340249,
+    "point": {
+      "spalding": {
+        "relative_l2": 0.19751680823981976,
+        "opposite_steps": 22,
+        "crossings": 1,
+        "reversal": 108.86739776120879,
+        "reversal_relative": 0.26455823072842266,
+        "initial": -0.00023231540590094933,
+        "impulse_relative": -0.23103765795957623
+      },
+      "steady": {
+        "relative_l2": 0.019210985532378228,
+        "opposite_steps": 3,
+        "crossings": 1,
+        "reversal": 83.451159553324,
+        "reversal_relative": -0.030666178790687226,
+        "initial": -0.00018392193611896251,
+        "impulse_relative": 0.0216315425903333
+      },
+      "memory": {
+        "relative_l2": 0.010740718615850334,
+        "opposite_steps": 0,
+        "crossings": 1,
+        "reversal": 86.09157833690684,
+        "reversal_relative": 3.823193500229749e-06,
+        "initial": -0.00023231513082595684,
+        "impulse_relative": -0.0010997633249018358
+      },
+      "cell_memory": {
+        "relative_l2": 0.014385237777332376,
+        "opposite_steps": 2,
+        "crossings": 1,
+        "reversal": 84.99414405024936,
+        "reversal_relative": -0.012743515205459466,
+        "initial": -0.00022912874763537285,
+        "impulse_relative": 0.011297305388324953
+      }
+    },
+    "cell": {
+      "spalding": {
+        "relative_l2": 0.2081272788718455,
+        "opposite_steps": 24,
+        "crossings": 1,
+        "reversal": 110.08158648481444,
+        "reversal_relative": 0.27866173991177745,
+        "initial": -0.00023422265440332972,
+        "impulse_relative": -0.2434241780507552
+      },
+      "steady": {
+        "relative_l2": 0.01007561907833528,
+        "opposite_steps": 2,
+        "crossings": 1,
+        "reversal": 84.5519909257812,
+        "reversal_relative": -0.017879381261658445,
+        "initial": -0.00018582917892086642,
+        "impulse_relative": 0.00924504974863769
+      },
+      "memory": {
+        "relative_l2": 0.015619314478765193,
+        "opposite_steps": 1,
+        "crossings": 1,
+        "reversal": 87.19250590329564,
+        "reversal_relative": 0.012791738071069148,
+        "initial": -0.00023422237362786074,
+        "impulse_relative": -0.013456671096019012
+      },
+      "cell_memory": {
+        "relative_l2": 0.010473669881674419,
+        "opposite_steps": 0,
+        "crossings": 1,
+        "reversal": 86.08812520130347,
+        "reversal_relative": -3.628698768209926e-05,
+        "initial": -0.00023103599043727675,
+        "impulse_relative": -0.0010537455953800962
+      }
+    },
+    "lo": {
+      "actual": {
+        "relative_l2": 0.05253705928343052,
+        "opposite_steps": 1,
+        "crossings": 1,
+        "reversal": 85.05032395136801,
+        "reversal_relative": -0.012090952934090349,
+        "initial": -0.0001865164064390935,
+        "impulse_relative": -0.030691642965039716
+      },
+      "donor_relative_l2": 0.08658207100146795,
+      "donor_max_abs": 0.000397850609115109,
+      "spalding": {
+        "relative_l2": 0.231922356327482,
+        "opposite_steps": 35,
+        "crossings": 1,
+        "reversal": 121.40664649022777,
+        "reversal_relative": 0.4102089077310269,
+        "initial": -0.00023422265057080168,
+        "impulse_relative": -0.2589744952134298
+      },
+      "steady": {
+        "relative_l2": 0.0695201368595309,
+        "opposite_steps": 10,
+        "crossings": 1,
+        "reversal": 96.91779668285851,
+        "reversal_relative": 0.12575665460649055,
+        "initial": -0.00018582917508834995,
+        "impulse_relative": -0.006305373104147388
+      },
+      "memory": {
+        "relative_l2": 0.07740364493166609,
+        "opposite_steps": 13,
+        "crossings": 1,
+        "reversal": 99.55571188393398,
+        "reversal_relative": 0.15639757602173732,
+        "initial": -0.00023422236979534427,
+        "impulse_relative": -0.030039249777903863
+      },
+      "cell_memory": {
+        "relative_l2": 0.07525128648179155,
+        "opposite_steps": 12,
+        "crossings": 1,
+        "reversal": 98.48560662338822,
+        "reversal_relative": 0.14396768017783113,
+        "initial": -0.00023103598660476028,
+        "impulse_relative": -0.01784190848833739
+      }
+    },
+    "hi": {
+      "actual": {
+        "relative_l2": 0.052537059283431047,
+        "opposite_steps": 1,
+        "crossings": 1,
+        "reversal": 85.05032395137071,
+        "reversal_relative": -0.01209095293405904,
+        "initial": -0.00018651640643910076,
+        "impulse_relative": -0.030691642965039692
+      },
+      "donor_relative_l2": 0.08658207100146795,
+      "donor_max_abs": 0.000397850609115109,
+      "spalding": {
+        "relative_l2": 0.231922356327482,
+        "opposite_steps": 35,
+        "crossings": 1,
+        "reversal": 121.40664649022777,
+        "reversal_relative": 0.4102089077310269,
+        "initial": -0.00023422265057080168,
+        "impulse_relative": -0.2589744952134298
+      },
+      "steady": {
+        "relative_l2": 0.0695201368595309,
+        "opposite_steps": 10,
+        "crossings": 1,
+        "reversal": 96.91779668285851,
+        "reversal_relative": 0.12575665460649055,
+        "initial": -0.00018582917508834995,
+        "impulse_relative": -0.006305373104147388
+      },
+      "memory": {
+        "relative_l2": 0.07740364493166609,
+        "opposite_steps": 13,
+        "crossings": 1,
+        "reversal": 99.55571188393398,
+        "reversal_relative": 0.15639757602173732,
+        "initial": -0.00023422236979534427,
+        "impulse_relative": -0.030039249777903863
+      },
+      "cell_memory": {
+        "relative_l2": 0.07525128648179155,
+        "opposite_steps": 12,
+        "crossings": 1,
+        "reversal": 98.48560662338822,
+        "reversal_relative": 0.14396768017783113,
+        "initial": -0.00023103598660476028,
+        "impulse_relative": -0.01784190848833739
+      }
+    },
+    "uniform_error_fraction": 0.23424501714592458,
+    "mean_error_over_u": 0.006347384535555439,
+    "cut_error_over_u": 0.04581335634941355,
+    "transfer_delta": [
+      1.441988889405721e-17,
+      1.8323016715005025e-17
+    ],
+    "cut_final": [
+      0.00330514463244251,
+      0.00330514463244251
+    ]
+  },
+  "m4-n24": {
+    "trace_sha256": "7930d87b0bb1da960b3b0f7be02c62f8ab68f6788c774f3d4833d3a57d7b8947",
+    "profiles_sha256": "05f1e320c52805be29435a05f149660f708415149ce90d7fb58b659dcf212ca0",
+    "binary_sha256": "49d63607369dfd60bae5539695aa9132b71c869c01fbba18047e78c58c1c4b83",
+    "gap": 17.25,
+    "steps": 372,
+    "force": 0.0,
+    "max_ma": 0.1018427644628489,
+    "min_f": 0.02310118337886201,
+    "min_rho": 0.9999999973224478,
+    "max_mass_step": 2.614002283550782e-10,
+    "max_momentum_step": 2.67794808778073e-10,
+    "pressure_error": 9.641117348913042e-10,
+    "max_crossflow": 1.8044374873722004e-09,
+    "state_ledger_pass": true,
+    "profile_l2": 0.04892924343246783,
+    "analytic_defect": 1.1015494072452725e-16,
+    "exact_reversal": 19.100818015391845,
+    "point": {
+      "spalding": {
+        "relative_l2": 0.03847810766218226,
+        "opposite_steps": 3,
+        "crossings": 1,
+        "reversal": 16.429530246404333,
+        "reversal_relative": -0.13985200879014348,
+        "initial": -0.00024144854622863514,
+        "impulse_relative": 0.012466533489832515
+      },
+      "steady": {
+        "relative_l2": 0.038478112600288786,
+        "opposite_steps": 3,
+        "crossings": 1,
+        "reversal": 16.429530246889875,
+        "reversal_relative": -0.13985200876472348,
+        "initial": -0.0002414482432136526,
+        "impulse_relative": 0.012464726284261153
+      },
+      "memory": {
+        "relative_l2": 0.010888846093021112,
+        "opposite_steps": 0,
+        "crossings": 1,
+        "reversal": 19.104203290751943,
+        "reversal_relative": 0.0001772319571533565,
+        "initial": -0.0002414482432136526,
+        "impulse_relative": 0.0010984323781913273
+      },
+      "cell_memory": {
+        "relative_l2": 0.011500273031415936,
+        "opposite_steps": 0,
+        "crossings": 1,
+        "reversal": 19.594557324076263,
+        "reversal_relative": 0.025849118518722625,
+        "initial": -0.0002414482432136526,
+        "impulse_relative": -0.0011428936495025493
+      }
+    },
+    "cell": {
+      "spalding": {
+        "relative_l2": 0.04568045693548159,
+        "opposite_steps": 4,
+        "crossings": 1,
+        "reversal": 15.905149716365285,
+        "reversal_relative": -0.16730531103178004,
+        "initial": -0.00023208468074436718,
+        "impulse_relative": 0.014736459743255605
+      },
+      "steady": {
+        "relative_l2": 0.04568045377272395,
+        "opposite_steps": 4,
+        "crossings": 1,
+        "reversal": 15.905149715399405,
+        "reversal_relative": -0.16730531108234747,
+        "initial": -0.00023208440635420812,
+        "impulse_relative": 0.014734649845521195
+      },
+      "memory": {
+        "relative_l2": 0.015622935542619187,
+        "opposite_steps": 1,
+        "crossings": 1,
+        "reversal": 18.583906273789122,
+        "reversal_relative": -0.027062282944436467,
+        "initial": -0.00023208440635420812,
+        "impulse_relative": 0.003607955299057406
+      },
+      "cell_memory": {
+        "relative_l2": 0.0123040794742172,
+        "opposite_steps": 0,
+        "crossings": 1,
+        "reversal": 19.06992291132316,
+        "reversal_relative": -0.0016174754423494697,
+        "initial": -0.00023208440635420812,
+        "impulse_relative": 0.001413952411872622
+      }
+    },
+    "lo": {
+      "actual": {
+        "relative_l2": 0.047432062295201464,
+        "opposite_steps": 1,
+        "crossings": 1,
+        "reversal": 18.054639886086846,
+        "reversal_relative": -0.05477137829709522,
+        "initial": -0.0002768968947086082,
+        "impulse_relative": -0.03610737088995797
+      },
+      "donor_relative_l2": 0.12581184063964795,
+      "donor_max_abs": 0.000667275853180045,
+      "spalding": {
+        "relative_l2": 0.13073589652961531,
+        "opposite_steps": 4,
+        "crossings": 1,
+        "reversal": 15.619532513267416,
+        "reversal_relative": -0.18225845088514714,
+        "initial": -0.000232084692726745,
+        "impulse_relative": 0.12828361385663775
+      },
+      "steady": {
+        "relative_l2": 0.13073373786743006,
+        "opposite_steps": 4,
+        "crossings": 1,
+        "reversal": 15.61953251258677,
+        "reversal_relative": -0.18225845092078152,
+        "initial": -0.00023208441833655032,
+        "impulse_relative": 0.12828124003724714
+      },
+      "memory": {
+        "relative_l2": 0.12551591369077297,
+        "opposite_steps": 1,
+        "crossings": 1,
+        "reversal": 18.29051150797907,
+        "reversal_relative": -0.0424226075951204,
+        "initial": -0.00023208441833655032,
+        "impulse_relative": 0.1161596738721214
+      },
+      "cell_memory": {
+        "relative_l2": 0.1255821162428917,
+        "opposite_steps": 1,
+        "crossings": 1,
+        "reversal": 18.783260963125045,
+        "reversal_relative": -0.01662531164952752,
+        "initial": -0.00023208441833655032,
+        "impulse_relative": 0.11376960769258078
+      }
+    },
+    "hi": {
+      "actual": {
+        "relative_l2": 0.0474320622952017,
+        "opposite_steps": 1,
+        "crossings": 1,
+        "reversal": 18.054639886086537,
+        "reversal_relative": -0.05477137829711143,
+        "initial": -0.0002768968947086056,
+        "impulse_relative": -0.03610737088995961
+      },
+      "donor_relative_l2": 0.12581184063964795,
+      "donor_max_abs": 0.000667275853180045,
+      "spalding": {
+        "relative_l2": 0.13073589652961531,
+        "opposite_steps": 4,
+        "crossings": 1,
+        "reversal": 15.619532513267416,
+        "reversal_relative": -0.18225845088514714,
+        "initial": -0.000232084692726745,
+        "impulse_relative": 0.12828361385663775
+      },
+      "steady": {
+        "relative_l2": 0.13073373786743006,
+        "opposite_steps": 4,
+        "crossings": 1,
+        "reversal": 15.61953251258677,
+        "reversal_relative": -0.18225845092078152,
+        "initial": -0.00023208441833655032,
+        "impulse_relative": 0.12828124003724714
+      },
+      "memory": {
+        "relative_l2": 0.12551591369077297,
+        "opposite_steps": 1,
+        "crossings": 1,
+        "reversal": 18.29051150797907,
+        "reversal_relative": -0.0424226075951204,
+        "initial": -0.00023208441833655032,
+        "impulse_relative": 0.1161596738721214
+      },
+      "cell_memory": {
+        "relative_l2": 0.1255821162428917,
+        "opposite_steps": 1,
+        "crossings": 1,
+        "reversal": 18.783260963125045,
+        "reversal_relative": -0.01662531164952752,
+        "initial": -0.00023208441833655032,
+        "impulse_relative": 0.11376960769258078
+      }
+    },
+    "uniform_error_fraction": 0.7462837208308939,
+    "mean_error_over_u": 0.011124297117590951,
+    "cut_error_over_u": 0.03214325679787353,
+    "transfer_delta": [
+      2.0274580625478933e-17,
+      1.7672495411513722e-17
+    ],
+    "cut_final": [
+      0.002132715894946098,
+      0.002132715894946098
+    ]
+  },
+  "m0-n24": {
+    "profile_l2": 0.04832933670156434,
+    "state_ledger_pass": true,
+    "max_mass_step": 3.184252990109414e-10,
+    "max_momentum_step": 3.263224116514503e-10,
+    "max_ma": 0.0701054344709135,
+    "min_rho": 0.9999999936117094,
+    "min_f": 0.02452449526430832,
+    "pressure_error": 1.9491892544465372e-09,
+    "actual_l2": 0.03964884008841549,
+    "uniform_error_fraction": 0.6685225912289546,
+    "mean_error_over_u": 0.02882277960802644,
+    "cut_error_over_u": 0.0983552206165516,
+    "transfer_delta": [
+      3.69712940817557e-17,
+      3.957337929572091e-17
+    ],
+    "cut_final": [
+      0.006762746246772266,
+      0.006762746246772266
+    ],
+    "binary_sha256": "49d63607369dfd60bae5539695aa9132b71c869c01fbba18047e78c58c1c4b83",
+    "trace_sha256": "b02a3db30e8ed07174ced489410ce776229b9a0d5556a8003b53d7ccc6423021"
+  },
+  "m1-n24": {
+    "profile_l2": 0.057359720781695156,
+    "state_ledger_pass": true,
+    "max_mass_step": 2.8904301818355623e-10,
+    "max_momentum_step": 3.127826926798384e-10,
+    "max_ma": 0.06889967416653336,
+    "min_rho": 0.9999999972642402,
+    "min_f": 0.024581932022960648,
+    "pressure_error": 9.413717583228731e-10,
+    "actual_l2": 0.0492061422226209,
+    "uniform_error_fraction": 0.865871178398592,
+    "mean_error_over_u": 0.014047072272025377,
+    "cut_error_over_u": 0.032838663660603326,
+    "transfer_delta": [
+      2.4774019641293776e-17,
+      2.3689817468808272e-17
+    ],
+    "cut_final": [
+      0.0021610009487017783,
+      0.0021610009487017783
+    ],
+    "binary_sha256": "49d63607369dfd60bae5539695aa9132b71c869c01fbba18047e78c58c1c4b83",
+    "trace_sha256": "b01e812accf062ee59743b16397ed6a0b8d762ae3e844d518438e849324b108d"
+  },
+  "m3-n40": {
+    "trace_sha256": "3bfd5017b6f0a791da8117169b27452d79b9c85ff13ff42bb89253b7ce72d9e9",
+    "profiles_sha256": "cbfce7f800f7a642633428db855cae8809bcc839e9fac13759acce0b526f96c3",
+    "binary_sha256": "49d63607369dfd60bae5539695aa9132b71c869c01fbba18047e78c58c1c4b83",
+    "gap": 33.25,
+    "steps": 1382,
+    "force": 1.2013072990010784e-05,
+    "max_ma": 0.021523805229338507,
+    "min_f": 0.026754593851769135,
+    "min_rho": 0.9999999991687221,
+    "max_mass_step": 8.983333041522515e-11,
+    "max_momentum_step": 7.159653958295573e-11,
+    "pressure_error": 3.977746465544385e-10,
+    "max_crossflow": 5.074980433806657e-10,
+    "state_ledger_pass": true,
+    "profile_l2": 0.022009024868713943,
+    "analytic_defect": 1.1980434005964824e-16,
+    "exact_reversal": 319.86307645076585,
+    "point": {
+      "spalding": {
+        "relative_l2": 0.1069427610579249,
+        "opposite_steps": 46,
+        "crossings": 1,
+        "reversal": 365.4210361789727,
+        "reversal_relative": 0.14242956778169824,
+        "initial": -5.7539897308338675e-05,
+        "impulse_relative": -0.12514004189759673
+      },
+      "steady": {
+        "relative_l2": 0.005168212532043732,
+        "opposite_steps": 2,
+        "crossings": 1,
+        "reversal": 317.2254262968607,
+        "reversal_relative": -0.008246185158889863,
+        "initial": -5.0782535426009325e-05,
+        "impulse_relative": 0.005820130429647784
+      },
+      "memory": {
+        "relative_l2": 0.0031266643154923826,
+        "opposite_steps": 0,
+        "crossings": 1,
+        "reversal": 319.8631775322382,
+        "reversal_relative": 3.1601481942367116e-07,
+        "initial": -5.753988898289039e-05,
+        "impulse_relative": -0.00016786377604416545
+      },
+      "cell_memory": {
+        "relative_l2": 0.006982581205821438,
+        "opposite_steps": 2,
+        "crossings": 1,
+        "reversal": 317.26723796993093,
+        "reversal_relative": -0.008115467748383454,
+        "initial": -5.709496035363073e-05,
+        "impulse_relative": 0.007307795060058168
+      }
+    },
+    "cell": {
+      "spalding": {
+        "relative_l2": 0.11333339513024572,
+        "opposite_steps": 49,
+        "crossings": 1,
+        "reversal": 368.13246408557217,
+        "reversal_relative": 0.1509064071114694,
+        "initial": -5.789165860624979e-05,
+        "impulse_relative": -0.13261493422091702
+      },
+      "steady": {
+        "relative_l2": 0.0021981637304496105,
+        "opposite_steps": 0,
+        "crossings": 1,
+        "reversal": 319.8274017376374,
+        "reversal_relative": -0.00011153120117612936,
+        "initial": -5.1134296595874185e-05,
+        "impulse_relative": -0.0016547594644904684
+      },
+      "memory": {
+        "relative_l2": 0.007231846450606083,
+        "opposite_steps": 3,
+        "crossings": 1,
+        "reversal": 322.46521097111423,
+        "reversal_relative": 0.008135151294178522,
+        "initial": -5.789165015275525e-05,
+        "impulse_relative": -0.007640594818431056
+      },
+      "cell_memory": {
+        "relative_l2": 0.003089520036093706,
+        "opposite_steps": 0,
+        "crossings": 1,
+        "reversal": 319.86224790949575,
+        "reversal_relative": -2.590299822302633e-06,
+        "initial": -5.744672152349559e-05,
+        "impulse_relative": -0.00016450929259357905
+      }
+    },
+    "lo": {
+      "actual": {
+        "relative_l2": 0.03209458266436814,
+        "opposite_steps": 5,
+        "crossings": 1,
+        "reversal": 325.14033843405866,
+        "reversal_relative": 0.016498503177827972,
+        "initial": -5.053901970778515e-05,
+        "impulse_relative": -0.02248743154876488
+      },
+      "donor_relative_l2": 0.12434880435044648,
+      "donor_max_abs": 0.0001861190974927747,
+      "spalding": {
+        "relative_l2": 0.12235163290311167,
+        "opposite_steps": 69,
+        "crossings": 1,
+        "reversal": 388.18487729309794,
+        "reversal_relative": 0.2135970228275108,
+        "initial": -5.7891657084612854e-05,
+        "impulse_relative": -0.07672987294762289
+      },
+      "steady": {
+        "relative_l2": 0.11321809624069115,
+        "opposite_steps": 26,
+        "crossings": 1,
+        "reversal": 345.1866917035052,
+        "reversal_relative": 0.07917017348089317,
+        "initial": -5.1134295074237805e-05,
+        "impulse_relative": 0.054230253183415025
+      },
+      "memory": {
+        "relative_l2": 0.11218709714085945,
+        "opposite_steps": 28,
+        "crossings": 1,
+        "reversal": 347.82426324493656,
+        "reversal_relative": 0.08741611287064122,
+        "initial": -5.789164863111887e-05,
+        "impulse_relative": 0.04775609312441572
+      },
+      "cell_memory": {
+        "relative_l2": 0.11483705812815637,
+        "opposite_steps": 26,
+        "crossings": 1,
+        "reversal": 345.551306408538,
+        "reversal_relative": 0.08031008218520075,
+        "initial": -5.744672000185921e-05,
+        "impulse_relative": 0.05513559851727008
+      }
+    },
+    "hi": {
+      "actual": {
+        "relative_l2": 0.03209458266437098,
+        "opposite_steps": 5,
+        "crossings": 1,
+        "reversal": 325.1403384340882,
+        "reversal_relative": 0.016498503177920565,
+        "initial": -5.053901970779133e-05,
+        "impulse_relative": -0.0224874315487649
+      },
+      "donor_relative_l2": 0.12434880435044646,
+      "donor_max_abs": 0.0001861190974927747,
+      "spalding": {
+        "relative_l2": 0.12235163290311164,
+        "opposite_steps": 69,
+        "crossings": 1,
+        "reversal": 388.18487729309794,
+        "reversal_relative": 0.2135970228275108,
+        "initial": -5.7891657084612854e-05,
+        "impulse_relative": -0.07672987294762287
+      },
+      "steady": {
+        "relative_l2": 0.11321809624069112,
+        "opposite_steps": 26,
+        "crossings": 1,
+        "reversal": 345.1866917035052,
+        "reversal_relative": 0.07917017348089317,
+        "initial": -5.1134295074237805e-05,
+        "impulse_relative": 0.05423025318341505
+      },
+      "memory": {
+        "relative_l2": 0.11218709714085943,
+        "opposite_steps": 28,
+        "crossings": 1,
+        "reversal": 347.8242632449366,
+        "reversal_relative": 0.08741611287064144,
+        "initial": -5.789164863111887e-05,
+        "impulse_relative": 0.047756093124415734
+      },
+      "cell_memory": {
+        "relative_l2": 0.11483705812815634,
+        "opposite_steps": 26,
+        "crossings": 1,
+        "reversal": 345.551306408538,
+        "reversal_relative": 0.08031008218520075,
+        "initial": -5.744672000185921e-05,
+        "impulse_relative": 0.0551355985172701
+      }
+    },
+    "uniform_error_fraction": 0.466717432192925,
+    "mean_error_over_u": 0.004649815510158579,
+    "cut_error_over_u": 0.026757689064778007,
+    "transfer_delta": [
+      1.49890950346121e-17,
+      1.6127507315721878e-17
+    ],
+    "cut_final": [
+      0.0009603724029943084,
+      0.0009603724029943084
+    ]
+  },
+  "m4-n40": {
+    "trace_sha256": "0480c34672f669768b6ca907a5ba21697708cd597dc0ea18f1abc602e61944d9",
+    "profiles_sha256": "a5af6035b878023eacf4217a2bcde36b61f40a876eed80f68314464dbffceead",
+    "binary_sha256": "49d63607369dfd60bae5539695aa9132b71c869c01fbba18047e78c58c1c4b83",
+    "gap": 33.25,
+    "steps": 1382,
+    "force": 0.0,
+    "max_ma": 0.053621819537812865,
+    "min_f": 0.025267861576543912,
+    "min_rho": 0.9999999982392185,
+    "max_mass_step": 1.243392089373061e-10,
+    "max_momentum_step": 1.243282293507053e-10,
+    "pressure_error": 7.465824625185746e-10,
+    "max_crossflow": 1.5279511009462824e-09,
+    "state_ledger_pass": true,
+    "profile_l2": 0.02407365709197805,
+    "analytic_defect": 1.46150452851046e-16,
+    "exact_reversal": 70.96710142286625,
+    "point": {
+      "spalding": {
+        "relative_l2": 0.010417862171964328,
+        "opposite_steps": 2,
+        "crossings": 1,
+        "reversal": 68.32116492410903,
+        "reversal_relative": -0.03728398716739301,
+        "initial": -7.475668396979747e-05,
+        "impulse_relative": 0.003384683540145782
+      },
+      "steady": {
+        "relative_l2": 0.010417867698025444,
+        "opposite_steps": 2,
+        "crossings": 1,
+        "reversal": 68.32116492413026,
+        "reversal_relative": -0.0372839871670938,
+        "initial": -7.475666793249677e-05,
+        "impulse_relative": 0.0033844349242164867
+      },
+      "memory": {
+        "relative_l2": 0.0015459725116392772,
+        "opposite_steps": 0,
+        "crossings": 1,
+        "reversal": 70.96780200741888,
+        "reversal_relative": 9.871962340035623e-06,
+        "initial": -7.475666793249677e-05,
+        "impulse_relative": 8.094673608328778e-05
+      },
+      "cell_memory": {
+        "relative_l2": 0.002383846415969432,
+        "opposite_steps": 1,
+        "crossings": 1,
+        "reversal": 71.48054789898164,
+        "reversal_relative": 0.007234992916731242,
+        "initial": -7.475666793249677e-05,
+        "impulse_relative": -0.0005713138502334934
+      }
+    },
+    "cell": {
+      "spalding": {
+        "relative_l2": 0.012446535278642432,
+        "opposite_steps": 3,
+        "crossings": 1,
+        "reversal": 67.79973835535253,
+        "reversal_relative": -0.04463142785895391,
+        "initial": -7.404130158576957e-05,
+        "impulse_relative": 0.004039127630923786
+      },
+      "steady": {
+        "relative_l2": 0.012446540431586417,
+        "opposite_steps": 3,
+        "crossings": 1,
+        "reversal": 67.79973835532654,
+        "reversal_relative": -0.04463142785932017,
+        "initial": -7.404128593012603e-05,
+        "impulse_relative": 0.004038878893092537
+      },
+      "memory": {
+        "relative_l2": 0.0028394295656525644,
+        "opposite_steps": 0,
+        "crossings": 1,
+        "reversal": 70.4473518296806,
+        "reversal_relative": -0.00732381036797114,
+        "initial": -7.404128593012603e-05,
+        "impulse_relative": 0.0007536729658039032
+      },
+      "cell_memory": {
+        "relative_l2": 0.0017475423826321579,
+        "opposite_steps": 0,
+        "crossings": 1,
+        "reversal": 70.95857737500273,
+        "reversal_relative": -0.00012011266759681671,
+        "initial": -7.404128593012603e-05,
+        "impulse_relative": 0.00010502359023279743
+      }
+    },
+    "lo": {
+      "actual": {
+        "relative_l2": 0.028563097360048466,
+        "opposite_steps": 0,
+        "crossings": 1,
+        "reversal": 71.13226599948364,
+        "reversal_relative": 0.002327340039340653,
+        "initial": -7.700000762522513e-05,
+        "impulse_relative": -0.01917220438799372
+      },
+      "donor_relative_l2": 0.15151746472387778,
+      "donor_max_abs": 0.00021217944719042385,
+      "spalding": {
+        "relative_l2": 0.15085652959599455,
+        "opposite_steps": 3,
+        "crossings": 1,
+        "reversal": 73.04115394645403,
+        "reversal_relative": 0.029225549332067002,
+        "initial": -7.40412996559625e-05,
+        "impulse_relative": 0.14575797659183345
+      },
+      "steady": {
+        "relative_l2": 0.15085615767692373,
+        "opposite_steps": 3,
+        "crossings": 1,
+        "reversal": 73.04115394646358,
+        "reversal_relative": 0.02922554933220156,
+        "initial": -7.404128400031996e-05,
+        "impulse_relative": 0.1457576230389454
+      },
+      "memory": {
+        "relative_l2": 0.15116668475837236,
+        "opposite_steps": 5,
+        "crossings": 1,
+        "reversal": 75.68439188532548,
+        "reversal_relative": 0.06647151099423754,
+        "initial": -7.404128400031996e-05,
+        "impulse_relative": 0.14221067140107238
+      },
+      "cell_memory": {
+        "relative_l2": 0.15131760264753016,
+        "opposite_steps": 6,
+        "crossings": 1,
+        "reversal": 76.19978276916845,
+        "reversal_relative": 0.07373390263077839,
+        "initial": -7.404128400031996e-05,
+        "impulse_relative": 0.14151036139143977
+      }
+    },
+    "hi": {
+      "actual": {
+        "relative_l2": 0.028563097360045607,
+        "opposite_steps": 0,
+        "crossings": 1,
+        "reversal": 71.13226599948555,
+        "reversal_relative": 0.0023273400393677424,
+        "initial": -7.700000762522611e-05,
+        "impulse_relative": -0.019172204387993358
+      },
+      "donor_relative_l2": 0.15151746472387778,
+      "donor_max_abs": 0.00021217944719042385,
+      "spalding": {
+        "relative_l2": 0.15085652959599452,
+        "opposite_steps": 3,
+        "crossings": 1,
+        "reversal": 73.04115394645403,
+        "reversal_relative": 0.029225549332067002,
+        "initial": -7.40412996559625e-05,
+        "impulse_relative": 0.14575797659183345
+      },
+      "steady": {
+        "relative_l2": 0.15085615767692373,
+        "opposite_steps": 3,
+        "crossings": 1,
+        "reversal": 73.04115394646358,
+        "reversal_relative": 0.02922554933220156,
+        "initial": -7.404128400031996e-05,
+        "impulse_relative": 0.1457576230389454
+      },
+      "memory": {
+        "relative_l2": 0.15116668475837236,
+        "opposite_steps": 5,
+        "crossings": 1,
+        "reversal": 75.68439188532548,
+        "reversal_relative": 0.06647151099423754,
+        "initial": -7.404128400031996e-05,
+        "impulse_relative": 0.14221067140107238
+      },
+      "cell_memory": {
+        "relative_l2": 0.15131760264753016,
+        "opposite_steps": 6,
+        "crossings": 1,
+        "reversal": 76.19978276916845,
+        "reversal_relative": 0.07373390263077839,
+        "initial": -7.404128400031996e-05,
+        "impulse_relative": 0.14151036139143977
+      }
+    },
+    "uniform_error_fraction": 0.8673347874303209,
+    "mean_error_over_u": 0.005906365086653406,
+    "cut_error_over_u": 0.016404644799074553,
+    "transfer_delta": [
+      1.5734484028195883e-17,
+      1.4365678785432934e-17
+    ],
+    "cut_final": [
+      0.0005685934958301372,
+      0.0005685934958301372
+    ]
+  },
+  "m3-n72": {
+    "trace_sha256": "a1d46329d27a70d734a7deea245dd63ef2d91da7df4e5f5b9fa9e5c6bb6abe06",
+    "profiles_sha256": "46dda2fad6e4674789e685effc5b43c7f893e1adf50b20daa4e15ed8b533a8b2",
+    "binary_sha256": "49d63607369dfd60bae5539695aa9132b71c869c01fbba18047e78c58c1c4b83",
+    "gap": 65.25,
+    "steps": 5322,
+    "force": 1.5895987650102667e-06,
+    "max_ma": 0.010983978750338574,
+    "min_f": 0.02725259677067192,
+    "min_rho": 0.9999999991991901,
+    "max_mass_step": 2.1921522919600653e-11,
+    "max_momentum_step": 2.380490923539851e-11,
+    "pressure_error": 2.60454546818778e-10,
+    "max_crossflow": 4.77598405222248e-10,
+    "state_ledger_pass": true,
+    "profile_l2": 0.010964770363087595,
+    "analytic_defect": 1.324624004234165e-16,
+    "exact_reversal": 1231.8046600091934,
+    "point": {
+      "spalding": {
+        "relative_l2": 0.055718726007753384,
+        "opposite_steps": 91,
+        "crossings": 1,
+        "reversal": 1322.9485890238714,
+        "reversal_relative": 0.0739921937086987,
+        "initial": -1.4171654597560315e-05,
+        "impulse_relative": -0.06520613592310738
+      },
+      "steady": {
+        "relative_l2": 0.0013418587455416913,
+        "opposite_steps": 2,
+        "crossings": 1,
+        "reversal": 1229.16769629131,
+        "reversal_relative": -0.0021407320523236795,
+        "initial": -1.3277505042689662e-05,
+        "impulse_relative": 0.0015111727881251108
+      },
+      "memory": {
+        "relative_l2": 0.0008446112968375016,
+        "opposite_steps": 0,
+        "crossings": 1,
+        "reversal": 1231.80468987757,
+        "reversal_relative": 2.424765677133678e-08,
+        "initial": -1.4171654348007938e-05,
+        "impulse_relative": -2.321944926171915e-05
+      },
+      "cell_memory": {
+        "relative_l2": 0.0035802836190847206,
+        "opposite_steps": 5,
+        "crossings": 1,
+        "reversal": 1226.2072762301648,
+        "reversal_relative": -0.004544051472403776,
+        "initial": -1.4112780319674224e-05,
+        "impulse_relative": 0.004071350696859619
+      }
+    },
+    "cell": {
+      "spalding": {
+        "relative_l2": 0.05921783952620332,
+        "opposite_steps": 97,
+        "crossings": 1,
+        "reversal": 1328.6602450388853,
+        "reversal_relative": 0.07862901332827321,
+        "initial": -1.4224237183200331e-05,
+        "impulse_relative": -0.06930065435089049
+      },
+      "steady": {
+        "relative_l2": 0.0022502719993119954,
+        "opposite_steps": 3,
+        "crossings": 1,
+        "reversal": 1234.771821759101,
+        "reversal_relative": 0.0024087924378248804,
+        "initial": -1.3330087626006397e-05,
+        "impulse_relative": -0.002583345457662384
+      },
+      "memory": {
+        "relative_l2": 0.003618232177711608,
+        "opposite_steps": 6,
+        "crossings": 1,
+        "reversal": 1237.4088197927597,
+        "reversal_relative": 0.004549552348279251,
+        "initial": -1.4224236931324672e-05,
+        "impulse_relative": -0.004117591838386803
+      },
+      "cell_memory": {
+        "relative_l2": 0.0008397077063120806,
+        "opposite_steps": 0,
+        "crossings": 1,
+        "reversal": 1231.8044483294857,
+        "reversal_relative": -1.718451915211361e-07,
+        "initial": -1.4165362902990958e-05,
+        "impulse_relative": -2.2992876698273964e-05
+      }
+    },
+    "lo": {
+      "actual": {
+        "relative_l2": 0.017536196433845734,
+        "opposite_steps": 13,
+        "crossings": 1,
+        "reversal": 1245.3234915392577,
+        "reversal_relative": 0.010974817654905822,
+        "initial": -1.3155011951551015e-05,
+        "impulse_relative": -0.012665531813385186
+      },
+      "donor_relative_l2": 0.15032628360605035,
+      "donor_max_abs": 5.841945877718414e-05,
+      "spalding": {
+        "relative_l2": 0.12060293813562366,
+        "opposite_steps": 132,
+        "crossings": 1,
+        "reversal": 1363.1921600114322,
+        "reversal_relative": 0.10666260996387056,
+        "initial": -1.4224237188716492e-05,
+        "impulse_relative": 0.02694182008826589
+      },
+      "steady": {
+        "relative_l2": 0.14289821458958663,
+        "opposite_steps": 50,
+        "crossings": 1,
+        "reversal": 1281.61510188814,
+        "reversal_relative": 0.040436964963726396,
+        "initial": -1.3330087631522562e-05,
+        "impulse_relative": 0.09365911966087344
+      },
+      "memory": {
+        "relative_l2": 0.14236259227476822,
+        "opposite_steps": 53,
+        "crossings": 1,
+        "reversal": 1284.2520707434674,
+        "reversal_relative": 0.042577701186714556,
+        "initial": -1.4224236936840837e-05,
+        "impulse_relative": 0.09197137136810418
+      },
+      "cell_memory": {
+        "relative_l2": 0.1443599744227128,
+        "opposite_steps": 48,
+        "crossings": 1,
+        "reversal": 1279.4414487470176,
+        "reversal_relative": 0.03867235632755972,
+        "initial": -1.4165362908507123e-05,
+        "impulse_relative": 0.09603564091995626
+      }
+    },
+    "hi": {
+      "actual": {
+        "relative_l2": 0.017536196433856687,
+        "opposite_steps": 13,
+        "crossings": 1,
+        "reversal": 1245.3234915400285,
+        "reversal_relative": 0.010974817655531766,
+        "initial": -1.3155011951546136e-05,
+        "impulse_relative": -0.012665531813406397
+      },
+      "donor_relative_l2": 0.15032628360604974,
+      "donor_max_abs": 5.841945877718414e-05,
+      "spalding": {
+        "relative_l2": 0.12060293813562152,
+        "opposite_steps": 132,
+        "crossings": 1,
+        "reversal": 1363.1921600114322,
+        "reversal_relative": 0.10666260996387056,
+        "initial": -1.4224237188716492e-05,
+        "impulse_relative": 0.02694182008826933
+      },
+      "steady": {
+        "relative_l2": 0.142898214589586,
+        "opposite_steps": 50,
+        "crossings": 1,
+        "reversal": 1281.61510188814,
+        "reversal_relative": 0.040436964963726396,
+        "initial": -1.3330087631522562e-05,
+        "impulse_relative": 0.09365911966087688
+      },
+      "memory": {
+        "relative_l2": 0.14236259227476755,
+        "opposite_steps": 53,
+        "crossings": 1,
+        "reversal": 1284.2520707413264,
+        "reversal_relative": 0.04257770118497639,
+        "initial": -1.4224236936840837e-05,
+        "impulse_relative": 0.09197137136810765
+      },
+      "cell_memory": {
+        "relative_l2": 0.14435997442271223,
+        "opposite_steps": 48,
+        "crossings": 1,
+        "reversal": 1279.4414487521094,
+        "reversal_relative": 0.038672356331693525,
+        "initial": -1.4165362908507123e-05,
+        "impulse_relative": 0.09603564091995971
+      }
+    },
+    "uniform_error_fraction": 0.5961686203559959,
+    "mean_error_over_u": 0.002618733811275592,
+    "cut_error_over_u": 0.014353511940382367,
+    "transfer_delta": [
+      1.5498161835911933e-17,
+      1.7042302898756523e-17
+    ],
+    "cut_final": [
+      0.00025819894124987216,
+      0.00025819894124987216
+    ]
+  },
+  "m4-n72": {
+    "trace_sha256": "86010b60f2218bb98df6b5543d199e267a7888446c322060714db2a2ca0e3867",
+    "profiles_sha256": "21763e7d0f56d309028ec251c45cbf22e141bb18ab1f312d4b44a099ee51b32a",
+    "binary_sha256": "49d63607369dfd60bae5539695aa9132b71c869c01fbba18047e78c58c1c4b83",
+    "gap": 65.25,
+    "steps": 5322,
+    "force": 0.0,
+    "max_ma": 0.02743502384002043,
+    "min_f": 0.026477350646422967,
+    "min_rho": 0.99999999798456,
+    "max_mass_step": 5.804518891932885e-11,
+    "max_momentum_step": 5.723207988124777e-11,
+    "pressure_error": 4.679008291930131e-10,
+    "max_crossflow": 8.394636097776409e-10,
+    "state_ledger_pass": true,
+    "profile_l2": 0.011914239076404931,
+    "analytic_defect": 1.8341312626665718e-16,
+    "exact_reversal": 273.2969594678655,
+    "point": {
+      "spalding": {
+        "relative_l2": 0.002709537367125492,
+        "opposite_steps": 3,
+        "crossings": 1,
+        "reversal": 270.6578664659157,
+        "reversal_relative": -0.009656503340133793,
+        "initial": -2.0117025388938826e-05,
+        "impulse_relative": 0.000880959015599506
+      },
+      "steady": {
+        "relative_l2": 0.00270953828336389,
+        "opposite_steps": 3,
+        "crossings": 1,
+        "reversal": 270.65786646591533,
+        "reversal_relative": -0.009656503340135014,
+        "initial": -2.0117024789323247e-05,
+        "impulse_relative": 0.0008809263367150493
+      },
+      "memory": {
+        "relative_l2": 0.00020549604185754087,
+        "opposite_steps": 0,
+        "crossings": 1,
+        "reversal": 273.29730609329806,
+        "reversal_relative": 1.2683106069832917e-06,
+        "initial": -2.0117024789323247e-05,
+        "impulse_relative": 5.483607025090792e-06
+      },
+      "cell_memory": {
+        "relative_l2": 0.0005583676067331683,
+        "opposite_steps": 0,
+        "crossings": 1,
+        "reversal": 273.81577313276154,
+        "reversal_relative": 0.001898351397345177,
+        "initial": -2.0117024789323247e-05,
+        "impulse_relative": -0.00016742445056786394
+      }
+    },
+    "cell": {
+      "spalding": {
+        "relative_l2": 0.0032427814121449767,
+        "opposite_steps": 3,
+        "crossings": 1,
+        "reversal": 270.1368332168187,
+        "reversal_relative": -0.011562976248253531,
+        "initial": -2.0068093181328276e-05,
+        "impulse_relative": 0.0010540163893630167
+      },
+      "steady": {
+        "relative_l2": 0.0032427823148783973,
+        "opposite_steps": 3,
+        "crossings": 1,
+        "reversal": 270.13683321681907,
+        "reversal_relative": -0.011562976248252088,
+        "initial": -2.0068092585355955e-05,
+        "impulse_relative": 0.0010539837060808406
+      },
+      "memory": {
+        "relative_l2": 0.000595349357408156,
+        "opposite_steps": 1,
+        "crossings": 1,
+        "reversal": 272.7763394946975,
+        "reversal_relative": -0.0019049607217794806,
+        "initial": -2.0068092585355955e-05,
+        "impulse_relative": 0.00017979108300778803
+      },
+      "cell_memory": {
+        "relative_l2": 0.00023229277395083863,
+        "opposite_steps": 0,
+        "crossings": 1,
+        "reversal": 273.2948925084622,
+        "reversal_relative": -7.563053051606872e-06,
+        "initial": -2.0068092585355955e-05,
+        "impulse_relative": 7.129958303365729e-06
+      }
+    },
+    "lo": {
+      "actual": {
+        "relative_l2": 0.015960305636668826,
+        "opposite_steps": 7,
+        "crossings": 1,
+        "reversal": 279.8193198533275,
+        "reversal_relative": 0.023865469993378685,
+        "initial": -2.012380169499309e-05,
+        "impulse_relative": -0.009804981052502977
+      },
+      "donor_relative_l2": 0.16365624336998608,
+      "donor_max_abs": 5.963266524509664e-05,
+      "spalding": {
+        "relative_l2": 0.16345691327415557,
+        "opposite_steps": 9,
+        "crossings": 1,
+        "reversal": 282.14394658932605,
+        "reversal_relative": 0.032371333873184804,
+        "initial": -2.0068093643802444e-05,
+        "impulse_relative": 0.15624756387366612
+      },
+      "steady": {
+        "relative_l2": 0.16345686212322258,
+        "opposite_steps": 9,
+        "crossings": 1,
+        "reversal": 282.14394658932656,
+        "reversal_relative": 0.03237133387318658,
+        "initial": -2.0068093047830093e-05,
+        "impulse_relative": 0.1562475160183721
+      },
+      "memory": {
+        "relative_l2": 0.1635734598612787,
+        "opposite_steps": 11,
+        "crossings": 1,
+        "reversal": 284.78313759329706,
+        "reversal_relative": 0.042028195805018154,
+        "initial": -2.0068093047830093e-05,
+        "impulse_relative": 0.1553064153295055
+      },
+      "cell_memory": {
+        "relative_l2": 0.16360387262018694,
+        "opposite_steps": 12,
+        "crossings": 1,
+        "reversal": 285.30194359255427,
+        "reversal_relative": 0.04392651915361068,
+        "initial": -2.0068093047830093e-05,
+        "impulse_relative": 0.15512054087499716
+      }
+    },
+    "hi": {
+      "actual": {
+        "relative_l2": 0.015960305636509665,
+        "opposite_steps": 7,
+        "crossings": 1,
+        "reversal": 279.81931985330584,
+        "reversal_relative": 0.023865469993299415,
+        "initial": -2.0123801694998185e-05,
+        "impulse_relative": -0.009804981052254136
+      },
+      "donor_relative_l2": 0.16365624336995097,
+      "donor_max_abs": 5.963266524509664e-05,
+      "spalding": {
+        "relative_l2": 0.16345691327412595,
+        "opposite_steps": 9,
+        "crossings": 1,
+        "reversal": 282.14394658932605,
+        "reversal_relative": 0.032371333873184804,
+        "initial": -2.0068093643802444e-05,
+        "impulse_relative": 0.15624756387376124
+      },
+      "steady": {
+        "relative_l2": 0.16345686212319296,
+        "opposite_steps": 9,
+        "crossings": 1,
+        "reversal": 282.14394658932656,
+        "reversal_relative": 0.03237133387318658,
+        "initial": -2.0068093047830093e-05,
+        "impulse_relative": 0.15624751601846723
+      },
+      "memory": {
+        "relative_l2": 0.16357345986124444,
+        "opposite_steps": 11,
+        "crossings": 1,
+        "reversal": 284.78313759329706,
+        "reversal_relative": 0.042028195805018154,
+        "initial": -2.0068093047830093e-05,
+        "impulse_relative": 0.15530641532960063
+      },
+      "cell_memory": {
+        "relative_l2": 0.1636038726201518,
+        "opposite_steps": 12,
+        "crossings": 1,
+        "reversal": 285.30194359255427,
+        "reversal_relative": 0.04392651915361068,
+        "initial": -2.0068093047830093e-05,
+        "impulse_relative": 0.15512054087509233
+      }
+    },
+    "uniform_error_fraction": 0.9255869293067203,
+    "mean_error_over_u": 0.0030205338560196815,
+    "cut_error_over_u": 0.00830143945700755,
+    "transfer_delta": [
+      1.5717543369250797e-17,
+      1.560573502021323e-17
+    ],
+    "cut_final": [
+      0.00014704749527609412,
+      0.00014704749527609412
+    ]
+  }
+}

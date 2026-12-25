@@ -600,6 +600,11 @@ ReflectedTargetRows::ReflectedTargetRows(
   for (auto& row : m_rows) {
     for (int index = row.first_route; index < row.end_route; ++index) {
       row.explicit_volume += routed_volumes[index];
+      if (inputs.odd_volumes) {
+        auto const& link = explicit_routes[index];
+        if (link.incoming_direction != link.outgoing_direction)
+          inputs.odd_volumes->push_back(routed_volumes[index]);
+      }
     }
   }
 
@@ -612,6 +617,8 @@ ReflectedTargetRows::ReflectedTargetRows(
     unsigned char seen{};
   };
   std::vector<ReplyMasks> masks(m_rows.size());
+  std::vector<unsigned char> fluid_source(inputs.isolate_solid ? m_rows.size()
+                                                               : 0);
   struct CellVolume {
     double volume;
     int source_bits;
@@ -636,6 +643,8 @@ ReflectedTargetRows::ReflectedTargetRows(
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         (seen & bit) == 0, "Duplicate reflected target volume reply.");
     seen |= bit;
+    if (inputs.isolate_solid && predecessor && reply.volume > 0.)
+      fluid_source[index] = 1;
     if (!predecessor) {
       row.target_volume = reply.volume;
     } else if (!(reply.source_bits & (1 << row.outgoing_direction)) &&
@@ -814,6 +823,15 @@ ReflectedTargetRows::ReflectedTargetRows(
               << " expected=" << row.target_volume;
       mismatch = message.str();
       break;
+    }
+    // A positive-volume predecessor has already been redirected away
+    // from a zero-volume target. Its uncorrected Cartesian AA stream
+    // would nevertheless enter the unused solid state. Record only
+    // these interface crossings, never an interior or positive target.
+    if (inputs.isolate_solid && empty_row(row) && fluid_source[index]) {
+      AMREX_ALWAYS_ASSERT(total == 0. && !row.has_implicit_predecessor &&
+                          row.first_route == row.end_route);
+      blocked.push_back({row.slot_cell, row.slot_component});
     }
     retained += !empty_row(row);
   }

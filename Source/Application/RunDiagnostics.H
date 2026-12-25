@@ -69,7 +69,7 @@ struct DiagnosticsConfig {
   bool timing = false;
   bool mpi_profile = false;
   std::array<SamplePlaneRequest, 2> sample_planes;
-  std::string volume_path, surface_path;
+  std::string volume_path, surface_path, wall_path;
   std::vector<input::OutputFile> outputs;
   std::string sample_points_input;
   std::string sample_points_output;

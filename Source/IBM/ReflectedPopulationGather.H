@@ -13,6 +13,9 @@
 #include <vector>
 
 namespace lbm3d::ibm {
+namespace detail {
+class CurvedWall;
+}
 
 // A reflected source also needs postcollision values at the neighbors in its
 // gradient stencil. Resolve those cells against the solver's current mapping,
@@ -73,7 +76,7 @@ public:
 
   amrex::Gpu::DeviceVector<PostCollisionCellValues> const&
   Gather(PhysicalPopulationReader const& physical, amrex::Real tau,
-         bool old_step_even = false);
+         bool old_step_even = false, detail::CurvedWall* wall = nullptr);
 
   // Linear population index. Negative slots encode -1-index in the
   // consumer array, nonnegative pack slots refer to the export array.

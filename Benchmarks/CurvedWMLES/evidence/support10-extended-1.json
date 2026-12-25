@@ -1,0 +1,99 @@
+{
+  "log_sha256": "1011e296f4330e2b2c874ab37488a9f9b1397776c5c30456170ecc670d2d61e0",
+  "finished": true,
+  "return": {
+    "sources": "21040",
+    "area": "451.9892684",
+    "eb_area": "451.9892684"
+  },
+  "support": [
+    {
+      "shared": "1",
+      "max_area_dt_over_volume": "0.9664571486"
+    }
+  ],
+  "first_mach_excess": {
+    "level": "3",
+    "step": "7301",
+    "cells": "312576",
+    "min_rho": "0.89172910025808982",
+    "min_f": "0.011950317563282117",
+    "max_ma": "0.30091439157178224",
+    "over_limit": "1",
+    "cell": "383,361,384"
+  },
+  "last_state": {
+    "level": "0",
+    "step": "1500",
+    "cells": "1769472",
+    "min_rho": "0.99767179694026731",
+    "min_f": "0.020056448204235897",
+    "max_ma": "0.17537671541922636",
+    "over_limit": "0",
+    "cell": "0,0,0"
+  },
+  "peak": 0.3019635602943335,
+  "min_f": 0.0053468679802285285,
+  "audit": {
+    "log_sha256": "1011e296f4330e2b2c874ab37488a9f9b1397776c5c30456170ecc670d2d61e0",
+    "coarse_steps": 1500,
+    "levels_sampled": 22504,
+    "max_ma": 0.3019635602943335,
+    "level": 3,
+    "level_step": 7329,
+    "over_limit_level_steps": 13,
+    "min_f": 0.0053468679802285285,
+    "min_rho": 0.8394650998525324,
+    "max_relative_residual": 4.1254651958526554e-10,
+    "state_pass": false,
+    "cd_second_half": 0.07600752202140376,
+    "state_and_ledger_pass": false,
+    "sdf": []
+  },
+  "plan": {
+    "mode": "10",
+    "faces": "10736",
+    "rows": "21040",
+    "sources": "166616",
+    "mixed": "41688",
+    "geometry": "3.5527136788005009e-15"
+  },
+  "transfer": {
+    "steps": "12000",
+    "mass": "2.1684043449710089e-17",
+    "momentum": "2.7755575615628914e-17",
+    "scatter": "2.0816681711721685e-17",
+    "change": "0.019228411087664057",
+    "normal": "0.013630359781013904",
+    "mix": "0.0027720032803160693",
+    "friction": "0",
+    "gradient": "0",
+    "adverse": "0",
+    "extra": "0",
+    "law": "0"
+  },
+  "mode": 10,
+  "stress": 1,
+  "prefix_lines": 1024,
+  "prefix_log": "26eeac1848d8f199efec4ce915c1c1333b73c67f34c9a5b3347f69c9ad9a7fa5",
+  "maxima": {
+    "L3 383,361,384": {
+      "alpha": 0.0,
+      "count": 4,
+      "peak": 0.3016119056566753,
+      "step": 7303
+    },
+    "L3 384,361,384": {
+      "alpha": 0.0,
+      "count": 7,
+      "peak": 0.3019635602943335,
+      "step": 7329
+    },
+    "L3 385,361,384": {
+      "alpha": 0.0,
+      "count": 2,
+      "peak": 0.30052638747565535,
+      "step": 7330
+    }
+  }
+}
