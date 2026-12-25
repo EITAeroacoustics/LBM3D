@@ -59,8 +59,11 @@ struct ReflectedRowInputs {
       return amrex::IntVect::hasher{}(amrex::IntVect(cell));
     }
   };
-  std::unordered_map<case_io::CellIndex, double, FluidCellHash>
-      local_fluid_volumes;
+  struct Fluid {
+    double volume;
+    int grid;
+  };
+  std::unordered_map<case_io::CellIndex, Fluid, FluidCellHash> local_fluids;
   std::map<case_io::CellIndex, ReflectedPopulationGather::DirectionMask>
       source_masks;
   std::vector<double> source_route_volumes;

@@ -47,6 +47,8 @@ struct LocalReflectedSources {
   std::vector<case_io::TransportSourceData> const& records;
   amrex::BoxArray const& boxes;
   amrex::DistributionMapping const& mapping;
+  // Only the EB constructor sorts both the records and their path lists.
+  bool const ordered = false;
 
 private:
   static void CountPaths(std::size_t& total, std::size_t count);

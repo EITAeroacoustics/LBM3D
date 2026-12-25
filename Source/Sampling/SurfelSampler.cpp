@@ -396,7 +396,10 @@ std::string CheckCentroids(amrex::MultiFab const& field,
         return support::Location(plan.label, box, box.facets[row]);
       }
       auto const& id = table.diagnostics[row];
-      return support::Location(plan.label, table.box_id, id.subcell, id.cell);
+      auto const& fab = field.atLocalIdx(plan.local_patches[i]);
+      auto const iv = fab.box().atOffset(id.offset);
+      return support::Location(plan.label, table.box_id, id.subcell,
+                               {iv[0], iv[1], iv[2]});
     };
     for (std::size_t row = 0; row < table.rows; ++row) {
       if (values[0] < 0) {

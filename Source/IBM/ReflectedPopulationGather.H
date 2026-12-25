@@ -71,11 +71,9 @@ public:
   Gather(PhysicalPopulationReader const& physical, amrex::Real tau,
          bool old_step_even = false);
 
-  // Public device records for CUDA extended lambdas.
-  struct DirectionSlot {
-    int cell;
-    int direction;
-  };
+  // Linear population index. Negative slots encode -1-index in the
+  // consumer array, nonnegative pack slots refer to the export array.
+  using DirectionSlot = int;
 
   void AddStorage(detail::ReflectedStorage& bytes) const {
     m_sampler->AddStorage(bytes);

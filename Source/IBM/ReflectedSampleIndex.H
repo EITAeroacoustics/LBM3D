@@ -51,12 +51,17 @@ public:
 
   // Merge each writer's ordered AA slots with the gather's sorted cells.
   // Missing slots and standalone inputs fall back to the field lookup.
-  int GridAt(Cell const& cell, std::size_t& cursor) const {
+  struct Match {
+    int grid = -1, sample = -1;
+  };
+  Match MatchSlot(Cell const& cell, std::size_t& cursor) const {
     if (m_grids.empty() || !m_order.empty())
-      return -1;
+      return {};
     while (cursor < size() && m_cells[cursor] < cell)
       ++cursor;
-    return cursor < size() && m_cells[cursor] == cell ? m_grids[cursor] : -1;
+    if (cursor == size() || m_cells[cursor] != cell)
+      return {};
+    return {m_grids[cursor], static_cast<int>(cursor)};
   }
 
   int Find(Cell const& cell) const {

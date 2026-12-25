@@ -190,6 +190,15 @@ void CheckGather(TestMesh const& mesh, bool forced) {
   lbm3d::ibm::ReflectedPopulationGather phased(state, sparse);
   phased.ReleaseCellMetadata();
 
+  // Each owner needs q=18 only on odd steps. The other ranks need q=0
+  // on both steps, so exercise consumer and export slots together.
+  using Gather = lbm3d::ibm::ReflectedPopulationGather;
+  std::vector<DirectionRequest> shared;
+  for (auto const& [cell, owner] : owners)
+    shared.emplace_back(cell, owner == rank ? 18 : 0, owner == rank);
+  Gather mixed(state, std::move(shared), Gather::LocalValues::Requested);
+  AMREX_ALWAYS_ASSERT(mixed.Cells() == cells);
+
   for (int step = 0; step < 3; ++step) {
     auto const physical = solver.MakePhysicalPopulationReader();
     auto const& device = gather.Gather(physical, solver.RelaxationTime());
@@ -203,9 +212,22 @@ void CheckGather(TestMesh const& mesh, bool forced) {
         local_sampler.Sample(physical, solver.RelaxationTime());
     amrex::Gpu::copy(amrex::Gpu::deviceToHost, sampled.begin(), sampled.end(),
                      local_values.begin());
+    bool const even = step % 2 == 0;
+    auto const& combined =
+        mixed.Gather(physical, solver.RelaxationTime(), even);
+    std::vector<lbm3d::ibm::PostCollisionCellValues> checked(combined.size());
+    amrex::Gpu::copy(amrex::Gpu::deviceToHost, combined.begin(), combined.end(),
+                     checked.begin());
+    for (std::size_t i = 0; i < cells.size(); ++i) {
+      bool const local = owners.at(cells[i]) == rank;
+      if (local && even)
+        continue;
+      int const q = local ? 18 : 0;
+      AMREX_ALWAYS_ASSERT(checked[i].populations[q] ==
+                          actual[i].populations[q]);
+    }
     auto const& remote = one_way.Gather(physical, solver.RelaxationTime());
-    auto const& active =
-        phased.Gather(physical, solver.RelaxationTime(), step % 2 == 0);
+    auto const& active = phased.Gather(physical, solver.RelaxationTime(), even);
     AMREX_ALWAYS_ASSERT(remote.size() == one_way.Cells().size());
     AMREX_ALWAYS_ASSERT(active.size() == remote.size());
     if (!remote.empty()) {

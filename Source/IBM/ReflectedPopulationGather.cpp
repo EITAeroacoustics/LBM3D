@@ -25,9 +25,13 @@ constexpr int components = d3q19::ndir;
 using DirectionSlot = ReflectedPopulationGather::DirectionSlot;
 
 void AppendDirections(std::vector<DirectionSlot>& slots, int cell, int mask) {
+  // Both consumer and export counts are bounded by INT_MAX / components.
+  int const first = (cell < 0 ? -1 - cell : cell) * components;
   for (int q = 0; q < components; ++q)
-    if (mask & (1 << q))
-      slots.push_back({cell, q});
+    if (mask & (1 << q)) {
+      int const index = first + q;
+      slots.push_back(cell < 0 ? -1 - index : index);
+    }
 }
 
 } // namespace
@@ -219,10 +223,10 @@ ReflectedPopulationGather::Gather(PhysicalPopulationReader const& physical,
   auto const* source = exports.data();
   detail::ReflectedExchange::Pack(
       plan.pack, buffers,
-      [=] AMREX_GPU_DEVICE(DirectionSlot const& job) noexcept -> double {
-        int const slot = job.cell;
-        auto const& row = slot < 0 ? values[-1 - slot] : source[slot];
-        return row.populations[job.direction];
+      [=] AMREX_GPU_DEVICE(DirectionSlot slot) noexcept -> double {
+        auto const* rows = slot < 0 ? values : source;
+        int const index = slot < 0 ? -1 - slot : slot;
+        return rows[index / components].populations[index % components];
       });
   if (auto* stats = profile::current) {
     ++stats->sample_calls;
@@ -250,10 +254,10 @@ ReflectedPopulationGather::Gather(PhysicalPopulationReader const& physical,
                      buffers.receive.begin() + plan.unpack.size(),
                      buffers.device.begin());
     auto const* received = buffers.device.data();
-    plan.unpack.Submit(
-        [=] AMREX_GPU_DEVICE(DirectionSlot const& job, int i) noexcept {
-          values[job.cell].populations[job.direction] = received[i];
-        });
+    plan.unpack.Submit([=] AMREX_GPU_DEVICE(DirectionSlot index,
+                                            int i) noexcept {
+      values[index / components].populations[index % components] = received[i];
+    });
   }
   return m_values;
 }

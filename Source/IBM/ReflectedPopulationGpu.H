@@ -64,13 +64,17 @@ public:
   ReflectedPopulationGpu(std::vector<case_io::TransportSourceData> sources,
                          std::vector<case_io::GradientStencilData> gradients,
                          std::vector<case_io::CellIndex> const& cells);
+  // Only the correction passes the same records it already canonicalized
+  // before constructing both AA plans. Direct callers may provide any order.
+  enum class SourceOrder { Unspecified, Canonical };
   // Borrow the AA plan only during construction. Even an empty plan must
   // match exactly. Standalone callers omit it to retain keys and offsets.
   ReflectedPopulationGpu(std::vector<case_io::TransportSourceData> sources,
                          std::vector<case_io::GradientStencilData> gradients,
                          detail::ReflectedSampleIndex const& cells,
                          std::optional<std::span<ReflectedTargetRoute const>>
-                             expected_routes = std::nullopt);
+                             expected_routes = std::nullopt,
+                         SourceOrder order = SourceOrder::Unspecified);
 
   std::vector<ReflectedSourceKey> const& Sources() const noexcept {
     return m_source_keys;
@@ -132,10 +136,8 @@ public:
   };
 
   struct SourceJob {
-    int cell_index;
     int incoming_direction;
-    int first_neighbor;
-    int neighbor_count;
+    unsigned int first_term;
     int first_route;
     int route_count;
     int route_stride;
@@ -143,12 +145,13 @@ public:
     double fluid_volume;
     double hit_first_moment[3];
     double hit_offset[3][3];
-    double source_coefficient[3];
   };
 
-  struct NeighborJob {
+  // One row per source cell. Only its leading term has a neighbor count.
+  struct GradientTerm {
     int cell_index;
-    double coefficient[3];
+    int neighbor_count;
+    std::array<double, 3> coefficient;
   };
 
   struct RouteFlags {
@@ -171,7 +174,7 @@ public:
     m_first_failure.AddStorage(bytes);
     bytes.device += SourceStorageBytes();
     bytes.device += detail::PayloadBytes(
-        m_jobs, m_neighbors, m_route_volumes, m_route_flags, m_route_masses,
+        m_jobs, m_terms, m_route_volumes, m_route_flags, m_route_masses,
         m_body_indices, m_body_chunks, m_body_ranges, m_body_totals,
         m_load_partials, m_load_total);
     for (auto const& axis : m_route_moments)
@@ -189,7 +192,7 @@ private:
   bool m_same_load_chunks = false;
   bool m_loads_valid = false;
   lbm3d::detail::BoundaryPlan<SourceJob> m_jobs;
-  amrex::Gpu::DeviceVector<NeighborJob> m_neighbors;
+  amrex::Gpu::DeviceVector<GradientTerm> m_terms;
   amrex::Gpu::DeviceVector<double> m_route_volumes;
   std::array<amrex::Gpu::DeviceVector<double>, 3> m_route_moments;
   amrex::Gpu::DeviceVector<RouteFlags> m_route_flags;

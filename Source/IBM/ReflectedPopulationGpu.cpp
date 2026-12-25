@@ -49,10 +49,11 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
     std::vector<case_io::TransportSourceData> sources,
     std::vector<case_io::GradientStencilData> gradients,
     detail::ReflectedSampleIndex const& cells,
-    std::optional<std::span<ReflectedTargetRoute const>> expected_routes)
+    std::optional<std::span<ReflectedTargetRoute const>> expected_routes,
+    SourceOrder order)
     : m_cell_count(cells.size()) {
   static_assert(std::is_trivially_copyable_v<SourceJob>);
-  static_assert(std::is_trivially_copyable_v<NeighborJob>);
+  static_assert(std::is_trivially_copyable_v<GradientTerm>);
   static_assert(std::is_trivially_copyable_v<RouteFlags>);
   static_assert(std::is_trivially_copyable_v<ReflectedSourceMass>);
   static_assert(std::is_trivially_copyable_v<BodyLoadPartial>);
@@ -87,7 +88,7 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
                          }) != gradients.end())
     throw std::invalid_argument("Duplicate reflected population gradient.");
   std::vector<SourceJob> jobs;
-  std::vector<NeighborJob> neighbors;
+  std::vector<GradientTerm> terms;
   std::size_t path_count = 0;
   for (auto const& source : sources) {
     if (source.targets.size() >
@@ -97,13 +98,15 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
     path_count += source.targets.size();
   }
   CheckedCount(path_count);
-  detail::OrderReflectedSources(sources);
+  if (order != SourceOrder::Canonical)
+    detail::OrderReflectedSources(sources);
   std::vector<double> volumes(path_count);
   std::array<std::vector<double>, 3> moments;
   for (auto& component : moments)
     component.resize(path_count);
   std::vector<RouteFlags> flags(path_count);
-  neighbors.reserve(neighbor_count);
+  terms.reserve(neighbor_count + std::min(gradients.size(), sources.size()));
+  std::size_t used_neighbors = 0;
   auto stencil = gradients.begin();
   jobs.reserve(sources.size());
   m_source_keys.reserve(sources.size());
@@ -139,7 +142,6 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
     SourceJob job{};
 
     job.incoming_direction = source.incoming_direction;
-    job.first_neighbor = CheckedCount(neighbors.size());
     // Within a warp, pack equal-length rows column by column, shortest
     // first. Only route addresses change. Sources and target slots retain
     // their original order, and no lanes are allocated for missing paths.
@@ -174,7 +176,6 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
     for (int axis = 0; axis < 3; ++axis) {
       centroid[axis] = source.fluid.first_moment[axis] / job.fluid_volume;
       job.hit_first_moment[axis] = source.hit.first_moment[axis];
-      job.source_coefficient[axis] = stencil->source_coefficient[axis];
     }
     // Store the nine fixed coefficients instead of a centroid plus six
     // symmetric moments. The translated tensor need not be symmetric.
@@ -184,23 +185,19 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
         job.hit_offset[i][j] =
             std::fma(-centroid[j], job.hit_first_moment[i],
                      source.hit_second_moment[symmetric[i][j]]);
-    // Directions are contiguous by source cell. Share geometry only,
-    // retaining the ordered, per-direction population reads in the kernel.
+    // Share the source term and its ordered neighbors across directions.
+    // The two counts fit int independently, so their sum fits unsigned int.
     if (!jobs.empty() && m_source_keys.back().cell == source.source_cell) {
-      job.cell_index = jobs.back().cell_index;
-      job.first_neighbor = jobs.back().first_neighbor;
-      job.neighbor_count = jobs.back().neighbor_count;
+      job.first_term = jobs.back().first_term;
     } else {
-      job.cell_index = sample_index(source.source_cell);
-      for (auto const& neighbor : stencil->neighbors) {
-        NeighborJob entry{};
-        entry.cell_index = sample_index(neighbor.cell);
-        for (int axis = 0; axis < 3; ++axis) {
-          entry.coefficient[axis] = neighbor.coefficient[axis];
-        }
-        neighbors.push_back(entry);
-      }
-      job.neighbor_count = CheckedCount(neighbors.size()) - job.first_neighbor;
+      used_neighbors += stencil->neighbors.size();
+      CheckedCount(used_neighbors);
+      job.first_term = static_cast<unsigned int>(terms.size());
+      terms.push_back({sample_index(source.source_cell),
+                       static_cast<int>(stencil->neighbors.size()),
+                       stencil->source_coefficient});
+      for (auto const& neighbor : stencil->neighbors)
+        terms.push_back({sample_index(neighbor.cell), 0, neighbor.coefficient});
     }
 
     double routed_volume = 0.0;
@@ -279,7 +276,7 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
   decltype(sources)().swap(sources);
   decltype(gradients)().swap(gradients);
   m_jobs.Upload(jobs);
-  CopyToDevice(neighbors, m_neighbors);
+  CopyToDevice(terms, m_terms);
   CopyToDevice(volumes, m_route_volumes);
   for (int axis = 0; axis < 3; ++axis)
     CopyToDevice(moments[axis], m_route_moments[axis]);
@@ -347,7 +344,7 @@ void ReflectedPopulationGpu::Evaluate(
     m_loads_valid = true;
     return;
   }
-  auto const* neighbors = m_neighbors.data();
+  auto const* terms = m_terms.data();
   auto const* volumes = m_route_volumes.data();
   amrex::GpuArray<double const*, 3> moments{};
   for (int axis = 0; axis < 3; ++axis)
@@ -368,7 +365,9 @@ void ReflectedPopulationGpu::Evaluate(
   auto eval = [=] AMREX_GPU_DEVICE(SourceJob const& job,
                                    int source_index) noexcept {
     int const q = job.incoming_direction;
-    double const mean = samples[job.cell_index].populations[q];
+    auto const* row = terms + job.first_term;
+    auto const& center = row[0];
+    double const mean = samples[center.cell_index].populations[q];
     if (!(mean >= 0.0) || !amrex::Math::isfinite(mean)) {
       amrex::Gpu::Atomic::Min(first_failure,
                               (Failure(source_index) << 8) | 1ULL);
@@ -376,10 +375,10 @@ void ReflectedPopulationGpu::Evaluate(
     }
     double slope[3];
     for (int axis = 0; axis < 3; ++axis) {
-      slope[axis] = job.source_coefficient[axis] * mean;
+      slope[axis] = center.coefficient[axis] * mean;
     }
-    for (int index = 0; index < job.neighbor_count; ++index) {
-      NeighborJob const& neighbor = neighbors[job.first_neighbor + index];
+    for (int index = 0; index < center.neighbor_count; ++index) {
+      auto const& neighbor = row[index + 1];
       double const value = samples[neighbor.cell_index].populations[q];
       if (!(value >= 0.0) || !amrex::Math::isfinite(value)) {
         amrex::Gpu::Atomic::Min(first_failure,

@@ -49,6 +49,6 @@ void WriteSurfelSurfaceDensity(LBM3D const& finest,
   // Appended frames reference the first frame's geometry. Keep the
   // facet order and diagnostic IDs, releasing vertices after both meshes exist.
   if (mesh.coarse_step == first_step)
-    sampling->ReleaseVertices();
+    sampling->ReleaseVertices(state.boxArray());
 }
 } // namespace lbm3d

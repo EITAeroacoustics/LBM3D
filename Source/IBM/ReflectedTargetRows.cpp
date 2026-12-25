@@ -184,7 +184,7 @@ ReflectedRowInputs::ReflectedRowInputs(
   for (auto const& box : local_surfel_boxes)
     fluid_count += box.fluid_cells.size();
   if (fluid_count)
-    local_fluid_volumes.reserve(fluid_count);
+    local_fluids.reserve(fluid_count);
   for (auto const& box : local_surfel_boxes) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         box.box_id >= 0 && std::size_t(box.box_id) < boxes.size() &&
@@ -192,9 +192,10 @@ ReflectedRowInputs::ReflectedRowInputs(
         "Reflected row fluid box must belong to this rank.");
     fluid_lookup.Bind(box.box_id);
     for (auto const& fluid : box.fluid_cells) {
+      int const id = fluid_lookup.Find(fluid.cell);
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          fluid_lookup.FindOwner(fluid.cell, mapping) == my_rank &&
-              local_fluid_volumes.emplace(fluid.cell, fluid.volume).second,
+          id >= 0 && mapping[id] == my_rank &&
+              local_fluids.emplace(fluid.cell, Fluid{fluid.volume, id}).second,
           "Reflected fluid volume must have one valid-cell owner.");
     }
   }
@@ -207,44 +208,55 @@ ReflectedRowInputs::ReflectedRowInputs(
 ReflectedRowInputs::Candidates
 ReflectedRowInputs::BaseCandidates(amrex::Geometry const& geometry,
                                    amrex::BoxArray const& boxes) const {
-  std::unordered_map<amrex::IntVect, ReflectedPopulationGather::DirectionMask,
-                     amrex::IntVect::hasher>
+  struct Proposal {
+    ReflectedPopulationGather::DirectionMask directions;
+    int grid = -1;
+  };
+  std::unordered_map<amrex::IntVect, Proposal, amrex::IntVect::hasher>
       candidate_rows;
-  candidate_rows.reserve(local_fluid_volumes.size());
+  candidate_rows.reserve(local_fluids.size());
   for (auto const& [cell, mask] : source_masks) {
     // Fluid records below already contribute every moving successor.
-    if (local_fluid_volumes.contains(cell))
+    if (local_fluids.contains(cell))
       continue;
     for (int q = 1; q < d3q19::ndir; ++q) {
       CellIndex successor{};
       if ((mask.Bits() & (1 << q)) &&
           ShiftCell(cell, q, 1, geometry, successor))
-        candidate_rows[amrex::IntVect(successor)].Add(q);
+        candidate_rows[amrex::IntVect(successor)].directions.Add(q);
     }
   }
-  for (auto const& [cell, volume] : local_fluid_volumes) {
-    (void)volume;
-    auto& directions = candidate_rows[amrex::IntVect(cell)];
+  for (auto const& [cell, fluid] : local_fluids) {
+    auto& base = candidate_rows[amrex::IntVect(cell)];
+    base.grid = fluid.grid;
     for (int q = 1; q < d3q19::ndir; ++q) {
-      directions.Add(q);
+      base.directions.Add(q);
       CellIndex successor{};
       if (ShiftCell(cell, q, 1, geometry, successor)) {
-        candidate_rows[amrex::IntVect(successor)].Add(q);
+        auto& next = candidate_rows[amrex::IntVect(successor)];
+        next.directions.Add(q);
+        if (next.grid < 0)
+          next.grid = fluid.grid;
       }
     }
   }
   Candidates result;
   result.reserve(candidate_rows.size());
-  for (auto const& [target, mask] : candidate_rows)
-    result.push_back({{target[0], target[1], target[2]}, mask, -1});
+  for (auto const& [target, proposal] : candidate_rows)
+    result.push_back({{target[0], target[1], target[2]},
+                      proposal.directions,
+                      proposal.grid});
   decltype(candidate_rows)().swap(candidate_rows);
   // Overlay searches and row messages use the original CellIndex order.
   std::sort(result.begin(), result.end(),
             [](auto const& a, auto const& b) { return a.target < b.target; });
-  // Both phases share the target grid. Even slots can be in adjacent grids.
-  grid::CellLookup lookup(boxes);
-  for (auto& row : result)
+  // Verify the source box hint once per unique target. Crossings, periodic
+  // images and source-only proposals fall back to the valid layout lookup.
+  grid::BlockCellLookup lookup(boxes);
+  for (auto& row : result) {
+    lookup.Bind(row.grid);
     row.grid = lookup.Find(row.target);
+  }
   return result;
 }
 
@@ -272,7 +284,7 @@ ReflectedTargetRows::ReflectedTargetRows(
     amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
     amrex::Geometry const& geometry, bool old_step_even,
     ReflectedRowInputs::Candidates const& candidates) {
-  auto const& local_fluid_volumes = inputs.local_fluid_volumes;
+  auto const& local_fluids = inputs.local_fluids;
   auto const& source_masks = inputs.source_masks;
   auto const& source_route_volumes = inputs.source_route_volumes;
   int const ranks = amrex::ParallelDescriptor::NProcs();
@@ -319,7 +331,7 @@ ReflectedTargetRows::ReflectedTargetRows(
     std::unordered_map<CellIndex, ReflectedPopulationGather::DirectionMask,
                        ReflectedRowInputs::FluidCellHash>
         slot_masks;
-    slot_masks.reserve(local_fluid_volumes.size());
+    slot_masks.reserve(local_fluids.size());
     auto add_slot = [&](SlotKey const& slot, RowKey const& key, bool received) {
       auto const row = physical_row(slot);
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -351,9 +363,9 @@ ReflectedTargetRows::ReflectedTargetRows(
           continue;
         int const owner = even_slots.FindOwner(slot.first, mapping);
         if (owner < 0) {
-          auto const fluid = local_fluid_volumes.find(key.target);
+          auto const fluid = local_fluids.find(key.target);
           AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-              fluid != local_fluid_volumes.end() && fluid->second == 0.0,
+              fluid != local_fluids.end() && fluid->second.volume == 0.0,
               "Positive reflected target lacks a valid AA slot.");
           continue;
         }
@@ -543,9 +555,9 @@ ReflectedTargetRows::ReflectedTargetRows(
     int source_bits;
   };
   auto const read_cell = [&](VolumeQuery const& query) {
-    auto const found = local_fluid_volumes.find(query.cell);
+    auto const found = local_fluids.find(query.cell);
     double const volume =
-        found == local_fluid_volumes.end() ? cell_volume : found->second;
+        found == local_fluids.end() ? cell_volume : found->second.volume;
     auto const source =
         query.kind == 1 ? source_masks.find(query.cell) : source_masks.end();
     return CellVolume{volume,

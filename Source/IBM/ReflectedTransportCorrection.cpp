@@ -137,7 +137,7 @@ detail::LocalReflectedSources::LocalReflectedSources(
     std::vector<case_io::GradientStencilData>& gradients,
     amrex::BoxArray const& layout, amrex::DistributionMapping const& owners,
     amrex::Geometry const& geometry)
-    : records(sources), boxes(layout), mapping(owners) {
+    : records(sources), boxes(layout), mapping(owners), ordered(true) {
   AMREX_ALWAYS_ASSERT(sources.empty() && gradients.empty());
   int const my_rank = amrex::ParallelDescriptor::MyProc();
   grid::BlockCellLookup lookup(boxes);
@@ -254,7 +254,8 @@ struct ReflectedTransportCorrection::Impl {
       // GPU job outputs are numbered, before releasing the route records.
       gpu = std::make_unique<ReflectedPopulationGpu>(
           std::move(sources), std::move(gradients), samples,
-          odd_routes->SourceRoutes());
+          odd_routes->SourceRoutes(),
+          ReflectedPopulationGpu::SourceOrder::Canonical);
       if (collect_loads)
         gpu->ReserveLoads();
       even_routes->ReleaseRouteRecords();

@@ -54,24 +54,36 @@ ReflectedTargetWriter::ReflectedTargetWriter(
   }
 
   detail::LocalBoxJobs order(distribution, targets.size(), groups);
+  std::vector<ImplicitRequest> requests;
+  requests.reserve(implicit_count);
+  detail::ReflectedSampleIndex::Match match;
   std::size_t cursor = 0;
   for (std::size_t i = 0; i < targets.size(); ++i) {
     auto const& row = targets[i];
     bool const first = starts_cell(i);
-    bool const local =
-        !first ||
-        order.Add(row.slot_cell, sample_cells.GridAt(row.slot_cell, cursor));
+    if (first)
+      match = sample_cells.MatchSlot(row.slot_cell, cursor);
+    bool const local = !first || order.Add(row.slot_cell, match.grid);
     if (!first)
       order.RepeatCell();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         local && row.first_route >= 0 && row.end_route >= row.first_route &&
             std::size_t(row.end_route) <= route_count,
         "Reflected target row must own one valid AA slot and route range.");
+    if (row.has_implicit_predecessor) {
+      auto const& cell = row.implicit_predecessor_cell;
+      // Even predecessors are the AA slot cells already matched above.
+      // Odd predecessors and standalone inputs can require a separate lookup.
+      int slot = match.sample;
+      if (slot < 0 || cell != row.slot_cell)
+        slot = !requests.empty() && requests.back().cell == cell
+                   ? requests.back().sample_index
+                   : sample_cells.Find(cell);
+      requests.push_back({slot, row.outgoing_direction, cell});
+    }
   }
-  // Each predecessor and q give one successor, even with periodic wrapping.
-  // Unique rows and input-order callbacks preserve the first failure index.
-  std::vector<ImplicitRequest> requests;
-  requests.reserve(implicit_count);
+  // Upload visits input rows in order, including the first missing sample.
+  int next_request = 0;
   m_target_boxes =
       order.Upload(m_jobs, starts_cell, [&](auto& job, auto index, int local) {
         auto const& row = targets[index];
@@ -83,14 +95,9 @@ ReflectedTargetWriter::ReflectedTargetWriter(
         job.implicit_volume = row.implicit_volume;
         job.target_volume = row.target_volume;
         if (row.has_implicit_predecessor) {
-          auto const& cell = row.implicit_predecessor_cell;
-          int const slot = !requests.empty() && requests.back().cell == cell
-                               ? requests.back().sample_index
-                               : sample_cells.Find(cell);
-          if (slot < 0)
+          if (requests[next_request].sample_index < 0)
             throw std::out_of_range("Missing implicit reflected sample cell.");
-          job.implicit_sample_index = static_cast<int>(requests.size());
-          requests.push_back({slot, row.outgoing_direction, cell});
+          job.implicit_sample_index = next_request++;
         }
       });
   m_device_requests.Upload(requests);

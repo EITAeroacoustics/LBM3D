@@ -435,7 +435,7 @@ public:
     if (native)
       *native = plan;
     else
-      plan->ReleaseVertices();
+      plan->ReleaseVertices(boxes);
   }
   static void
   ShareFixedGrid(std::vector<std::unique_ptr<SolidSurface>> const& walls,

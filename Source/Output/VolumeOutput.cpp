@@ -19,6 +19,7 @@
 #include <type_traits>
 #include <span>
 #include <utility>
+#include <variant>
 
 namespace lbm3d {
 namespace {
@@ -126,12 +127,14 @@ struct Strip {
 struct Batch : Selection {
   int round = 0;
   std::unique_ptr<Strip> strip;
-  std::vector<Run> excluded;
+  using Runs = std::vector<Run>;
+  using Bitmap = std::vector<std::uint64_t>;
+  std::variant<Runs, Bitmap> excluded;
   bool regular = true;
 
   // Subsequent frames need only the union of covered and solid cells in
   // gather order. Limit retained runs to one bit per slot, rounded up to
-  // a whole run. Fragmented batches keep the original sparse box plan.
+  // a whole run. Switch to a bitmap only when runs exceed that budget.
   void PlanExclusions(std::span<std::uint8_t const> kinds) {
     constexpr int slots = 8 * sizeof(Run);
     int const limit = (count + slots - 1) / slots;
@@ -141,15 +144,22 @@ struct Batch : Selection {
         ++i;
         continue;
       }
-      if (int(compact.size()) == limit)
-        return;
+      if (int(compact.size()) == limit) {
+        auto& bits = excluded.emplace<Bitmap>((count + 63) / 64, 0);
+        for (int j = 0; j < count; ++j)
+          if (kinds[j] < 2)
+            bits[j / 64] |= std::uint64_t{1} << (j % 64);
+        break;
+      }
       int const first = i;
       while (i < count && kinds[i] < 2)
         ++i;
       compact.push_back({first, i - first});
     }
-    excluded.assign(compact.begin(), compact.end());
-    regular = excluded.empty();
+    if (auto* runs = std::get_if<Runs>(&excluded)) {
+      runs->assign(compact.begin(), compact.end());
+      regular = runs->empty();
+    }
     for (auto& tile : tiles)
       std::vector<Box>().swap(tile.covered);
   }
@@ -237,6 +247,11 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
     batch.round = round;
     // Exchange leaves the writer's samples first, then receives in rank
     // order. Global block IDs fix the order within each message.
+    // Only the writer consumes the global row order. Other participants
+    // send a single subsequence in increasing global block order.
+    if (me != writer)
+      std::erase_if(parts,
+                    [&](auto const& part) { return dm[part.first] != me; });
     auto order = [&](int id) {
       int const peer = dm[id];
       return std::pair{peer == writer ? -1 : peer, id};
@@ -314,10 +329,17 @@ struct Workspace {
 
   bool PrepareMask(amrex::BoxArray const& boxes, int level, Batch const& batch,
                    OutputMask const& mask, std::span<double> fractions) {
-    if (!batch.excluded.empty()) {
+    if (auto const* bits = std::get_if<Batch::Bitmap>(&batch.excluded)) {
+      AMREX_ALWAYS_ASSERT(fractions.empty());
+      for (int i = 0; i < batch.count; ++i)
+        flags[i] = ((*bits)[i / 64] >> (i % 64)) & 1 ? 0 : 3;
+      return true;
+    }
+    auto const& runs = std::get<Batch::Runs>(batch.excluded);
+    if (!runs.empty()) {
       AMREX_ALWAYS_ASSERT(fractions.empty());
       std::fill_n(flags.data(), batch.count, 3);
-      for (auto const& run : batch.excluded)
+      for (auto const& run : runs)
         std::fill_n(flags.data() + run.offset, run.length, 0);
       return true;
     }
@@ -613,7 +635,9 @@ void VolumePlan::AddStorage(SampleStorage& bytes) const {
   for (auto const& region : storage->regions) {
     bytes.host += CapacityBytes(region.batches);
     for (auto const& batch : region.batches) {
-      bytes.host += CapacityBytes(batch.tiles, batch.runs, batch.excluded);
+      bytes.host += CapacityBytes(batch.tiles, batch.runs);
+      std::visit([&](auto const& v) { bytes.host += CapacityBytes(v); },
+                 batch.excluded);
       if (batch.strip) {
         auto const& s = *batch.strip;
         bytes.host += sizeof(Strip) +

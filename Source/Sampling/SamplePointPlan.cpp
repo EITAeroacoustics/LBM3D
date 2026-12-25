@@ -218,7 +218,8 @@ std::vector<OwnedPoint> LocatePoints(DistributedPoints& points,
                                      std::vector<PointLocation> root_points,
                                      std::vector<PointLevel> const& levels,
                                      PointMode mode, std::string const& label,
-                                     std::size_t point_offset) {
+                                     std::size_t point_offset,
+                                     bool distribute) {
   bool const linear = mode != PointMode::Cell;
   PointLookup lookup(levels);
   auto const& all = points.all ? *points.all : root_points;
@@ -279,10 +280,11 @@ std::vector<OwnedPoint> LocatePoints(DistributedPoints& points,
                 << point.level << " support " << iv;
         amrex::Abort(message.str());
       }
-      supports.push_back({{iv[0], iv[1], iv[2]}, point.level, id, row});
+      if (distribute)
+        supports.push_back({{iv[0], iv[1], iv[2]}, point.level, id, row});
     }
   }
-  if (!points.all)
+  if (distribute && !points.all)
     points.all = std::make_shared<std::vector<PointLocation> const>(
         std::move(root_points));
   return supports;
@@ -297,6 +299,9 @@ DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
                                    PointLocations located) {
   bool const linear = mode != PointMode::Cell;
   bool const bind = mode != PointMode::CheckLinear;
+  // Geometry is replicated. Only a mask needs owner-side preflight, even
+  // on ranks with no cut cells. Sampling itself always binds the owners.
+  bool const distribute = bind || mask.Enabled();
   static_assert(std::is_trivially_copyable_v<OwnedPoint>);
   constexpr int record_bytes = sizeof(OwnedPoint);
   int const rank = amrex::ParallelDescriptor::MyProc();
@@ -311,9 +316,13 @@ DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
         (points.all ? points.all->size() : root_points.size()) <=
             std::numeric_limits<int>::max() / record_bytes / (linear ? 8 : 1),
         "Sample point batch exceeds the MPI byte count range.");
-    counts.resize(ranks);
     outgoing = LocatePoints(points, std::move(root_points), levels, mode, label,
-                            point_offset);
+                            point_offset, distribute);
+  }
+  if (!distribute)
+    return points;
+  if (rank == root) {
+    counts.resize(ranks);
     auto const owner_of = [&](OwnedPoint const& p) {
       return levels[p.level].mapping[p.box];
     };

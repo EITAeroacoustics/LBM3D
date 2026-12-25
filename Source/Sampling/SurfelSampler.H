@@ -7,7 +7,6 @@
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_MultiFab.H>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -31,7 +30,7 @@ struct CentroidTable : SurfaceStencil {
   std::size_t rows;
   struct FacetId {
     std::uint64_t subcell;
-    std::array<int, 3> cell;
+    amrex::Long offset;
   };
   std::vector<FacetId> diagnostics;
 };
@@ -57,13 +56,20 @@ struct SurfaceSamplingPlan {
 
   // Once geometry and stencils are materialized, sampling only needs
   // facet order and diagnostic IDs.
-  void ReleaseVertices() {
+  void ReleaseVertices(amrex::BoxArray const& boxes) {
     for (std::size_t i = 0; i < facets.size(); ++i) {
       auto& block = facets[i].facets;
+      if (block.empty())
+        continue;
+      // Shared-grid binding can happen later. The original grown box
+      // already has the layout of the eventual local moment FAB.
+      auto const shell =
+          amrex::grow(boxes[tables[i].box_id], surface_ghost_cells);
       auto& ids = tables[i].diagnostics;
       ids.reserve(block.size());
       for (auto const& facet : block)
-        ids.push_back({facet.subcell_id, facet.surfel_cell});
+        ids.push_back(
+            {facet.subcell_id, shell.index(amrex::IntVect(facet.surfel_cell))});
       std::vector<SurfelFacetData>{}.swap(block);
     }
     decltype(facets){}.swap(facets);

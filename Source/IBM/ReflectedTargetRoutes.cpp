@@ -48,8 +48,9 @@ bool TargetBefore(case_io::TransportTargetData const& a,
 // The correction supplies ordered records. Standalone plans may borrow
 // unsorted input, so sort references only in that case.
 template <class T, class Less, class Visit>
-void ForEachOrdered(std::vector<T> const& records, Less less, Visit visit) {
-  if (std::is_sorted(records.begin(), records.end(), less)) {
+void VisitOrdered(std::vector<T> const& records, bool ordered, Less less,
+                  Visit visit) {
+  if (ordered || std::is_sorted(records.begin(), records.end(), less)) {
     for (auto const& record : records)
       visit(record);
     return;
@@ -64,14 +65,15 @@ void ForEachOrdered(std::vector<T> const& records, Less less, Visit visit) {
     visit(*record);
 }
 
-std::vector<ReflectedTargetRoute> CanonicalRoutes(
-    std::vector<case_io::TransportSourceData> const& local_sources) {
+std::vector<ReflectedTargetRoute>
+CanonicalRoutes(detail::LocalReflectedSources const& local) {
   std::vector<ReflectedTargetRoute> routes;
   int const my_rank = amrex::ParallelDescriptor::MyProc();
-  ForEachOrdered(local_sources, SourceBefore, [&](auto const& source) {
+  bool const sorted = local.ordered;
+  VisitOrdered(local.records, sorted, SourceBefore, [&](auto const& source) {
     // One mass per key. The GPU still limits each physical path separately.
     case_io::TransportTargetData const* previous = nullptr;
-    ForEachOrdered(source.targets, TargetBefore, [&](auto const& target) {
+    VisitOrdered(source.targets, sorted, TargetBefore, [&](auto const& target) {
       if (previous && !TargetBefore(*previous, target))
         return;
       previous = &target;
@@ -153,7 +155,7 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
     detail::LocalReflectedSources const& local, amrex::Geometry const& geometry,
     bool old_step_even, Staging* workspace)
     : m_even(old_step_even), m_workspace(workspace),
-      m_source_routes(CanonicalRoutes(local.records)) {
+      m_source_routes(CanonicalRoutes(local)) {
   BindSlots(local.boxes, local.mapping, geometry);
 }
 
