@@ -210,8 +210,15 @@ ReflectedRowInputs::ReflectedRowInputs(
           "Reflected fluid volume must have one valid-cell owner.");
     }
   }
-  for (auto const& source : local.records)
-    source_masks[source.source_cell].Add(source.incoming_direction);
+  // Production records are grouped in increasing cell order. The end hint
+  // also permits nonadjacent repeats in unsorted standalone input.
+  auto current = source_masks.end();
+  for (auto const& source : local.records) {
+    if (current == source_masks.end() || current->first != source.source_cell)
+      current =
+          source_masks.try_emplace(source_masks.end(), source.source_cell);
+    current->second.Add(source.incoming_direction);
+  }
 }
 
 ReflectedRowInputs::Candidates

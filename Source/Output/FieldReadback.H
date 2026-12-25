@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <limits>
 #include <span>
+#include <vector>
 
 namespace lbm3d {
 // A serial field writer owns one tile and one batch. Grow only between
@@ -34,6 +35,22 @@ struct FieldReadback {
     return m_device.capacity() * sizeof(Moments) + m_kind.capacity();
   }
 
+  // Geometry has already consumed the fractions. Only solid and covered
+  // cells are excluded from moment reads. Keep positive cut cells.
+  static std::vector<std::uint8_t>
+  PackExclusions(std::span<std::uint8_t const> kinds) {
+    std::vector<std::uint8_t> bits((kinds.size() + 7) / 8);
+    for (std::size_t i = 0; i < kinds.size(); ++i)
+      if (kinds[i] < 2)
+        bits[i / 8] |= 1u << (i % 8);
+    return bits;
+  }
+
+  AMREX_GPU_HOST_DEVICE static bool Excluded(std::uint8_t const* bits,
+                                             std::size_t i) noexcept {
+    return (bits[i / 8] >> (i % 8)) & 1;
+  }
+
   // Planes upload a tile. Volumes upload a batch and pass its tile spans.
   // The input must remain valid until the writer waits for this stream.
   std::uint8_t const* UploadAsync(std::span<std::uint8_t const> kinds) {
@@ -52,7 +69,8 @@ struct FieldReadback {
                    PhysicalPopulationReader const& reader, int local,
                    amrex::Box const& box, std::uint8_t const* kinds,
                    std::size_t offset, std::size_t count = 0,
-                   std::uint16_t const* visible = nullptr) {
+                   std::uint16_t const* visible = nullptr,
+                   std::size_t first_bit = 0) {
     auto const points = std::size_t(box.numPts());
     if (!count)
       count = points;
@@ -73,11 +91,10 @@ struct FieldReadback {
       amrex::ParallelFor(
           box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
             auto q = box.index(amrex::IntVect(i, j, k));
-            // Covered (0) and solid (1) cells have no physical sample.
-            // Packed exclusions span tiles, including partial bytes.
-            auto const bit = offset + q;
-            bool const excluded = Bitmap ? (kinds[bit / 8] >> (bit % 8)) & 1
-                                         : kinds && kinds[q] < 2;
+            // Plane bits start at zero even inside a batch. Volume bits
+            // span tiles and can start partway through a byte.
+            bool const excluded =
+                Bitmap ? Excluded(kinds, first_bit + q) : kinds && kinds[q] < 2;
             values[q] = excluded ? Moments{nan, nan, nan, nan}
                                  : reader.ReadMoments(field, local, i, j, k);
           });

@@ -172,13 +172,19 @@ std::shared_ptr<ShellBinding const> BindShell(amrex::FabArrayBase const& source,
   auto const& patches = field.IndexArray();
   work.starts.reserve(patches.size() + 1);
   work.starts.push_back(0);
-  work.local_sources.reserve(patches.size());
+  // Full selections preserve AMReX global IDs and local FAB order.
+  bool const identity =
+      grid.selected_to_original.empty() && source.IndexArray() == patches;
+  if (!identity)
+    work.local_sources.reserve(patches.size());
   for (std::size_t i = 0; i < patches.size(); ++i) {
     int const patch = patches[i];
     auto const id = grid.Original(patch);
-    int const local = source.localindex(id);
-    AMREX_ALWAYS_ASSERT(local >= 0);
-    work.local_sources.push_back(local);
+    if (!identity) {
+      int const local = source.localindex(id);
+      AMREX_ALWAYS_ASSERT(local >= 0);
+      work.local_sources.push_back(local);
+    }
     auto const& valid = grid.patches[patch];
     auto const grown = amrex::grow(valid, density_ghost_cells);
     // The sparse fill can overwrite only requested supports. Intersect
@@ -248,7 +254,9 @@ void FillMomentShell(Source const& solver, OutputMask const& mask,
       return solver.MakePhysicalPopulationReader();
   }();
   for (amrex::MFIter mfi(rho, false); mfi.isValid(); ++mfi) {
-    int const original_local_box = work.local_sources[mfi.LocalIndex()];
+    auto const local = mfi.LocalIndex();
+    int const original_local_box =
+        work.local_sources.empty() ? local : work.local_sources[local];
     auto const& source = distribution.atLocalIdx(original_local_box);
     auto& shell = rho[mfi];
     auto const output = shell.array();
@@ -258,8 +266,8 @@ void FillMomentShell(Source const& solver, OutputMask const& mask,
       auto const& valid = mfi.validbox();
       shell.copy<amrex::RunOn::Device>(source, valid, 0, valid, 0, N);
     } else {
-      auto const first = plan.grid->first[mfi.LocalIndex()];
-      int const size = int(plan.grid->first[mfi.LocalIndex() + 1] - first);
+      auto const first = plan.grid->first[local];
+      int const size = int(plan.grid->first[local + 1] - first);
       if (!size)
         continue;
       auto const* cells = work.cells.data() + first;
@@ -277,7 +285,6 @@ void FillMomentShell(Source const& solver, OutputMask const& mask,
         }
       });
     }
-    auto const local = mfi.LocalIndex();
     auto const start = work.starts[local];
     auto const count = work.starts[local + 1] - start;
     if (count) {

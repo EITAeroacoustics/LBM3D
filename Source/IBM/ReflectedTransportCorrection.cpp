@@ -200,7 +200,8 @@ struct ReflectedTransportCorrection::Impl {
           inputs, *even_routes, boxes, mapping, geometry, true, candidates);
       even_routes->ReleaseHostTargets();
       odd_routes = std::make_unique<ReflectedTargetRoutes>(
-          *even_routes, boxes, mapping, geometry, exchange_workspace);
+          *even_routes, boxes, mapping, geometry, exchange_workspace,
+          candidates);
       odd_rows = std::make_unique<ReflectedTargetRows>(
           inputs, *odd_routes, boxes, mapping, geometry, false, candidates);
       odd_routes->ReleaseHostTargets();
@@ -232,10 +233,8 @@ struct ReflectedTransportCorrection::Impl {
 
     // Gather sorts the unique cells before assigning sample indices.
     needed_values.reserve(requests.size());
-    for (auto const& [cell, masks] : requests) {
-      auto& request = needed_values.emplace_back(cell, masks.common);
-      request.additional_odd = masks.odd;
-    }
+    for (auto const& [cell, masks] : requests)
+      needed_values.emplace_back(cell, masks.common, masks.odd);
   }
 
   void Initialize(DistributionFab const& distribution) {

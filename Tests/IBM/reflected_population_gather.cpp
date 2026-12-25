@@ -179,13 +179,13 @@ void CheckGather(TestMesh const& mesh, bool forced) {
   // A remote predecessor used only on odd steps has no even payload.
   // Duplicate requests shared with the gradient must survive both steps.
   if (!sparse.empty()) {
-    sparse.front().odd_only = true;
-    sparse.push_back({sparse.front().cell, 0, true});
-    lbm3d::ibm::ReflectedPopulationGather::DirectionMask gradient;
+    lbm3d::ibm::ReflectedPopulationGather::DirectionMask gradient, odd;
     gradient.Add(0);
     gradient.Add(2);
     gradient.Add(2);
-    sparse.push_back({sparse.front().cell, gradient});
+    odd.Add(18);
+    sparse.front() = {sparse.front().cell, gradient, odd};
+    sparse.push_back({sparse.front().cell, 0, true});
   }
   lbm3d::ibm::ReflectedPopulationGather phased(state, sparse);
   phased.ReleaseCellMetadata();

@@ -526,6 +526,9 @@ void CheckBodyLoad() {
     amrex::IntVect const a(first.source_cell), b(last.source_cell);
     gpu.PlanBodyLoads(
         {{"left", amrex::Box(b, b)}, {"right", amrex::Box(a, a)}});
+    using Plan = lbm3d::ibm::ReflectedPopulationGpu;
+    auto const bytes = 2 * sizeof(CellIndex) + 3 * sizeof(Plan::LoadMoments);
+    AMREX_ALWAYS_ASSERT(gpu.SourceStorageBytes() == bytes);
     std::vector<CellValues> values(cells.size());
     for (auto& v : values) {
       v.populations[7] = 1.;
@@ -537,6 +540,9 @@ void CheckBodyLoad() {
     CheckNear(named[0], 1. / 6., 1.);
     CheckNear(named[1], 1. / 6., 1.);
     CheckNear(named[2], 0., 1.);
+    // The half-volume body is three cells to the right of the first.
+    CheckNear(named[5], 11. / 24., 1.);
+    AMREX_ALWAYS_ASSERT(gpu.SourceStorageBytes() == bytes);
     CheckNear(named[6], 1. / 3., 1.);
     CheckNear(named[7], 0.25, 1.);
     CheckNear(named[8], 1. / 12., 1.);
@@ -582,10 +588,11 @@ void CheckBodyLoad() {
                                    transport.route_masses.begin(),
                                    transport.route_masses.end()));
     using Plan = lbm3d::ibm::ReflectedPopulationGpu;
-    static_assert(sizeof(Plan::LoadGeometry) == 16);
+    static_assert(sizeof(Plan::SourceJob) == 128);
+    static_assert(sizeof(CellIndex) == 12);
     static_assert(sizeof(Plan::LoadMoments) == 32);
-    auto const load_bytes = sources.size() * (sizeof(Plan::LoadGeometry) +
-                                              sizeof(Plan::LoadMoments));
+    auto const load_bytes = gradients.size() * sizeof(CellIndex) +
+                            sources.size() * sizeof(Plan::LoadMoments);
     AMREX_ALWAYS_ASSERT(gpu.SourceStorageBytes() == load_bytes);
     if (transport.route_masses.size() != gpu.Routes().size() ||
         !transport.source_masses.empty()) {

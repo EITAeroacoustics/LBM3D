@@ -2,6 +2,7 @@
 #include <GridQuery.H>
 #include <AMReX_BLProfiler.H>
 #include "ReflectedTargetRoutes.H"
+#include "ReflectedTargetRows.H"
 #include <MpiProfile.H>
 
 #include "MpiOffsets.H"
@@ -180,21 +181,41 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
 ReflectedTargetRoutes::ReflectedTargetRoutes(
     ReflectedTargetRoutes& audited, amrex::BoxArray const& boxes,
     amrex::DistributionMapping const& mapping, amrex::Geometry const& geometry,
-    Staging& workspace)
+    Staging& workspace, std::span<ReflectedRowCandidate const> candidates)
     : m_even(!audited.m_even), m_workspace(&workspace),
       m_source_routes(std::move(audited.m_source_routes)) {
   AMREX_ALWAYS_ASSERT(audited.m_host_released &&
                       audited.m_workspace == &workspace &&
                       m_source_routes.size() == audited.m_source_count);
-  BindSlots(boxes, mapping, geometry);
+  BindSlots(boxes, mapping, geometry, candidates);
 }
 
-void ReflectedTargetRoutes::BindSlots(amrex::BoxArray const& boxes,
-                                      amrex::DistributionMapping const& mapping,
-                                      amrex::Geometry const& geometry) {
+void ReflectedTargetRoutes::BindSlots(
+    amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
+    amrex::Geometry const& geometry,
+    std::span<ReflectedRowCandidate const> candidates) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const my_rank = amrex::ParallelDescriptor::MyProc();
   grid::CellLookup lookup(boxes);
+  // Odd slots coincide with physical targets. Consult the sorted row plan
+  // only on a box crossing. Explicit routes may lack a local proposal.
+  int last = -1;
+  auto owner_of = [&](case_io::CellIndex const& cell) {
+    if (m_even || candidates.empty())
+      return lookup.Owner(cell, mapping);
+    auto const iv = amrex::IntVect(cell);
+    if (last < 0 || !boxes[last].contains(iv)) {
+      auto const it = std::lower_bound(
+          candidates.begin(), candidates.end(), cell,
+          [](auto const& row, auto const& key) { return row.target < key; });
+      last = it != candidates.end() && it->target == cell ? it->grid : -1;
+      if (last < 0 || last >= boxes.size() || !boxes[last].contains(iv))
+        last = lookup.Find(iv);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(last >= 0,
+                                       "Cell outside the valid grid layout.");
+    }
+    return mapping[last];
+  };
   detail::RankedRecords<int> remote;
   for (auto& route : m_source_routes) {
     int const q = route.outgoing_direction;
@@ -202,7 +223,7 @@ void ReflectedTargetRoutes::BindSlots(amrex::BoxArray const& boxes,
         ReflectedSlot(route.target_cell, q, geometry, m_even, route.slot_cell,
                       route.slot_component),
         "Reflected target even AA slot leaves the physical domain.");
-    int const owner = lookup.Owner(route.slot_cell, mapping);
+    int const owner = owner_of(route.slot_cell);
     if (owner == my_rank)
       m_target_sources.push_back(route.source_route_index);
     else

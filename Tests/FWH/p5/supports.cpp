@@ -458,6 +458,7 @@ void CheckSharedGrid() {
   assert(high.grid->patches.size() == boxes.size());
   assert(high.grid->selected_to_original.empty());
   check(middle, 4, 4);
+  assert(frame.storage->binding->local_sources.empty());
   auto extra = make(1);
   ShareMomentGrid({&high, &extra}, boxes, mapping);
   assert(high.grid->patches.size() == boxes.size());

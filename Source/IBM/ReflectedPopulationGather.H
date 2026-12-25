@@ -34,18 +34,22 @@ public:
 
   struct DirectionRequest {
     DirectionRequest(CellIndex cell, int direction, bool odd_only = false)
-        : cell(cell), odd_only(odd_only) {
-      directions.Add(direction);
+        : cell(cell) {
+      all.Add(direction);
+      if (!odd_only)
+        even = all;
     }
-    DirectionRequest(CellIndex cell, DirectionMask directions)
-        : cell(cell), directions(directions) {}
+    DirectionRequest(CellIndex cell, DirectionMask common)
+        : cell(cell), all(common), even(common) {}
+    DirectionRequest(CellIndex cell, DirectionMask common,
+                     DirectionMask additional_odd)
+        : DirectionRequest(cell, common) {
+      all.Merge(additional_odd);
+    }
 
     CellIndex cell;
-    DirectionMask directions;
-    // Only a writer on the odd AA step can have a remote implicit predecessor.
-    bool odd_only = false;
-    // A premerged cell can have additional directions on the odd step.
-    DirectionMask additional_odd;
+    // Only an implicit predecessor on the odd AA step can add directions.
+    DirectionMask all, even;
   };
 
   // The transport plan has a closed request set. Standalone clients

@@ -9,6 +9,7 @@
 #include <AMReX_GpuContainers.H>
 
 #include <cstddef>
+#include <span>
 #include <vector>
 
 namespace amrex {
@@ -22,6 +23,8 @@ struct EbBlock;
 }
 
 namespace lbm3d::ibm {
+
+struct ReflectedRowCandidate;
 
 namespace detail {
 // The correction owns these records. Keep every path and preserve the
@@ -120,7 +123,8 @@ public:
   ReflectedTargetRoutes(ReflectedTargetRoutes& audited,
                         amrex::BoxArray const& boxes,
                         amrex::DistributionMapping const& mapping,
-                        amrex::Geometry const& geometry, Staging& workspace);
+                        amrex::Geometry const& geometry, Staging& workspace,
+                        std::span<ReflectedRowCandidate const> candidates = {});
 
   std::vector<ReflectedTargetRoute> const& SourceRoutes() const noexcept {
     return m_source_routes;
@@ -184,7 +188,8 @@ public:
 private:
   void BindSlots(amrex::BoxArray const& boxes,
                  amrex::DistributionMapping const& mapping,
-                 amrex::Geometry const& geometry);
+                 amrex::Geometry const& geometry,
+                 std::span<ReflectedRowCandidate const> candidates = {});
   // Same signed source indices as RoutedMassView, before and after sorting.
   ReflectedTargetRoute const& RecordAt(int index) const noexcept {
     return index >= 0 ? m_source_routes[index] : m_received_routes[-1 - index];

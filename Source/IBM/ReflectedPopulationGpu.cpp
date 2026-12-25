@@ -120,6 +120,8 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
   }
   std::size_t paths_planned = 0;
   constexpr std::size_t width = 32;
+  static_assert(width <= std::numeric_limits<unsigned short>::max());
+  static_assert(d3q19::ndir - 1 <= std::numeric_limits<unsigned short>::max());
   std::array<int, width> starts{}, strides{};
   for (auto& source : sources) {
     bool const same_cell = !m_source_cells.empty() &&
@@ -145,7 +147,8 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
     }
     SourceJob job{};
 
-    job.incoming_direction = source.incoming_direction;
+    job.incoming_direction =
+        static_cast<unsigned short>(source.incoming_direction);
     // Within a warp, pack equal-length rows column by column, shortest
     // first. Only route addresses change. Sources and target slots retain
     // their original order, and no lanes are allocated for missing paths.
@@ -171,7 +174,7 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
       }
     }
     job.first_route = starts[lane];
-    job.route_stride = strides[lane];
+    job.route_stride = static_cast<unsigned short>(strides[lane]);
     job.route_count = CheckedCount(source.targets.size());
     job.first_output = output_count;
     paths_planned += source.targets.size();
@@ -205,6 +208,7 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
         terms.push_back({sample_index(neighbor.cell), 0, neighbor.coefficient});
     }
 
+    job.source_cell_index = CheckedCount(m_source_cells.size() - 1);
     double routed_volume = 0.0;
     double reflected_volume = 0.0;
     for (int path = 0; path < job.route_count; ++path) {
@@ -319,21 +323,13 @@ ReflectedSourceKey ReflectedPopulationGpu::FailedSource(int index) const {
 void ReflectedPopulationGpu::ReserveLoads() {
   if (m_jobs.empty() || !m_load_moments.empty())
     return;
-  // Keep the original index space for both total and per-body chunks.
-  std::vector<LoadGeometry> geometry(SourceCount());
-  auto next = geometry.begin();
-  for (auto const& row : m_source_cells) {
-    for (auto bits = row.directions; bits; bits &= bits - 1) {
-      int const q = std::countr_zero(bits);
-      auto& entry = *next++;
-      for (int d = 0; d < 3; ++d)
-        entry.source_cell[d] = row.cell[d];
-      entry.velocity[0] = static_cast<signed char>(d3q19::cx[q]);
-      entry.velocity[1] = static_cast<signed char>(d3q19::cy[q]);
-      entry.velocity[2] = static_cast<signed char>(d3q19::cz[q]);
-    }
-  }
-  CopyToDevice(geometry, m_load_geometry);
+  // Jobs already hold the cell index and direction. Only coordinates
+  // need a separate device table when loads are requested.
+  std::vector<CellIndex> cells;
+  cells.reserve(m_source_cells.size());
+  for (auto const& row : m_source_cells)
+    cells.push_back(row.cell);
+  CopyToDevice(cells, m_load_cells);
   m_load_moments.resize(m_jobs.size());
   m_load_partials.resize(1 + (m_jobs.size() - 1) / load_chunk_size);
   m_load_total.resize(1);
@@ -543,28 +539,32 @@ void ReflectedPopulationGpu::Evaluate(
 namespace {
 template <class Partial>
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
-AddImpulse(Partial& partial, ReflectedPopulationGpu::LoadGeometry const& job,
+AddImpulse(Partial& partial, ReflectedPopulationGpu::SourceJob const& job,
+           CellIndex const* cells,
+           lbm3d::detail::PopulationStencil const& stencil,
            ReflectedPopulationGpu::LoadMoments const& mass,
            amrex::GpuArray<double, 3> const& prob_lo,
            amrex::GpuArray<double, 3> const& cell_size,
            amrex::IntVect const& domain_lower,
            amrex::GpuArray<double, 3> const& center) noexcept {
 
+  auto const& cell = cells[job.source_cell_index];
+  int const q = job.incoming_direction;
+  int const velocity[3]{stencil.cx[q], stencil.cy[q], stencil.cz[q]};
   double radius_moment[3];
   for (int axis = 0; axis < 3; ++axis) {
     double const source_lower =
-        prob_lo[axis] +
-        (job.source_cell[axis] - domain_lower[axis]) * cell_size[axis];
+        prob_lo[axis] + (cell[axis] - domain_lower[axis]) * cell_size[axis];
     radius_moment[axis] = (source_lower - center[axis]) * mass.reflected_mass +
                           mass.reflected_first_mass_moment[axis];
-    partial.impulse[axis] += 2.0 * job.velocity[axis] * mass.reflected_mass;
+    partial.impulse[axis] += 2.0 * velocity[axis] * mass.reflected_mass;
   }
-  partial.torque_impulse[0] += 2.0 * (radius_moment[1] * job.velocity[2] -
-                                      radius_moment[2] * job.velocity[1]);
-  partial.torque_impulse[1] += 2.0 * (radius_moment[2] * job.velocity[0] -
-                                      radius_moment[0] * job.velocity[2]);
-  partial.torque_impulse[2] += 2.0 * (radius_moment[0] * job.velocity[1] -
-                                      radius_moment[1] * job.velocity[0]);
+  partial.torque_impulse[0] +=
+      2.0 * (radius_moment[1] * velocity[2] - radius_moment[2] * velocity[1]);
+  partial.torque_impulse[1] +=
+      2.0 * (radius_moment[2] * velocity[0] - radius_moment[0] * velocity[2]);
+  partial.torque_impulse[2] +=
+      2.0 * (radius_moment[0] * velocity[1] - radius_moment[1] * velocity[0]);
 }
 
 // One block per output. A null range table denotes the rank-wide total.
@@ -688,7 +688,10 @@ ReflectedBodyLoad ReflectedPopulationGpu::ReduceBodyLoad(
   auto const domain_lower = geometry.Domain().smallEnd();
   amrex::GpuArray<double, 3> const center{moment_center[0], moment_center[1],
                                           moment_center[2]};
-  auto const* jobs = m_load_geometry.data();
+  auto const* jobs = m_jobs.data();
+  auto const* cells = m_load_cells.data();
+  static auto const lattice = lbm3d::detail::MakePopulationStencil();
+  auto const stencil = lattice;
   auto const* source_masses = m_load_moments.data();
   auto* partials = m_load_partials.data();
   int const source_count = CheckedCount(m_jobs.size());
@@ -703,8 +706,8 @@ ReflectedBodyLoad ReflectedPopulationGpu::ReduceBodyLoad(
           BodyLoadPartial part{};
           for (int j = range.first; j < range.end; ++j) {
             int const i = indices[j];
-            AddImpulse(part, jobs[i], source_masses[i], prob_lo, cell_size,
-                       domain_lower, center);
+            AddImpulse(part, jobs[i], cells, stencil, source_masses[i], prob_lo,
+                       cell_size, domain_lower, center);
           }
           partials[chunk] = part;
         });
@@ -725,8 +728,8 @@ ReflectedBodyLoad ReflectedPopulationGpu::ReduceBodyLoad(
                         ? first + load_chunk_size
                         : source_count;
     for (int index = first; index < end; ++index) {
-      AddImpulse(partial, jobs[index], source_masses[index], prob_lo, cell_size,
-                 domain_lower, center);
+      AddImpulse(partial, jobs[index], cells, stencil, source_masses[index],
+                 prob_lo, cell_size, domain_lower, center);
     }
     partials[chunk] = partial;
   });

@@ -145,10 +145,7 @@ struct Batch : Selection {
         continue;
       }
       if (int(compact.size()) == limit) {
-        auto& bits = excluded.emplace<Bitmap>((count + 7) / 8, 0);
-        for (int j = 0; j < count; ++j)
-          if (kinds[j] < 2)
-            bits[j / 8] |= 1u << (j % 8);
+        excluded = FieldReadback::PackExclusions(kinds);
         break;
       }
       int const first = i;
@@ -387,7 +384,7 @@ struct Workspace {
     for (auto const& tile : batch.tiles) {
       if (bits)
         readback.GatherAsync<true>(state, reader, tile.local, tile.box, kinds,
-                                   base);
+                                   base, tile.box.numPts(), nullptr, base);
       else
         readback.GatherAsync(state, reader, tile.local, tile.box,
                              kinds ? kinds + base : nullptr, base);
