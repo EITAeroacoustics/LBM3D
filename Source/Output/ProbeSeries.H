@@ -35,6 +35,10 @@ public:
               std::string const& output_path, int interval_steps,
               std::vector<std::string> const& fields, bool protect_files);
   ~ProbeSeries();
+  // Finalize the ordered groups once. The observer keeps their vector
+  // stable through the last checkpoint and Finish().
+  static void
+  PrepareBatches(std::vector<std::unique_ptr<ProbeSeries>> const& groups);
   void AddStorage(SampleStorage& bytes) const;
   static void
   RecordCoarseStep(std::vector<std::unique_ptr<ProbeSeries>> const& groups,

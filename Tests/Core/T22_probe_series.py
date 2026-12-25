@@ -208,16 +208,28 @@ def main() -> None:
     baseline = None
     for ranks in sizes:
         cell = args.run_root / f"cell_r{ranks}.csv"
+        subset = args.run_root / f"subset_r{ranks}.csv"
         linear = args.run_root / f"linear_r{ranks}.csv"
+        reordered = args.run_root / f"reordered_r{ranks}.csv"
         final = args.run_root / f"linear_final_r{ranks}.csv"
         command = history(package, points, cell, 2, final=final)
-        command[command.index("lbm3d.probe_groups=history")] += " interpolated"
+        # Three adjacent linear outputs share the widest frame, even
+        # when the first output requests only a subset of its columns.
+        command[command.index("lbm3d.probe_groups=history")] += (
+            " subset interpolated reordered"
+        )
         command.extend(
             [
                 "lbm3d.probe.history.interpolation=cell",
+                f"lbm3d.probe.subset.input={points}",
+                f"lbm3d.probe.subset.output={subset}",
+                "lbm3d.probe.subset.fields=uy rho",
                 f"lbm3d.probe.interpolated.input={points}",
                 f"lbm3d.probe.interpolated.output={linear}",
                 "lbm3d.probe.interpolated.fields=uz rho uy ux",
+                f"lbm3d.probe.reordered.input={points}",
+                f"lbm3d.probe.reordered.output={reordered}",
+                "lbm3d.probe.reordered.fields=ux uy rho uz",
             ]
         )
         # Compare the default on one rank and four ranks against explicit
@@ -233,6 +245,11 @@ def main() -> None:
         raw, values, last = map(read_csv, (cell, linear, final))
         fields = ["uz", "rho", "uy", "ux"]
         assert list(values[0])[-4:] == fields
+        for path, columns in ((subset, ["uy", "rho"]), (reordered, fields[::-1])):
+            rows = read_csv(path)
+            assert list(rows[0]) == list(values[0])[:-4] + columns
+            for row, value in zip(rows, values, strict=True):
+                assert row == {key: value[key] for key in row}
         count = len(targets) + len(centers)
         assert len(raw) == len(values) == 2 * count and len(last) == count
         for start in (0, count):

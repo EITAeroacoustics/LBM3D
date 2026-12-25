@@ -272,6 +272,7 @@ public:
           plans[input], m_buffers, group.output, group.interval_steps,
           group.fields, m_protect_files));
     }
+    ProbeSeries::PrepareBatches(m_series);
     bytes.host += m_plans.location_bytes;
     m_plans = {};
     if (m_report_storage) {

@@ -10,12 +10,14 @@
 #include <AMReX_ParallelDescriptor.H>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <memory>
 #include <numeric>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -61,9 +63,7 @@ struct ProbeSeries::Impl {
       : plan(std::move(layout)), buffers(work),
         interval_steps(sample_interval_steps), exclusive(protect_files),
         final_output_path(output_path) {
-    int const rank = amrex::ParallelDescriptor::MyProc();
-    int const root = amrex::ParallelDescriptor::IOProcessorNumber();
-    field_count = static_cast<int>(fields.size());
+    field_count = column_count = static_cast<int>(fields.size());
     for (int component = 0; component < field_count; ++component) {
       field_indices[component] = fields[component] == "rho"  ? 0
                                  : fields[component] == "ux" ? 1
@@ -79,14 +79,7 @@ struct ProbeSeries::Impl {
         std::clamp(static_cast<int>(PointBuffers::target_bytes / frame_bytes),
                    1, maximum_probe_buffer_steps);
 
-    sample_events.reserve(buffer_steps);
-    device_values.resize(field_count * plan->gather.LocalCount() *
-                         buffer_steps);
-    if (amrex::ParallelDescriptor::NProcs() > 1)
-      buffers.local.reserve(device_values.size(), amrex::GrowthStrategy::Exact);
-    if (rank == root) {
-      buffers.received.reserve(field_count * plan->unique_points * buffer_steps,
-                               amrex::GrowthStrategy::Exact);
+    if (amrex::ParallelDescriptor::IOProcessor()) {
       auto const partial = ProbeSeries::PartialOutputPath(final_output_path);
       if (exclusive) {
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(staged.Create(partial),
@@ -104,6 +97,43 @@ struct ProbeSeries::Impl {
       }
       output << '\n' << std::setprecision(17);
     }
+  }
+
+  // Keep the first output's field order and append missing components.
+  // Share only if the batch still fits the largest original frame.
+  bool Include(Impl& other) {
+    if (plan != other.plan || interval_steps != other.interval_steps ||
+        buffer_steps != other.buffer_steps)
+      return false;
+    auto fields = field_indices;
+    int width = field_count;
+    std::array<int, 4> mapping{};
+    for (int i = 0; i < other.column_count; ++i) {
+      int j = 0;
+      while (j < width && fields[j] != other.field_indices[i])
+        ++j;
+      if (j == width) {
+        if (width == std::max(field_count, other.column_count))
+          return false;
+        fields[width++] = other.field_indices[i];
+      }
+      mapping[i] = j;
+    }
+    field_indices = fields;
+    field_count = width;
+    other.columns = mapping;
+    return true;
+  }
+
+  void Allocate() {
+    sample_events.reserve(buffer_steps);
+    device_values.resize(field_count * plan->gather.LocalCount() *
+                         buffer_steps);
+    if (amrex::ParallelDescriptor::NProcs() > 1)
+      buffers.local.reserve(device_values.size(), amrex::GrowthStrategy::Exact);
+    if (amrex::ParallelDescriptor::IOProcessor())
+      buffers.received.reserve(field_count * plan->unique_points * buffer_steps,
+                               amrex::GrowthStrategy::Exact);
   }
 
   sample_point_detail::PointTarget Target() {
@@ -125,24 +155,30 @@ struct ProbeSeries::Impl {
           auto const& location = (*plan->all_points)[point];
           std::int64_t const level_step =
               std::int64_t{sample_events[slot].coarse_step} << location.level;
-          output << sample_events[slot].coarse_step << ','
-                 << sample_events[slot].time << ',' << point;
-          for (amrex::Real coordinate : location.requested) {
-            output << ',' << coordinate;
+          auto const values = plan->gather.Values(drain, buffers, point, slot);
+          for (auto const& group : outputs) {
+            auto& sink = *group->m_impl;
+            auto& out = sink.output;
+            out << sample_events[slot].coarse_step << ','
+                << sample_events[slot].time << ',' << point;
+            for (amrex::Real coordinate : location.requested)
+              out << ',' << coordinate;
+            out << ',' << location.level << ',' << level_step;
+            for (int cell : location.cell)
+              out << ',' << cell;
+            for (int i = 0; i < sink.column_count; ++i)
+              out << ',' << values[sink.columns[i]];
+            out << '\n';
           }
-          output << ',' << location.level << ',' << level_step;
-          for (int cell : location.cell) {
-            output << ',' << cell;
-          }
-          for (auto value : plan->gather.Values(drain, buffers, point, slot))
-            output << ',' << value;
-          output << '\n';
         }
       }
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(output.good(),
-                                       "Failed to write probe series output.");
+      for (auto const& group : outputs)
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            group->m_impl->output.good(),
+            "Failed to write probe series output.");
     }
-    last_written_step = sample_events.back().coarse_step;
+    for (auto const& group : outputs)
+      group->m_impl->last_written_step = sample_events.back().coarse_step;
     sample_events.clear();
   }
 
@@ -179,6 +215,10 @@ struct ProbeSeries::Impl {
   PointBuffers& buffers;
   sample_point_detail::PointGather::Drain drain;
   amrex::Gpu::DeviceVector<amrex::Real> device_values;
+  // Only the first member of each batch owns slots and drains them.
+  std::span<std::unique_ptr<ProbeSeries> const> outputs;
+  std::array<int, 4> columns{0, 1, 2, 3};
+  int column_count = 0;
   amrex::GpuArray<int, 4> field_indices{};
   int interval_steps = 1;
   int field_count = 0;
@@ -206,6 +246,20 @@ ProbeSeries::ProbeSeries(std::shared_ptr<Plan const> plan,
 
 ProbeSeries::~ProbeSeries() = default;
 
+void ProbeSeries::PrepareBatches(
+    std::vector<std::unique_ptr<ProbeSeries>> const& groups) {
+  std::span pending(groups);
+  while (!pending.empty()) {
+    auto& batch = *pending.front()->m_impl;
+    std::size_t count = 1;
+    while (count < pending.size() && batch.Include(*pending[count]->m_impl))
+      ++count;
+    batch.outputs = pending.first(count);
+    batch.Allocate();
+    pending = pending.subspan(count);
+  }
+}
+
 void ProbeSeries::AddStorage(SampleStorage& bytes) const {
   auto const& p = *m_impl;
   bytes.device += CapacityBytes(p.device_values);
@@ -222,7 +276,7 @@ void ProbeSeries::RecordCoarseStep(
   Impl* pending = nullptr;
   for (auto const& group : groups) {
     auto& p = *group->m_impl;
-    if (coarse_step % p.interval_steps)
+    if (p.outputs.empty() || coarse_step % p.interval_steps)
       continue;
     p.sample_events.push_back({coarse_step, coarse_step * coarse_dt});
     full |= p.sample_events.size() == p.buffer_steps;
@@ -232,7 +286,7 @@ void ProbeSeries::RecordCoarseStep(
     if (!launched)
       amrex::Gpu::streamSynchronizeAll();
     launched = true;
-    // Pair consecutive due groups only. Keep independent slots and flush
+    // Pair consecutive due batches only. Keep independent slots and flush
     // order, with no per-step map or intermediate device field.
     if (pending && pending->plan == p.plan) {
       p.plan->gather.Launch(p.plan->levels, pending->Target(), p.Target());

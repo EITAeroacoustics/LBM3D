@@ -199,10 +199,16 @@ public:
         count += entry.second.panels * (pd::MyProc() + 1) / pd::NProcs() -
                  entry.second.panels * pd::MyProc() / pd::NProcs();
       terms.reserve(count);
-      points::PointLookup lookup(grid);
-      for (auto const& entry : faces)
-        counts.push_back(
-            Plan(entry.second, window, grid, exclude, routing, lookup));
+      {
+        points::PointLookup lookup(grid);
+        for (auto const& entry : faces)
+          counts.push_back(
+              Plan(entry.second, window, grid, exclude, routing, lookup));
+      }
+      // No more faces can refer to these indices. Release them before
+      // allocating the flattened send list and the peer descriptors.
+      CellIndex{}.swap(routing.supports);
+      std::vector<int>().swap(routing.last_face);
       // Reuse this batch's owner index before it is released. Only full
       // local coverage avoids another distribution read kernel.
       for (auto& probe : probes) {
@@ -225,6 +231,7 @@ public:
           frames_out.push_back(probe.frame);
         }
       }
+      CellIndex{}.swap(routing.owners);
       auto& need = routing.requests;
       std::vector<int> provide(pd::NProcs()), in_offset, out_offset;
       for (int r = 0; r < pd::NProcs(); ++r)
@@ -242,9 +249,10 @@ public:
           peers.receives.push_back({r, in_offset[r], need[r]});
         if (provide[r]) {
           peers.sends.push_back({r, out_offset[r], provide[r]});
-          auto const& reads = routing.reads[r];
+          auto& reads = routing.reads[r];
           std::copy(reads.begin(), reads.end(),
                     send_index.begin() + out_offset[r] / 4);
+          std::vector<int>().swap(reads);
         }
       }
       peers.Reserve();
