@@ -20,6 +20,7 @@ class LBM3D;
 class PopulationStepCorrection;
 namespace detail {
 class RunControl;
+struct ShellLayout;
 } // namespace detail
 
 // Owns a fixed hierarchy with a complete level 0 domain. Each child performs
@@ -66,6 +67,8 @@ private:
   std::vector<std::unique_ptr<LBM3D>> m_levels;
   std::vector<std::unique_ptr<CoarseFineInterface>> m_interfaces;
   std::vector<amrex::BoxArray> m_covered_regions;
+  // Validation results live only until the interface plans are built.
+  std::vector<detail::ShellLayout> m_shell_layouts;
   std::unique_ptr<detail::RunControl> m_control;
 };
 

@@ -5,6 +5,7 @@
 #include <PhysicalPopulations.H>
 #include <AMReX_GpuContainers.H>
 #include <AMReX_GpuLaunch.H>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -44,6 +45,22 @@ struct FieldReadback {
       if (kinds[i] < 2)
         bits[i / 8] |= 1u << (i % 8);
     return bits;
+  }
+
+  // Add a nonempty run to a zero-initialized batch bitmap. Two runs can
+  // share a boundary byte, so only overwrite complete interior bytes.
+  static void ExcludeRange(std::uint8_t* bits, int offset, int length) {
+    int const end = offset + length - 1;
+    int const first = offset / 8, last = end / 8;
+    auto const low = std::uint8_t(0xffu << (offset % 8));
+    auto const high = std::uint8_t(0xffu >> (7 - end % 8));
+    if (first == last) {
+      bits[first] |= low & high;
+    } else {
+      bits[first] |= low;
+      std::fill(bits + first + 1, bits + last, 0xff);
+      bits[last] |= high;
+    }
   }
 
   AMREX_GPU_HOST_DEVICE static bool Excluded(std::uint8_t const* bits,

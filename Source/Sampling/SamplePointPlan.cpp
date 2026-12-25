@@ -506,6 +506,17 @@ void PointGather::Bind(std::vector<LBM3D const*> const& levels,
   m_rows = std::move(points.rows);
   m_stencils = std::move(points.stencils);
   m_points = std::move(points.owner_counts);
+  // A single contributing rank always starts at displacement zero, even
+  // for a short final drain or when the owner is not the IO processor.
+  if (!m_stencils.empty() && !m_rows.empty() &&
+      m_points[m_rows.front().owner] == int(m_rows.size())) {
+    m_direct_stride = int(m_rows.size());
+    for (auto& stencil : m_stencils)
+      for (auto& index : stencil.slots)
+        if (index >= 0)
+          index = m_rows[index].local;
+    decltype(m_rows)().swap(m_rows);
+  }
 }
 
 void PointGather::Collect(Drain& drain, PointBuffers& buffers,
@@ -550,7 +561,15 @@ std::span<amrex::Real const> PointGather::Values(Drain& drain,
   };
   if (m_stencils.empty())
     return {read(point), std::size_t(drain.fields)};
-  drain.interpolated = Interpolate(m_stencils[point], drain.fields, read);
+  if (m_direct_stride) {
+    auto const* first =
+        buffers.received.data() + drain.fields * slot * m_direct_stride;
+    drain.interpolated =
+        Interpolate(m_stencils[point], drain.fields,
+                    [&](int i) { return first + drain.fields * i; });
+  } else {
+    drain.interpolated = Interpolate(m_stencils[point], drain.fields, read);
+  }
   return {drain.interpolated.data(), std::size_t(drain.fields)};
 }
 

@@ -103,19 +103,24 @@ SurfelRunAdapter::SurfelRunAdapter(
   if (options.check_only && !options.check_points)
     return;
   int const finest_level = static_cast<int>(layouts.size()) - 1;
-  m_fluid_boxes_by_level.reserve(layouts.size());
+  if (!options.check_only)
+    m_fluid_boxes_by_level.reserve(layouts.size());
   std::vector<case_io::EbBlock> local_transport;
   for (int level = 0; level <= finest_level; ++level) {
     // Before FAB allocation the finest partition serves both archives.
     case_io::RecordLayout const layout(layouts[level].mapping);
-    m_fluid_boxes_by_level.push_back(
-        case_io::ReadRefinedFluidBoxes(m_directory, package, level, layout));
+    auto records =
+        case_io::ReadRefinedFluidBoxes(m_directory, package, level, layout);
     if (mask) {
       BL_PROFILE("LBM.BuildSurfaceMask");
-      mask->AddLevel(level, geometries[level], layouts[level].boxes,
-                     m_fluid_boxes_by_level.back());
+      mask->AddLevel(level, geometries[level], layouts[level].boxes, records);
     }
-    if (level == finest_level && !options.check_only)
+    // Preflight consumes only the mask. Release each level before reading the
+    // next.
+    if (options.check_only)
+      continue;
+    m_fluid_boxes_by_level.push_back(std::move(records));
+    if (level == finest_level)
       local_transport = case_io::ReadEbBlocks(m_directory, package, layout);
   }
   if (options.check_only)

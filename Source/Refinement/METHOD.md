@@ -192,10 +192,14 @@ same coarse index T-e_q. The layout check requires complete 2:1 coverage,
 so one bit in the parent shell mask at T-e_q covers all eight initial
 sources. The other bits select centered gradient axes. Refining the shell
 with one parent ghost cell gives the same extent as adding two fine ghost
-cells to its refinement. Half-time coverage still takes precedence and
-uses each child's own source parent, with floor division for negative
-indices. A static device list
-stores a local FAB index and three coordinates per local coarse shell cell.
+cells to its refinement. When the donor is uncovered, only a diagonal
+can cross into a covered parent at half time. Read its two intermediate
+parent masks once per direction. Each child crosses an axis on its low
+side for positive velocity, or its high side for negative velocity.
+This rule uses only child offsets and also applies to negative indices.
+A static device list groups local coarse shell cells in FAB order.
+Each group stores its local FAB id. All groups of a FAB share an AMReX
+BoxIndexer and the first group number used to recover their cell offsets.
 Each warp handles one direction for up to 32 consecutive entries in
 FAB traversal order. For each axis choose child offset 1 if the velocity
 component is positive and 0 otherwise. Its half-time source remains in
@@ -220,7 +224,10 @@ box of B and B+e_s grown by one. For physical direction q, interpolation
 and restriction use coarse indices offset by either zero or -e_q per axis.
 When s=q the read shifts by e_q. When s=opposite[q] it stays at the donor.
 Both cases lie in the same component-specific box including mixed diagonal
-offsets. One extra cell accounts for axial slope reads. The shell retains
+offsets. One extra cell accounts for axial slope reads. A parent hit outside
+the donor box is clipped to the adjacent face, excluding edge and corner
+extensions. Hits overlapping the donors keep one bounding rectangle to
+avoid fragmenting the device plan. The shell retains
 two allocated ghost cells, but positions outside these bounds are never
 read. The AMReX box intersections use only valid parent cells. Coarse and
 fine phases share one set of device and pinned host buffers.

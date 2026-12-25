@@ -164,10 +164,11 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
 
 ReflectedTargetRoutes::ReflectedTargetRoutes(
     detail::LocalReflectedSources const& local, amrex::Geometry const& geometry,
-    bool old_step_even, Staging* workspace, std::vector<double>* volumes)
+    bool old_step_even, Staging* workspace, std::vector<double>* volumes,
+    std::span<ReflectedRowCandidate const> candidates)
     : m_even(old_step_even), m_workspace(workspace),
       m_source_routes(CanonicalRoutes(local, volumes)) {
-  BindSlots(local.boxes, local.mapping, geometry);
+  BindSlots(local.boxes, local.mapping, geometry, candidates);
 }
 
 ReflectedTargetRoutes::ReflectedTargetRoutes(
@@ -197,11 +198,11 @@ void ReflectedTargetRoutes::BindSlots(
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const my_rank = amrex::ParallelDescriptor::MyProc();
   grid::CellLookup lookup(boxes);
-  // Odd slots coincide with physical targets. Consult the sorted row plan
-  // only on a box crossing. Explicit routes may lack a local proposal.
+  // Search by the actual AA slot: predecessor on even steps, target on odd
+  // steps. A slot outside the local proposals still uses the layout lookup.
   int last = -1;
   auto owner_of = [&](case_io::CellIndex const& cell) {
-    if (m_even || candidates.empty())
+    if (candidates.empty())
       return lookup.Owner(cell, mapping);
     auto const iv = amrex::IntVect(cell);
     if (last < 0 || !boxes[last].contains(iv)) {
@@ -275,7 +276,7 @@ void ReflectedTargetRoutes::BindSlots(
       if (i && RecordAt(m_target_sources[i - 1]).slot_cell == cell)
         continue;
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          lookup.Owner(cell, mapping) == my_rank,
+          owner_of(cell) == my_rank,
           "Reflected route reached the wrong AA slot owner.");
     }
   }

@@ -65,16 +65,20 @@ public:
                          std::vector<case_io::GradientStencilData> gradients,
                          std::vector<case_io::CellIndex> const& cells);
   // Only the correction passes the same records it already canonicalized
-  // before constructing both AA plans. Direct callers may provide any order.
-  enum class SourceOrder { Unspecified, Canonical };
+  // before constructing both AA plans. Directions of the same EB cell share
+  // one fluid moment record. Direct callers may provide any order.
+  struct CanonicalSources {
+    std::size_t path_count; // Before equal target keys are combined.
+  };
   // Borrow the AA plan only during construction. Even an empty plan must
   // match exactly. Standalone callers omit it to retain keys and offsets.
-  ReflectedPopulationGpu(std::vector<case_io::TransportSourceData> sources,
-                         std::vector<case_io::GradientStencilData> gradients,
-                         detail::ReflectedSampleIndex const& cells,
-                         std::optional<std::span<ReflectedTargetRoute const>>
-                             expected_routes = std::nullopt,
-                         SourceOrder order = SourceOrder::Unspecified);
+  ReflectedPopulationGpu(
+      std::vector<case_io::TransportSourceData> sources,
+      std::vector<case_io::GradientStencilData> gradients,
+      detail::ReflectedSampleIndex const& cells,
+      std::optional<std::span<ReflectedTargetRoute const>> expected_routes =
+          std::nullopt,
+      std::optional<CanonicalSources> canonical = std::nullopt);
 
   std::size_t SourceCount() const noexcept { return m_jobs.size(); }
   // Materialize the canonical keys only for a host reference comparison.
@@ -150,8 +154,15 @@ public:
   };
 
   struct RouteFlags {
-    unsigned char reflected;
-    unsigned char last_for_target;
+    static constexpr unsigned char reflected = 1, last_for_target = 2;
+    unsigned char bits;
+
+    AMREX_GPU_HOST_DEVICE bool Reflected() const noexcept {
+      return bits & reflected;
+    }
+    AMREX_GPU_HOST_DEVICE bool LastForTarget() const noexcept {
+      return bits & last_for_target;
+    }
   };
 
   struct BodyLoadPartial {

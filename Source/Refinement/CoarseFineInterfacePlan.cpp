@@ -29,7 +29,8 @@ using Access = detail::CoarseFineStateAccess;
 namespace {
 
 // Check each box before forming its volume, and the sum before adding it.
-Long CoveredCells(BoxArray const& boxes, Box const& bounds) {
+template <typename Visit>
+Long CoveredCells(BoxArray const& boxes, Box const& bounds, Visit visit) {
   Long const capacity = bounds.numPts();
   Long cells = 0;
   for (int i = 0; i < boxes.size(); ++i) {
@@ -38,6 +39,7 @@ Long CoveredCells(BoxArray const& boxes, Box const& bounds) {
         box.ok() && bounds.contains(box) && box.numPts() <= capacity - cells,
         "Coarse-fine coverage exceeds the checked 2:1 bounds or cell count.");
     cells += box.numPts();
+    visit(i, box);
   }
   return cells;
 }
@@ -120,38 +122,58 @@ void CoarseFineInterface::ValidateGeometry(Geometry const& parent,
 void CoarseFineInterface::ValidateLayout(BoxArray const& parent_boxes,
                                          BoxArray const& fine_boxes,
                                          BoxArray const& coarse_covered) {
+  CheckCoverage(parent_boxes, fine_boxes, coarse_covered);
+}
+
+detail::ShellLayout
+CoarseFineInterface::CheckCoverage(BoxArray const& parent_boxes,
+                                   BoxArray const& fine_boxes,
+                                   BoxArray const& coarse_covered) {
   // This entry point also accepts layouts without a Geometry. Bound the
   // indices before counting cells, refining the coverage or growing its guard.
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!coarse_covered.empty(),
                                    "Fine coverage must not be empty.");
   auto const coarse_bounds = coarse_covered.minimalBox();
   auto const fine_bounds = detail::CheckedFineDomain(coarse_bounds);
-  Long const fine_cells = CoveredCells(fine_boxes, fine_bounds);
-  Long const coarse_cells = CoveredCells(coarse_covered, coarse_bounds);
+  Long const fine_cells =
+      CoveredCells(fine_boxes, fine_bounds, [](int, Box const&) {});
+  detail::ShellLayout layout;
+  layout.matching_ids = fine_boxes.size() == coarse_covered.size();
+  Long const coarse_cells =
+      CoveredCells(coarse_covered, coarse_bounds, [&](int i, Box const& box) {
+        layout.limit.max(box.length());
+        if (layout.matching_ids && amrex::refine(box, 2) != fine_boxes[i])
+          layout.matching_ids = false;
+      });
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       fine_cells % 8 == 0 && coarse_cells == fine_cells / 8,
       "Fine boxes must contain complete eight-cell children at ratio 2:1.");
-  BoxArray expected_fine_coverage = coarse_covered;
-  expected_fine_coverage.refine(2);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      expected_fine_coverage.contains(fine_boxes) &&
-          fine_boxes.contains(expected_fine_coverage),
-      "Fine boxes must cover exactly the 2:1 refinement of the coarse "
-      "covered cells.");
+  // Equal boxes in identical order prove both inclusions. A different
+  // tiling or permutation can still cover exactly the same cells.
+  if (!layout.matching_ids) {
+    BoxArray expected_fine_coverage = coarse_covered;
+    expected_fine_coverage.refine(2);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        expected_fine_coverage.contains(fine_boxes) &&
+            fine_boxes.contains(expected_fine_coverage),
+        "Fine boxes must cover exactly the 2:1 refinement of the coarse "
+        "covered cells.");
+  }
   auto required = coarse_covered;
   required.grow(2);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(parent_boxes.contains(required, true),
                                    "Fine coverage requires two valid parent "
                                    "cells on every coarse-fine side.");
+  return layout;
 }
 
 CoarseFineInterface::CoarseFineInterface(LBM3D& coarse, LBM3D& fine,
                                          BoxArray const& coarse_covered)
-    : CoarseFineInterface(coarse, fine, coarse_covered, nullptr) {}
+    : CoarseFineInterface(coarse, fine, coarse_covered, nullptr, {}) {}
 
 CoarseFineInterface::CoarseFineInterface(
     LBM3D& coarse, LBM3D& fine, BoxArray const& coarse_covered,
-    detail::PopulationStaging* hierarchy_workspace)
+    detail::PopulationStaging* hierarchy_workspace, detail::ShellLayout layout)
     : m_coarse(coarse), m_fine(fine) {
   auto const& parent_boxes = Access::State(coarse).boxArray();
   auto const& fine_boxes = Access::State(fine).boxArray();
@@ -163,7 +185,7 @@ CoarseFineInterface::CoarseFineInterface(
       "levels with complete eight-cell fine children.");
   if (!hierarchy_workspace) {
     ValidateGeometry(coarse.DomainGeometry(), fine.DomainGeometry());
-    ValidateLayout(parent_boxes, fine_boxes, coarse_covered);
+    layout = CheckCoverage(parent_boxes, fine_boxes, coarse_covered);
   }
 #if LBM_ENABLE_TEST_HOOKS
   double const start = amrex::second();
@@ -189,18 +211,8 @@ CoarseFineInterface::CoarseFineInterface(
   // Include internal holes as well as the outer interface. AMReX simplifies
   // the union, so bound the resulting slabs by the parent-scale patch size.
   BoxArray shell_boxes(amrex::GetBndryCells(coarse_covered, 1));
-  IntVect limit(1);
-  // Equal coverage alone does not imply identical block numbering.
   auto const& level = Access::State(fine);
-  bool reuse_ids = level.IndexArray().size() != fine_boxes.size() &&
-                   fine_boxes.size() == coarse_covered.size();
-  for (int i = 0; i < coarse_covered.size(); ++i) {
-    auto const block = coarse_covered[i];
-    limit.max(block.length());
-    if (reuse_ids && amrex::refine(block, 2) != fine_boxes[i])
-      reuse_ids = false;
-  }
-  shell_boxes.maxSize(limit);
+  shell_boxes.maxSize(layout.limit);
   // Parent snapshots copy all directions. Keep the shell next to those
   // donors and reuse its ownership when refining the same boxes.
   auto const shell_mapping =
@@ -213,21 +225,23 @@ CoarseFineInterface::CoarseFineInterface(
   m_coarse_shell.define(shell_boxes, shell_mapping, d3q19::ndir, 2);
   m_shell_mask.define(shell_boxes, shell_mapping, 1, 1);
   detail::CoarseFineExchange::RemoteOrigins origins;
-  if (reuse_ids)
+  if (layout.matching_ids && level.IndexArray().size() != fine_boxes.size())
     origins.emplace();
   FillShellMask(m_shell_mask, shell_boxes, coarse_covered,
                 level.DistributionMap(), origins);
   m_restrict_shell_values.define(shell_boxes, shell_mapping, d3q19::ndir, 0);
   {
-    std::vector<detail::RestrictionGroup> groups;
+    std::vector<detail::RestrictionBox> boxes;
+    boxes.reserve(m_restrict_shell_values.local_size());
+    std::vector<int> groups;
     for (int local = 0; local < m_restrict_shell_values.local_size(); ++local) {
       auto const& box =
           shell_boxes[m_restrict_shell_values.IndexArray()[local]];
-      BoxIndexer const cells(box);
-      for (Long first = 0; first < box.numPts();
-           first += detail::RestrictionGroup::width)
-        groups.push_back({cells, first, local});
+      boxes.push_back({BoxIndexer(box), Long(groups.size())});
+      auto const count = 1 + (box.numPts() - 1) / detail::RestrictionBox::width;
+      groups.insert(groups.end(), count, local);
     }
+    detail::CopyToDevice(boxes, m_restriction_boxes);
     detail::CopyToDevice(groups, m_restriction_groups);
   }
   m_fine_transfer_stage.define(fine_shell, shell_mapping, d3q19::ndir, 0);

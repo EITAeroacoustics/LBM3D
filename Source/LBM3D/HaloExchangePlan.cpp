@@ -1,4 +1,5 @@
 #include "HaloExchange.H"
+#include "BoundaryPlan.H"
 #include "DeviceTable.H"
 
 #include <AMReX_Gpu.H>
@@ -8,6 +9,7 @@
 #include <D3Q19.H>
 
 #include <algorithm>
+#include <bit>
 #include <array>
 #include <limits>
 #include <unordered_map>
@@ -142,7 +144,9 @@ void HaloExchange::AddTag(std::vector<Segment>& segments,
   // For stored component q, both exchanges touch x+c[q] for a valid cell x.
   // The next odd gather reads q there as physical opposite(q); odd scatter
   // writes q there before reverse exchange. Exclude tangential ghost strips.
-  for (int q = 0; q < lbm3d::d3q19::ndir; ++q) {
+  auto directions = detail::OneStepDirections(dst_valid, tag.dbox);
+  for (; directions; directions &= directions - 1) {
+    int const q = std::countr_zero(directions);
     Box needed = dst_valid;
     needed.shift(0, lbm3d::d3q19::cx[q]);
     needed.shift(1, lbm3d::d3q19::cy[q]);
@@ -159,9 +163,9 @@ void HaloExchange::AddTag(std::vector<Segment>& segments,
   }
 }
 
-void HaloExchange::BuildDependencies(AADependencyPlan& dependencies,
-                                     Plan const& plan, DistributionFab const& f,
-                                     bool even) {
+void HaloExchange::BuildProducers(AADependencyPlan& dependencies,
+                                  Plan const& plan, DistributionFab const& f,
+                                  bool even) {
   auto const& boxes = f.boxArray();
   auto const& local_indices = f.IndexArray();
   dependencies.resize(local_indices.size());
@@ -185,17 +189,27 @@ void HaloExchange::BuildDependencies(AADependencyPlan& dependencies,
     dependencies[local_box].remote_send_producers.push_back(cells);
   }
 
-  for (std::size_t local_box = 0; local_box < local_indices.size();
-       ++local_box) {
-    auto& regions = dependencies[local_box];
+  for (auto& regions : dependencies) {
     auto& producers = regions.remote_send_producers;
-    Box const& valid = boxes[local_indices[local_box]];
+    if (producers.size() == 0)
+      continue;
+    producers = removeOverlap(producers);
+    producers.simplify();
+  }
+}
+
+void HaloExchange::CompleteDependencies(AADependencyPlan& dependencies,
+                                        DistributionFab const& f) {
+  auto const& boxes = f.boxArray();
+  auto const& local_indices = f.IndexArray();
+  for (std::size_t i = 0; i < dependencies.size(); ++i) {
+    auto& regions = dependencies[i];
+    auto const& producers = regions.remote_send_producers;
+    Box const& valid = boxes[local_indices[i]];
     if (producers.size() == 0) {
       regions.after_remote_cells.push_back(valid);
       continue;
     }
-    producers = removeOverlap(producers);
-    producers.simplify();
     regions.after_remote_cells.complementIn(valid, producers);
     regions.after_remote_cells.simplify();
   }

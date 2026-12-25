@@ -94,22 +94,24 @@ HaloExchange::HaloExchange(DistributionFab& f, Periodicity const& periodicity,
   bool const remote = HasRemoteExchange();
   m_shared_dependencies = !remote;
   if (remote || scope == DependencyScope::All)
-    BuildDependencies(m_even_dependencies, m_plan, f, true);
+    BuildProducers(m_even_dependencies, m_plan, f, true);
   if (remote) {
-    BuildDependencies(m_odd_dependencies, m_plan, f, false);
-    auto same = [](BoxList const& a, BoxList const& b) {
-      return std::equal(a.begin(), a.end(), b.begin(), b.end());
-    };
-    m_shared_dependencies = std::equal(
-        m_even_dependencies.begin(), m_even_dependencies.end(),
-        m_odd_dependencies.begin(), m_odd_dependencies.end(),
-        [&](auto const& a, auto const& b) {
-          return same(a.remote_send_producers, b.remote_send_producers) &&
-                 same(a.after_remote_cells, b.after_remote_cells);
-        });
+    BuildProducers(m_odd_dependencies, m_plan, f, false);
+    // Both parities use the same ordered valid FABs. Identical producers
+    // therefore imply identical complements, including for empty lists.
+    m_shared_dependencies =
+        std::equal(m_even_dependencies.begin(), m_even_dependencies.end(),
+                   m_odd_dependencies.begin(), m_odd_dependencies.end(),
+                   [](auto const& a, auto const& b) {
+                     auto const& x = a.remote_send_producers;
+                     auto const& y = b.remote_send_producers;
+                     return std::equal(x.begin(), x.end(), y.begin(), y.end());
+                   });
     if (m_shared_dependencies)
       AADependencyPlan().swap(m_odd_dependencies);
   }
+  CompleteDependencies(m_even_dependencies, f);
+  CompleteDependencies(m_odd_dependencies, f);
   // Ordered launches only need the exclusive segment boundaries.
   auto compact = [](std::vector<Segment>& segments, bool serial,
                     std::vector<Long>& offsets) {

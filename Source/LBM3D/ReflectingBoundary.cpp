@@ -59,6 +59,7 @@ ReflectingBoundary::ReflectingBoundary(DistributionFab& distribution,
     }
     BoxList face_boxes;
     std::vector<int> parent_boxes;
+    Vector<int> owners;
     auto plan = std::make_unique<SpecularFace>();
     for (auto const& [parent, cells] : boxes.intersections(planes[face_id])) {
       // A one-cell tangent has both outward signs at the same location.
@@ -68,6 +69,7 @@ ReflectingBoundary::ReflectingBoundary(DistributionFab& distribution,
           plan->exchange_components = tangential_directions_per_face;
       face_boxes.push_back(cells);
       parent_boxes.push_back(parent);
+      owners.push_back(distribution.DistributionMap()[parent]);
     }
     if (parent_boxes.empty()) {
       continue;
@@ -78,15 +80,15 @@ ReflectingBoundary::ReflectingBoundary(DistributionFab& distribution,
     surface_ghost[axis] = 0;
     // Each face patch lies in exactly one valid box. Exclude ghosts.
     BoxArray const patches(std::move(face_boxes));
-    auto const mapping = amrex::MakeSimilarDM(
-        patches, boxes, distribution.DistributionMap(), IntVect(0));
+    DistributionMapping const mapping(std::move(owners));
     plan->outgoing.define(patches, mapping, tangential_directions_per_face,
                           surface_ghost);
     for (int surface_box = 0; surface_box < parent_boxes.size();
          ++surface_box) {
       int const parent_box = parent_boxes[surface_box];
-      AMREX_ALWAYS_ASSERT(mapping[surface_box] ==
-                          distribution.DistributionMap()[parent_box]);
+      AMREX_ALWAYS_ASSERT(boxes[parent_box].contains(patches[surface_box]) &&
+                          mapping[surface_box] ==
+                              distribution.DistributionMap()[parent_box]);
     }
     auto const& local_patches = plan->outgoing.IndexArray();
     if (!local_patches.empty() && local_specular_boxes.empty())
@@ -94,6 +96,7 @@ ReflectingBoundary::ReflectingBoundary(DistributionFab& distribution,
     for (int surface = 0; surface < local_patches.size(); ++surface) {
       int const patch = local_patches[surface];
       int const local = distribution.localindex(parent_boxes[patch]);
+      AMREX_ALWAYS_ASSERT(local >= 0);
       local_specular_boxes[local][face_id] = surface;
       detail::SurfaceGroup::Append(pack, patches[patch], local,
                                    {face_id, surface});
@@ -126,9 +129,8 @@ ReflectingBoundary::ReflectingBoundary(DistributionFab& distribution,
   // Each disjoint patch contributes its full size once, including its tail.
   Long boundary_cells = 0;
   for (auto const& group : groups)
-    if (group.first == 0)
-      boundary_cells += group.cells.numPts();
-  profile::ReportReflectingWork(boundary_cells, groups.size(),
+    boundary_cells += group.cells.numPts();
+  profile::ReportReflectingWork(boundary_cells, m_groups.size(),
                                 detail::ReflectingGroup::width);
 #endif
 }

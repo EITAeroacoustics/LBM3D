@@ -146,7 +146,7 @@ void LaunchIncoming(detail::CoarseFineExchange::IncomingTiles tiles,
     int const length = axis == 0 ? tile.nx : axis == 1 ? tile.ny : tile.count;
     bool const paired =
         length % 2 == 0 && tile.count % 2 == 0 &&
-        (tile.lo[axis] % 2 == 0) == (!full_step || tile.delta[axis] == 0);
+        (tile.lo[axis] % 2 == 0) == (!full_step || tile.Delta(axis) == 0);
     int const lane = int(thread % tile_size) * (paired ? 2 : 1);
     if (lane >= tile.count)
       return;
@@ -157,10 +157,10 @@ void LaunchIncoming(detail::CoarseFineExchange::IncomingTiles tiles,
     int const q = tile.opposite;
     auto const coarse_state = coarse_states[local_box];
     auto const shell_mask = shell_masks[local_box];
-    // The half-step donor is B. At full time B - e_q = B + tile.delta.
-    int const x = full_step ? i + tile.delta[0] : i;
-    int const y = full_step ? j + tile.delta[1] : j;
-    int const z = full_step ? k + tile.delta[2] : k;
+    // The half-step donor is B. At full time B - e_q = B + e_tile.
+    int const x = full_step ? i + tile.Delta(0) : i;
+    int const y = full_step ? j + tile.Delta(1) : j;
+    int const z = full_step ? k + tile.Delta(2) : k;
     int const source_x = CoarseIndex(x);
     int const source_y = CoarseIndex(y);
     int const source_z = CoarseIndex(z);
@@ -187,8 +187,8 @@ void LaunchIncoming(detail::CoarseFineExchange::IncomingTiles tiles,
       if (index >= tiles.local_count)
         packed[tile.offset + lane + n] = value;
       else if (full_step) {
-        IntVect const a(target[0] - tile.delta[0], target[1] - tile.delta[1],
-                        target[2] - tile.delta[2]);
+        IntVect const a(target[0] - tile.Delta(0), target[1] - tile.Delta(1),
+                        target[2] - tile.Delta(2));
         fine_arrays[tile.level_box](a, q) = value;
       } else
         fine_arrays[tile.level_box](target, tile.q) = value;
@@ -295,9 +295,24 @@ void CoarseFineInterface::RestrictFineToCoarse() {
       donor = Reconstruct(coarse_state, donor_mask, donor_x, donor_y, donor_z,
                           direction, coarse_state_after_even_step, stencil);
     }
-    // For rest and axial links the half source belongs to T or the donor.
-    // Only a diagonal can cross a third parent with independent coverage.
-    bool const diagonal = (cx != 0) + (cy != 0) + (cz != 0) > 1;
+    // Child bits 0,1,2 select x,y,z. A positive velocity crosses from
+    // the low child, a negative velocity from the high child. Crossing
+    // neither axis stays in T and crossing both reaches the known donor.
+    unsigned use_fine = covered ? 0xffu : 0u;
+    if (!covered && (cx != 0) + (cy != 0) + (cz != 0) == 2) {
+      // D3Q19 diagonals have just two intermediate parent cells.
+      unsigned const cross_x = cx > 0 ? 0x55u : 0xaau;
+      unsigned const cross_y = cy > 0 ? 0x33u : 0xccu;
+      unsigned const cross_z = cz > 0 ? 0x0fu : 0xf0u;
+      unsigned const first = cx ? cross_x : cross_y;
+      unsigned const second = cz ? cross_z : cross_y;
+      int const a = shell_mask(donor_x, cx ? j : donor_y, k);
+      int const b = shell_mask(i, cz ? j : donor_y, donor_z);
+      if (a & detail::shell_covered)
+        use_fine |= first & ~second;
+      if (b & detail::shell_covered)
+        use_fine |= second & ~first;
+    }
     Real children[8];
     for (int child = 0; child < 8; ++child) {
       int const fine_x = 2 * i + (child & 1);
@@ -306,10 +321,7 @@ void CoarseFineInterface::RestrictFineToCoarse() {
       // If the original parent is covered, the half source selects
       // either the saved first value or the second outgoing in the same
       // slot. Otherwise only a covered half source needs that slot.
-      if (covered || (diagonal && (shell_mask(CoarseIndex(fine_x - cx),
-                                              CoarseIndex(fine_y - cy),
-                                              CoarseIndex(fine_z - cz)) &
-                                   detail::shell_covered))) {
+      if (use_fine & (1u << child)) {
         children[child] =
             DecodePopulation(outgoing(fine_x, fine_y, fine_z, direction),
                              stencil->weights[direction]);
@@ -326,21 +338,25 @@ void CoarseFineInterface::RestrictFineToCoarse() {
   auto const outputs = m_restrict_shell_values.arrays();
   // Keep consecutive cells of a direction together for contiguous FAB
   // access. Each thread still reduces its eight children in physical order.
-  constexpr int lanes = detail::RestrictionGroup::width;
+  constexpr int lanes = detail::RestrictionBox::width;
+  auto const* boxes = m_restriction_boxes.data();
   auto const* groups = m_restriction_groups.data();
   Long const count = m_restriction_groups.size();
   if (count) {
     ParallelFor<128>(count * d3q19::ndir * lanes,
                      [=] AMREX_GPU_DEVICE(Long thread) noexcept {
                        Long const group = thread / lanes;
-                       auto const& tile = groups[group / d3q19::ndir];
-                       Long const index = tile.first + thread % lanes;
-                       if (index >= Long(tile.cells.numPts()))
+                       Long const row = group / d3q19::ndir;
+                       int const local = groups[row];
+                       auto const& box = boxes[local];
+                       Long const index =
+                           (row - box.first_group) * lanes + thread % lanes;
+                       if (index >= Long(box.cells.numPts()))
                          return;
-                       auto const [i, j, k] = tile.cells(index);
+                       auto const [i, j, k] = box.cells(index);
                        int const q = group % d3q19::ndir;
-                       outputs[tile.local_box](i, j, k, q) =
-                           coalesce_population(tile.local_box, i, j, k, q);
+                       outputs[local](i, j, k, q) =
+                           coalesce_population(local, i, j, k, q);
                      });
   }
   // The first halo preceded physical closure. Restriction refreshes ghosts

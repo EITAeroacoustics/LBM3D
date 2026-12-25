@@ -156,8 +156,8 @@ class SolidSurface {
   PeerExchange route;
   // Self spans in the original row permutations. Wire buffers omit both.
   std::size_t local_send = 0, local_recv = 0, local_count = 0;
-  std::vector<int> receive_order;
-  std::vector<size_t> send_order;
+  // Describe bounds both facet counts and geometry word offsets by INT_MAX.
+  std::vector<int> receive_order, send_order;
   std::vector<Values> rows;
   I first = 0;
   // Solid vertices and connectivity belong to PolygonRows. Archive rows
@@ -249,7 +249,7 @@ public:
         panel.area = projected.area;
         panel.normal = facet.normal;
         area_sum += panel.area;
-        send_order.push_back(ref.flat);
+        send_order.push_back(int(ref.flat));
         append(facet, nodes);
       }
     } else {
@@ -307,7 +307,7 @@ public:
       for (auto const& ref : refs) {
         auto const row = ref.key;
         auto const& facet = *ref.facet;
-        send_order.push_back(ref.flat);
+        send_order.push_back(int(ref.flat));
         auto const [c, area] = projection(ref);
         area_sum += area;
         if (row >= first && row < first + I(rows.size())) {
@@ -338,13 +338,13 @@ public:
         geometry.Transfer(wire.data(), input.data());
         std::vector<double>().swap(wire);
       }
-      std::vector<size_t> location(rows.size(), SIZE_MAX);
+      std::vector<int> location(rows.size(), -1);
       I local_nodes = direct_nodes;
       size_t remote = 0;
       for (size_t k = 0; k < input.size();) {
         auto slot = I(input[k]) - first;
-        AMREX_ALWAYS_ASSERT(location.at(slot) == SIZE_MAX);
-        location[slot] = k;
+        AMREX_ALWAYS_ASSERT(location.at(slot) == -1);
+        location[slot] = int(k);
         receive_order.at(remote < local_recv ? remote : remote + local_count) =
             int(slot);
         ++remote;
@@ -370,13 +370,13 @@ public:
       // Local references have already been sorted into archive order.
       size_t next = 0;
       for (size_t i = 0; i < location.size(); ++i) {
-        auto k = location[i];
-        if (k == SIZE_MAX) {
+        if (location[i] < 0) {
           AMREX_ALWAYS_ASSERT(next < local_count &&
                               receive_order[local_recv + next] == int(i));
           append(*direct[next++], begin);
           continue;
         }
+        size_t const k = size_t(location[i]);
         auto& p = (*panels)[i];
         p.area = input[k + 2];
         std::copy_n(input.data() + k + 3, 3, p.center.begin());
@@ -403,6 +403,16 @@ public:
                       << " archive_rows=" << rows.size() << " total=" << total
                       << " area=" << area_sum
                       << " frame_bytes=" << panel_bytes * total << "\n";
+    // Send and receive permutations are independent. Empty denotes
+    // identity after geometry validation, including ranks without facets.
+    auto release_identity = [](std::vector<int>& order) {
+      for (size_t i = 0; i < order.size(); ++i)
+        if (order[i] != int(i))
+          return;
+      std::vector<int>().swap(order);
+    };
+    release_identity(send_order);
+    release_identity(receive_order);
     reference = panels;
     auto panel = [panels, start = first](I i) {
       auto const& p = panels->at(i - start);
@@ -443,8 +453,12 @@ public:
                  amrex::DistributionMapping const& mapping,
                  std::vector<int> needed) {
     std::vector<SurfaceSamplingPlan*> plans;
-    for (auto const& wall : walls)
+    for (auto const& wall : walls) {
+      // Only relative velocity correction needs the centers at sample time.
+      // The archive generator owns the panels through geometry I/O and restart.
+      wall->reference.reset();
       plans.push_back(wall->plan.get());
+    }
     ShareMomentGrid(plans, boxes, mapping, std::move(needed));
   }
   // Validate the actual selected cells before any device table upload.
@@ -512,7 +526,10 @@ private:
                Motion const* relative, double phase) {
     double const begin = amrex::second();
     double exchange = 0.;
-    auto point = [&](size_t i) { return fields.data() + 4 * send_order[i]; };
+    auto point = [&](size_t i) {
+      return fields.data() +
+             4 * (send_order.empty() ? i : size_t(send_order[i]));
+    };
     auto store = [&](size_t i, double const* src) {
       auto& v = rows[receive_order.empty() ? i : receive_order[i]];
       std::copy_n(src, 4, v.begin());
@@ -523,7 +540,7 @@ private:
         store(i, point(i));
     } else {
       auto& scratch = transfer.scratch;
-      auto const out = send_order.size() - local_count;
+      auto const out = fields.size() / 4 - local_count;
       auto const in = rows.size() - local_count;
       if (scratch.size() < 4 * (out + in))
         scratch.resize(4 * (out + in));
@@ -552,6 +569,7 @@ private:
     // A rigid-body velocity is affine in position. The same constrained
     // fit reproduces it at the centroid. Rotate once in archive row order.
     if (relative) {
+      AMREX_ALWAYS_ASSERT(reference && reference->size() == rows.size());
       double const c = std::cos(phase), s = std::sin(phase);
       int invalid = 0;
       for (std::size_t i = 0; i < rows.size(); ++i) {

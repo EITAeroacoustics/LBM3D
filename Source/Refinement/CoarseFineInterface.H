@@ -24,10 +24,13 @@ inline constexpr int shell_gradient_axes = shell_covered - 1;
 using ShellMask = amrex::FabArray<amrex::BaseFab<unsigned char>>;
 // Fixed FAB addresses remain stable throughout the plan lifetime.
 using BoundarySlot = Population*;
-struct RestrictionGroup {
+struct ShellLayout {
+  amrex::IntVect limit = amrex::IntVect(1);
+  bool matching_ids = false;
+};
+struct RestrictionBox {
   amrex::BoxIndexer cells;
-  amrex::Long first;
-  int local_box;
+  amrex::Long first_group;
   static constexpr int width = 32;
 };
 } // namespace detail
@@ -72,7 +75,8 @@ public:
   std::size_t ExchangeDeviceBytes() const { return m_exchange->DeviceBytes(); }
   std::size_t PlanDeviceBytes() const {
     return m_exchange->PlanDeviceBytes() +
-           m_restriction_groups.size() * sizeof(detail::RestrictionGroup);
+           m_restriction_boxes.size() * sizeof(detail::RestrictionBox) +
+           m_restriction_groups.size() * sizeof(int);
   }
   std::size_t OddLinkCount() const { return m_boundary_slots.size(); }
   std::size_t OddLinkBytes() const {
@@ -82,10 +86,15 @@ public:
 
 private:
   friend class FixedHierarchyDriver;
+  static detail::ShellLayout
+  CheckCoverage(amrex::BoxArray const& parent_boxes,
+                amrex::BoxArray const& fine_boxes,
+                amrex::BoxArray const& coarse_covered);
   // The driver has already validated this exact immutable layout.
   CoarseFineInterface(LBM3D& coarse, LBM3D& fine,
                       amrex::BoxArray const& coarse_covered,
-                      detail::PopulationStaging* hierarchy_workspace);
+                      detail::PopulationStaging* hierarchy_workspace,
+                      detail::ShellLayout layout);
   void InterpolateIncoming(bool full_step);
 
   LBM3D& m_coarse;
@@ -97,8 +106,9 @@ private:
   detail::ShellMask m_shell_mask;
   std::unique_ptr<detail::CoarseFineExchange> m_exchange;
   DistributionFab m_restrict_shell_values;
-  // One contiguous group of shell cells shared by all 19 directions.
-  amrex::Gpu::DeviceVector<detail::RestrictionGroup> m_restriction_groups;
+  // One indexer per local FAB, one FAB id per group shared by 19 directions.
+  amrex::Gpu::DeviceVector<detail::RestrictionBox> m_restriction_boxes;
+  amrex::Gpu::DeviceVector<int> m_restriction_groups;
   // Only off-FAB physical links that a second forward Halo could overwrite.
   amrex::Gpu::DeviceVector<detail::BoundarySlot> m_boundary_slots;
   amrex::Gpu::DeviceVector<Population> m_boundary_values;

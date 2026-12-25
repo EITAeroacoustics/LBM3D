@@ -109,7 +109,8 @@ public:
   ReflectedTargetRoutes(detail::LocalReflectedSources const& local,
                         amrex::Geometry const& geometry, bool old_step_even,
                         Staging* workspace = nullptr,
-                        std::vector<double>* volumes = nullptr);
+                        std::vector<double>* volumes = nullptr,
+                        std::span<ReflectedRowCandidate const> candidates = {});
 
   // Same layout and canonical source order, opposite AA phase. Build before
   // the first plan releases its records. Slot ownership can change by phase.

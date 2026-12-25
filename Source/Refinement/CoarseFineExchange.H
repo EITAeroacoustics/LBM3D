@@ -63,12 +63,26 @@ public:
   static constexpr int tile_size = 64;
   struct Tile {
     amrex::Long offset, first;
-    int lo[3], nx, ny, count;
+    int lo[3], nx, ny;
     int level_box, shell_box;
     // Fixed D3Q19 metadata. One direction per tile, independent of AA phase.
-    unsigned char q, opposite;
-    signed char delta[3];
-    bool reentry;
+    static_assert(tile_size > 0 && tile_size <= 255);
+    unsigned char count, q, opposite, link;
+
+    // Bias each displacement (-1..1) into two bits. Bit 6 marks reentry.
+    static constexpr unsigned char EncodeLink(int x, int y, int z,
+                                              bool reentry) noexcept {
+      return static_cast<unsigned char>((x + 1) | ((y + 1) << 2) |
+                                        ((z + 1) << 4) | (int(reentry) << 6));
+    }
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE constexpr int
+    Delta(int axis) const noexcept {
+      return ((link >> (axis * 2)) & 3) - 1;
+    }
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE constexpr bool
+    Reentry() const noexcept {
+      return (link & 64) != 0;
+    }
 
     AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::IntVect
     Cell(int lane) const noexcept {
@@ -79,6 +93,8 @@ public:
                                          lo[2] + int(row / ny)));
     }
   };
+
+  static_assert(sizeof(Tile) == 48);
 
   // Each B on this rank has exactly one entry per crossing direction,
   // whether A belongs to the same rank or a peer. The plan owns both spans.

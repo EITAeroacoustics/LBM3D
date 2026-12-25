@@ -59,6 +59,7 @@ private:
   std::vector<DistributedPoints::Row> m_rows;
   std::vector<LinearStencil> m_stencils;
   std::vector<int> m_points;
+  int m_direct_stride = 0;
   std::vector<std::vector<BoxBatch>> m_batches;
   amrex::Gpu::DeviceVector<amrex::Long> m_cells;
 };

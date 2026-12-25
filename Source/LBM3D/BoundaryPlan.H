@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstddef>
+#include <limits>
 #include <vector>
 
 namespace lbm3d::detail {
@@ -34,6 +35,25 @@ inline constexpr auto face_masks = [] {
       masks[face] |= 1u << q;
   return masks;
 }();
+
+// A one-cell shift must cross every separating face. Tangential overlap
+// is only a necessary condition, so callers still clip each candidate.
+inline unsigned OneStepDirections(amrex::Box const& from,
+                                  amrex::Box const& to) {
+  unsigned mask = (1u << d3q19::ndir) - 1;
+  for (int d = 0; d < 3; ++d) {
+    if (to.bigEnd(d) < from.smallEnd(d)) {
+      if (to.bigEnd(d) + 1 < from.smallEnd(d))
+        return 0;
+      mask &= face_masks[2 * d];
+    } else if (to.smallEnd(d) > from.bigEnd(d)) {
+      if (to.smallEnd(d) - 1 > from.bigEnd(d))
+        return 0;
+      mask &= face_masks[2 * d + 1];
+    }
+  }
+  return mask;
+}
 
 // Each rank uploads one ordered list per independent stage. The owning
 // boundary retains responsibility for AA parity, dependencies and MPI fences.
@@ -64,17 +84,76 @@ private:
 template <class Tag> struct BoundaryGroup {
   static constexpr int width = 128;
   amrex::BoxIndexer cells;
-  amrex::Long first;
+  amrex::Long first_group;
   int local_box;
   Tag tag;
 
-  static void Append(std::vector<BoundaryGroup>& groups, amrex::Box const& box,
+  amrex::Long EndGroup() const {
+    return first_group + 1 + (amrex::Long(cells.numPts()) - 1) / width;
+  }
+
+  static void Append(std::vector<BoundaryGroup>& patches, amrex::Box const& box,
                      int local, Tag tag) {
     if (!box.ok())
       return;
-    amrex::BoxIndexer const indexer(box);
-    for (amrex::Long first = 0; first < box.numPts(); first += width)
-      groups.push_back({indexer, first, local, tag});
+    auto const first = patches.empty() ? 0 : patches.back().EndGroup();
+    AMREX_ALWAYS_ASSERT(1 + (box.numPts() - 1) / width <=
+                        std::numeric_limits<amrex::Long>::max() / width -
+                            first);
+    patches.push_back({amrex::BoxIndexer(box), first, local, tag});
+  }
+};
+
+// Keep one indexer and tag per patch. Use direct addressing when a group
+// map would cost as much as the duplicate descriptors it replaces.
+template <class Tag> class BoundaryPlan<BoundaryGroup<Tag>> {
+  using Patch = BoundaryGroup<Tag>;
+  amrex::Gpu::DeviceVector<Patch> m_patches;
+  amrex::Gpu::DeviceVector<int> m_index;
+
+public:
+  void Upload(std::vector<Patch> const& patches) {
+    auto const count = patches.empty() ? std::size_t{0}
+                                       : std::size_t(patches.back().EndGroup());
+    if (count == patches.size()) {
+      CopyToDevice(patches, m_patches);
+      m_index.clear();
+    } else if (patches.size() <= std::numeric_limits<int>::max() &&
+               count / (sizeof(Patch) / sizeof(int)) < count - patches.size()) {
+      std::vector<int> index;
+      index.reserve(count);
+      for (std::size_t i = 0; i < patches.size(); ++i)
+        index.resize(patches[i].EndGroup(), static_cast<int>(i));
+      CopyToDevice(patches, m_patches);
+      CopyToDevice(index, m_index);
+    } else {
+      std::vector<Patch> direct;
+      direct.reserve(count);
+      for (auto const& patch : patches)
+        direct.resize(patch.EndGroup(), patch);
+      CopyToDevice(direct, m_patches);
+      m_index.clear();
+    }
+  }
+
+  bool empty() const { return m_patches.empty(); }
+  std::size_t size() const {
+    return m_index.empty() ? m_patches.size() : m_index.size();
+  }
+  std::size_t DeviceBytes() const {
+    return m_patches.size() * sizeof(Patch) + m_index.size() * sizeof(int);
+  }
+  struct View {
+    Patch const* patches;
+    int const* index;
+
+    AMREX_GPU_DEVICE AMREX_FORCE_INLINE Patch const&
+    operator[](amrex::Long group) const noexcept {
+      return patches[index ? index[group] : group];
+    }
+  };
+  View Groups() const {
+    return {m_patches.data(), m_index.empty() ? nullptr : m_index.data()};
   }
 };
 
@@ -83,11 +162,12 @@ void SubmitCells(BoundaryPlan<BoundaryGroup<Tag>> const& plan, F const& work) {
   if (plan.empty())
     return;
   constexpr int width = BoundaryGroup<Tag>::width;
-  auto const* groups = plan.data();
+  auto const groups = plan.Groups();
   amrex::ParallelFor<width>(amrex::Long(plan.size()) * width,
                             [=] AMREX_GPU_DEVICE(amrex::Long index) noexcept {
                               auto const& group = groups[index / width];
-                              auto const offset = group.first + index % width;
+                              auto const offset =
+                                  index - group.first_group * width;
                               if (offset >= amrex::Long(group.cells.numPts()))
                                 return;
                               auto const [i, j, k] = group.cells(offset);

@@ -224,20 +224,11 @@ amrex::Vector<int> LocalityMapping(std::string const& directory,
   if (!placement.empty())
     hints = std::move(placement.at(level));
   grid::Hits hits;
-  auto density = [&](int b) {
-    return (double(work[b].sources) + work[b].arrivals) / boxes[b].numPts();
-  };
   for (int i = 0; i < boxes.size(); ++i) {
     cells[i] = boxes[i].numPts();
     demand[i] = {double(cells[i]), costs[i], eb ? double(work[i].sources) : 0.,
                  eb ? double(work[i].arrivals) : 0.,
                  double(amrex::grow(boxes[i], LBM3D::nghost).numPts())};
-    // Only EB sweeps need both orientations and density-weighted contacts.
-    if (eb) {
-      double const local_density = density(i);
-      for (auto k = begin[i]; k < begin[i + 1]; ++k)
-        links[k].weight *= 1. + .5 * (local_density + density(links[k].peer));
-    }
     if (level) {
       grid::ParentOverlaps(LevelBoxes(package, level - 1), boxes[i], 2, hits);
       for (auto const& [j, overlap] : hits)
@@ -301,8 +292,17 @@ amrex::Vector<int> LocalityMapping(std::string const& directory,
     }
   };
   amrex::Vector<amrex::Long> weighted;
-  if (eb)
+  if (eb) {
     weighted = DistributionMapping::ConvertCostRealToLong(costs);
+    // After converting the SFC weights, reuse the original cost
+    // buffer for one density per box shared by all incident edges.
+    auto& density = costs;
+    for (int i = 0; i < boxes.size(); ++i)
+      density[i] = (demand[i][2] + demand[i][3]) / cells[i];
+    for (int i = 0; i < boxes.size(); ++i)
+      for (auto k = begin[i]; k < begin[i + 1]; ++k)
+        links[k].weight *= 1. + .5 * (density[i] + density[links[k].peer]);
+  }
   amrex::Vector<double>().swap(costs);
   consider(boxes, cells);
   if (eb)

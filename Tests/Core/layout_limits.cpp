@@ -2,6 +2,7 @@
 // Use a huge logical domain but allocate only two small patches.
 #include <CoarseFineInterface.H>
 #include <CoveredCellPlan.H>
+#include <FieldReadback.H>
 #include <InitialMacroWriter.H>
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
@@ -38,6 +39,20 @@ void Check(bool pass, char const* label) {
     ++failures;
     Print() << "FAIL " << label << '\n';
   }
+}
+
+void VolumeExclusions() {
+  // Exercise shared bytes, complete interior bytes and a partial final byte.
+  for (int first = 2; first < 35; ++first)
+    for (int last = first; last < 35; ++last) {
+      std::array<std::uint8_t, 5> bits{};
+      FieldReadback::ExcludeRange(bits.data(), 0, 1);
+      FieldReadback::ExcludeRange(bits.data(), first, last - first + 1);
+      for (int i = 0; i < 40; ++i)
+        Check(FieldReadback::Excluded(bits.data(), i) ==
+                  (i == 0 || (i >= first && i <= last)),
+              "volume exclusion bitmap");
+    }
 }
 
 void VolumeWindows() {
@@ -359,6 +374,7 @@ int main(int argc, char** argv) {
   amrex::SetErrorHandler(
       [](char const* error) { throw std::runtime_error(error); });
   SubgroupMetrics();
+  VolumeExclusions();
   VolumeWindows();
   PeerLimits();
   GhostWidths();

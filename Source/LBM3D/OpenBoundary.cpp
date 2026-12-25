@@ -62,50 +62,57 @@ void OpenBoundary::SampleMass(PhysicalPopulationReader reader, bool before) {
   if (!m_mass->faces)
     m_mass->faces.emplace();
   auto& sums = *m_mass->faces;
-  auto const groups = m_faces.data();
+  auto const groups = m_faces.Groups();
   auto const states = m_distribution.const_arrays();
   auto const lo = m_domain_lo, hi = m_domain_hi;
   auto const conditions = m_face_conditions;
   auto const masks = detail::face_masks;
   constexpr int width = OpenGroup::width;
-  sums.boundary.eval(Long(m_faces.size()) * width, sums.links,
-                     [=] AMREX_GPU_DEVICE(Long index) noexcept
-                         -> GpuTuple<double, double, double> {
-                       auto const& group = groups[index / width];
-                       Long const cell = group.first + index % width;
-                       if (cell >= Long(group.cells.numPts()))
-                         return {0., 0., 0.};
-                       auto const [i, j, k] = group.cells(cell);
-                       auto const state = states[group.local_box];
-                       unsigned open = 0, wall = 0;
-                       for (int face = 0; face < 6; ++face) {
-                         int const d = face / 2;
-                         int const x = d == 0 ? i : d == 1 ? j : k;
-                         if (x != (face % 2 ? hi[d] : lo[d]))
-                           continue;
-                         if (IsOpenBoundary(conditions[face]))
-                           open |= masks[face ^ 1];
-                         if (conditions[face] == BoundaryCondition::NoSlipWall)
-                           wall |= masks[face ^ 1];
-                       }
-                       // Count shared diagonals once. A no-slip face owns the
-                       // whole link.
-                       double incoming = 0., outgoing = 0., known = 0.;
-                       for (int q = 0; q < d3q19::ndir; ++q) {
-                         if ((open & ~wall) & (1u << q)) {
-                           if (before)
-                             outgoing += reader.ReadEscaped(state, i, j, k, q);
-                           else
-                             incoming += reader.Read(state, i, j, k, q);
-                         } else {
-                           // Full extrapolation also replaces already arrived
-                           // populations. The post-minus-pre difference cancels
-                           // every untouched slot.
-                           known += reader.Read(state, i, j, k, q);
-                         }
-                       }
-                       return {incoming, outgoing, before ? -known : known};
-                     });
+  sums.boundary.eval(
+      Long(m_faces.size()) * width, sums.links,
+      [=] AMREX_GPU_DEVICE(
+          Long index) noexcept -> GpuTuple<double, double, double> {
+        auto const& group = groups[index / width];
+        Long const cell = index - group.first_group * width;
+        if (cell >= Long(group.cells.numPts()))
+          return {0., 0., 0.};
+        auto const [i, j, k] = group.cells(cell);
+        auto const state = states[group.local_box];
+        unsigned open = 0, wall = 0;
+        // Interior groups exclude every crossing face.
+        // Only edges and corners need the ownership scan.
+        if (group.tag >= 0)
+          open = masks[group.tag ^ 1];
+        else {
+          for (int face = 0; face < 6; ++face) {
+            int const d = face / 2;
+            int const x = d == 0 ? i : d == 1 ? j : k;
+            if (x != (face % 2 ? hi[d] : lo[d]))
+              continue;
+            if (IsOpenBoundary(conditions[face]))
+              open |= masks[face ^ 1];
+            if (conditions[face] == BoundaryCondition::NoSlipWall)
+              wall |= masks[face ^ 1];
+          }
+        }
+        // Count shared diagonals once. A no-slip face owns the
+        // whole link.
+        double incoming = 0., outgoing = 0., known = 0.;
+        for (int q = 0; q < d3q19::ndir; ++q) {
+          if ((open & ~wall) & (1u << q)) {
+            if (before)
+              outgoing += reader.ReadEscaped(state, i, j, k, q);
+            else
+              incoming += reader.Read(state, i, j, k, q);
+          } else {
+            // Full extrapolation also replaces already arrived
+            // populations. The post-minus-pre difference cancels
+            // every untouched slot.
+            known += reader.Read(state, i, j, k, q);
+          }
+        }
+        return {incoming, outgoing, before ? -known : known};
+      });
 }
 
 void OpenBoundary::SampleSponge(PhysicalPopulationReader reader,
@@ -116,7 +123,7 @@ void OpenBoundary::SampleSponge(PhysicalPopulationReader reader,
   if (!m_mass->sponge)
     m_mass->sponge.emplace();
   auto& sums = *m_mass->sponge;
-  auto const groups = m_mass->patches.data();
+  auto const groups = m_mass->patches.Groups();
   auto const states = m_distribution.const_arrays();
   auto const coefficients = strength.const_arrays();
   constexpr int width = OpenGroup::width;
@@ -124,7 +131,7 @@ void OpenBoundary::SampleSponge(PhysicalPopulationReader reader,
       Long(m_mass->patches.size()) * width, sums.absorption,
       [=] AMREX_GPU_DEVICE(Long index) noexcept -> GpuTuple<double> {
         auto const& group = groups[index / width];
-        Long const cell = group.first + index % width;
+        Long const cell = index - group.first_group * width;
         if (cell >= Long(group.cells.numPts()))
           return {0.};
         auto const [i, j, k] = group.cells(cell);

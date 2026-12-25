@@ -240,6 +240,17 @@ void CheckOneWayVolumeQueries() {
   }
   lbm3d::ibm::ReflectedTargetRoutes even_routes(sources, boxes, mapping,
                                                 geometry, true);
+  // Even AA writes the predecessor on rank zero, not the target on rank one.
+  // Include an incorrect box hint and a missing predecessor in the fallback.
+  lbm3d::ibm::detail::LocalReflectedSources const local(sources, boxes,
+                                                        mapping);
+  for (int grid : {left, 1 - left, -1}) {
+    lbm3d::ibm::ReflectedRowCandidate const hints[] = {
+        {{3, 1, 1}, {}, grid}, {{4, 1, 1}, {}, 1 - left}};
+    lbm3d::ibm::ReflectedTargetRoutes hinted(local, geometry, true, nullptr,
+                                             nullptr, hints);
+    AMREX_ALWAYS_ASSERT(hinted.TargetCount() == even_routes.TargetCount());
+  }
   lbm3d::ibm::ReflectedTargetRoutes odd_routes(even_routes, boxes, mapping,
                                                geometry);
   lbm3d::ibm::ReflectedRowInputs const inputs(sources, {}, even_routes, boxes,
