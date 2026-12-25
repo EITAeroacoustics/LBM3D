@@ -1,0 +1,88 @@
+{
+  "log_sha256": "ebbb8d5d6a3c53cf5bda181785a7904946dd773995a89a3607cba8eda2282030",
+  "finished": true,
+  "return": {
+    "sources": "21040",
+    "area": "451.9892684",
+    "eb_area": "451.9892684"
+  },
+  "support": [
+    {
+      "shared": "1",
+      "max_area_dt_over_volume": "0.9664571486"
+    }
+  ],
+  "first_mach_excess": {
+    "level": "3",
+    "step": "34",
+    "cells": "312576",
+    "min_rho": "0.89488854142837249",
+    "min_f": "0.0032868886159525962",
+    "max_ma": "0.30131690964151631",
+    "over_limit": "1",
+    "cell": "385,408,383"
+  },
+  "last_state": {
+    "level": "0",
+    "step": "60",
+    "cells": "1769472",
+    "min_rho": "0.99254070530878402",
+    "min_f": "0.019576696472035512",
+    "max_ma": "0.17906539171231808",
+    "over_limit": "0",
+    "cell": "0,0,0"
+  },
+  "peak": 0.3223639448193828,
+  "min_f": 0.0005486102567778678,
+  "audit": {
+    "log_sha256": "ebbb8d5d6a3c53cf5bda181785a7904946dd773995a89a3607cba8eda2282030",
+    "coarse_steps": 60,
+    "levels_sampled": 904,
+    "max_ma": 0.3223639448193828,
+    "level": 3,
+    "level_step": 62,
+    "over_limit_level_steps": 285,
+    "min_f": 0.0005486102567778678,
+    "min_rho": 0.8397065505851062,
+    "max_relative_residual": 4.125484934410595e-10,
+    "state_pass": false,
+    "cd_second_half": 0.1112513790003498,
+    "state_and_ledger_pass": false,
+    "sdf": []
+  },
+  "plan": {
+    "mode": "6",
+    "faces": "10736",
+    "rows": "21040",
+    "sources": "166616",
+    "mixed": "41688",
+    "geometry": "3.5527136788005009e-15"
+  },
+  "transfer": {
+    "steps": "480",
+    "mass": "4.4994390158148434e-18",
+    "momentum": "4.3469730853090693e-18",
+    "scatter": "1.3877787807814457e-17",
+    "change": "0.0021387037446576715",
+    "mix": "0.0029040217700598346",
+    "friction": "0.00010261924277101126",
+    "gradient": "0.016593099674244449",
+    "adverse": "2357864",
+    "extra": "0.00015863783151962634",
+    "law": "3.468336728928989e-13"
+  },
+  "recorded_over_limit": 285,
+  "positive_volume_over_limit": 285,
+  "worst": [
+    "L3 386,408,383",
+    {
+      "alpha": 1.0,
+      "count": 187,
+      "peak": 0.3223639448193828,
+      "step": 62
+    }
+  ],
+  "baseline": "filter1-order2-shape0",
+  "baseline_peak": 0.32674980195046344,
+  "mode": 6
+}

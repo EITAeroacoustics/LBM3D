@@ -1,0 +1,60 @@
+{
+  "binary_sha256": {
+    "reverse-bin/lbm3d_wall_channel_contract": "22a22bf0d6259b52ca7354875d48441e52029fef32b7fac65a2b15bc6228d93a",
+    "second-bin/lbm3d_wall_channel_contract": "8bdcd8cea5ee891f59c74756bf7bc80188c351b3641ec6c84c0853ff92316673",
+    "shear-bin/lbm3d_wall_channel_contract": "59e1277a507f443a9263d1be2393cace2f39b741c20a11e03408d4e1534f5fbe",
+    "couple-bin/lbm3d_wall_channel_contract": "49d63607369dfd60bae5539695aa9132b71c869c01fbba18047e78c58c1c4b83",
+    "modes-bin/lbm3d_wall_channel_contract": "de55bccc51ca721ac81f40dad3ac5e04def91bfd0f0e4edf614fd35687df1348",
+    "test/lbm3d_wall_channel_contract": "11d63f6bfc93aebb11982f3e0d8ae00d4baff97e53a01574e72a0f64c9bc226c",
+    "test/lbm3d_refined_surfel_contract": "1ea0f1e4246c767e65a7683501cb1403e84f52429a721c5bc4ff799d951feec3",
+    "gpu/exaflow": "ff984e2f679f1e80662cc0b4b1146875a335b2b2cbc557ec62e06adc055409fc",
+    "test/lbm3d_reflected_population_gather_contract": "f651b27741c7c51499c538fb0c96ff3f1cb00397cef927f79db2d93df577d36b",
+    "test/lbm3d_reflected_target_routes_contract": "152766808da6d868fbc843622f0ef1fd5f94b8e8ab0255f747f133a7f8d77ead",
+    "test/lbm3d_reflected_population_gpu_contract": "6d88247f4bf3636fa857cf6420473773d593658f41e8ca2c0cedf5a8686cdb04",
+    "test/lbm3d_reflected_transport_distributed_contract": "6c914e069051cad15997ff58e1f643a2b5410351a6fcc18cfbf2ae06e676f213"
+  },
+  "regression_log_sha256": {
+    "reg-reversal/population_gather-1.log": "cafc8ccb96f28788e1023359a3d978f604264527eea7f815c6f819c4a834313f",
+    "reg-reversal/population_gather-2.log": "df4839cbb82c06aa787c5cc0d03e5d9e8a05461a49fa4f09ed59b6a5ec23d864",
+    "reg-reversal/target_routes-1.log": "a4cb8d980fe6626cc7880df6a331d1d86e5d24e26b1b6e77588a14359d604f64",
+    "reg-reversal/target_routes-2.log": "df4839cbb82c06aa787c5cc0d03e5d9e8a05461a49fa4f09ed59b6a5ec23d864",
+    "reg-reversal/population_gpu-1.log": "ac361f5cc555bc2c4b43dfce0a8e2a6638c1ea9648e6dfb650adc2ed76bbf1ff",
+    "reg-reversal/population_gpu-2.log": "eb7cbc8e0c552689258670a2d9ccda3a0af1fcad6d976f09ebabe6476e3a5a4f",
+    "reg-reversal/transport_distributed-1.log": "b3e64fd91546994807d2e17ac84eefac718dda7402436fb71778073814ed162e",
+    "reg-reversal/transport_distributed-2.log": "a4b4f9c0c0e4f1bdbf979c1ff8677e1d3a17ce2177925cb5527baba65ca60e66"
+  },
+  "single_double_same_fifo_as_normal": true,
+  "production_force_and_torque_120": "578f854c4afe2b5ce381aede44f6a22cbcecc9afe056bd70a3eb334e63aa1b30",
+  "rank_term_errors": {
+    "1": {
+      "surface": 0.0,
+      "normal": 3.3306690738754696e-15,
+      "tangent": 1.2286179018605736e-14,
+      "total": 4.5075054799781356e-14
+    },
+    "2": {
+      "surface": 0.0,
+      "normal": 1.7763568394002505e-15,
+      "tangent": 6.779733024986356e-15,
+      "total": 1.7319479184152442e-14
+    }
+  },
+  "rank_term_delta": 1.0658141036401503e-14,
+  "channel_build_checks": {
+    "normal": 6,
+    "cubic": 6,
+    "kinetic": 8,
+    "coupled": 8,
+    "velocity": 8,
+    "pair": 8,
+    "both": 8,
+    "offset": 16
+  },
+  "identical_channel_files": 32,
+  "patch_log_sha256": {
+    "low": "0893f2ef69b1958cfd6991293138ebdd879726492a90886882dbce0a308fa389",
+    "D48": "685510a9f96134da8bc5ed3526739cf6f7008e5ade274e16fa04f6a9c154df26",
+    "D72": "f6841d0064daaa004ebf4883780ed71168d326d56e6ac0c6a300fa80a3ae9268",
+    "D96": "43f237dc94ed2a2ce724d8643c8487bae5bfecd93e4d6dd2c326df50e48b1265"
+  }
+}

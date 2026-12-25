@@ -1,0 +1,50 @@
+{
+  "gap": 17.25,
+  "steps": 120,
+  "nu": 0.003,
+  "amplitude": 0.0001,
+  "log": "abc4b6eb2baabd578d4f8d56c2c05c352eeddf67e90e8aee0eb7237b128ef60e",
+  "inputs": "9f11ebd83109d57c9f08fef9997ba24d1ec7ead12ff4856ecbb366f65c25b6f2",
+  "max_ma": 9.901414045773011e-05,
+  "min_f": 0.02777298574023411,
+  "min_rho": 0.9999002158001533,
+  "mass_drift": 3.6151178668976924e-12,
+  "impulse_residual": 4.697305346622749e-13,
+  "rho_l2": 0.0071927546183032385,
+  "normal_l2": 0.007669287875010762,
+  "pressure_l2": 0.008421047653542743,
+  "peak_load_error": 0.012204302363986333,
+  "cut_normal_rms": 0.0012280761844141288,
+  "law": {
+    "name": "spalding",
+    "transition": "spalding"
+  },
+  "oblique": {
+    "removed": "7.597984124e-05",
+    "error": "9.025983086e-18"
+  },
+  "plan": {
+    "rule": "1",
+    "sites": "256",
+    "arrivals": "3968",
+    "bins": "1280",
+    "limited": "0",
+    "min_gain": "1",
+    "geometry": "0",
+    "plan_bytes": "43008"
+  },
+  "check": {
+    "steps": "120",
+    "mass": "7.7037197775489434e-34",
+    "momentum": "1.3481509610710651e-33",
+    "change": "5.782411586589358e-18"
+  },
+  "plane": {
+    "legacy": "1e-05",
+    "corrected": "8.67361738e-19"
+  },
+  "binary": "2a6b7ea9a8aede2ee795e7ea660748539997153776368c867c05310e3bb97510",
+  "case": "wave",
+  "rule": "j",
+  "grid": 24
+}

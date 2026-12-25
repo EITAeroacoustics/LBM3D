@@ -1,0 +1,91 @@
+{
+  "gap": 17.25,
+  "steps": 121,
+  "nu": 0.03,
+  "amplitude": 0.0001,
+  "log": "d95b6700b94ffbb474ba320c228fd525b53467ee8fa153c2b066763d4e67612c",
+  "inputs": "9f11ebd83109d57c9f08fef9997ba24d1ec7ead12ff4856ecbb366f65c25b6f2",
+  "profile": "9399daee6ce8c2338f7012b34e15b97641fcc89ce06c1af6b7a88f2d687f42f2",
+  "history": "38df49b950b41dcb419ecb8e4b122fd223a5441cdf1f119e7ec86bbf23d85964",
+  "max_ma": 0.00017224918978305328,
+  "min_f": 0.027769378226771044,
+  "min_rho": 0.9999999999870087,
+  "mass_drift": 2.818074276349406e-12,
+  "impulse_residual": 9.098624317236854e-13,
+  "pressure_leak": 4.3481884759444256e-12,
+  "crossflow": 5.873093678070018e-12,
+  "profile_l2": 0.03416776585191404,
+  "shear_l2": 0.02815368258998219,
+  "shear_bias": -0.006391347900535305,
+  "law": {
+    "name": "spalding",
+    "transition": "spalding"
+  },
+  "oblique": {
+    "removed": "7.597984124e-05",
+    "error": "9.025983086e-18"
+  },
+  "plan": {
+    "rule": "1",
+    "sites": "256",
+    "arrivals": "3968",
+    "bins": "1280",
+    "limited": "0",
+    "min_gain": "1",
+    "geometry": "0",
+    "plan_bytes": "43008"
+  },
+  "check": {
+    "steps": "121",
+    "mass": "2.3869984476306241e-22",
+    "momentum": "8.9997250645769411e-22",
+    "change": "1.0751720541726655e-06"
+  },
+  "plane": {
+    "legacy": "1e-05",
+    "corrected": "8.67361738e-19"
+  },
+  "contact": {
+    "coupled": "1",
+    "grouped": "1",
+    "convective": "1",
+    "sources": "256",
+    "targets": "256",
+    "samples": "384",
+    "neighbors": "5504",
+    "links": "1280",
+    "bytes": "327680"
+  },
+  "correction": {
+    "steps": "121",
+    "mass": "2.117582391801578e-22",
+    "impulse": "2.1138176714605465e-22",
+    "change": "1.6036954148557784e-13",
+    "changed": "256"
+  },
+  "fit": {
+    "sources": "256",
+    "linear_error": "4.4408920985006262e-16",
+    "max_row_norm": "1.0000000000000002"
+  },
+  "groups": {
+    "patches": "128",
+    "multi": "128",
+    "fraction_error": "0"
+  },
+  "vector": {
+    "mode": "2",
+    "faces": "128",
+    "terms": "128",
+    "support": "5.5511151231257827e-17",
+    "bytes": "56832"
+  },
+  "vector_check": {
+    "steps": "121",
+    "shear": "1.0804497984274946e-21"
+  },
+  "binary": "2a6b7ea9a8aede2ee795e7ea660748539997153776368c867c05310e3bb97510",
+  "case": "shear",
+  "rule": "anchor",
+  "grid": 24
+}

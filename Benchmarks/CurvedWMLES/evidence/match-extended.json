@@ -1,0 +1,224 @@
+{
+  "log_sha256": "4357c8e6fecc2c07b97df3996d3519af072e8dc4b5df930d459296c2a73f24d7",
+  "finished": true,
+  "return": {
+    "sources": "21040",
+    "area": "451.9892684",
+    "eb_area": "451.9892684"
+  },
+  "support": [
+    {
+      "shared": "1",
+      "max_area_dt_over_volume": "0.9664571486"
+    }
+  ],
+  "first_mach_excess": null,
+  "last_state": {
+    "level": "0",
+    "step": "1500",
+    "cells": "1769472",
+    "min_rho": "0.99749703850829996",
+    "min_f": "0.0198980083482133",
+    "max_ma": "0.17594358403729796",
+    "over_limit": "0",
+    "cell": "0,0,0"
+  },
+  "peak": 0.2937182625173788,
+  "min_f": 0.0049535667316781135,
+  "audit": {
+    "log_sha256": "4357c8e6fecc2c07b97df3996d3519af072e8dc4b5df930d459296c2a73f24d7",
+    "coarse_steps": 1500,
+    "levels_sampled": 22504,
+    "max_ma": 0.2937182625173788,
+    "level": 3,
+    "level_step": 7571,
+    "over_limit_level_steps": 0,
+    "min_f": 0.0049535667316781135,
+    "min_rho": 0.8351514954119923,
+    "max_relative_residual": 4.1276548598799653e-10,
+    "state_pass": true,
+    "cd_second_half": 0.0839952341703595,
+    "state_and_ledger_pass": true,
+    "sdf": []
+  },
+  "prefix_match": true,
+  "wall": {
+    "300": {
+      "radial_momentum_rms": 0.03168867726834046,
+      "cp": [
+        -6.805320951389135,
+        -0.5753868472917478,
+        0.9433745600593735,
+        5.894311443747332
+      ],
+      "cd_pressure_estimate": -0.10917742903361806,
+      "tiny": {
+        "cells": 392,
+        "min_tangent_over_u": 0.645986346395675,
+        "min_density": 0.9403251693584027,
+        "below_minus_one_percent": 0,
+        "reverse_fraction": 0.0
+      },
+      "other": {
+        "cells": 3544,
+        "min_tangent_over_u": 0.5589780125724986,
+        "min_density": 0.957048377254978,
+        "below_minus_one_percent": 0,
+        "reverse_fraction": 0.0
+      },
+      "cp_delta_rms": 1.1369265963800013,
+      "radial_delta_rms": 0.029819056686270346,
+      "yplus": [
+        1.0495439975155703,
+        134.48068006557452,
+        213.23011510780742,
+        245.84476386915068
+      ],
+      "activation_area_mean": 0.9600749851628875,
+      "full_model_area_fraction": 0.9526828842586309
+    },
+    "600": {
+      "radial_momentum_rms": 0.03175282921211941,
+      "cp": [
+        -6.751368037657798,
+        -0.4256611903353136,
+        1.0841058239748385,
+        6.056552636437104
+      ],
+      "cd_pressure_estimate": -0.014699612637154382,
+      "tiny": {
+        "cells": 392,
+        "min_tangent_over_u": 0.6496935461447174,
+        "min_density": 0.9426474762440196,
+        "below_minus_one_percent": 0,
+        "reverse_fraction": 0.0
+      },
+      "other": {
+        "cells": 3544,
+        "min_tangent_over_u": 0.562499413665695,
+        "min_density": 0.9593668493907901,
+        "below_minus_one_percent": 0,
+        "reverse_fraction": 0.0
+      },
+      "cp_delta_rms": 1.1261366000897732,
+      "radial_delta_rms": 0.02967077760463235,
+      "yplus": [
+        1.773872382353868,
+        134.7108725259531,
+        213.4996566474792,
+        246.18461594131705
+      ],
+      "activation_area_mean": 0.9604069802693721,
+      "full_model_area_fraction": 0.9526828842586309
+    },
+    "900": {
+      "radial_momentum_rms": 0.031832457559725795,
+      "cp": [
+        -6.794794831269717,
+        -0.4728021982979502,
+        1.0445808215687822,
+        6.004359837000554
+      ],
+      "cd_pressure_estimate": -0.09260910872706768,
+      "tiny": {
+        "cells": 392,
+        "min_tangent_over_u": 0.6461262522642315,
+        "min_density": 0.9417166254715996,
+        "below_minus_one_percent": 0,
+        "reverse_fraction": 0.0
+      },
+      "other": {
+        "cells": 3544,
+        "min_tangent_over_u": 0.5593130803256301,
+        "min_density": 0.9584837562870236,
+        "below_minus_one_percent": 0,
+        "reverse_fraction": 0.0
+      },
+      "cp_delta_rms": 1.1255623746253596,
+      "radial_delta_rms": 0.029458357708188304,
+      "yplus": [
+        1.7409047048464381,
+        134.89794970750737,
+        213.92946543636492,
+        246.67576435791148
+      ],
+      "activation_area_mean": 0.9605961759572921,
+      "full_model_area_fraction": 0.9526828842586309
+    },
+    "1200": {
+      "radial_momentum_rms": 0.031740858616307245,
+      "cp": [
+        -6.830527037770162,
+        -0.49697411595842256,
+        0.9977099466292957,
+        5.96949573373422
+      ],
+      "cd_pressure_estimate": 0.04312153387902367,
+      "tiny": {
+        "cells": 392,
+        "min_tangent_over_u": 0.6468655001782493,
+        "min_density": 0.9415849713259379,
+        "below_minus_one_percent": 0,
+        "reverse_fraction": 0.0
+      },
+      "other": {
+        "cells": 3544,
+        "min_tangent_over_u": 0.5598492653268705,
+        "min_density": 0.9581676970701667,
+        "below_minus_one_percent": 0,
+        "reverse_fraction": 0.0
+      },
+      "cp_delta_rms": 1.1273659275348527,
+      "radial_delta_rms": 0.02945605692408697,
+      "yplus": [
+        1.947390908389871,
+        134.83072785369134,
+        213.7211230054367,
+        246.4722778801136
+      ],
+      "activation_area_mean": 0.9604275590953548,
+      "full_model_area_fraction": 0.9526828842586309
+    },
+    "1500": {
+      "radial_momentum_rms": 0.031788622207479564,
+      "cp": [
+        -6.795026179558272,
+        -0.444045364080603,
+        1.022314805110621,
+        6.0424383186424775
+      ],
+      "cd_pressure_estimate": 0.10414424341984754,
+      "tiny": {
+        "cells": 392,
+        "min_tangent_over_u": 0.6450176278826991,
+        "min_density": 0.9429635441920257,
+        "below_minus_one_percent": 0,
+        "reverse_fraction": 0.0
+      },
+      "other": {
+        "cells": 3544,
+        "min_tangent_over_u": 0.558306429500958,
+        "min_density": 0.959493584930897,
+        "below_minus_one_percent": 0,
+        "reverse_fraction": 0.0
+      },
+      "cp_delta_rms": 1.1369851371885105,
+      "radial_delta_rms": 0.029567342499161667,
+      "yplus": [
+        1.605708043008481,
+        134.72359894305526,
+        213.56799413414785,
+        246.20148256174204
+      ],
+      "activation_area_mean": 0.9602508182364161,
+      "full_model_area_fraction": 0.9526828842586309
+    }
+  },
+  "cd_5_unit_means": [
+    0.23101045808695175,
+    0.08657002671092691,
+    0.08596547007763441,
+    0.08423791556409117,
+    0.08408872406805033
+  ]
+}

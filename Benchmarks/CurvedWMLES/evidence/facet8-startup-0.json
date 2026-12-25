@@ -1,0 +1,42 @@
+{
+  "log_sha256": "aeaf933b306eb2029df16c1ed255d3f7d8e66ba42cfe2738350366e3d6865bf5",
+  "finished": false,
+  "return": {
+    "sources": "21040",
+    "area": "451.9892684",
+    "eb_area": "451.9892684"
+  },
+  "support": [
+    {
+      "shared": "1",
+      "max_area_dt_over_volume": "0.9664571486"
+    }
+  ],
+  "first_mach_excess": null,
+  "last_state": {
+    "level": "3",
+    "step": "15",
+    "cells": "312576",
+    "min_rho": "0.87083996064029656",
+    "min_f": "-0.00062313696576489497",
+    "max_ma": "0.25866434236771879",
+    "over_limit": "0",
+    "cell": "0,0,0"
+  },
+  "peak": 0.2586643423677188,
+  "min_f": -0.000623136965764895,
+  "plan": {
+    "mode": "8",
+    "faces": "10736",
+    "rows": "21040",
+    "sources": "166616",
+    "mixed": "41688",
+    "geometry": "3.5527136788005009e-15"
+  },
+  "recorded_over_limit": 0,
+  "positive_volume_over_limit": 0,
+  "worst": null,
+  "baseline": "order2-shape0",
+  "baseline_peak": 0.339018049594555,
+  "mode": 8
+}

@@ -1,0 +1,557 @@
+{
+  "sources": {
+    "Benchmarks/CurvedWMLES/contact_study.py": "6cc8b0154d3500df36b7e71ae666bdb7d958412963eb42bb438f0e88ec236070",
+    "Tests/IBM/ContactChecks.H": "a575608670d13b6e748817f84545fb8545b4e8c45473a120ea501fd796aa0350",
+    "Tests/IBM/ContactReturn.H": "77fa5084f732d4376520833ce9a93524365dc63da3ac30e8461bfcbf93d41683",
+    "Tests/IBM/refined_surfel_contract.cpp": "67d1c9e470da621ff8b47785b80da8ed6d40168a853ece0598a09081acb9e630",
+    "Tests/IBM/wall_channel_contract.cpp": "cfd9214cc681dba7825bd1653da76c596b42603265698bfce50eed55e0887dbe"
+  },
+  "binaries": {
+    "surfel": "c6d08f07420da259d58d240ae594b171637c59356520f9b9bb760bea43c9932a",
+    "channel": "e49b722be1176f237f36e82c53a019f2148eb619e5c6b69c4e702046e2dd0375"
+  },
+  "acoustic_orders": {
+    "j": {
+      "rho_l2": [
+        1.9238054676540162,
+        1.8569980249677007
+      ],
+      "normal_l2": [
+        1.9797153246104093,
+        1.8954652479048761
+      ],
+      "pressure_l2": [
+        1.9633089989181391,
+        1.9219557765642323
+      ],
+      "cut_normal_rms": [
+        0.6918822323120881,
+        0.9262360932339534
+      ]
+    },
+    "space": {
+      "rho_l2": [
+        1.6164021485530569,
+        1.6900473248574532
+      ],
+      "normal_l2": [
+        1.8869453154554257,
+        1.8106722726216853
+      ],
+      "pressure_l2": [
+        1.6430321051321959,
+        1.7281810668948312
+      ],
+      "cut_normal_rms": [
+        1.8613386692570955,
+        1.6518675400499112
+      ]
+    },
+    "coupled": {
+      "rho_l2": [
+        1.7838492159726131,
+        1.787389133167207
+      ],
+      "normal_l2": [
+        1.8541481702343234,
+        1.8229841340206718
+      ],
+      "pressure_l2": [
+        1.8060920400678018,
+        1.8413217436237397
+      ],
+      "cut_normal_rms": [
+        1.230219664118549,
+        1.0905055124006937
+      ]
+    }
+  },
+  "sphere": {
+    "D48-s0": {
+      "prior": "eb2-incident-j-D48-s0",
+      "delta": {
+        "WALL_STATE": {
+          "changed": 0,
+          "max_abs": {}
+        },
+        "REFINED_SURFEL_LEDGER": {
+          "changed": 60,
+          "max_abs": {
+            "momentum_residual": 1.7763568394002505e-15,
+            "body_impulse": 1.7763568394002505e-15
+          }
+        },
+        "REFINED_SURFEL_LOAD": {
+          "changed": 60,
+          "max_abs": {
+            "force": 8.881784197001252e-16,
+            "torque": 2.3592239273284576e-16
+          }
+        }
+      },
+      "j": {
+        "over": [],
+        "peak_delta": 0.0,
+        "radial_percent": 0.0,
+        "cp_percent": 0.0,
+        "pressure_gap_percent": 0.0,
+        "cp_improved_windows": 0,
+        "radial_improved_snapshots": 0
+      },
+      "space": {
+        "over": [],
+        "peak_delta": -0.00010378678719830114,
+        "radial_percent": 3.3151597723720894,
+        "cp_percent": -0.95742694820381,
+        "pressure_gap_percent": -7.184811823866044,
+        "cp_improved_windows": 9,
+        "radial_improved_snapshots": 0
+      },
+      "coupled": {
+        "over": [],
+        "peak_delta": -3.5348010724134404e-05,
+        "radial_percent": 3.6068147809197093,
+        "cp_percent": -0.9419272480858276,
+        "pressure_gap_percent": -6.874145045838542,
+        "cp_improved_windows": 10,
+        "radial_improved_snapshots": 0
+      }
+    },
+    "D72-s0": {
+      "prior": "eb2-incident-j-D72-s0",
+      "delta": {
+        "WALL_STATE": {
+          "changed": 0,
+          "max_abs": {}
+        },
+        "REFINED_SURFEL_LEDGER": {
+          "changed": 0,
+          "max_abs": {}
+        },
+        "REFINED_SURFEL_LOAD": {
+          "changed": 0,
+          "max_abs": {}
+        }
+      },
+      "j": {
+        "over": [],
+        "peak_delta": 0.0,
+        "radial_percent": 0.0,
+        "cp_percent": 0.0,
+        "pressure_gap_percent": 0.0,
+        "cp_improved_windows": 0,
+        "radial_improved_snapshots": 0
+      },
+      "space": {
+        "over": [],
+        "peak_delta": 0.000867080054755609,
+        "radial_percent": 2.7981053000023515,
+        "cp_percent": -1.598703768814791,
+        "pressure_gap_percent": -11.002178455489187,
+        "cp_improved_windows": 9,
+        "radial_improved_snapshots": 0
+      },
+      "coupled": {
+        "over": [],
+        "peak_delta": 0.000657367786036922,
+        "radial_percent": 2.816018977591006,
+        "cp_percent": -1.5860849232334662,
+        "pressure_gap_percent": -10.476159292057673,
+        "cp_improved_windows": 10,
+        "radial_improved_snapshots": 0
+      }
+    },
+    "D96-s0": {
+      "prior": "flight-pressure-j",
+      "delta": {
+        "WALL_STATE": {
+          "changed": 0,
+          "max_abs": {}
+        },
+        "REFINED_SURFEL_LEDGER": {
+          "changed": 0,
+          "max_abs": {}
+        },
+        "REFINED_SURFEL_LOAD": {
+          "changed": 0,
+          "max_abs": {}
+        }
+      },
+      "j": {
+        "over": [],
+        "peak_delta": 0.0,
+        "radial_percent": 0.0,
+        "cp_percent": 0.0,
+        "pressure_gap_percent": 0.0,
+        "cp_improved_windows": 0,
+        "radial_improved_snapshots": 0,
+        "step154": {
+          "distance_over_h": 2.4058528347651276,
+          "radial_velocity": -0.0022776178526657895,
+          "tangential_speed": 0.172721066142481,
+          "reference": {
+            "step": "154",
+            "cell": "758,817,768",
+            "rho": "0.97788302280241646",
+            "velocity": "0.17005404593716644,0.030320033331093614,-0.00026696756271615547"
+          },
+          "test": {
+            "step": "154",
+            "cell": "758,817,768",
+            "rho": "0.97788302280241646",
+            "velocity": "0.17005404593716644,0.030320033331093614,-0.00026696756271615547"
+          },
+          "delta_ma": 0.0,
+          "density": 0.0,
+          "momentum": [
+            0.0,
+            0.0,
+            -0.0
+          ]
+        },
+        "fine_peak_136_165": [
+          0.2980279665304791,
+          0.29836986735057897,
+          0.2980972008721669,
+          0.2978596895294775,
+          0.2985464815993535,
+          0.29811722792083484,
+          0.29841299707651586,
+          0.29851726919077765,
+          0.2984038962575623,
+          0.2992736247163131,
+          0.2990352115958163,
+          0.29894180476544585,
+          0.29840617304925515,
+          0.2978943301672903,
+          0.2980112253279736,
+          0.2979691838125556,
+          0.29857092323708545,
+          0.29848565089449935,
+          0.2991876713660412,
+          0.29896098599611476,
+          0.2992554439214208,
+          0.29844229645537845,
+          0.29891234933295213,
+          0.2985418905372772,
+          0.2980235464380505,
+          0.29828720629831434,
+          0.29761228876454565,
+          0.2980133365849842,
+          0.2981814970471156,
+          0.29819609384678947
+        ]
+      },
+      "space": {
+        "over": [
+          {
+            "level": "3",
+            "step": "154",
+            "cells": "2500608",
+            "min_rho": "0.85731839388608955",
+            "min_f": "0.012294033335314855",
+            "max_ma": "0.30009905226756772",
+            "over_limit": "1",
+            "cell": "758,817,768"
+          },
+          {
+            "level": "3",
+            "step": "156",
+            "cells": "2500608",
+            "min_rho": "0.85680292383767687",
+            "min_f": "0.012249618561731443",
+            "max_ma": "0.30003354652697167",
+            "over_limit": "1",
+            "cell": "758,817,768"
+          }
+        ],
+        "peak_delta": 0.0008254275512546427,
+        "radial_percent": 2.157436296552606,
+        "cp_percent": -1.6539434197155978,
+        "pressure_gap_percent": -29.997692174254343,
+        "cp_improved_windows": 10,
+        "radial_improved_snapshots": 0,
+        "step154": {
+          "distance_over_h": 2.4058528347651276,
+          "radial_velocity": -0.00210121337928673,
+          "tangential_speed": 0.17324952705937993,
+          "reference": {
+            "step": "154",
+            "cell": "758,817,768",
+            "rho": "0.97788302280241646",
+            "velocity": "0.17005404593716644,0.030320033331093614,-0.00026696756271615547"
+          },
+          "test": {
+            "step": "154",
+            "cell": "758,817,768",
+            "rho": "0.97791271668393187",
+            "velocity": "0.17053990169319735,0.030592531974601423,-0.00022943805632426279"
+          },
+          "delta_ma": 0.0009113809015265586,
+          "density": -9.09867213689111e-06,
+          "momentum": [
+            0.0008371990824395212,
+            8.337373265176273e-05,
+            -9.324142787468383e-08
+          ]
+        },
+        "fine_peak_136_165": [
+          0.29880743183816544,
+          0.29917518571015356,
+          0.2989491750916465,
+          0.2985795078561818,
+          0.2987772051467422,
+          0.2983294025396972,
+          0.2984271852254264,
+          0.2990305411091015,
+          0.2990532700616453,
+          0.2999853423548846,
+          0.2997920224080953,
+          0.29961457371145817,
+          0.2991009204548518,
+          0.2985282953580994,
+          0.2987024119239005,
+          0.29871106920229584,
+          0.299344696293416,
+          0.299354119243883,
+          0.3000990522675677,
+          0.29966207794011684,
+          0.3000335465269717,
+          0.2990837095122527,
+          0.29948464700266725,
+          0.2990943301644018,
+          0.2985670688295214,
+          0.2989546122695585,
+          0.2983121742954667,
+          0.2989557584135781,
+          0.2988188265295133,
+          0.2990575134811648
+        ]
+      },
+      "coupled": {
+        "over": [
+          {
+            "level": "3",
+            "step": "154",
+            "cells": "2500608",
+            "min_rho": "0.85851075616665207",
+            "min_f": "0.012301466220782861",
+            "max_ma": "0.30007406900346645",
+            "over_limit": "1",
+            "cell": "758,817,768"
+          },
+          {
+            "level": "3",
+            "step": "156",
+            "cells": "2500608",
+            "min_rho": "0.8569005345925691",
+            "min_f": "0.012296763041781053",
+            "max_ma": "0.30005539314304264",
+            "over_limit": "1",
+            "cell": "758,817,768"
+          }
+        ],
+        "peak_delta": 0.0008004442871533679,
+        "radial_percent": 2.0528326068813385,
+        "cp_percent": -1.6184235782403689,
+        "pressure_gap_percent": -27.722299499034087,
+        "cp_improved_windows": 10,
+        "radial_improved_snapshots": 0,
+        "step154": {
+          "distance_over_h": 2.4058528347651276,
+          "radial_velocity": -0.002182287510597328,
+          "tangential_speed": 0.17323409956083555,
+          "reference": {
+            "step": "154",
+            "cell": "758,817,768",
+            "rho": "0.97788302280241646",
+            "velocity": "0.17005404593716644,0.030320033331093614,-0.00026696756271615547"
+          },
+          "test": {
+            "step": "154",
+            "cell": "758,817,768",
+            "rho": "0.97785282833501719",
+            "velocity": "0.17053993455576097,0.030510298116131977,-0.00026088314223721951"
+          },
+          "delta_ma": 0.0008863976374252651,
+          "density": 9.251958585272405e-06,
+          "momentum": [
+            0.0008195071342338554,
+            5.765464425232978e-05,
+            -1.6099646194233355e-08
+          ]
+        },
+        "fine_peak_136_165": [
+          0.29879791152904156,
+          0.29920870159808144,
+          0.29900722286145004,
+          0.29881806410550027,
+          0.29891563967665813,
+          0.2984351015207417,
+          0.29873106904331215,
+          0.29904809571932495,
+          0.29909212061531604,
+          0.2999817189073831,
+          0.29978137216386425,
+          0.2997056977901779,
+          0.2993330407914486,
+          0.29873638001038205,
+          0.29900945855690786,
+          0.2988102702613575,
+          0.29957455748729245,
+          0.29937014533912054,
+          0.30007406900346645,
+          0.29964143584369424,
+          0.30005539314304264,
+          0.29926161391294664,
+          0.2996667665069543,
+          0.29942776835909596,
+          0.2988767138761051,
+          0.2992696555895573,
+          0.2983052585997833,
+          0.299006720815853,
+          0.2987942704553815,
+          0.29913145621874276
+        ]
+      }
+    },
+    "D48-s1": {
+      "prior": "eb2-incident-j-D48-s1",
+      "delta": {
+        "WALL_STATE": {
+          "changed": 0,
+          "max_abs": {}
+        },
+        "REFINED_SURFEL_LEDGER": {
+          "changed": 60,
+          "max_abs": {
+            "momentum_residual": 3.552713678800501e-15,
+            "body_impulse": 3.552713678800501e-15
+          }
+        },
+        "REFINED_SURFEL_LOAD": {
+          "changed": 60,
+          "max_abs": {
+            "force": 1.7763568394002505e-15,
+            "torque": 2.220446049250313e-16
+          }
+        }
+      },
+      "j": {
+        "over": [],
+        "peak_delta": 0.0,
+        "radial_percent": 0.0,
+        "cp_percent": 0.0,
+        "pressure_gap_percent": 0.0,
+        "cp_improved_windows": 0,
+        "radial_improved_snapshots": 0
+      },
+      "space": {
+        "over": [],
+        "peak_delta": -0.004122529552368526,
+        "radial_percent": 3.5217655758025046,
+        "cp_percent": -1.7340877745953387,
+        "pressure_gap_percent": -11.131416749833766,
+        "cp_improved_windows": 9,
+        "radial_improved_snapshots": 0
+      },
+      "coupled": {
+        "over": [],
+        "peak_delta": -0.003982923195787469,
+        "radial_percent": 3.8200804266975696,
+        "cp_percent": -1.7199448504008563,
+        "pressure_gap_percent": -10.953745119793512,
+        "cp_improved_windows": 10,
+        "radial_improved_snapshots": 0
+      }
+    },
+    "D72-s1": {
+      "prior": "eb2-incident-j-D72-s1",
+      "delta": {
+        "WALL_STATE": {
+          "changed": 0,
+          "max_abs": {}
+        },
+        "REFINED_SURFEL_LEDGER": {
+          "changed": 0,
+          "max_abs": {}
+        },
+        "REFINED_SURFEL_LOAD": {
+          "changed": 0,
+          "max_abs": {}
+        }
+      },
+      "j": {
+        "over": [],
+        "peak_delta": 0.0,
+        "radial_percent": 0.0,
+        "cp_percent": 0.0,
+        "pressure_gap_percent": 0.0,
+        "cp_improved_windows": 0,
+        "radial_improved_snapshots": 0
+      },
+      "space": {
+        "over": [],
+        "peak_delta": -0.0014438357130762691,
+        "radial_percent": 2.8524058452147116,
+        "cp_percent": -2.433691412060024,
+        "pressure_gap_percent": -15.857430354099622,
+        "cp_improved_windows": 9,
+        "radial_improved_snapshots": 0
+      },
+      "coupled": {
+        "over": [],
+        "peak_delta": -0.001617001270939722,
+        "radial_percent": 2.893772497806979,
+        "cp_percent": -2.422928441232397,
+        "pressure_gap_percent": -15.561578214975313,
+        "cp_improved_windows": 10,
+        "radial_improved_snapshots": 0
+      }
+    },
+    "D96-s1": {
+      "prior": "eb2-incident-j-D96-s1",
+      "delta": {
+        "WALL_STATE": {
+          "changed": 0,
+          "max_abs": {}
+        },
+        "REFINED_SURFEL_LEDGER": {
+          "changed": 0,
+          "max_abs": {}
+        },
+        "REFINED_SURFEL_LOAD": {
+          "changed": 0,
+          "max_abs": {}
+        }
+      },
+      "j": {
+        "over": [],
+        "peak_delta": 0.0,
+        "radial_percent": 0.0,
+        "cp_percent": 0.0,
+        "pressure_gap_percent": 0.0,
+        "cp_improved_windows": 0,
+        "radial_improved_snapshots": 0
+      },
+      "space": {
+        "over": [],
+        "peak_delta": -0.0011106401849498848,
+        "radial_percent": 2.254833054347527,
+        "cp_percent": -2.71502261315385,
+        "pressure_gap_percent": -31.8241933206732,
+        "cp_improved_windows": 10,
+        "radial_improved_snapshots": 0
+      },
+      "coupled": {
+        "over": [],
+        "peak_delta": -0.001507559829121874,
+        "radial_percent": 2.21353765749559,
+        "cp_percent": -2.7076589690618436,
+        "pressure_gap_percent": -31.167026563281265,
+        "cp_improved_windows": 10,
+        "radial_improved_snapshots": 0
+      }
+    }
+  }
+}

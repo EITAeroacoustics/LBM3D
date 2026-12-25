@@ -1,0 +1,67 @@
+{
+  "normal_count": 290,
+  "distinct_stencils": 1054,
+  "face_count": 10736,
+  "ray_hits": {
+    "faces": 10736,
+    "area_fraction": 1.0
+  },
+  "common_interval": [
+    1.3294274370316412,
+    1.5254714962588756
+  ],
+  "greatest_lower": 1.3294274370316412,
+  "least_upper": 1.5254714962588756,
+  "cases": {
+    "actual": {
+      "hull": {
+        "faces": 5936,
+        "area_fraction": 0.5459410422945371
+      },
+      "trilinear": {
+        "faces": 752,
+        "area_fraction": 0.10009409576441358
+      }
+    },
+    "0.5": {
+      "hull": {
+        "faces": 0,
+        "area_fraction": 0.0
+      },
+      "trilinear": {
+        "faces": 0,
+        "area_fraction": 0.0
+      }
+    },
+    "1": {
+      "hull": {
+        "faces": 6312,
+        "area_fraction": 0.5866462441553848
+      },
+      "trilinear": {
+        "faces": 840,
+        "area_fraction": 0.09730201331934954
+      }
+    },
+    "1.5": {
+      "hull": {
+        "faces": 10736,
+        "area_fraction": 1.0
+      },
+      "trilinear": {
+        "faces": 4208,
+        "area_fraction": 0.512821783517947
+      }
+    },
+    "2": {
+      "hull": {
+        "faces": 8024,
+        "area_fraction": 0.7656057781343399
+      },
+      "trilinear": {
+        "faces": 7208,
+        "area_fraction": 0.7165706988156556
+      }
+    }
+  }
+}

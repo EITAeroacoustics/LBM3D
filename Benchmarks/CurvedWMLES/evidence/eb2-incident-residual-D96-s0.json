@@ -1,0 +1,95 @@
+{
+  "log_sha256": "2d33d1cab7157f6a114084ebd345ffcffb6f457cf0905b6afd8741f64f3a3db1",
+  "finished": true,
+  "return": {
+    "sources": "82600",
+    "area": "452.0110084",
+    "eb_area": "452.0110084"
+  },
+  "support": [
+    {
+      "shared": "1",
+      "max_area_dt_over_volume": "0.9666661918"
+    }
+  ],
+  "first_mach_excess": {
+    "level": "3",
+    "step": "135",
+    "cells": "2500608",
+    "min_rho": "0.86656088917516194",
+    "min_f": "0.012832646982537374",
+    "max_ma": "0.30034437804726727",
+    "over_limit": "1",
+    "cell": "758,817,768"
+  },
+  "last_state": {
+    "level": "0",
+    "step": "120",
+    "cells": "14155776",
+    "min_rho": "0.99098115274682663",
+    "min_f": "0.019607933031188116",
+    "max_ma": "0.18185052406531346",
+    "over_limit": "0",
+    "cell": "0,0,0"
+  },
+  "peak": 0.30168924823023263,
+  "min_f": 0.011146237866746053,
+  "audit": {
+    "log_sha256": "2d33d1cab7157f6a114084ebd345ffcffb6f457cf0905b6afd8741f64f3a3db1",
+    "coarse_steps": 120,
+    "levels_sampled": 1804,
+    "max_ma": 0.30168924823023263,
+    "level": 3,
+    "level_step": 156,
+    "over_limit_level_steps": 37,
+    "min_f": 0.011146237866746053,
+    "min_rho": 0.8336914456449451,
+    "max_relative_residual": 4.1513885221793005e-10,
+    "state_pass": false,
+    "cd_second_half": 0.10048476272128795,
+    "state_and_ledger_pass": false
+  },
+  "law": {
+    "name": "spalding",
+    "transition": "spalding",
+    "snapshot": "spalding"
+  },
+  "oblique": {
+    "removed": "7.597984124e-05",
+    "error": "3.75369088e-14"
+  },
+  "plan": {
+    "rule": "4",
+    "sites": "82600",
+    "arrivals": "2011296",
+    "bins": "558144",
+    "limited": "0",
+    "min_gain": "1",
+    "geometry": "2.2204460492503131e-16",
+    "plan_bytes": "16199104"
+  },
+  "check": {
+    "steps": "960",
+    "mass": "2.4286128663675299e-17",
+    "momentum": "3.2526065174565133e-17",
+    "change": "0.017399573086930225"
+  },
+  "plane": {
+    "legacy": "1e-05",
+    "corrected": "8.67361738e-19"
+  },
+  "reference": {
+    "log": "af21e5c1d214fbce42dc7217be414f00a008df426135c0aaae2ffcdcfe1eeea4",
+    "peak": 0.29971451440277636
+  },
+  "worst": [
+    "L3 758,817,768",
+    {
+      "alpha": 1.0,
+      "count": 36,
+      "peak": 0.30168924823023263,
+      "step": 156
+    }
+  ],
+  "positive_volume_over_limit": 37
+}

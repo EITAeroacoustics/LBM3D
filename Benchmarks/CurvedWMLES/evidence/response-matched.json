@@ -1,0 +1,216 @@
+{
+  "arrival-d48-t10": {
+    "log_sha256": "53a2c0d75213aab360e4aab8fd8ec5dd9df7d5bd41cb99569185df3c030c38c7",
+    "finished": true,
+    "return": {
+      "sources": "21040",
+      "area": "451.9892684",
+      "eb_area": "451.9892684"
+    },
+    "first_mach_excess": null,
+    "last_state": {
+      "level": "0",
+      "step": "60",
+      "cells": "1769472",
+      "min_rho": "0.99239464389393128",
+      "min_f": "0.019577475989030466",
+      "max_ma": "0.17914544514921749",
+      "over_limit": "0",
+      "cell": "0,0,0"
+    },
+    "peak": 0.2948529073793671,
+    "min_f": 0.009037034379111394,
+    "audit": {
+      "log_sha256": "53a2c0d75213aab360e4aab8fd8ec5dd9df7d5bd41cb99569185df3c030c38c7",
+      "coarse_steps": 60,
+      "levels_sampled": 904,
+      "max_ma": 0.2948529073793671,
+      "level": 3,
+      "level_step": 61,
+      "over_limit_level_steps": 0,
+      "min_f": 0.009037034379111394,
+      "min_rho": 0.8345969328656795,
+      "max_relative_residual": 4.125471775371969e-10,
+      "state_pass": true,
+      "cd_second_half": 0.16278306391906155,
+      "state_and_ledger_pass": true,
+      "sdf": []
+    }
+  },
+  "arrival-d48-t160": {
+    "log_sha256": "8fd15de50f0e2545cc623c77b3e1496de615156ab5f7412d1bf76ce2f862dabd",
+    "finished": true,
+    "return": {
+      "sources": "21040",
+      "area": "451.9892684",
+      "eb_area": "451.9892684"
+    },
+    "first_mach_excess": null,
+    "last_state": {
+      "level": "0",
+      "step": "60",
+      "cells": "1769472",
+      "min_rho": "0.99242113839136459",
+      "min_f": "0.019577596129642591",
+      "max_ma": "0.17907002846617529",
+      "over_limit": "0",
+      "cell": "0,0,0"
+    },
+    "peak": 0.28222886070931064,
+    "min_f": 0.009200004653798208,
+    "audit": {
+      "log_sha256": "8fd15de50f0e2545cc623c77b3e1496de615156ab5f7412d1bf76ce2f862dabd",
+      "coarse_steps": 60,
+      "levels_sampled": 904,
+      "max_ma": 0.28222886070931064,
+      "level": 3,
+      "level_step": 63,
+      "over_limit_level_steps": 0,
+      "min_f": 0.009200004653798208,
+      "min_rho": 0.8340776102995735,
+      "max_relative_residual": 4.125471775371969e-10,
+      "state_pass": true,
+      "cd_second_half": 0.5132932843828001,
+      "state_and_ledger_pass": true,
+      "sdf": []
+    }
+  },
+  "arrival-d72-t10": {
+    "log_sha256": "cdd7a4db5d7bee0635efd78a42df6c84e379e56ae7764a7f1e8656f3adb87e71",
+    "finished": false,
+    "return": {
+      "sources": "46792",
+      "area": "452.0034078",
+      "eb_area": "452.0034078"
+    },
+    "first_mach_excess": {
+      "level": "3",
+      "step": "1",
+      "cells": "1054944",
+      "min_rho": "0.8961165593354965",
+      "min_f": "-0.041221391823556691",
+      "max_ma": "0.41072255286545784",
+      "over_limit": "1",
+      "cell": "0,0,0"
+    },
+    "last_state": {
+      "level": "3",
+      "step": "1",
+      "cells": "1054944",
+      "min_rho": "0.8961165593354965",
+      "min_f": "-0.041221391823556691",
+      "max_ma": "0.41072255286545784",
+      "over_limit": "1",
+      "cell": "0,0,0"
+    },
+    "peak": 0.41072255286545784,
+    "min_f": -0.04122139182355669
+  },
+  "arrival-d72-t160": {
+    "log_sha256": "4f77a34f28ab901ecff8ab380bb3544ebada676a4ba1515b8a29a791924be659",
+    "finished": false,
+    "return": {
+      "sources": "46792",
+      "area": "452.0034078",
+      "eb_area": "452.0034078"
+    },
+    "first_mach_excess": {
+      "level": "3",
+      "step": "8",
+      "cells": "1054944",
+      "min_rho": "0.84229788230732106",
+      "min_f": "0.010001208426223859",
+      "max_ma": "0.30661538125974586",
+      "over_limit": "1",
+      "cell": "570,602,553"
+    },
+    "last_state": {
+      "level": "3",
+      "step": "13",
+      "cells": "1054944",
+      "min_rho": "0.84867412364110373",
+      "min_f": "-0.00048791824115647364",
+      "max_ma": "0.50022712724889495",
+      "over_limit": "1",
+      "cell": "0,0,0"
+    },
+    "peak": 0.500227127248895,
+    "min_f": -0.00048791824115647364
+  },
+  "arrival-d96-t10": {
+    "log_sha256": "9213cf0f10a081121c31de2c4e796206002b5aa838d6efb4fe69cbfd5179c6f3",
+    "finished": true,
+    "return": {
+      "sources": "82600",
+      "area": "452.0110084",
+      "eb_area": "452.0110084"
+    },
+    "first_mach_excess": null,
+    "last_state": {
+      "level": "0",
+      "step": "120",
+      "cells": "14155776",
+      "min_rho": "0.99091214151121698",
+      "min_f": "0.019604583995209798",
+      "max_ma": "0.1819015830491717",
+      "over_limit": "0",
+      "cell": "0,0,0"
+    },
+    "peak": 0.29354037814061024,
+    "min_f": 0.009034639017449483,
+    "audit": {
+      "log_sha256": "9213cf0f10a081121c31de2c4e796206002b5aa838d6efb4fe69cbfd5179c6f3",
+      "coarse_steps": 120,
+      "levels_sampled": 1804,
+      "max_ma": 0.29354037814061024,
+      "level": 3,
+      "level_step": 89,
+      "over_limit_level_steps": 0,
+      "min_f": 0.009034639017449483,
+      "min_rho": 0.8315063847694548,
+      "max_relative_residual": 4.151391153987032e-10,
+      "state_pass": true,
+      "cd_second_half": 0.13630173756032243,
+      "state_and_ledger_pass": true,
+      "sdf": []
+    }
+  },
+  "arrival-d96-t160": {
+    "log_sha256": "471e19e2aa979d04c05755d5c35f85b5ea9f7a19a35466a09303bd59b78e829a",
+    "finished": true,
+    "return": {
+      "sources": "82600",
+      "area": "452.0110084",
+      "eb_area": "452.0110084"
+    },
+    "first_mach_excess": null,
+    "last_state": {
+      "level": "0",
+      "step": "120",
+      "cells": "14155776",
+      "min_rho": "0.99087965243961684",
+      "min_f": "0.019605563746558294",
+      "max_ma": "0.18188716392682588",
+      "over_limit": "0",
+      "cell": "0,0,0"
+    },
+    "peak": 0.2906641091013115,
+    "min_f": 0.00919878648387061,
+    "audit": {
+      "log_sha256": "471e19e2aa979d04c05755d5c35f85b5ea9f7a19a35466a09303bd59b78e829a",
+      "coarse_steps": 120,
+      "levels_sampled": 1804,
+      "max_ma": 0.2906641091013115,
+      "level": 3,
+      "level_step": 140,
+      "over_limit_level_steps": 0,
+      "min_f": 0.00919878648387061,
+      "min_rho": 0.8312642979435625,
+      "max_relative_residual": 4.151389838083166e-10,
+      "state_pass": true,
+      "cd_second_half": 0.3264654363532104,
+      "state_and_ledger_pass": true,
+      "sdf": []
+    }
+  }
+}

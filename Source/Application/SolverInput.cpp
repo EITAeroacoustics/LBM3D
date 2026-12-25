@@ -39,8 +39,20 @@ SolverInput ReadSolverInput() {
   auto const ratio = number(turbulence, "filter_width_ratio");
   auto const kappa = number(wall, "kappa");
   auto const intercept = number(wall, "intercept");
-  auto const model = ModelOptions::Parse(model_name, cs, wall_name, layer,
-                                         ratio, kappa, intercept, reflection);
+  EbWallInput eb;
+  std::string law;
+  if (wall.query("law", law))
+    eb.law = law;
+  eb.height = number(wall, "sample_height_over_h");
+  eb.kappa = number(wall, "spalding.kappa");
+  eb.intercept = number(wall, "spalding.intercept");
+  eb.pge_kappa = number(wall, "pge.kappa");
+  eb.pge_intercept = number(wall, "pge.intercept");
+  if (wall.contains("pge.yplus_begin") || wall.contains("pge.yplus_end"))
+    throw std::invalid_argument("PGE transition y+ is fixed at 5 and 35.");
+  auto const model =
+      ModelOptions::Parse(model_name, cs, wall_name, layer, ratio, kappa,
+                          intercept, reflection, eb);
   if (model.smagorinsky_cs) {
     amrex::Print() << "TURBULENCE model=smagorinsky cs="
                    << std::setprecision(17) << *model.smagorinsky_cs
@@ -48,6 +60,23 @@ SolverInput ReadSolverInput() {
     amrex::Print() << std::setprecision(17) << "CLOSURE v1 filter_width_ratio="
                    << model.filter_width_ratio
                    << (ratio ? " (input)" : " (default)") << " [h]\n";
+    if (model.wall == WallModel::EbWmles) {
+      auto const& e = model.eb;
+      auto origin = [](auto const& v) { return v ? "(input)" : "(default)"; };
+      amrex::Print msg;
+      msg << std::setprecision(17)
+          << "EB_WMLES geometry=eb2_v24 reconstruction=j_v1 filter=1 "
+             "isolate_solid=1 rest_solid=1 law="
+          << (e.pge ? "pge" : "spalding") << origin(eb.law)
+          << " height=" << e.height << origin(eb.height)
+          << " inner_kappa=" << e.inner.kappa << origin(eb.kappa)
+          << " inner_B=" << e.inner.intercept << origin(eb.intercept);
+      if (e.pge)
+        msg << " pge_kappa=" << e.logarithmic.kappa << origin(eb.pge_kappa)
+            << " pge_B=" << e.logarithmic.intercept << origin(eb.pge_intercept)
+            << " yplus=5,35";
+      msg << '\n';
+    }
     if (model.wall == WallModel::Spalding) {
       amrex::Print message;
       message << std::setprecision(17) << "SPALDING kappa=" << model.law.kappa

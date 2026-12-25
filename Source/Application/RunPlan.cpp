@@ -190,11 +190,21 @@ struct RunPlan {
     if (diagnostics.planar_profile_interval > 0 && !planar)
       throw std::runtime_error("log.planar_profile_interval_steps requires "
                                "single-level wall.model=spalding");
-    if (diagnostics.wall_interval > 0 && !planar)
+    bool const eb = input.Model().wall == WallModel::EbWmles;
+    if (!diagnostics.wall_path.empty() &&
+        (!eb || diagnostics.wall_interval == 0))
+      throw std::runtime_error("wall.output requires wall.model=eb_wmles and "
+                               "positive log.wall_interval_steps.");
+    if (diagnostics.wall_interval > 0 && !planar && !eb)
       throw std::runtime_error(
-          "log.wall_interval_steps requires single-level wall.model=spalding");
+          "log.wall_interval_steps requires planar spalding or eb_wmles");
     surface_options = ReadSurfaceOptions(package, diagnostics, config.user_mode,
                                          config.check_only);
+    if (eb) {
+      surface_options.wall = input.Model().eb;
+      surface_options.wall_interval = diagnostics.wall_interval;
+      surface_options.wall_path = diagnostics.wall_path;
+    }
     auto partition = config.partition;
     if (config.user_mode && partition.report_details) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -238,7 +248,8 @@ struct RunPlan {
 #if !LBM_ENABLE_TEST_HOOKS
       // No other HDF5 client may run between samples. Checkpoint output
       // is ordered after PrepareCheckpoint drains the surface observer.
-      sampling.exclusive_archive = !diagnostics.HasScientificFields();
+      sampling.exclusive_archive =
+          !diagnostics.HasScientificFields() && diagnostics.wall_path.empty();
 #endif
       if (diagnostics.timing)
         throw std::runtime_error("surface_sampling incompatible with timing");
@@ -385,7 +396,8 @@ struct RunSession {
     definitions.reserve(count);
     for (int i = 0; i < count; ++i) {
       definitions.push_back(
-          MakePackageCaseDefinition(package, directory, i, layouts[i]));
+          MakePackageCaseDefinition(package, directory, i, layouts[i],
+                                    surface ? surface->RestCells(i) : nullptr));
       checkpoint.Configure(definitions.back(), i);
     }
     auto initialize = [&](auto const&) {
@@ -530,7 +542,7 @@ void RunPackage(std::string const& directory, LoadedCasePackage const& package,
   test::RegisterObservers(prepared.observers, package,
                           config.diagnostics.timing);
 #endif
-  if (config.diagnostics.wall_interval > 0)
+  if (config.diagnostics.wall_interval > 0 && plan.physics.planar_wall)
     prepared.observers.push_back(MakePlanarWallObserver(
         config.diagnostics.wall_interval, plan.physics.planar_wall->layer,
         config.physics.parameters.nu));

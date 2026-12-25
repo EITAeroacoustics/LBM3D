@@ -1,0 +1,134 @@
+{
+  "base": "19b699478dd0b7bed1cdb6ed1c0ea4e4c80bc351",
+  "sha256": {
+    "split-bin/lbm3d_refined_surfel_contract": "e96fd2ece4d6e39a2c398bcfb503b1c08ca65f9b28eabf60e1d9f25a30195016",
+    "split-bin/lbm3d_wall_channel_contract": "611a8c4e06fddc36c75d61f293efabd607063ac850eb6e77522f83005e4a02a8",
+    "group-bin/lbm3d_refined_surfel_contract": "5722cd68a6c3995059d3ca9846134adaefa1ebf270511f365955d85b0f139e63",
+    "group-bin/lbm3d_wall_channel_contract": "64ecf6ac30179193901b8a8fc267c14ba1a499a0f048aed834ef01082d7a15da",
+    "test/lbm3d_refined_surfel_contract": "175b09f78375437cde76e8bda09623db7fa749cf648facf216c137178eb6690f",
+    "test/lbm3d_wall_channel_contract": "0c23a4185016afecddb05b27ffaa5e4f4c7b0872e8c2aa05a3dceaa17210bc5e",
+    "gpu/exaflow": "c91a8696c28a320ffa543c55237018fee40e357bf61e5dcc96292eeb45c0b255",
+    "src/Source/IBM/WallReturn.H": "1658394592180005ba5e95f42ec77f72947c73f335f67d5b99e10c4af543ecd7",
+    "src/Source/IBM/WallReturn.cpp": "fd2bb8a08b8a759321e5be22328c7855eb637d929a561c476265f45f5e0a4961",
+    "src/Source/IBM/WallMassProjection.cpp": "7e3cae842a08184d110fce9f04fbf2c401e8d3681a2031d5551f901e69e21e03",
+    "src/Source/IBM/WallVelocityPlan.cpp": "68797808eb3fe9fe2f6a7dd926e21661503f5c93a01a9739f406e4c77d0090ce",
+    "src/Tests/IBM/refined_surfel_contract.cpp": "39ca0dbf81a08a18db6ce293544fccb20ec3c022190570f028e3e25d0db85f38",
+    "src/Tests/IBM/wall_channel_contract.cpp": "c7734642eaf217f02882884c1a2148815e6959e928b50afbc15e6abb2891f166",
+    "src/Tests/IBM/CheckWallStress.H": "f5ac4dd667036ab31cbb7dc4dde9e00c8dee8d5bed850f2b00d63f1fba853c48",
+    "src/Tests/IBM/PlateProbe.H": "070435908e191660bb1ef4324e88d9c1005caea7fc5eb541d3a76aca0ef0d2a9",
+    "test/lbm3d_reflected_population_gather_contract": "570a452b13f7b5718f6419a410a869be3067027c4968381b0132e89dc1904522",
+    "test/lbm3d_reflected_target_routes_contract": "27d329c535f1d185315c6b34d2c162fd67ff871a55789cdfba466a470277f9c1",
+    "test/lbm3d_reflected_population_gpu_contract": "a2a24589c4d7731d68a023d088212851b408045b9b99cc179c59760dbc2d149d",
+    "test/lbm3d_reflected_transport_distributed_contract": "6c914e069051cad15997ff58e1f643a2b5410351a6fcc18cfbf2ae06e676f213"
+  },
+  "config": {
+    "gpu": [
+      "AMReX_DIR:UNINITIALIZED=/home/hanbo/workspace/LBM/runs/exaflow-les-844bb093/exaflow-les-baseline-20261219-deps/deps/amrex/lib/cmake/AMReX",
+      "CMAKE_CUDA_ARCHITECTURES:UNINITIALIZED=70",
+      "HDF5_DIR:UNINITIALIZED=/home/hanbo/workspace/LBM/runs/exaflow-les-844bb093/exaflow-les-baseline-20261219-deps/deps/hdf5/cmake",
+      "LBM_DISTRIBUTION_FP32:BOOL=ON",
+      "LBM_ENABLE_TEST_HOOKS:BOOL=OFF"
+    ],
+    "test": [
+      "AMReX_DIR:UNINITIALIZED=/home/hanbo/workspace/LBM/runs/exaflow-les-844bb093/exaflow-les-baseline-20261219-deps/deps/amrex/lib/cmake/AMReX",
+      "CMAKE_CUDA_ARCHITECTURES:UNINITIALIZED=70",
+      "HDF5_DIR:UNINITIALIZED=/home/hanbo/workspace/LBM/runs/exaflow-les-844bb093/exaflow-les-baseline-20261219-deps/deps/hdf5/cmake",
+      "LBM_DISTRIBUTION_FP32:BOOL=ON",
+      "LBM_ENABLE_TEST_HOOKS:BOOL=ON"
+    ]
+  },
+  "production": {
+    "group": {
+      "loads": 120,
+      "reference": "wake-control step 1..120",
+      "sha256": "578f854c4afe2b5ce381aede44f6a22cbcecc9afe056bd70a3eb334e63aa1b30"
+    },
+    "normal": {
+      "loads": 120,
+      "reference": "wake-control step 1..120",
+      "sha256": "578f854c4afe2b5ce381aede44f6a22cbcecc9afe056bd70a3eb334e63aa1b30"
+    }
+  },
+  "contracts": {
+    "population_gather-1": {
+      "log_sha256": "3970c59929fe561b79b2dd23905b217ad247dda15e3f2d1e2be25736e925ab39",
+      "exit": 0
+    },
+    "population_gather-2": {
+      "log_sha256": "df4839cbb82c06aa787c5cc0d03e5d9e8a05461a49fa4f09ed59b6a5ec23d864",
+      "exit": 0
+    },
+    "target_routes-1": {
+      "log_sha256": "c399f26c7aa5e5b0bb01f35c08b75ea0c0d54f65073467c77f418441b646e824",
+      "exit": 0
+    },
+    "target_routes-2": {
+      "log_sha256": "df4839cbb82c06aa787c5cc0d03e5d9e8a05461a49fa4f09ed59b6a5ec23d864",
+      "exit": 0
+    },
+    "population_gpu-1": {
+      "log_sha256": "e35411ce98ca1841f16047a077849775a159366bfe7674bb0aaa766bcf3d0413",
+      "exit": 0
+    },
+    "population_gpu-2": {
+      "log_sha256": "eb7cbc8e0c552689258670a2d9ccda3a0af1fcad6d976f09ebabe6476e3a5a4f",
+      "exit": 0
+    },
+    "transport_distributed-1": {
+      "log_sha256": "943578b68cae1d3ea505972590c12c490f55847e63ac22bda5ccdf0f4fb732a6",
+      "exit": 0,
+      "transport": "V24_TRANSPORT_CONTRACT boxes=336 sources=21040 targets=605760 gradients=21040 hash=dbbf3dd9fd4c46d9"
+    },
+    "transport_distributed-2": {
+      "log_sha256": "a4b4f9c0c0e4f1bdbf979c1ff8677e1d3a17ce2177925cb5527baba65ca60e66",
+      "exit": 0,
+      "transport": "V24_TRANSPORT_CONTRACT boxes=336 sources=21040 targets=605760 gradients=21040 hash=dbbf3dd9fd4c46d9"
+    }
+  },
+  "partition": {
+    "group": {
+      "sha256": "d6c24bc6553e792faeb9f02622a2592150da05f2fc56e28f4c9a46bffa9ea437",
+      "sampling": "WALL_SAMPLING target=1 cuts=10736 slots=7797 remote=877 min_h=0.5242346084 mean_h=1.136431372 max_h=1.728729027 max_offset_h=0.8481053658"
+    },
+    "normal": {
+      "sha256": "43e361be75ba0c3ec8e075d90081f5bfe911d546e27fa59f027e68cb9e19d40d",
+      "sampling": "WALL_SAMPLING target=1 cuts=10736 slots=7797 remote=877 min_h=0.5242346084 mean_h=1.136431372 max_h=1.728729027 max_offset_h=0.8481053658"
+    }
+  },
+  "channel": {
+    "project": {
+      "profiles_identical": 10,
+      "max_integral_difference": 4.440892098500626e-16,
+      "max_mass_step": 1.005723344204121e-09,
+      "max_momentum_step": 1.0152096138216966e-09
+    },
+    "normal": {
+      "profiles_identical": 10,
+      "max_integral_difference": 4.440892098500626e-16,
+      "max_mass_step": 1.005723344204121e-09,
+      "max_momentum_step": 1.0152096138216966e-09
+    }
+  },
+  "split-10-low": {
+    "sha256": "bc3f26bef3a6ba92b418784da08c8f27128693ab93f6e4449b59b2115b2352d5",
+    "failures": [
+      "what():  Invalid postcollision implicit predecessor population at cell=(403,398,382) q=13; check the previous AA step and its boundary or Surfel inputs."
+    ],
+    "over_limit_by_level": {
+      "0": 0,
+      "1": 0,
+      "2": 0,
+      "3": 14
+    }
+  },
+  "split-01-D96": {
+    "sha256": "9192858faf47506b613af6f07f31abc386b9dcb4db3b7b7c27a99061e5a21b4a",
+    "failures": [],
+    "over_limit_by_level": {
+      "0": 0,
+      "1": 0,
+      "2": 9,
+      "3": 651
+    }
+  }
+}

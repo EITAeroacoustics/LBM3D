@@ -1,0 +1,79 @@
+{
+  "log_sha256": "2c366b60f97bf5c4e84b97bfef01896271dd724380153499224cf3585225459d",
+  "finished": true,
+  "return": {
+    "sources": "21040",
+    "area": "451.9892684",
+    "eb_area": "451.9892684"
+  },
+  "support": [
+    {
+      "shared": "1",
+      "max_area_dt_over_volume": "0.9664571486"
+    }
+  ],
+  "first_mach_excess": null,
+  "last_state": {
+    "level": "0",
+    "step": "60",
+    "cells": "1769472",
+    "min_rho": "0.99254234461113833",
+    "min_f": "0.019577687399254903",
+    "max_ma": "0.17906519327576037",
+    "over_limit": "0",
+    "cell": "0,0,0"
+  },
+  "peak": 0.27689203991968403,
+  "min_f": 0.011364683301912412,
+  "audit": {
+    "log_sha256": "2c366b60f97bf5c4e84b97bfef01896271dd724380153499224cf3585225459d",
+    "coarse_steps": 60,
+    "levels_sampled": 904,
+    "max_ma": 0.27689203991968403,
+    "level": 3,
+    "level_step": 67,
+    "over_limit_level_steps": 0,
+    "min_f": 0.011364683301912412,
+    "min_rho": 0.8394651005510243,
+    "max_relative_residual": 4.1254796707951445e-10,
+    "state_pass": true,
+    "cd_second_half": 0.08990967015823643,
+    "state_and_ledger_pass": true
+  },
+  "law": {
+    "name": "spalding",
+    "transition": "spalding",
+    "snapshot": "spalding"
+  },
+  "oblique": {
+    "removed": "7.597984124e-05",
+    "error": "9.025983086e-18"
+  },
+  "plan": {
+    "rule": "6",
+    "sites": "21040",
+    "arrivals": "504144",
+    "bins": "140376",
+    "limited": "0",
+    "min_gain": "1",
+    "geometry": "2.2204460492503131e-16",
+    "plan_bytes": "4097536"
+  },
+  "check": {
+    "steps": "480",
+    "mass": "2.1684043449710089e-17",
+    "momentum": "2.7755575615628914e-17",
+    "change": "0.01923445190838461"
+  },
+  "plane": {
+    "legacy": "1e-05",
+    "corrected": "8.67361738e-19"
+  },
+  "sparse": {
+    "error": "4.33680869e-19"
+  },
+  "reference": {
+    "log": "a907ebbefb621f5db5256fd972e9a7d076757cc23c9bf585ae7f307fb98279fb",
+    "peak": 0.2769921443002933
+  }
+}

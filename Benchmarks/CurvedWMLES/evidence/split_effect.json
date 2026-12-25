@@ -1,0 +1,236 @@
+{
+  "10": {
+    "fields": {
+      "75": {
+        "radial_momentum_rms": 0.02595964832926204,
+        "cp": [
+          -2.27664891572202,
+          -0.4882463263735648,
+          0.5738079586687336,
+          1.2896861614232722
+        ],
+        "cd_pressure_estimate": 0.20571775083803753,
+        "tiny": {
+          "cells": 392,
+          "min_tangent_over_u": 0.26450419214801657,
+          "min_density": 0.9724690620641925,
+          "below_minus_one_percent": 0,
+          "reverse_fraction": 0.0
+        },
+        "other": {
+          "cells": 3544,
+          "min_tangent_over_u": 0.27652367107266335,
+          "min_density": 0.968752120035788,
+          "below_minus_one_percent": 0,
+          "reverse_fraction": 0.0
+        },
+        "cp_delta_rms": 0.002789808530867801,
+        "radial_delta_rms": 0.00019458763398346888
+      },
+      "150": {
+        "radial_momentum_rms": 0.02724564076625941,
+        "cp": [
+          -2.357802470942246,
+          -0.45682868324849285,
+          0.592047288470606,
+          1.4345068354183996
+        ],
+        "cd_pressure_estimate": 0.2529915933721609,
+        "tiny": {
+          "cells": 392,
+          "min_tangent_over_u": 0.26604670518974444,
+          "min_density": 0.9727818312239835,
+          "below_minus_one_percent": 0,
+          "reverse_fraction": 0.0
+        },
+        "other": {
+          "cells": 3544,
+          "min_tangent_over_u": 0.2781043700671567,
+          "min_density": 0.9691684233189337,
+          "below_minus_one_percent": 0,
+          "reverse_fraction": 0.0
+        },
+        "cp_delta_rms": 0.005648365870793438,
+        "radial_delta_rms": 0.0004940524901669649
+      },
+      "225": {
+        "radial_momentum_rms": 0.027405871479750727,
+        "cp": [
+          -2.3193007674005006,
+          -0.4320692757270539,
+          0.5952845218416918,
+          1.3958550072857328
+        ],
+        "cd_pressure_estimate": 0.25760048393508245,
+        "tiny": {
+          "cells": 392,
+          "min_tangent_over_u": 0.26528574914436054,
+          "min_density": 0.9731707359751456,
+          "below_minus_one_percent": 0,
+          "reverse_fraction": 0.0
+        },
+        "other": {
+          "cells": 3544,
+          "min_tangent_over_u": 0.27759400421802083,
+          "min_density": 0.969588191026219,
+          "below_minus_one_percent": 0,
+          "reverse_fraction": 0.0
+        },
+        "cp_delta_rms": 0.005021447821987334,
+        "radial_delta_rms": 0.0005514115806853606
+      },
+      "300": {
+        "radial_momentum_rms": 0.026768096946861258,
+        "cp": [
+          -2.455123028388077,
+          -0.5298155298078052,
+          0.3652013620012588,
+          1.1438474590249974
+        ],
+        "cd_pressure_estimate": 0.12422874669799847,
+        "tiny": {
+          "cells": 392,
+          "min_tangent_over_u": 0.26569558850515496,
+          "min_density": 0.9704372068008527,
+          "below_minus_one_percent": 0,
+          "reverse_fraction": 0.0
+        },
+        "other": {
+          "cells": 3544,
+          "min_tangent_over_u": 0.27657550277277004,
+          "min_density": 0.9671750912239079,
+          "below_minus_one_percent": 0,
+          "reverse_fraction": 0.0
+        },
+        "cp_delta_rms": 0.006178851705448138,
+        "radial_delta_rms": 0.0007109571032203243
+      }
+    },
+    "peak_force_torque_difference": [
+      0.0028268558861608284,
+      0.0010140936073808615,
+      1.5477320723719536e-05,
+      1.021170037932657e-06,
+      3.21154058063804e-06,
+      0.0003542965803712758
+    ],
+    "mean_drag_change_fraction": -0.004328022054816416
+  },
+  "160": {
+    "fields": {
+      "75": {
+        "radial_momentum_rms": 0.01362615799612531,
+        "cp": [
+          -1.241496028569585,
+          -0.5987200792029856,
+          0.5713510966112908,
+          1.1324940976919755
+        ],
+        "cd_pressure_estimate": 0.45536574815882835,
+        "tiny": {
+          "cells": 392,
+          "min_tangent_over_u": 0.14103233374855212,
+          "min_density": 0.985485113576033,
+          "below_minus_one_percent": 0,
+          "reverse_fraction": 0.0
+        },
+        "other": {
+          "cells": 3544,
+          "min_tangent_over_u": 0.15181711280761412,
+          "min_density": 0.9841432054563486,
+          "below_minus_one_percent": 0,
+          "reverse_fraction": 0.0
+        },
+        "cp_delta_rms": 0.001312932954089913,
+        "radial_delta_rms": 0.00011967426153227086
+      },
+      "150": {
+        "radial_momentum_rms": 0.015149648254249876,
+        "cp": [
+          -1.1939246838058508,
+          -0.4294901364573741,
+          0.5897372667884001,
+          1.2746515620771635
+        ],
+        "cd_pressure_estimate": 0.44411239243721223,
+        "tiny": {
+          "cells": 392,
+          "min_tangent_over_u": 0.17577408972639427,
+          "min_density": 0.983306608599378,
+          "below_minus_one_percent": 0,
+          "reverse_fraction": 0.0
+        },
+        "other": {
+          "cells": 3544,
+          "min_tangent_over_u": 0.18576066955102938,
+          "min_density": 0.9820911297429122,
+          "below_minus_one_percent": 0,
+          "reverse_fraction": 0.0
+        },
+        "cp_delta_rms": 0.0016136540790817862,
+        "radial_delta_rms": 0.0001697784030074062
+      },
+      "225": {
+        "radial_momentum_rms": 0.017713110207210333,
+        "cp": [
+          -1.3033762933142956,
+          -0.3493418261314071,
+          0.5914410019613718,
+          1.2918360606515153
+        ],
+        "cd_pressure_estimate": 0.38305742667732895,
+        "tiny": {
+          "cells": 392,
+          "min_tangent_over_u": 0.19960768238299328,
+          "min_density": 0.9817567725549454,
+          "below_minus_one_percent": 0,
+          "reverse_fraction": 0.0
+        },
+        "other": {
+          "cells": 3544,
+          "min_tangent_over_u": 0.2081789410267436,
+          "min_density": 0.9804493556002856,
+          "below_minus_one_percent": 0,
+          "reverse_fraction": 0.0
+        },
+        "cp_delta_rms": 0.00183964844088547,
+        "radial_delta_rms": 0.0001908617950041874
+      },
+      "300": {
+        "radial_momentum_rms": 0.01981144831727504,
+        "cp": [
+          -1.6093613453752524,
+          -0.42879710925564457,
+          0.37784579465856005,
+          1.0625484820593705
+        ],
+        "cd_pressure_estimate": 0.226590260601592,
+        "tiny": {
+          "cells": 392,
+          "min_tangent_over_u": 0.2165086287060232,
+          "min_density": 0.9772057662194131,
+          "below_minus_one_percent": 0,
+          "reverse_fraction": 0.0
+        },
+        "other": {
+          "cells": 3544,
+          "min_tangent_over_u": 0.22650943243453697,
+          "min_density": 0.9758595798193712,
+          "below_minus_one_percent": 0,
+          "reverse_fraction": 0.0
+        },
+        "cp_delta_rms": 0.0021364440579248116,
+        "radial_delta_rms": 0.00021005921645290916
+      }
+    },
+    "peak_force_torque_difference": [
+      0.001928469425564766,
+      0.0007031437565164084,
+      1.2124450748938487e-06,
+      1.1924505693708469e-06,
+      1.9332449906593477e-06,
+      0.00014153492391204888
+    ],
+    "mean_drag_change_fraction": 0.0043305291647706134
+  }
+}

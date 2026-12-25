@@ -1,0 +1,46 @@
+{
+  "log": "0e31e0b715ff478109f49a5b2d0432ecdcd38a765ac67cb2de43f7ad7cb541f1",
+  "reference": "3553c13922d25ae4618b4a5da314cc7b058660681cc755dfe17f43ad0fbcbc61",
+  "binary": "f406bd3ca8c70c74a3759271f57c90fff2fb723d8dc27a8e4d7427ef95db81c7",
+  "source_sha256": {
+    "Benchmarks/CurvedWMLES/corner.py": "e4b3eebc07e61802a2e50e8fbb365d372b08b875b84208af87c5eae0abbad928",
+    "Source/IBM/CurvedWall.H": "85327dba2a3233750a48b5e98aff9d45c7c2fb21db858bf695fa84a1e2aa664a",
+    "Source/IBM/IncidentReturn.H": "25a03b475f70117708ac6c39fe1358589f855ab7c0b32172a2e033efa9fbb702",
+    "Source/IBM/ReflectedLoadProbe.H": "6c4ed5e473c73e6dd93167ac3f7d33d62c0e3edbae51a582561c4c7900034b2a",
+    "Source/IBM/ReflectedTargetRows.H": "bc787e9dda8243d01808f90c5ba8c372e3b507ecbd3808036503fb7440116dbe",
+    "Source/IBM/ReflectedTargetRows.cpp": "c4af2b7db80563ae0bbf6bcd0bcb3fe3b919bdcb8d1c7657b8142a7c85645a76",
+    "Source/IBM/ReflectedTransportCorrection.cpp": "ea6dca04cf12d9a07cea0633a6ef125b84d538c0b16fd9361a2f04ea784750b3",
+    "Source/IBM/WallReturn.H": "8dbcd9d31b00a536c163bfb239615eca8ee2ec3b420c623a8690e771b7ba3d9f",
+    "Source/IBM/WallReturn.cpp": "a034fa3fc89e78870c95df644fb26fba8a5c817cc0b11c75770fe5aabaf513a4",
+    "Source/Preprocess/EbGeometry.cpp": "52e3270ff8331bf7d1e858bcadfd12962ff93a17bc1e7a6ffad0bc341aec8963",
+    "Tests/Core/ContractInput.cpp": "53d7b7debb8680db78a68d286f6a47e3f63f473e89ae777ca111e0aa3c165652",
+    "Tests/IBM/CellImpulseProbe.H": "9b6e28da87b6e88124bacaae6b673818a97c82c13ab707cb4318a69d656f7657",
+    "Tests/IBM/FacetFriction.H": "8e532605464a19ad102ac40094cb8ab87f77186555c6c6d61f3d58c5d4e49fb9",
+    "Tests/IBM/IncidentContract.H": "ae5cfa2da5fbc929be50443a95166a3308c5344375c1884bb29d7b40047499a5",
+    "Tests/IBM/PressureWallLaw.H": "1f865ba3c35a45d472e42383fece62fa96767bd1d9ca95c636f51419ed778ea5",
+    "Tests/IBM/RingImpulseProbe.H": "de6cf60538c3edd5e668cd6746d77e5083f87e4a9adaf4884f051d923050edae",
+    "Tests/IBM/refined_surfel_contract.cpp": "23ba054de5943c9b34d25d038af08db5ae974cb672648c3d1e348fb28ec1ddd3",
+    "Tests/IBM/wall_channel_contract.cpp": "d5ce23b1c820d48b568f34d69dc0a423055b17d0c249c6c2c94081362aaf78e5",
+    "cmake/PreprocessTargets.cmake": "e55c81dec7b338859348a616b738edd7cf4be9b3b811615e9bfb337790e9f401"
+  },
+  "data": "38cb7320da1b4fb55abd67339d994819d90f9bd84bbd226cef133f91c358bf0e",
+  "baseline": "38cb7320da1b4fb55abd67339d994819d90f9bd84bbd226cef133f91c358bf0e",
+  "agreement": {
+    "WALL_STATE": {
+      "rows": 379,
+      "different": 0,
+      "max_abs": {}
+    },
+    "REFINED_SURFEL_LEDGER": {
+      "rows": 25,
+      "different": 0,
+      "max_abs": {}
+    },
+    "REFINED_SURFEL_LOAD": {
+      "rows": 25,
+      "different": 0,
+      "max_abs": {}
+    }
+  },
+  "exact": true
+}

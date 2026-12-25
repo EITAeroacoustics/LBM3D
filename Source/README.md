@@ -1,6 +1,6 @@
 # exaflow 求解器
 
-> 本版本以[LES 冻结范围](https://github.com/EITAeroacoustics/LBM3D/blob/exaflow-les-baseline-20261219/Release/LES/README.md)为准。仅接受 resolved 和平壁 spalding。曲面壁面函数及其专用采样已退出。普通固定 STL 的质心输出、载荷与 FW-H 固壁采样继续保留。
+> 原基线以[LES 冻结范围](https://github.com/EITAeroacoustics/LBM3D/blob/exaflow-les-baseline-20261219/Release/LES/README.md)为准。生产程序另提供[固定 EB2 曲壁 WMLES](../Benchmarks/CurvedWMLES/wall_io.md)。默认 resolved 和平壁 spalding 保持原义。普通固定 STL 的质心输出、载荷与 FW-H 固壁采样继续保留。
 
 当前范围见[项目目标](../项目目标.md)，进度见[实施任务](../LBM3D实施任务.md)。[核心开发基线](../BASELINE.md)仅记录对应版本。
 
@@ -53,6 +53,7 @@
 | [`LBM3D/Collision.H`](LBM3D/Collision.H) | AA 和 IBM 采样共用的格点碰撞准备、局部松弛时间及逐方向 BGK 和源项计算 |
 | `LBM3D/HaloExchangePlan.cpp`、`HaloExchange.cpp`、`HaloExchange.H` | 前者从 AMReX 通信标签建立紧凑分量和 AA 依赖计划；后者执行每步的打包、主机暂存、MPI 收发及本地拷贝 |
 | `LBM3D/PopulationMessages.H` | Halo 和粗细层交换共享分段规则。两者与 IBM 入射、反射路由共用同一暂存区类型，分别按 Population 和 double 分配。独立求解器持有自己的工作区。固定层级由每个 rank 的 L0 Halo 持有共享暂存，各细层 Halo 和粗细层交换按执行顺序借用。收发完成后才能复用，消息长度仍由各自计划确定。容量与记账规则见[通信暂存记账](#通信暂存记账)。 |
+| `IBM/CurvedWall.*`、`WallVelocityPlan.*`、`PressurePlan.*`、`WallReturn.*` | 固定 EB2 连通采样与正则化、PGE 邻域、共享摩擦和 J 再入射。面元诊断见 `Application/EbWallOutput.cpp` |
 | `LBM3D/ChannelWall.*` | 单层 x/z 周期平行板的可选 Spalding 壁面，采样与应力交换独立于 AA 碰撞。见[通道试验](../Benchmarks/ChannelWMLES/README.md) |
 | `LBM3D/ReflectingBoundary.*` | 反射链接计划、AA 奇偶步的静止无滑移回弹与镜面对称反射 |
 | `LBM3D/SpecularSource.H` | 对称面斜向反射的切向源格位置与开放交线归属判定；两个边界模块共用 |

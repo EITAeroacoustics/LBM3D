@@ -1,0 +1,170 @@
+{
+  "spalding-48": [
+    {
+      "folder": "spalding-48",
+      "start": "2026-12-25T21:17:54",
+      "stop": "2026-12-25T21:19:01",
+      "elapsed_seconds": 67,
+      "npz_sha256": "1f946a7f64b17fc5db7b3ca41b78ac47b74784c900d0817447174671605cd152",
+      "steps": 3000,
+      "probe_frames": 100,
+      "wall_frames": 50,
+      "input_sha256": "734a436a772b2bdee5eaa06ab6b109f74892b3467c37614c4f666fe8935ac88d",
+      "first_step": 1,
+      "last_step": 3000
+    },
+    {
+      "folder": "spalding-48-more",
+      "start": "2026-12-25T21:31:09",
+      "stop": "2026-12-25T21:32:00",
+      "elapsed_seconds": 51,
+      "npz_sha256": "8f59b70a9b58b48374008c79c4798c29748d89be16e1c32ec3c194aa0132ddca",
+      "steps": 1500,
+      "probe_frames": 250,
+      "wall_frames": 150,
+      "input_sha256": "512a9b8d2fb6aab4b8a9e2f56da3355f4b9b6c2022dfce9f28459e84c79591e5",
+      "first_step": 3001,
+      "last_step": 4500
+    }
+  ],
+  "pge-48": [
+    {
+      "folder": "pge-48",
+      "start": "2026-12-25T21:17:54",
+      "stop": "2026-12-25T21:19:09",
+      "elapsed_seconds": 75,
+      "npz_sha256": "f45329b57348194545de5243f7d826731ea65f55c3242066059c4d17b01eeb5f",
+      "steps": 3000,
+      "probe_frames": 100,
+      "wall_frames": 50,
+      "input_sha256": "e82a7ae091af86484f45c343ef6714cadded83ed460f1d34ce90b76b5b888e01",
+      "first_step": 1,
+      "last_step": 3000
+    },
+    {
+      "folder": "pge-48-more",
+      "start": "2026-12-25T21:31:57",
+      "stop": "2026-12-25T21:32:54",
+      "elapsed_seconds": 57,
+      "npz_sha256": "b2ca99ae219385cd598c901cbbad9579cf4e757879f75cb2c596e96a9187681e",
+      "steps": 1500,
+      "probe_frames": 250,
+      "wall_frames": 150,
+      "input_sha256": "6a63f292cc6c4e57db3b8f65457c57c8012aa7f4d352c32e356544bf1ebdaa4f",
+      "first_step": 3001,
+      "last_step": 4500
+    }
+  ],
+  "spalding-72": [
+    {
+      "folder": "spalding-72",
+      "start": "2026-12-25T21:19:01",
+      "stop": "2026-12-25T21:22:36",
+      "elapsed_seconds": 215,
+      "npz_sha256": "c6c10f4a2ac92fe0b7354f5b9d29119a8dcaa0c27040255f6a624144465f6b85",
+      "steps": 4500,
+      "probe_frames": 100,
+      "wall_frames": 50,
+      "input_sha256": "b93df90e1c1a9612aee6f308779762d544b886e91687ccb253ae46cb11ef5ac6",
+      "first_step": 1,
+      "last_step": 4500
+    },
+    {
+      "folder": "spalding-72-more",
+      "start": "2026-12-25T21:32:00",
+      "stop": "2026-12-25T21:34:35",
+      "elapsed_seconds": 155,
+      "npz_sha256": "82d6f037fc4d5d7eda46246ba6f51618ef39ddda25795f88c85cfde4c91a5ea8",
+      "steps": 2250,
+      "probe_frames": 250,
+      "wall_frames": 150,
+      "input_sha256": "a788f49084ae9c359cd59b5275187f53289b69cac7c1186166d231805dfb8877",
+      "first_step": 4501,
+      "last_step": 6750
+    }
+  ],
+  "pge-72": [
+    {
+      "folder": "pge-72",
+      "start": "2026-12-25T21:19:09",
+      "stop": "2026-12-25T21:22:59",
+      "elapsed_seconds": 230,
+      "npz_sha256": "4c67157f5fb06dbc762a3b56166ca0082bc77b9b340102afa03e134dcfb50b23",
+      "steps": 4500,
+      "probe_frames": 100,
+      "wall_frames": 50,
+      "input_sha256": "6a2ad8b490394e5bdc79731af14c50d66f39e42b5045fba98c699b86e65c6184",
+      "first_step": 1,
+      "last_step": 4500
+    },
+    {
+      "folder": "pge-72-more",
+      "start": "2026-12-25T21:32:54",
+      "stop": "2026-12-25T21:35:40",
+      "elapsed_seconds": 166,
+      "npz_sha256": "2230937730c6e88a7e360c2b6fd3d628cafbdcdbc45f251052e003e61651368e",
+      "steps": 2250,
+      "probe_frames": 250,
+      "wall_frames": 150,
+      "input_sha256": "ae5e2bdb7159ddf9a30b91e4533442dfa69a1211bc71edee2dad9c6713dabbfb",
+      "first_step": 4501,
+      "last_step": 6750
+    }
+  ],
+  "spalding-96": [
+    {
+      "folder": "spalding-96",
+      "start": "2026-12-25T21:22:36",
+      "stop": "2026-12-25T21:31:02",
+      "elapsed_seconds": 506,
+      "npz_sha256": "5df1338ec39e66ea93e2498cb65221ae74537fc6b61cd042ff7854b617d84e15",
+      "steps": 6000,
+      "probe_frames": 100,
+      "wall_frames": 50,
+      "input_sha256": "53c3a53276940b2b2c4053fa07d99d46de533790dc7ca0dabe5fdd203e8093b6",
+      "first_step": 1,
+      "last_step": 6000
+    },
+    {
+      "folder": "spalding-96-more",
+      "start": "2026-12-25T21:34:35",
+      "stop": "2026-12-25T21:40:14",
+      "elapsed_seconds": 339,
+      "npz_sha256": "45aeb6e820f8024fd7e67d706e994e45eb1f5288e816a691e020cfff4c1ed26f",
+      "steps": 3000,
+      "probe_frames": 250,
+      "wall_frames": 150,
+      "input_sha256": "0bf45c064673e855d478fcb9fcf1ccd39e4ee45ffea5537093b63643d635d271",
+      "first_step": 6001,
+      "last_step": 9000
+    }
+  ],
+  "pge-96": [
+    {
+      "folder": "pge-96",
+      "start": "2026-12-25T21:22:59",
+      "stop": "2026-12-25T21:31:48",
+      "elapsed_seconds": 529,
+      "npz_sha256": "4929e94bc1429d186f0eac4560a166355bf9e12239b4d79275cccfc01ebf34eb",
+      "steps": 6000,
+      "probe_frames": 100,
+      "wall_frames": 50,
+      "input_sha256": "b952a4e69bedbc839f2aed7347e2259919a6cf377c7e2540586a9998dfff6b1c",
+      "first_step": 1,
+      "last_step": 6000
+    },
+    {
+      "folder": "pge-96-more",
+      "start": "2026-12-25T21:35:40",
+      "stop": "2026-12-25T21:41:24",
+      "elapsed_seconds": 344,
+      "npz_sha256": "10dbaaa546d7b04c072824e6dd6a141af2950d74b1f3b84f51f81336d937a63d",
+      "steps": 3000,
+      "probe_frames": 250,
+      "wall_frames": 150,
+      "input_sha256": "144d28981212f1b3c1448d3e21d713739946ae078e4320b8433fb06a869b6c1e",
+      "first_step": 6001,
+      "last_step": 9000
+    }
+  ]
+}

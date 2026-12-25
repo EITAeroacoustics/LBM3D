@@ -1,0 +1,1172 @@
+{
+  "control": {
+    "0": {
+      "profiles.csv": true,
+      "trace.csv": true
+    },
+    "1": {
+      "profiles.csv": true,
+      "trace.csv": true
+    }
+  },
+  "cases": {
+    "m3-n24": {
+      "trace_sha256": "374ad51db07772d5eccd4e2ee292861e8dd1b79860bb5a752db6a0ba7aaea3eb",
+      "profiles_sha256": "b6171bbfbaca8e9366b985e841a4bb9e44b1e03ffce06acc02afa1cafaf3a624",
+      "binary_sha256": "22a22bf0d6259b52ca7354875d48441e52029fef32b7fac65a2b15bc6228d93a",
+      "gap": 17.25,
+      "steps": 372,
+      "force": 8.60323461457677e-05,
+      "max_ma": 0.04126788897567273,
+      "min_f": 0.025836168464997575,
+      "min_rho": 0.9999999986685,
+      "max_mass_step": 1.4411330743894433e-10,
+      "max_momentum_step": 1.9590481710810015e-10,
+      "pressure_error": 3.656510649818756e-10,
+      "max_crossflow": 7.42147676459065e-10,
+      "state_ledger_pass": true,
+      "profile_l2": 0.011543547309683882,
+      "analytic_defect": 9.82287168271867e-17,
+      "exact_reversal": 86.09124919340249,
+      "point": {
+        "spalding": {
+          "relative_l2": 0.19751680823981976,
+          "opposite_steps": 22,
+          "crossings": 1,
+          "reversal": 108.86739776120879,
+          "reversal_relative": 0.26455823072842266,
+          "initial": -0.00023231540590094933,
+          "impulse_relative": -0.23103765795957623
+        },
+        "steady": {
+          "relative_l2": 0.019210985532378228,
+          "opposite_steps": 3,
+          "crossings": 1,
+          "reversal": 83.451159553324,
+          "reversal_relative": -0.030666178790687226,
+          "initial": -0.00018392193611896251,
+          "impulse_relative": 0.0216315425903333
+        },
+        "memory": {
+          "relative_l2": 0.010740718615850334,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 86.09157833690684,
+          "reversal_relative": 3.823193500229749e-06,
+          "initial": -0.00023231513082595684,
+          "impulse_relative": -0.0010997633249018358
+        },
+        "cell_memory": {
+          "relative_l2": 0.014385237777332376,
+          "opposite_steps": 2,
+          "crossings": 1,
+          "reversal": 84.99414405024936,
+          "reversal_relative": -0.012743515205459466,
+          "initial": -0.00022912874763537285,
+          "impulse_relative": 0.011297305388324953
+        }
+      },
+      "cell": {
+        "spalding": {
+          "relative_l2": 0.2081272788718455,
+          "opposite_steps": 24,
+          "crossings": 1,
+          "reversal": 110.08158648481444,
+          "reversal_relative": 0.27866173991177745,
+          "initial": -0.00023422265440332972,
+          "impulse_relative": -0.2434241780507552
+        },
+        "steady": {
+          "relative_l2": 0.01007561907833528,
+          "opposite_steps": 2,
+          "crossings": 1,
+          "reversal": 84.5519909257812,
+          "reversal_relative": -0.017879381261658445,
+          "initial": -0.00018582917892086642,
+          "impulse_relative": 0.00924504974863769
+        },
+        "memory": {
+          "relative_l2": 0.015619314478765193,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 87.19250590329564,
+          "reversal_relative": 0.012791738071069148,
+          "initial": -0.00023422237362786074,
+          "impulse_relative": -0.013456671096019012
+        },
+        "cell_memory": {
+          "relative_l2": 0.010473669881674419,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 86.08812520130347,
+          "reversal_relative": -3.628698768209926e-05,
+          "initial": -0.00023103599043727675,
+          "impulse_relative": -0.0010537455953800962
+        }
+      },
+      "lo": {
+        "actual": {
+          "relative_l2": 0.0647028611429826,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 84.6578618881464,
+          "reversal_relative": -0.01664962837321604,
+          "initial": -0.0004319566927507291,
+          "impulse_relative": 0.014941234619010388
+        },
+        "donor_relative_l2": 0.06433946341722921,
+        "donor_max_abs": 0.000259028750517077,
+        "spalding": {
+          "relative_l2": 0.26201958698685796,
+          "opposite_steps": 29,
+          "crossings": 1,
+          "reversal": 115.19795196792332,
+          "reversal_relative": 0.33809130483323724,
+          "initial": -0.00023422265057080168,
+          "impulse_relative": -0.30516462015498536
+        },
+        "steady": {
+          "relative_l2": 0.05149422726776993,
+          "opposite_steps": 2,
+          "crossings": 1,
+          "reversal": 88.71841927840902,
+          "reversal_relative": 0.030516110634016158,
+          "initial": -0.00018582917508834995,
+          "impulse_relative": -0.05249524522363045
+        },
+        "memory": {
+          "relative_l2": 0.06699464070189133,
+          "opposite_steps": 5,
+          "crossings": 1,
+          "reversal": 91.35913490121916,
+          "reversal_relative": 0.06118956057871183,
+          "initial": -0.00023422236979534427,
+          "impulse_relative": -0.07451775017844142
+        },
+        "cell_memory": {
+          "relative_l2": 0.056545209398865245,
+          "opposite_steps": 4,
+          "crossings": 1,
+          "reversal": 90.19726293708189,
+          "reversal_relative": 0.047693741026516134,
+          "initial": -0.00023103598660476028,
+          "impulse_relative": -0.06198037695948956
+        }
+      },
+      "hi": {
+        "actual": {
+          "relative_l2": 0.06470286114298177,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 84.65786188814822,
+          "reversal_relative": -0.016649628373194947,
+          "initial": -0.00043195669275072576,
+          "impulse_relative": 0.014941234619009536
+        },
+        "donor_relative_l2": 0.06433946341722921,
+        "donor_max_abs": 0.000259028750517077,
+        "spalding": {
+          "relative_l2": 0.26201958698685796,
+          "opposite_steps": 29,
+          "crossings": 1,
+          "reversal": 115.19795196792332,
+          "reversal_relative": 0.33809130483323724,
+          "initial": -0.00023422265057080168,
+          "impulse_relative": -0.30516462015498536
+        },
+        "steady": {
+          "relative_l2": 0.051494227267769914,
+          "opposite_steps": 2,
+          "crossings": 1,
+          "reversal": 88.71841927840902,
+          "reversal_relative": 0.030516110634016158,
+          "initial": -0.00018582917508834995,
+          "impulse_relative": -0.052495245223630436
+        },
+        "memory": {
+          "relative_l2": 0.06699464070189132,
+          "opposite_steps": 5,
+          "crossings": 1,
+          "reversal": 91.35913490121916,
+          "reversal_relative": 0.06118956057871183,
+          "initial": -0.00023422236979534427,
+          "impulse_relative": -0.07451775017844142
+        },
+        "cell_memory": {
+          "relative_l2": 0.05654520939886523,
+          "opposite_steps": 4,
+          "crossings": 1,
+          "reversal": 90.19726293708189,
+          "reversal_relative": 0.047693741026516134,
+          "initial": -0.00023103598660476028,
+          "impulse_relative": -0.06198037695948955
+        }
+      }
+    },
+    "m3-n40": {
+      "trace_sha256": "4880e0b5939667878793c579c393a11c618c90169ec5bad9e1ac85ea322c9e3a",
+      "profiles_sha256": "570a5b82aa7aebeda8d9cae83394e7463818a32277def259a26ad4589dc319d3",
+      "binary_sha256": "22a22bf0d6259b52ca7354875d48441e52029fef32b7fac65a2b15bc6228d93a",
+      "gap": 33.25,
+      "steps": 1382,
+      "force": 1.2013072990010784e-05,
+      "max_ma": 0.021523805229338507,
+      "min_f": 0.026754593851769135,
+      "min_rho": 0.9999999990759536,
+      "max_mass_step": 9.175190265030911e-11,
+      "max_momentum_step": 6.499883461765475e-11,
+      "pressure_error": 2.806134768995605e-10,
+      "max_crossflow": 5.807123669861545e-10,
+      "state_ledger_pass": true,
+      "profile_l2": 0.0046612145684541,
+      "analytic_defect": 1.1980434005964824e-16,
+      "exact_reversal": 319.86307645076585,
+      "point": {
+        "spalding": {
+          "relative_l2": 0.1069427610579249,
+          "opposite_steps": 46,
+          "crossings": 1,
+          "reversal": 365.4210361789727,
+          "reversal_relative": 0.14242956778169824,
+          "initial": -5.7539897308338675e-05,
+          "impulse_relative": -0.12514004189759673
+        },
+        "steady": {
+          "relative_l2": 0.005168212532043732,
+          "opposite_steps": 2,
+          "crossings": 1,
+          "reversal": 317.2254262968607,
+          "reversal_relative": -0.008246185158889863,
+          "initial": -5.0782535426009325e-05,
+          "impulse_relative": 0.005820130429647784
+        },
+        "memory": {
+          "relative_l2": 0.0031266643154923826,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 319.8631775322382,
+          "reversal_relative": 3.1601481942367116e-07,
+          "initial": -5.753988898289039e-05,
+          "impulse_relative": -0.00016786377604416545
+        },
+        "cell_memory": {
+          "relative_l2": 0.006982581205821438,
+          "opposite_steps": 2,
+          "crossings": 1,
+          "reversal": 317.26723796993093,
+          "reversal_relative": -0.008115467748383454,
+          "initial": -5.709496035363073e-05,
+          "impulse_relative": 0.007307795060058168
+        }
+      },
+      "cell": {
+        "spalding": {
+          "relative_l2": 0.11333339513024572,
+          "opposite_steps": 49,
+          "crossings": 1,
+          "reversal": 368.13246408557217,
+          "reversal_relative": 0.1509064071114694,
+          "initial": -5.789165860624979e-05,
+          "impulse_relative": -0.13261493422091702
+        },
+        "steady": {
+          "relative_l2": 0.0021981637304496105,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 319.8274017376374,
+          "reversal_relative": -0.00011153120117612936,
+          "initial": -5.1134296595874185e-05,
+          "impulse_relative": -0.0016547594644904684
+        },
+        "memory": {
+          "relative_l2": 0.007231846450606083,
+          "opposite_steps": 3,
+          "crossings": 1,
+          "reversal": 322.46521097111423,
+          "reversal_relative": 0.008135151294178522,
+          "initial": -5.789165015275525e-05,
+          "impulse_relative": -0.007640594818431056
+        },
+        "cell_memory": {
+          "relative_l2": 0.003089520036093706,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 319.86224790949575,
+          "reversal_relative": -2.590299822302633e-06,
+          "initial": -5.744672152349559e-05,
+          "impulse_relative": -0.00016450929259357905
+        }
+      },
+      "lo": {
+        "actual": {
+          "relative_l2": 0.03031998171329286,
+          "opposite_steps": 2,
+          "crossings": 1,
+          "reversal": 317.88756321681325,
+          "reversal_relative": -0.006176121532604162,
+          "initial": -0.00011158160690172628,
+          "impulse_relative": 0.00602538178551972
+        },
+        "donor_relative_l2": 0.04665425406540404,
+        "donor_max_abs": 5.66256158054672e-05,
+        "spalding": {
+          "relative_l2": 0.15396906414024691,
+          "opposite_steps": 60,
+          "crossings": 1,
+          "reversal": 379.63277306990744,
+          "reversal_relative": 0.1868602568397466,
+          "initial": -5.7891657084612854e-05,
+          "impulse_relative": -0.1787235952213701
+        },
+        "steady": {
+          "relative_l2": 0.04526045179300579,
+          "opposite_steps": 10,
+          "crossings": 1,
+          "reversal": 329.795848341905,
+          "reversal_relative": 0.03105319939192186,
+          "initial": -5.1134295074237805e-05,
+          "impulse_relative": -0.047763402375232085
+        },
+        "memory": {
+          "relative_l2": 0.04927241929117847,
+          "opposite_steps": 13,
+          "crossings": 1,
+          "reversal": 332.43366065877433,
+          "reversal_relative": 0.03929989152700264,
+          "initial": -5.789164863111887e-05,
+          "impulse_relative": -0.05360050369215142
+        },
+        "cell_memory": {
+          "relative_l2": 0.04326038631052162,
+          "opposite_steps": 10,
+          "crossings": 1,
+          "reversal": 329.7341445237284,
+          "reversal_relative": 0.030860292417908664,
+          "initial": -5.744672000185921e-05,
+          "impulse_relative": -0.04609502060250318
+        }
+      },
+      "hi": {
+        "actual": {
+          "relative_l2": 0.030319981713293795,
+          "opposite_steps": 2,
+          "crossings": 1,
+          "reversal": 317.8875632167767,
+          "reversal_relative": -0.006176121532718515,
+          "initial": -0.00011158160690173322,
+          "impulse_relative": 0.006025381785518758
+        },
+        "donor_relative_l2": 0.04665425406540402,
+        "donor_max_abs": 5.66256158054672e-05,
+        "spalding": {
+          "relative_l2": 0.15396906414024691,
+          "opposite_steps": 60,
+          "crossings": 1,
+          "reversal": 379.63277306990744,
+          "reversal_relative": 0.1868602568397466,
+          "initial": -5.7891657084612854e-05,
+          "impulse_relative": -0.17872359522137013
+        },
+        "steady": {
+          "relative_l2": 0.045260451793005786,
+          "opposite_steps": 10,
+          "crossings": 1,
+          "reversal": 329.795848341905,
+          "reversal_relative": 0.03105319939192186,
+          "initial": -5.1134295074237805e-05,
+          "impulse_relative": -0.04776340237523207
+        },
+        "memory": {
+          "relative_l2": 0.04927241929117845,
+          "opposite_steps": 13,
+          "crossings": 1,
+          "reversal": 332.43366065877433,
+          "reversal_relative": 0.03929989152700264,
+          "initial": -5.789164863111887e-05,
+          "impulse_relative": -0.053600503692151406
+        },
+        "cell_memory": {
+          "relative_l2": 0.04326038631052161,
+          "opposite_steps": 10,
+          "crossings": 1,
+          "reversal": 329.7341445237284,
+          "reversal_relative": 0.030860292417908664,
+          "initial": -5.744672000185921e-05,
+          "impulse_relative": -0.04609502060250317
+        }
+      }
+    },
+    "m3-n72": {
+      "trace_sha256": "661f88075707fea508e82fae47e12fc9191f0afca85eb4eb3155a1308d3c2096",
+      "profiles_sha256": "fc2b99e21390d6f1e73ca643fbe33f60978238322d417f88cab089bd079f9c7d",
+      "binary_sha256": "22a22bf0d6259b52ca7354875d48441e52029fef32b7fac65a2b15bc6228d93a",
+      "gap": 65.25,
+      "steps": 5322,
+      "force": 1.5895987650102667e-06,
+      "max_ma": 0.010983978750338574,
+      "min_f": 0.02725259677067192,
+      "min_rho": 0.9999999991944153,
+      "max_mass_step": 2.1881884980011887e-11,
+      "max_momentum_step": 2.4596866139541063e-11,
+      "pressure_error": 2.0518170495975596e-10,
+      "max_crossflow": 4.413323040297942e-10,
+      "state_ledger_pass": true,
+      "profile_l2": 0.001962515040631271,
+      "analytic_defect": 1.324624004234165e-16,
+      "exact_reversal": 1231.8046600091934,
+      "point": {
+        "spalding": {
+          "relative_l2": 0.055718726007753384,
+          "opposite_steps": 91,
+          "crossings": 1,
+          "reversal": 1322.9485890238714,
+          "reversal_relative": 0.0739921937086987,
+          "initial": -1.4171654597560315e-05,
+          "impulse_relative": -0.06520613592310738
+        },
+        "steady": {
+          "relative_l2": 0.0013418587455416913,
+          "opposite_steps": 2,
+          "crossings": 1,
+          "reversal": 1229.16769629131,
+          "reversal_relative": -0.0021407320523236795,
+          "initial": -1.3277505042689662e-05,
+          "impulse_relative": 0.0015111727881251108
+        },
+        "memory": {
+          "relative_l2": 0.0008446112968375016,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 1231.80468987757,
+          "reversal_relative": 2.424765677133678e-08,
+          "initial": -1.4171654348007938e-05,
+          "impulse_relative": -2.321944926171915e-05
+        },
+        "cell_memory": {
+          "relative_l2": 0.0035802836190847206,
+          "opposite_steps": 5,
+          "crossings": 1,
+          "reversal": 1226.2072762301648,
+          "reversal_relative": -0.004544051472403776,
+          "initial": -1.4112780319674224e-05,
+          "impulse_relative": 0.004071350696859619
+        }
+      },
+      "cell": {
+        "spalding": {
+          "relative_l2": 0.05921783952620332,
+          "opposite_steps": 97,
+          "crossings": 1,
+          "reversal": 1328.6602450388853,
+          "reversal_relative": 0.07862901332827321,
+          "initial": -1.4224237183200331e-05,
+          "impulse_relative": -0.06930065435089049
+        },
+        "steady": {
+          "relative_l2": 0.0022502719993119954,
+          "opposite_steps": 3,
+          "crossings": 1,
+          "reversal": 1234.771821759101,
+          "reversal_relative": 0.0024087924378248804,
+          "initial": -1.3330087626006397e-05,
+          "impulse_relative": -0.002583345457662384
+        },
+        "memory": {
+          "relative_l2": 0.003618232177711608,
+          "opposite_steps": 6,
+          "crossings": 1,
+          "reversal": 1237.4088197927597,
+          "reversal_relative": 0.004549552348279251,
+          "initial": -1.4224236931324672e-05,
+          "impulse_relative": -0.004117591838386803
+        },
+        "cell_memory": {
+          "relative_l2": 0.0008397077063120806,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 1231.8044483294857,
+          "reversal_relative": -1.718451915211361e-07,
+          "initial": -1.4165362902990958e-05,
+          "impulse_relative": -2.2992876698273964e-05
+        }
+      },
+      "lo": {
+        "actual": {
+          "relative_l2": 0.014561788516475776,
+          "opposite_steps": 3,
+          "crossings": 1,
+          "reversal": 1228.7924160912405,
+          "reversal_relative": -0.0024453909095704107,
+          "initial": -2.8354191468083975e-05,
+          "impulse_relative": 0.0025370433125406783
+        },
+        "donor_relative_l2": 0.03594245171361141,
+        "donor_max_abs": 1.2476781891239234e-05,
+        "spalding": {
+          "relative_l2": 0.0905975555122192,
+          "opposite_steps": 122,
+          "crossings": 1,
+          "reversal": 1353.0137391304174,
+          "reversal_relative": 0.09839959455935121,
+          "initial": -1.4224237188716492e-05,
+          "impulse_relative": -0.10380300524637243
+        },
+        "steady": {
+          "relative_l2": 0.03667150770316552,
+          "opposite_steps": 25,
+          "crossings": 1,
+          "reversal": 1256.4198926524473,
+          "reversal_relative": 0.019983065044639536,
+          "initial": -1.3330087631522562e-05,
+          "impulse_relative": -0.037085694288980744
+        },
+        "memory": {
+          "relative_l2": 0.03760389253854593,
+          "opposite_steps": 28,
+          "crossings": 1,
+          "reversal": 1259.056869076256,
+          "reversal_relative": 0.022123807411849716,
+          "initial": -1.4224236936840837e-05,
+          "impulse_relative": -0.038587152091049536
+        },
+        "cell_memory": {
+          "relative_l2": 0.03453472285845973,
+          "opposite_steps": 22,
+          "crossings": 1,
+          "reversal": 1253.2781131480174,
+          "reversal_relative": 0.017432514940042276,
+          "initial": -1.4165362908507123e-05,
+          "impulse_relative": -0.03448607520553275
+        }
+      },
+      "hi": {
+        "actual": {
+          "relative_l2": 0.01456178628804221,
+          "opposite_steps": 3,
+          "crossings": 1,
+          "reversal": 1228.792416091027,
+          "reversal_relative": -0.0024453909097437165,
+          "initial": -2.835419146807964e-05,
+          "impulse_relative": 0.0025370315537835814
+        },
+        "donor_relative_l2": 0.03594247108959377,
+        "donor_max_abs": 1.2476761821164834e-05,
+        "spalding": {
+          "relative_l2": 0.0905975705077069,
+          "opposite_steps": 122,
+          "crossings": 1,
+          "reversal": 1353.0137391304174,
+          "reversal_relative": 0.09839959455935121,
+          "initial": -1.4224237188716492e-05,
+          "impulse_relative": -0.10380301921378024
+        },
+        "steady": {
+          "relative_l2": 0.03667152619599362,
+          "opposite_steps": 25,
+          "crossings": 1,
+          "reversal": 1256.4198926524473,
+          "reversal_relative": 0.019983065044639536,
+          "initial": -1.3330087631522562e-05,
+          "impulse_relative": -0.03708570825638717
+        },
+        "memory": {
+          "relative_l2": 0.03760391091336446,
+          "opposite_steps": 28,
+          "crossings": 1,
+          "reversal": 1259.056869076256,
+          "reversal_relative": 0.022123807411849716,
+          "initial": -1.4224236936840837e-05,
+          "impulse_relative": -0.03858716612053063
+        },
+        "cell_memory": {
+          "relative_l2": 0.03453474163105662,
+          "opposite_steps": 22,
+          "crossings": 1,
+          "reversal": 1253.2781131480174,
+          "reversal_relative": 0.017432514940042276,
+          "initial": -1.4165362908507123e-05,
+          "impulse_relative": -0.03448608924402407
+        }
+      }
+    },
+    "m4-n24": {
+      "trace_sha256": "101806c03ebd85109abf620d9f443c04559d35362fd7d3ca5036172df6effb89",
+      "profiles_sha256": "590c6e11089488d34c2deb08045a7e4dad53c48d5c1e0f628c258d63d5d5406a",
+      "binary_sha256": "22a22bf0d6259b52ca7354875d48441e52029fef32b7fac65a2b15bc6228d93a",
+      "gap": 17.25,
+      "steps": 372,
+      "force": 0.0,
+      "max_ma": 0.1018427644628489,
+      "min_f": 0.02310118337886201,
+      "min_rho": 0.9999999973224478,
+      "max_mass_step": 3.142922057873954e-10,
+      "max_momentum_step": 3.1510005790567794e-10,
+      "pressure_error": 7.941102220243579e-10,
+      "max_crossflow": 1.3351382235966762e-09,
+      "state_ledger_pass": true,
+      "profile_l2": 0.00982832694006562,
+      "analytic_defect": 1.1015494072452725e-16,
+      "exact_reversal": 19.100818015391845,
+      "point": {
+        "spalding": {
+          "relative_l2": 0.03847810766218226,
+          "opposite_steps": 3,
+          "crossings": 1,
+          "reversal": 16.429530246404333,
+          "reversal_relative": -0.13985200879014348,
+          "initial": -0.00024144854622863514,
+          "impulse_relative": 0.012466533489832515
+        },
+        "steady": {
+          "relative_l2": 0.038478112600288786,
+          "opposite_steps": 3,
+          "crossings": 1,
+          "reversal": 16.429530246889875,
+          "reversal_relative": -0.13985200876472348,
+          "initial": -0.0002414482432136526,
+          "impulse_relative": 0.012464726284261153
+        },
+        "memory": {
+          "relative_l2": 0.010888846093021112,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 19.104203290751943,
+          "reversal_relative": 0.0001772319571533565,
+          "initial": -0.0002414482432136526,
+          "impulse_relative": 0.0010984323781913273
+        },
+        "cell_memory": {
+          "relative_l2": 0.011500273031415936,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 19.594557324076263,
+          "reversal_relative": 0.025849118518722625,
+          "initial": -0.0002414482432136526,
+          "impulse_relative": -0.0011428936495025493
+        }
+      },
+      "cell": {
+        "spalding": {
+          "relative_l2": 0.04568045693548159,
+          "opposite_steps": 4,
+          "crossings": 1,
+          "reversal": 15.905149716365285,
+          "reversal_relative": -0.16730531103178004,
+          "initial": -0.00023208468074436718,
+          "impulse_relative": 0.014736459743255605
+        },
+        "steady": {
+          "relative_l2": 0.04568045377272395,
+          "opposite_steps": 4,
+          "crossings": 1,
+          "reversal": 15.905149715399405,
+          "reversal_relative": -0.16730531108234747,
+          "initial": -0.00023208440635420812,
+          "impulse_relative": 0.014734649845521195
+        },
+        "memory": {
+          "relative_l2": 0.015622935542619187,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 18.583906273789122,
+          "reversal_relative": -0.027062282944436467,
+          "initial": -0.00023208440635420812,
+          "impulse_relative": 0.003607955299057406
+        },
+        "cell_memory": {
+          "relative_l2": 0.0123040794742172,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 19.06992291132316,
+          "reversal_relative": -0.0016174754423494697,
+          "initial": -0.00023208440635420812,
+          "impulse_relative": 0.001413952411872622
+        }
+      },
+      "lo": {
+        "actual": {
+          "relative_l2": 0.060990982988491226,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 18.638297604262906,
+          "reversal_relative": -0.024214691263810262,
+          "initial": -0.0006146057502391229,
+          "impulse_relative": 0.008077917044769196
+        },
+        "donor_relative_l2": 0.027777898850528063,
+        "donor_max_abs": 0.0002738260165006312,
+        "spalding": {
+          "relative_l2": 0.06874809905251998,
+          "opposite_steps": 5,
+          "crossings": 1,
+          "reversal": 14.386652954975293,
+          "reversal_relative": -0.24680435448459725,
+          "initial": -0.000232084692726745,
+          "impulse_relative": 0.005088160931265704
+        },
+        "steady": {
+          "relative_l2": 0.06874846366388532,
+          "opposite_steps": 5,
+          "crossings": 1,
+          "reversal": 14.386652955758471,
+          "reversal_relative": -0.24680435444359494,
+          "initial": -0.00023208441833655032,
+          "impulse_relative": 0.0050864142330501695
+        },
+        "memory": {
+          "relative_l2": 0.036299232575332956,
+          "opposite_steps": 2,
+          "crossings": 1,
+          "reversal": 17.06449028496921,
+          "reversal_relative": -0.10660945142672518,
+          "initial": -0.00023208441833655032,
+          "impulse_relative": -0.005878778134666354
+        },
+        "cell_memory": {
+          "relative_l2": 0.03058084167365131,
+          "opposite_steps": 2,
+          "crossings": 1,
+          "reversal": 17.553124618136266,
+          "reversal_relative": -0.08102759766667655,
+          "initial": -0.00023208441833655032,
+          "impulse_relative": -0.008040957723514472
+        }
+      },
+      "hi": {
+        "actual": {
+          "relative_l2": 0.06099098298849068,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 18.638297604262913,
+          "reversal_relative": -0.02421469126380993,
+          "initial": -0.0006146057502391211,
+          "impulse_relative": 0.008077917044767124
+        },
+        "donor_relative_l2": 0.027777898850528063,
+        "donor_max_abs": 0.0002738260165006312,
+        "spalding": {
+          "relative_l2": 0.06874809905251998,
+          "opposite_steps": 5,
+          "crossings": 1,
+          "reversal": 14.386652954975293,
+          "reversal_relative": -0.24680435448459725,
+          "initial": -0.000232084692726745,
+          "impulse_relative": 0.005088160931265704
+        },
+        "steady": {
+          "relative_l2": 0.06874846366388532,
+          "opposite_steps": 5,
+          "crossings": 1,
+          "reversal": 14.386652955758471,
+          "reversal_relative": -0.24680435444359494,
+          "initial": -0.00023208441833655032,
+          "impulse_relative": 0.0050864142330501695
+        },
+        "memory": {
+          "relative_l2": 0.036299232575332956,
+          "opposite_steps": 2,
+          "crossings": 1,
+          "reversal": 17.06449028496921,
+          "reversal_relative": -0.10660945142672518,
+          "initial": -0.00023208441833655032,
+          "impulse_relative": -0.005878778134666354
+        },
+        "cell_memory": {
+          "relative_l2": 0.03058084167365131,
+          "opposite_steps": 2,
+          "crossings": 1,
+          "reversal": 17.553124618136266,
+          "reversal_relative": -0.08102759766667655,
+          "initial": -0.00023208441833655032,
+          "impulse_relative": -0.008040957723514472
+        }
+      }
+    },
+    "m4-n40": {
+      "trace_sha256": "2b8bbd3aeaa48a24e4afc1a40f2baae468cadf6e957518212a2797ee7d430998",
+      "profiles_sha256": "fcccb169d37cdb880881aa62a34b25af9d11aa94f587ffcc5adb3b8aeff00769",
+      "binary_sha256": "22a22bf0d6259b52ca7354875d48441e52029fef32b7fac65a2b15bc6228d93a",
+      "gap": 33.25,
+      "steps": 1382,
+      "force": 0.0,
+      "max_ma": 0.053621819537812865,
+      "min_f": 0.025267861576543912,
+      "min_rho": 0.999999998319254,
+      "max_mass_step": 1.4928171647871455e-10,
+      "max_momentum_step": 1.3400178989809589e-10,
+      "pressure_error": 5.515753409568447e-10,
+      "max_crossflow": 1.2369127958781374e-09,
+      "state_ledger_pass": true,
+      "profile_l2": 0.004194347829325472,
+      "analytic_defect": 1.46150452851046e-16,
+      "exact_reversal": 70.96710142286625,
+      "point": {
+        "spalding": {
+          "relative_l2": 0.010417862171964328,
+          "opposite_steps": 2,
+          "crossings": 1,
+          "reversal": 68.32116492410903,
+          "reversal_relative": -0.03728398716739301,
+          "initial": -7.475668396979747e-05,
+          "impulse_relative": 0.003384683540145782
+        },
+        "steady": {
+          "relative_l2": 0.010417867698025444,
+          "opposite_steps": 2,
+          "crossings": 1,
+          "reversal": 68.32116492413026,
+          "reversal_relative": -0.0372839871670938,
+          "initial": -7.475666793249677e-05,
+          "impulse_relative": 0.0033844349242164867
+        },
+        "memory": {
+          "relative_l2": 0.0015459725116392772,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 70.96780200741888,
+          "reversal_relative": 9.871962340035623e-06,
+          "initial": -7.475666793249677e-05,
+          "impulse_relative": 8.094673608328778e-05
+        },
+        "cell_memory": {
+          "relative_l2": 0.002383846415969432,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 71.48054789898164,
+          "reversal_relative": 0.007234992916731242,
+          "initial": -7.475666793249677e-05,
+          "impulse_relative": -0.0005713138502334934
+        }
+      },
+      "cell": {
+        "spalding": {
+          "relative_l2": 0.012446535278642432,
+          "opposite_steps": 3,
+          "crossings": 1,
+          "reversal": 67.79973835535253,
+          "reversal_relative": -0.04463142785895391,
+          "initial": -7.404130158576957e-05,
+          "impulse_relative": 0.004039127630923786
+        },
+        "steady": {
+          "relative_l2": 0.012446540431586417,
+          "opposite_steps": 3,
+          "crossings": 1,
+          "reversal": 67.79973835532654,
+          "reversal_relative": -0.04463142785932017,
+          "initial": -7.404128593012603e-05,
+          "impulse_relative": 0.004038878893092537
+        },
+        "memory": {
+          "relative_l2": 0.0028394295656525644,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 70.4473518296806,
+          "reversal_relative": -0.00732381036797114,
+          "initial": -7.404128593012603e-05,
+          "impulse_relative": 0.0007536729658039032
+        },
+        "cell_memory": {
+          "relative_l2": 0.0017475423826321579,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 70.95857737500273,
+          "reversal_relative": -0.00012011266759681671,
+          "initial": -7.404128593012603e-05,
+          "impulse_relative": 0.00010502359023279743
+        }
+      },
+      "lo": {
+        "actual": {
+          "relative_l2": 0.03079719675130937,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 70.28432111421881,
+          "reversal_relative": -0.009621082092376998,
+          "initial": -0.0001643377705109932,
+          "impulse_relative": 0.003511457651710656
+        },
+        "donor_relative_l2": 0.022732027458341374,
+        "donor_max_abs": 3.164990382149239e-05,
+        "spalding": {
+          "relative_l2": 0.029149916391764306,
+          "opposite_steps": 5,
+          "crossings": 1,
+          "reversal": 65.88480018290696,
+          "reversal_relative": -0.0716148910982819,
+          "initial": -7.40412996559625e-05,
+          "impulse_relative": -0.014660416388893927
+        },
+        "steady": {
+          "relative_l2": 0.029150101545947337,
+          "opposite_steps": 5,
+          "crossings": 1,
+          "reversal": 65.8848001828862,
+          "reversal_relative": -0.07161489109857444,
+          "initial": -7.404128400031996e-05,
+          "impulse_relative": -0.014660652272942595
+        },
+        "memory": {
+          "relative_l2": 0.02351630572739519,
+          "opposite_steps": 2,
+          "crossings": 1,
+          "reversal": 68.53293832637547,
+          "reversal_relative": -0.034299880475412325,
+          "initial": -7.404128400031996e-05,
+          "impulse_relative": -0.017907099553637163
+        },
+        "cell_memory": {
+          "relative_l2": 0.02277487593545295,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 69.04390890167038,
+          "reversal_relative": -0.02709977556693899,
+          "initial": -7.404128400031996e-05,
+          "impulse_relative": -0.01854809919700075
+        }
+      },
+      "hi": {
+        "actual": {
+          "relative_l2": 0.030797196751306887,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 70.28432111421634,
+          "reversal_relative": -0.009621082092411748,
+          "initial": -0.00016433777051098793,
+          "impulse_relative": 0.0035114576517074453
+        },
+        "donor_relative_l2": 0.022732027458341336,
+        "donor_max_abs": 3.164990382149239e-05,
+        "spalding": {
+          "relative_l2": 0.02914991639176429,
+          "opposite_steps": 5,
+          "crossings": 1,
+          "reversal": 65.88480018290696,
+          "reversal_relative": -0.0716148910982819,
+          "initial": -7.40412996559625e-05,
+          "impulse_relative": -0.014660416388893892
+        },
+        "steady": {
+          "relative_l2": 0.02915010154594731,
+          "opposite_steps": 5,
+          "crossings": 1,
+          "reversal": 65.8848001828862,
+          "reversal_relative": -0.07161489109857444,
+          "initial": -7.404128400031996e-05,
+          "impulse_relative": -0.01466065227294256
+        },
+        "memory": {
+          "relative_l2": 0.02351630572739516,
+          "opposite_steps": 2,
+          "crossings": 1,
+          "reversal": 68.53293832637547,
+          "reversal_relative": -0.034299880475412325,
+          "initial": -7.404128400031996e-05,
+          "impulse_relative": -0.01790709955363712
+        },
+        "cell_memory": {
+          "relative_l2": 0.022774875935452913,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 69.04390890167038,
+          "reversal_relative": -0.02709977556693899,
+          "initial": -7.404128400031996e-05,
+          "impulse_relative": -0.018548099197000716
+        }
+      }
+    },
+    "m4-n72": {
+      "trace_sha256": "37dbf34d9013553c1c4b15a98e1e02d6cc3cf5768e5acc093e70946928678726",
+      "profiles_sha256": "79de736276deb5e011b7377e719c6d445e3628c1e39c66ae20ab449ab532ff47",
+      "binary_sha256": "22a22bf0d6259b52ca7354875d48441e52029fef32b7fac65a2b15bc6228d93a",
+      "gap": 65.25,
+      "steps": 5322,
+      "force": 0.0,
+      "max_ma": 0.02743502384002043,
+      "min_f": 0.026477350646422967,
+      "min_rho": 0.9999999974043023,
+      "max_mass_step": 5.444140327990437e-11,
+      "max_momentum_step": 6.427194463039216e-11,
+      "pressure_error": 5.231085009604897e-10,
+      "max_crossflow": 9.522409531953471e-10,
+      "state_ledger_pass": true,
+      "profile_l2": 0.0019012386484293874,
+      "analytic_defect": 1.8341312626665718e-16,
+      "exact_reversal": 273.2969594678655,
+      "point": {
+        "spalding": {
+          "relative_l2": 0.002709537367125492,
+          "opposite_steps": 3,
+          "crossings": 1,
+          "reversal": 270.6578664659157,
+          "reversal_relative": -0.009656503340133793,
+          "initial": -2.0117025388938826e-05,
+          "impulse_relative": 0.000880959015599506
+        },
+        "steady": {
+          "relative_l2": 0.00270953828336389,
+          "opposite_steps": 3,
+          "crossings": 1,
+          "reversal": 270.65786646591533,
+          "reversal_relative": -0.009656503340135014,
+          "initial": -2.0117024789323247e-05,
+          "impulse_relative": 0.0008809263367150493
+        },
+        "memory": {
+          "relative_l2": 0.00020549604185754087,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 273.29730609329806,
+          "reversal_relative": 1.2683106069832917e-06,
+          "initial": -2.0117024789323247e-05,
+          "impulse_relative": 5.483607025090792e-06
+        },
+        "cell_memory": {
+          "relative_l2": 0.0005583676067331683,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 273.81577313276154,
+          "reversal_relative": 0.001898351397345177,
+          "initial": -2.0117024789323247e-05,
+          "impulse_relative": -0.00016742445056786394
+        }
+      },
+      "cell": {
+        "spalding": {
+          "relative_l2": 0.0032427814121449767,
+          "opposite_steps": 3,
+          "crossings": 1,
+          "reversal": 270.1368332168187,
+          "reversal_relative": -0.011562976248253531,
+          "initial": -2.0068093181328276e-05,
+          "impulse_relative": 0.0010540163893630167
+        },
+        "steady": {
+          "relative_l2": 0.0032427823148783973,
+          "opposite_steps": 3,
+          "crossings": 1,
+          "reversal": 270.13683321681907,
+          "reversal_relative": -0.011562976248252088,
+          "initial": -2.0068092585355955e-05,
+          "impulse_relative": 0.0010539837060808406
+        },
+        "memory": {
+          "relative_l2": 0.000595349357408156,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 272.7763394946975,
+          "reversal_relative": -0.0019049607217794806,
+          "initial": -2.0068092585355955e-05,
+          "impulse_relative": 0.00017979108300778803
+        },
+        "cell_memory": {
+          "relative_l2": 0.00023229277395083863,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 273.2948925084622,
+          "reversal_relative": -7.563053051606872e-06,
+          "initial": -2.0068092585355955e-05,
+          "impulse_relative": 7.129958303365729e-06
+        }
+      },
+      "lo": {
+        "actual": {
+          "relative_l2": 0.01574510683291418,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 272.1098655105893,
+          "reversal_relative": -0.00434360469866768,
+          "initial": -4.249975415911503e-05,
+          "impulse_relative": 0.0016065412633963722
+        },
+        "donor_relative_l2": 0.023765727799648268,
+        "donor_max_abs": 8.611695558864252e-06,
+        "spalding": {
+          "relative_l2": 0.02436128882532854,
+          "opposite_steps": 6,
+          "crossings": 1,
+          "reversal": 267.6698825048459,
+          "reversal_relative": -0.02058960690223588,
+          "initial": -2.0068093643802444e-05,
+          "impulse_relative": -0.02099742243016063
+        },
+        "steady": {
+          "relative_l2": 0.024361320972572167,
+          "opposite_steps": 6,
+          "crossings": 1,
+          "reversal": 267.66988250484553,
+          "reversal_relative": -0.0205896069022371,
+          "initial": -2.0068093047830093e-05,
+          "impulse_relative": -0.020997453219471385
+        },
+        "memory": {
+          "relative_l2": 0.023829721438875122,
+          "opposite_steps": 3,
+          "crossings": 1,
+          "reversal": 270.30936200504317,
+          "reversal_relative": -0.010931689355928031,
+          "initial": -2.0068093047830093e-05,
+          "impulse_relative": -0.021861941631463197
+        },
+        "cell_memory": {
+          "relative_l2": 0.023759154207320263,
+          "opposite_steps": 3,
+          "crossings": 1,
+          "reversal": 270.82779005970605,
+          "reversal_relative": -0.00903474891549172,
+          "initial": -2.0068093047830093e-05,
+          "impulse_relative": -0.02203268632572221
+        }
+      },
+      "hi": {
+        "actual": {
+          "relative_l2": 0.01574510683290668,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 272.10986551058033,
+          "reversal_relative": -0.004343604698700543,
+          "initial": -4.249975415911492e-05,
+          "impulse_relative": 0.0016065412633577882
+        },
+        "donor_relative_l2": 0.023765727799647647,
+        "donor_max_abs": 8.611695558864252e-06,
+        "spalding": {
+          "relative_l2": 0.02436128882532713,
+          "opposite_steps": 6,
+          "crossings": 1,
+          "reversal": 267.6698825048459,
+          "reversal_relative": -0.02058960690223588,
+          "initial": -2.0068093643802444e-05,
+          "impulse_relative": -0.020997422430162952
+        },
+        "steady": {
+          "relative_l2": 0.024361320972570766,
+          "opposite_steps": 6,
+          "crossings": 1,
+          "reversal": 267.66988250484553,
+          "reversal_relative": -0.0205896069022371,
+          "initial": -2.0068093047830093e-05,
+          "impulse_relative": -0.020997453219473706
+        },
+        "memory": {
+          "relative_l2": 0.023829721438874372,
+          "opposite_steps": 3,
+          "crossings": 1,
+          "reversal": 270.30936200504317,
+          "reversal_relative": -0.010931689355928031,
+          "initial": -2.0068093047830093e-05,
+          "impulse_relative": -0.021861941631465518
+        },
+        "cell_memory": {
+          "relative_l2": 0.023759154207319645,
+          "opposite_steps": 3,
+          "crossings": 1,
+          "reversal": 270.82779005970605,
+          "reversal_relative": -0.00903474891549172,
+          "initial": -2.0068093047830093e-05,
+          "impulse_relative": -0.022032686325724526
+        }
+      }
+    }
+  }
+}

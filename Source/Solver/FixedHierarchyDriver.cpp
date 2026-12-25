@@ -1,6 +1,7 @@
 #include "FixedHierarchyDriver.H"
 #include <MpiProfile.H>
 #include "RunControl.H"
+#include "HierarchyStepProbe.H"
 
 #include <CoarseFineInterface.H>
 #include <CoarseFineStateAccess.H>
@@ -154,8 +155,16 @@ void FixedHierarchyDriver::AdvanceLevel(
   interface.SaveCoarseNew();
   AdvanceLevel(level + 1, finest_correction);
   interface.FillFineHalfStep();
+#if LBM_ENABLE_TEST_HOOKS
+  if (test::hierarchy_step_probe)
+    test::hierarchy_step_probe(level + 1, *m_levels[level + 1]);
+#endif
   AdvanceLevel(level + 1, finest_correction);
   interface.FillFineFullStep();
+#if LBM_ENABLE_TEST_HOOKS
+  if (test::hierarchy_step_probe)
+    test::hierarchy_step_probe(level + 1, *m_levels[level + 1]);
+#endif
   interface.RestrictFineToCoarse();
 }
 

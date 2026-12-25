@@ -1,0 +1,86 @@
+{
+  "9000": {
+    "radial_momentum_rms": 0.0018935443162234344,
+    "cp": [
+      -0.6151613206990536,
+      -0.27585734472569773,
+      0.6763064646899538,
+      1.1291935263822626
+    ],
+    "cd_pressure_estimate": 0.41600875108797086,
+    "tiny": {
+      "cells": 972,
+      "min_tangent_over_u": 0.015291135511389872,
+      "min_density": 0.9912802476683285,
+      "below_minus_one_percent": 0,
+      "reverse_fraction": 0.0
+    },
+    "other": {
+      "cells": 7984,
+      "min_tangent_over_u": 0.017726492583367167,
+      "min_density": 0.9911417434486796,
+      "below_minus_one_percent": 0,
+      "reverse_fraction": 0.0
+    }
+  },
+  "13500": {
+    "radial_momentum_rms": 0.0018933928161778925,
+    "cp": [
+      -0.6169757963410276,
+      -0.27787635456963206,
+      0.6741839337337445,
+      1.1270459392108172
+    ],
+    "cd_pressure_estimate": 0.4160922501369291,
+    "tiny": {
+      "cells": 972,
+      "min_tangent_over_u": 0.01529136170348729,
+      "min_density": 0.9912524624014625,
+      "below_minus_one_percent": 0,
+      "reverse_fraction": 0.0
+    },
+    "other": {
+      "cells": 7984,
+      "min_tangent_over_u": 0.017726758078508424,
+      "min_density": 0.9911140265467113,
+      "below_minus_one_percent": 0,
+      "reverse_fraction": 0.0
+    }
+  },
+  "18000": {
+    "radial_momentum_rms": 0.0018933503661661168,
+    "cp": [
+      -0.6168537525809222,
+      -0.2778030951352021,
+      0.6742473992441619,
+      1.1271295428741872
+    ],
+    "cd_pressure_estimate": 0.4161427154130362,
+    "tiny": {
+      "cells": 972,
+      "min_tangent_over_u": 0.015291526105063194,
+      "min_density": 0.9912541623853033,
+      "below_minus_one_percent": 0,
+      "reverse_fraction": 0.0
+    },
+    "other": {
+      "cells": 7984,
+      "min_tangent_over_u": 0.017726942170978966,
+      "min_density": 0.9911157383176035,
+      "below_minus_one_percent": 0,
+      "reverse_fraction": 0.0
+    }
+  },
+  "window_100_150": {
+    "cd": 0.7108238329516177,
+    "cl": 0.06081653817290978,
+    "cd_relative_drift": 2.9641330498800444e-06,
+    "lift_vector_drift": 1.6061184395025544e-06
+  },
+  "window_150_200": {
+    "cd": 0.7108227059114023,
+    "cl": 0.06081723629128226,
+    "cd_relative_drift": 2.0734924048245062e-06,
+    "lift_vector_drift": 4.047350344420807e-07
+  }
+}

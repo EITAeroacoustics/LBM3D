@@ -1,0 +1,772 @@
+{
+  "m0-n24-h0.375-t0": {
+    "steps": 372,
+    "gap": 17.25,
+    "trace_sha256": "1f9d486d0d6c52b13fb5e29d9f894c1ca1a30cfae9534ec95c377d043433c3ee",
+    "profiles_sha256": "e44c0b50db8f00e1a739c2c5c644bbad2cde9806514e3a7fff99976859b1fe9b",
+    "max_ma": 0.06897158890187549,
+    "peak_step": 0,
+    "min_f": 0.02457119061404632,
+    "min_rho": 0.9999999975261746,
+    "pressure_error": 1.5243817319543496e-09,
+    "max_crossflow": 1.7316779082193758e-09,
+    "mass_error": 3.6993434981980045e-09,
+    "max_mass_step": 3.6762533757913235e-10,
+    "max_momentum_step": 3.539168419864746e-10,
+    "first_tau": [
+      0.0015125059746038854,
+      0.001512505974603878
+    ],
+    "integral": [
+      0.27869496944538347,
+      0.2786949694453835
+    ],
+    "profile_l2": 0.010953843003544404,
+    "max_cut_error": 5.897785200778679e-05,
+    "tau_last_mean": 0.0038941966602497016,
+    "tau_last_rms": 0.003900804932621172,
+    "tau_first_relative": 1.0383381298372625,
+    "tau_integral_relative": 0.009637143593091757,
+    "law": {
+      "name": "pge",
+      "transition": "spalding"
+    },
+    "oblique": {
+      "removed": "7.597984124e-05",
+      "error": "3.75369088e-14"
+    },
+    "plan": {
+      "rule": "1",
+      "sites": "256",
+      "arrivals": "3968",
+      "bins": "1280",
+      "limited": "0",
+      "min_gain": "1",
+      "geometry": "0",
+      "plan_bytes": "43008"
+    },
+    "check": {
+      "steps": "372",
+      "mass": "1.1492550417903597e-29",
+      "momentum": "2.5243548967072378e-29",
+      "change": "6.2163048558890726e-14"
+    },
+    "plane": {
+      "legacy": "1e-05",
+      "corrected": "8.67361738e-19"
+    },
+    "gradient": {
+      "steps": "372",
+      "root": "0",
+      "adverse": "0",
+      "max_gradient": "0",
+      "max_extra": "0"
+    },
+    "patches": {
+      "patches": "128",
+      "recipients": "384",
+      "stencil_error": "1.110223025e-16"
+    }
+  },
+  "m0-n40-h0.375-t0": {
+    "steps": 1382,
+    "gap": 33.25,
+    "trace_sha256": "cce7e45b36a5bcace3ef86e1e7bb962ab1692d5de857e288ca07e6b6370bbcd0",
+    "profiles_sha256": "ebc6b7926557d9b4b3a16d2b017d215d166c621b45602dffd3ad4ae43c8a2b40",
+    "max_ma": 0.06919847570027585,
+    "peak_step": 0,
+    "min_f": 0.024576012071015105,
+    "min_rho": 0.9999999959545678,
+    "pressure_error": 2.218701389278266e-09,
+    "max_crossflow": 3.4633558144732117e-09,
+    "mass_error": 3.7756191506588266e-09,
+    "max_mass_step": 2.654042733288099e-10,
+    "max_momentum_step": 2.831524274455406e-10,
+    "first_tau": [
+      0.0007930186824246545,
+      0.0007930186824246517
+    ],
+    "integral": [
+      0.534177368219385,
+      0.534177368219385
+    ],
+    "profile_l2": 0.004585591962779821,
+    "max_cut_error": 1.0756773409902531e-05,
+    "tau_last_mean": 0.0017322629242105777,
+    "tau_last_rms": 0.001735143129172576,
+    "tau_first_relative": 1.0599899367671652,
+    "tau_integral_relative": 0.0040587403499547925,
+    "law": {
+      "name": "pge",
+      "transition": "spalding"
+    },
+    "oblique": {
+      "removed": "7.597984124e-05",
+      "error": "3.75369088e-14"
+    },
+    "plan": {
+      "rule": "1",
+      "sites": "256",
+      "arrivals": "3968",
+      "bins": "1280",
+      "limited": "0",
+      "min_gain": "1",
+      "geometry": "0",
+      "plan_bytes": "43008"
+    },
+    "check": {
+      "steps": "1382",
+      "mass": "9.2016207012061961e-31",
+      "momentum": "1.9721522630525295e-30",
+      "change": "5.3552913000537278e-15"
+    },
+    "plane": {
+      "legacy": "1e-05",
+      "corrected": "8.67361738e-19"
+    },
+    "gradient": {
+      "steps": "1382",
+      "root": "0",
+      "adverse": "0",
+      "max_gradient": "0",
+      "max_extra": "0"
+    },
+    "patches": {
+      "patches": "128",
+      "recipients": "384",
+      "stencil_error": "1.110223025e-16"
+    }
+  },
+  "m0-n72-h0.375-t0": {
+    "steps": 5322,
+    "gap": 65.25,
+    "trace_sha256": "b025c48013295b833915aa7c7a8802349a4661e59cd80cff13573756c2163ff2",
+    "profiles_sha256": "c11c8c7cda6f9ce7eb6fafa6d7a8f7ed992fe90e91ef36423d6a2545d9609566",
+    "max_ma": 0.06926033469650382,
+    "peak_step": 0,
+    "min_f": 0.02457731988074051,
+    "min_rho": 0.9999999891755638,
+    "pressure_error": 6.4509649289057336e-09,
+    "max_crossflow": 5.0058587968909515e-09,
+    "mass_error": 1.649419978377864e-08,
+    "max_mass_step": 2.3366739620277087e-10,
+    "max_momentum_step": 2.1262162662179733e-10,
+    "first_tau": [
+      0.00040635106991047997,
+      0.0004063510699104781
+    ],
+    "integral": [
+      1.045895137938071,
+      1.0458951379380725
+    ],
+    "profile_l2": 0.002032183112703039,
+    "max_cut_error": 3.0591702885078217e-09,
+    "tau_last_mean": 0.0008044536574758182,
+    "tau_last_rms": 0.0008057822340602782,
+    "tau_first_relative": 1.0714380712233404,
+    "tau_integral_relative": 0.0018064424567110215,
+    "law": {
+      "name": "pge",
+      "transition": "spalding"
+    },
+    "oblique": {
+      "removed": "7.597984124e-05",
+      "error": "3.75369088e-14"
+    },
+    "plan": {
+      "rule": "1",
+      "sites": "256",
+      "arrivals": "3968",
+      "bins": "1280",
+      "limited": "0",
+      "min_gain": "1",
+      "geometry": "0",
+      "plan_bytes": "43008"
+    },
+    "check": {
+      "steps": "5322",
+      "mass": "5.7513622378230216e-32",
+      "momentum": "1.4791141972893971e-31",
+      "change": "3.9278545142338324e-16"
+    },
+    "plane": {
+      "legacy": "1e-05",
+      "corrected": "8.67361738e-19"
+    },
+    "gradient": {
+      "steps": "5322",
+      "root": "0",
+      "adverse": "0",
+      "max_gradient": "0",
+      "max_extra": "0"
+    },
+    "patches": {
+      "patches": "128",
+      "recipients": "384",
+      "stencil_error": "1.110223025e-16"
+    }
+  },
+  "m1-n24-h0.375-t0": {
+    "steps": 372,
+    "gap": 17.25,
+    "trace_sha256": "78b0cd24fe955701d3814b99e58dc4bae0cd404f0f235a6fb2a73b750a40da6a",
+    "profiles_sha256": "f67978286dfd21b72afc380d6f1e2869958218c5159cccc5c0a9010e5630a851",
+    "max_ma": 0.06889967416653336,
+    "peak_step": 0,
+    "min_f": 0.024581932022960648,
+    "min_rho": 0.999999997131795,
+    "pressure_error": 1.0105308256846968e-09,
+    "max_crossflow": 1.891748980981533e-09,
+    "mass_error": 1.226192258840797e-09,
+    "max_mass_step": 3.230806926338751e-10,
+    "max_momentum_step": 2.886696182765474e-10,
+    "first_tau": [
+      0.0012152891803774721,
+      0.0012152891803774751
+    ],
+    "integral": [
+      0.1387810861945045,
+      0.13878108619450458
+    ],
+    "profile_l2": 0.01144106843144855,
+    "max_cut_error": 4.087066959616837e-06,
+    "tau_last_mean": -0.0022930729814045663,
+    "tau_last_rms": 0.0023519840303746916,
+    "tau_first_relative": 1.088069465487527,
+    "tau_integral_relative": 0.0072310655004814706,
+    "law": {
+      "name": "pge",
+      "transition": "spalding"
+    },
+    "oblique": {
+      "removed": "7.597984124e-05",
+      "error": "3.75369088e-14"
+    },
+    "plan": {
+      "rule": "1",
+      "sites": "256",
+      "arrivals": "3968",
+      "bins": "1280",
+      "limited": "0",
+      "min_gain": "1",
+      "geometry": "0",
+      "plan_bytes": "43008"
+    },
+    "check": {
+      "steps": "372",
+      "mass": "4.0818791481052422e-30",
+      "momentum": "1.4199496293978212e-29",
+      "change": "3.2316482401941258e-14"
+    },
+    "plane": {
+      "legacy": "1e-05",
+      "corrected": "8.67361738e-19"
+    },
+    "gradient": {
+      "steps": "372",
+      "root": "0",
+      "adverse": "0",
+      "max_gradient": "0",
+      "max_extra": "0"
+    },
+    "patches": {
+      "patches": "128",
+      "recipients": "384",
+      "stencil_error": "1.110223025e-16"
+    }
+  },
+  "m1-n40-h0.375-t0": {
+    "steps": 1382,
+    "gap": 33.25,
+    "trace_sha256": "2cdd9b052f3c16c0774596ab31bf7e0de0df1782ebb027939d4f067b923b6e92",
+    "profiles_sha256": "97d674f30d090400e8c4eaab21b0cd222ca644f0708799d894691a9fab0bf49f",
+    "max_ma": 0.06917899577973408,
+    "peak_step": 0,
+    "min_f": 0.024578889857770667,
+    "min_rho": 0.9999999941646822,
+    "pressure_error": 1.6277542647102905e-09,
+    "max_crossflow": 2.240994948502946e-09,
+    "mass_error": 2.4815308696801708e-09,
+    "max_mass_step": 2.2953992257478096e-10,
+    "max_momentum_step": 2.3856280236759385e-10,
+    "first_tau": [
+      0.0006300601769084202,
+      0.0006300601769084205
+    ],
+    "integral": [
+      0.26640251701810713,
+      0.26640251701810697
+    ],
+    "profile_l2": 0.004857207862260815,
+    "max_cut_error": 1.6970815540914906e-06,
+    "tau_last_mean": -0.0008298528044079452,
+    "tau_last_rms": 0.0008619511375361776,
+    "tau_first_relative": 1.0846296090080598,
+    "tau_integral_relative": 0.003131935953035958,
+    "law": {
+      "name": "pge",
+      "transition": "spalding"
+    },
+    "oblique": {
+      "removed": "7.597984124e-05",
+      "error": "3.75369088e-14"
+    },
+    "plan": {
+      "rule": "1",
+      "sites": "256",
+      "arrivals": "3968",
+      "bins": "1280",
+      "limited": "0",
+      "min_gain": "1",
+      "geometry": "0",
+      "plan_bytes": "43008"
+    },
+    "check": {
+      "steps": "1382",
+      "mass": "4.5820835174662681e-31",
+      "momentum": "8.8746851837363828e-31",
+      "change": "2.4198389846094855e-15"
+    },
+    "plane": {
+      "legacy": "1e-05",
+      "corrected": "8.67361738e-19"
+    },
+    "gradient": {
+      "steps": "1382",
+      "root": "0",
+      "adverse": "0",
+      "max_gradient": "0",
+      "max_extra": "0"
+    },
+    "patches": {
+      "patches": "128",
+      "recipients": "384",
+      "stencil_error": "1.110223025e-16"
+    }
+  },
+  "m1-n72-h0.375-t0": {
+    "steps": 5322,
+    "gap": 65.25,
+    "trace_sha256": "2729cb6d5c189165ce210d25880c908ade5eabec21e2071762a7c58757f76c26",
+    "profiles_sha256": "9127124a9ef3905831e46d246bc6b5e0c266400c2e39d96e015abdd451424d57",
+    "max_ma": 0.06925526783489518,
+    "peak_step": 0,
+    "min_f": 0.02457806610295342,
+    "min_rho": 0.9999999941064746,
+    "pressure_error": 1.4076704246690497e-09,
+    "max_crossflow": 3.0740920879552597e-09,
+    "mass_error": 2.2018529222123107e-09,
+    "max_mass_step": 2.0489526125149698e-10,
+    "max_momentum_step": 1.792478769280907e-10,
+    "first_tau": [
+      0.0003210024300925982,
+      0.0003210024300926035
+    ],
+    "integral": [
+      0.5219008583780436,
+      0.5219008583780407
+    ],
+    "profile_l2": 0.0022072284270895142,
+    "max_cut_error": 1.4383625117418794e-06,
+    "tau_last_mean": -0.0003309569413549025,
+    "tau_last_rms": 0.000348578617458139,
+    "tau_first_relative": 1.0836715148062452,
+    "tau_integral_relative": 0.0014407810200638416,
+    "law": {
+      "name": "pge",
+      "transition": "spalding"
+    },
+    "oblique": {
+      "removed": "7.597984124e-05",
+      "error": "3.75369088e-14"
+    },
+    "plan": {
+      "rule": "1",
+      "sites": "256",
+      "arrivals": "3968",
+      "bins": "1280",
+      "limited": "0",
+      "min_gain": "1",
+      "geometry": "0",
+      "plan_bytes": "43008"
+    },
+    "check": {
+      "steps": "5322",
+      "mass": "2.859903541277813e-32",
+      "momentum": "6.1629758220391547e-32",
+      "change": "1.6347133785784671e-16"
+    },
+    "plane": {
+      "legacy": "1e-05",
+      "corrected": "8.67361738e-19"
+    },
+    "gradient": {
+      "steps": "5322",
+      "root": "0",
+      "adverse": "0",
+      "max_gradient": "0",
+      "max_extra": "0"
+    },
+    "patches": {
+      "patches": "128",
+      "recipients": "384",
+      "stencil_error": "1.110223025e-16"
+    }
+  },
+  "m2-n40-h0.375-t0": {
+    "steps": 1600,
+    "gap": 33.25,
+    "trace_sha256": "3f669a0738e3f77531aa796a6aa8bb2adbe248b5911452a40806fcd8837886c1",
+    "profiles_sha256": "c9d00a51f25de28cf9b921c3e0b33f79352ea0a83858fcbea3c3d99ac635d215",
+    "max_ma": 0.1740335602438742,
+    "peak_step": 399,
+    "min_f": 0.02019643669741021,
+    "min_rho": 0.9999999471474441,
+    "pressure_error": 4.59822259712972e-08,
+    "max_crossflow": 5.6519636164424324e-08,
+    "mass_error": 3.15161661212926e-08,
+    "max_mass_step": 1.054740321815462e-09,
+    "max_momentum_step": 1.0152648897092083e-09,
+    "first_tau": [
+      4.139197538388997e-05,
+      4.1391975384136575e-05
+    ],
+    "integral": [
+      0.052471217278301494,
+      0.05247121727830771
+    ],
+    "reference": "zero-gradient blended log law",
+    "first_target": [
+      4.139197543245681e-05,
+      4.139197543245681e-05
+    ],
+    "model_integral": [
+      0.05247121645833029,
+      0.05247121645833029
+    ],
+    "model_integral_relative": [
+      1.562706675173331e-08,
+      1.562718532355234e-08
+    ],
+    "max_model_error": 3.4957321935692905e-12,
+    "negative_tau_steps": [
+      0,
+      0
+    ],
+    "donor_range": [
+      0.07785181781770031,
+      0.09999999694991855
+    ],
+    "cut_range": [
+      0.07784674699595635,
+      0.09999999694991855
+    ],
+    "law": {
+      "name": "pge",
+      "transition": "spalding"
+    },
+    "oblique": {
+      "removed": "7.597984124e-05",
+      "error": "3.75369088e-14"
+    },
+    "plan": {
+      "rule": "1",
+      "sites": "256",
+      "arrivals": "3968",
+      "bins": "1280",
+      "limited": "0",
+      "min_gain": "1",
+      "geometry": "0",
+      "plan_bytes": "43008"
+    },
+    "check": {
+      "steps": "1600",
+      "mass": "8.673845241167944e-19",
+      "momentum": "1.7347234759768071e-18",
+      "change": "1.1833530762003081e-06"
+    },
+    "plane": {
+      "legacy": "1e-05",
+      "corrected": "8.67361738e-19"
+    },
+    "gradient": {
+      "steps": "1600",
+      "root": "6.1222056394150185e-14",
+      "adverse": "0",
+      "max_gradient": "0",
+      "max_extra": "0"
+    },
+    "patches": {
+      "patches": "128",
+      "recipients": "384",
+      "stencil_error": "1.110223025e-16"
+    }
+  },
+  "m2-n40-h0.875-t0": {
+    "steps": 1600,
+    "gap": 32.75,
+    "trace_sha256": "7b8bfa9ad773ce1c5c6122265503825569716a648866d8a62239b7bef93169e9",
+    "profiles_sha256": "14b3c55eaaefdf21abd9babf1bdc95640c1323aca041f7c4f3a5d1712477f5f1",
+    "max_ma": 0.17426735316857916,
+    "peak_step": 323,
+    "min_f": 0.02017097992615567,
+    "min_rho": 0.999999935156666,
+    "pressure_error": 4.11689541346405e-08,
+    "max_crossflow": 5.966285155073115e-08,
+    "mass_error": 9.179814908222284e-09,
+    "max_mass_step": 8.013550874613624e-10,
+    "max_momentum_step": 8.523378672402856e-10,
+    "first_tau": [
+      4.139197538388997e-05,
+      4.882649671906526e-05
+    ],
+    "integral": [
+      0.05247121928853139,
+      0.05644928522845166
+    ],
+    "reference": "zero-gradient blended log law",
+    "first_target": [
+      4.139197543245681e-05,
+      4.882649677609365e-05
+    ],
+    "model_integral": [
+      0.05247121903608612,
+      0.056449284961410516
+    ],
+    "model_integral_relative": [
+      4.811118836656192e-09,
+      4.7306383255119044e-09
+    ],
+    "max_model_error": 2.7370204898086864e-12,
+    "negative_tau_steps": [
+      0,
+      0
+    ],
+    "donor_range": [
+      0.07101693091199722,
+      0.09999999694991855
+    ],
+    "cut_range": [
+      0.07106562522605145,
+      0.09999999694991855
+    ],
+    "law": {
+      "name": "pge",
+      "transition": "spalding"
+    },
+    "oblique": {
+      "removed": "7.597984124e-05",
+      "error": "3.75369088e-14"
+    },
+    "plan": {
+      "rule": "1",
+      "sites": "256",
+      "arrivals": "3968",
+      "bins": "1280",
+      "limited": "0",
+      "min_gain": "1",
+      "geometry": "0",
+      "plan_bytes": "43008"
+    },
+    "check": {
+      "steps": "1600",
+      "mass": "1.7347063514740711e-18",
+      "momentum": "1.7347234759768071e-18",
+      "change": "1.2359364107358828e-06"
+    },
+    "plane": {
+      "legacy": "1e-05",
+      "corrected": "8.67361738e-19"
+    },
+    "gradient": {
+      "steps": "1600",
+      "root": "6.1222056394150185e-14",
+      "adverse": "0",
+      "max_gradient": "0",
+      "max_extra": "0"
+    },
+    "patches": {
+      "patches": "128",
+      "recipients": "384",
+      "stencil_error": "1.110223025e-16"
+    }
+  },
+  "m2-n40-h0.625-t0": {
+    "steps": 1600,
+    "gap": 33.0,
+    "trace_sha256": "32503e2571e710c14faea3fcc797d719245f3276bdaca3a24cc29ee1efe1a35d",
+    "profiles_sha256": "fe51f1f260ca146617b80217dc8aa7f7d8df8148331400b81b4fb11838e89864",
+    "max_ma": 0.17413229036964842,
+    "peak_step": 364,
+    "min_f": 0.020185764206366405,
+    "min_rho": 0.9999999185674826,
+    "pressure_error": 3.674913540141489e-08,
+    "max_crossflow": 4.88944351388523e-08,
+    "mass_error": 8.275630403176137e-09,
+    "max_mass_step": 7.472187986202313e-10,
+    "max_momentum_step": 7.94788476148361e-10,
+    "first_tau": [
+      4.139197538388997e-05,
+      4.4357593231029915e-05
+    ],
+    "integral": [
+      0.05247121590469539,
+      0.0540980472205604
+    ],
+    "reference": "zero-gradient blended log law",
+    "first_target": [
+      4.139197543245681e-05,
+      4.435759328225764e-05
+    ],
+    "model_integral": [
+      0.05247121583638744,
+      0.054098047142864356
+    ],
+    "model_integral_relative": [
+      1.3018175426537937e-09,
+      1.4362078193386196e-09
+    ],
+    "max_model_error": 2.6642032425138427e-12,
+    "negative_tau_steps": [
+      0,
+      0
+    ],
+    "donor_range": [
+      0.07488180093563773,
+      0.09999999694991855
+    ],
+    "cut_range": [
+      0.07489516195271874,
+      0.09999999694991855
+    ],
+    "law": {
+      "name": "pge",
+      "transition": "spalding"
+    },
+    "oblique": {
+      "removed": "7.597984124e-05",
+      "error": "3.75369088e-14"
+    },
+    "plan": {
+      "rule": "1",
+      "sites": "256",
+      "arrivals": "3968",
+      "bins": "1280",
+      "limited": "0",
+      "min_gain": "1",
+      "geometry": "0",
+      "plan_bytes": "43008"
+    },
+    "check": {
+      "steps": "1600",
+      "mass": "8.6738397999464095e-19",
+      "momentum": "1.7347234759768071e-18",
+      "change": "2.1136988720988487e-06"
+    },
+    "plane": {
+      "legacy": "1e-05",
+      "corrected": "8.67361738e-19"
+    },
+    "gradient": {
+      "steps": "1600",
+      "root": "6.1222056394150185e-14",
+      "adverse": "0",
+      "max_gradient": "0",
+      "max_extra": "0"
+    },
+    "patches": {
+      "patches": "128",
+      "recipients": "384",
+      "stencil_error": "1.110223025e-16"
+    }
+  },
+  "m2-n40-h0.125-t0": {
+    "steps": 1600,
+    "gap": 33.5,
+    "trace_sha256": "f7b9a66dc5d1216aeea8783f7ec2ea9dac07bdf25310512eda0a9049d08a98fa",
+    "profiles_sha256": "80264dc38dc64869ca6b3d919106bb4d9220d233d7224f13abc90c9fd4bf6e96",
+    "max_ma": 0.17403355502735376,
+    "peak_step": 399,
+    "min_f": 0.020196335648910865,
+    "min_rho": 0.999999924679287,
+    "pressure_error": 3.5817384169689603e-08,
+    "max_crossflow": 5.6170391725432317e-08,
+    "mass_error": 1.1792481435790592e-08,
+    "max_mass_step": 8.18599529786786e-10,
+    "max_momentum_step": 7.018035090985982e-10,
+    "first_tau": [
+      4.139197538388997e-05,
+      3.9223746856130584e-05
+    ],
+    "integral": [
+      0.05247122119974007,
+      0.05121305835822454
+    ],
+    "reference": "zero-gradient blended log law",
+    "first_target": [
+      4.139197543245681e-05,
+      3.9223746902378535e-05
+    ],
+    "model_integral": [
+      0.05247122095587935,
+      0.05121305811582507
+    ],
+    "model_integral_relative": [
+      4.64751370721217e-09,
+      4.733157421554779e-09
+    ],
+    "max_model_error": 2.325173473899378e-12,
+    "negative_tau_steps": [
+      0,
+      0
+    ],
+    "donor_range": [
+      0.07785182047555185,
+      0.09999999694991855
+    ],
+    "cut_range": [
+      0.07784674995363047,
+      0.09999999694991855
+    ],
+    "law": {
+      "name": "pge",
+      "transition": "spalding"
+    },
+    "oblique": {
+      "removed": "7.597984124e-05",
+      "error": "3.75369088e-14"
+    },
+    "plan": {
+      "rule": "1",
+      "sites": "256",
+      "arrivals": "3968",
+      "bins": "1280",
+      "limited": "0",
+      "min_gain": "1",
+      "geometry": "0",
+      "plan_bytes": "43008"
+    },
+    "check": {
+      "steps": "1600",
+      "mass": "8.6736789907409906e-19",
+      "momentum": "1.7347234759768071e-18",
+      "change": "2.417480351273732e-06"
+    },
+    "plane": {
+      "legacy": "1e-05",
+      "corrected": "8.67361738e-19"
+    },
+    "gradient": {
+      "steps": "1600",
+      "root": "7.4499466224404945e-14",
+      "adverse": "0",
+      "max_gradient": "0",
+      "max_extra": "0"
+    },
+    "patches": {
+      "patches": "128",
+      "recipients": "384",
+      "stencil_error": "1.110223025e-16"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "j": {
+    "impulsive": {
+      "pressure_error": 4.252986973707351e-08,
+      "max_crossflow": 6.507616483307378e-08,
+      "max_model_error": 3.5603313374744927e-12
+    },
+    "binary": "b1b2a4484166f0ba67d66a66a4607c36beb1efcdc08ed17367cc306f9fd1d797",
+    "max_local": {
+      "mass": 1.734746026532284e-18,
+      "momentum": 1.7359940253976885e-18
+    }
+  },
+  "quadratic": {
+    "impulsive": {
+      "pressure_error": 4.252986973707351e-08,
+      "max_crossflow": 6.507616483307378e-08,
+      "max_model_error": 3.5603313374744927e-12
+    },
+    "binary": "b1b2a4484166f0ba67d66a66a4607c36beb1efcdc08ed17367cc306f9fd1d797",
+    "max_local": {
+      "mass": 1.734746026532284e-18,
+      "momentum": 1.7359940253976885e-18
+    }
+  }
+}

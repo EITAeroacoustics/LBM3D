@@ -143,7 +143,7 @@ x 轴入口出口组合分别填 `boundary.x_min.type = velocity_inlet` 和 `bou
 
 - `surface.stl_file` 指向与域同坐标系的标准二进制 STL。要求单个闭合、外向、无自交、属数为零的固体。凸体和非凸体共用 EB2。可选 `surface.eb_subdivisions` 取 2、4 或 8，默认 4。预检会重建最细层几何并核验输运支撑和闭合，可能耗时较长。更换 STL 或修改加密设置后须写新包。
 - EB2 在最细层的每个方向继续细分。即使只加密局部区域，面片编号也按整个逻辑域计算。各轴子格数须在 `int` 范围内，三轴乘积须在有符号 64 位整数范围内。超限时须减少加密层级或细分数，并重新核对几何分辨率。
-- LES 基线保留固定 STL 基础反射，禁用曲面壁面函数及曲面采样、保护开关。
+- 冻结的 LES 基线保留固定 STL 基础反射。曲壁模型复用普通 V24 包，前处理无需壁面函数开关。
 - 单层不填加密项。固定 STL 必须分层，选择下文的区域模式或精确布局。全周期 uniform 和 tgv 支持区域模式，每层一个长方体。带体积力的方管不支持分层。
 - sphere_static 可选 `initial.wake_perturbation_amplitude`，默认 0。正值时还须填写 `sphere.center` 的三个坐标和正数 `sphere.radius`，仅用于定位扰动，几何始终读取 STL。
 - STL 案例启用缓冲需要 x 入口出口。各面厚度独立设置，允许开放面和法向参考速度为零的 y/z 镜面，周期面和无滑移面禁止启用。以 x 低端为例，`sponge.x_min.thickness_cells` 为 L0 格数，未指定时关闭。启用后可填 `sponge.x_min.maximum_strength`，默认 0.15。其余面使用 x_max、y_min、y_max、z_min、z_max。第一细层与缓冲区至少隔一粗格。
@@ -200,12 +200,13 @@ run.max_steps = 100
 | --- | --- | --- |
 | `resolved`（默认） | 按工况选择 | 默认 laminar，可选 smagorinsky |
 | `spalding`（限定） | 单层平壁通道，x/z 周期，y 两侧无滑移 | smagorinsky，正系数，可设 `wall.sample_layer` |
+| `eb_wmles`（限定） | 固定加密 EB2 单体、零体力、无海绵 | smagorinsky 正系数，`wall.law` 可选 spalding（默认）或 pge |
 
 模型支持取决于实际安装版本。请使用随程序提供的模板。正 Smagorinsky 系数不能与 Type II 海绵同时启用。
 
 固定 STL 的 `loads.interval_steps` 以粗步计，正整数启用周期载荷日志，0 关闭。
 
-固定 STL 保留普通 EB2 反射、力与力矩、质心输出和 FW-H 固壁采样。已移除的曲面 WMLES 输入 `wall.model = eb_spalding`、`surface.eb_wall_sampling` 和 `surface.eb_wall_guard` 会报错。含 02 或 05 研究块的旧包需从原始 STL 重新前处理。配置预检不读取完整 EB 输运块，不能代替正式启动时的块格式检查。先确认采用普通反射，再移除两项前处理开关、设置 `wall.model = resolved` 并写入新目录，从初态开始。所有旧版包都须重新生成。
+固定 STL 保留普通 EB2 反射、力与力矩、质心输出和 FW-H 固壁采样。已移除的曲面 WMLES 输入 `wall.model = eb_spalding`、`surface.eb_wall_sampling` 和 `surface.eb_wall_guard` 会报错。含 02 或 05 研究块的旧包需从原始 STL 重新前处理。普通反射的配置预检不读取完整 EB 输运块，不能代替正式启动时的块格式检查。先确认采用普通反射，再移除两项前处理开关、设置 `wall.model = resolved` 并写入新目录，从初态开始。所有旧版包都须重新生成。
 
 缺省采用 `turbulence.model = laminar` 和 `wall.model = resolved`，只使用分子黏度。能否视为 DNS 取决于空间和时间分辨率。启用局部 Smagorinsky LES 时，在求解输入中增加以下设置。
 
@@ -226,9 +227,11 @@ wall.model = resolved
 
 - `# model_identity` 给出 ν 和模型身份。Smagorinsky 路径复用断点的版本、参数顺序和数值精度，包括默认滤宽比 1。层流断点也显式标为 laminar 和 resolved。缺少这些标记的断点不可续算。
 - `# model_level` 按层给出无量纲格距 h 和分子松弛时间 `tau_molecular`。开启 Smagorinsky 后，`cs_delta_over_h` 等于 Cs 乘滤宽比。局部有效松弛时间还依赖当前格点的流动状态。
-- 只有平壁 Spalding 报告 `sample_distance`，即采样格心到壁面的无量纲距离。固定 STL 使用普通反射，不输出壁面函数采样距离。
+- 只有平壁 Spalding 报告 `sample_distance`，即采样格心到壁面的无量纲距离。曲壁模式通过 `WALL_SAMPLING` 报告实际距离范围，普通反射无此输出。
 
 若报告 `Incompatible or incomplete checkpoint`，先对照本次预检与原生效记录中的 `# model_identity`。检查原断点 Header 中的 nu、cs、滤宽、壁面律和采样层。即使 `cs_delta_over_h` 相同，也要分别匹配两个输入。若决定改变求解参数，请去掉 `restart.path`，使用新输出前缀从原案例包初态开始。改变 EB2 静态采样计划需要重新前处理。模型身份相同仍需检查网格、边界、存储精度、层时钟和断点完整性。
+
+固定曲壁选择 `wall.model = eb_wmles`。目标采样高度 `wall.sample_height_over_h` 默认为 1，范围 (0,2]。内层常数 `wall.spalding.kappa`、`wall.spalding.intercept` 默认为 0.40、5.5。选 `wall.law = pge` 时可另设 `wall.pge.kappa`、`wall.pge.intercept`，默认为 0.41、5.0。详见[配置、采样与续算](../Benchmarks/CurvedWMLES/wall_io.md)。
 
 只有平壁 `spalding` 接受 `wall.sample_layer`。切回默认设置时，删除该项和 `turbulence.cs`，将两个模型分别设为 `laminar` 和 `resolved`，也可以省略两个模型键。模型选项可用 `exaflow --check-config run.inputs` 预检。
 
@@ -419,6 +422,8 @@ probe.centerline.output_file = centerline.csv
 probe.centerline.fields = density velocity_x velocity_y velocity_z
 probe.centerline.interval_steps = 10
 ```
+
+固定曲壁 `eb_wmles` 使用 `log.wall_interval_steps` 指定粗步间隔，0 关闭。可配不带扩展名的 `wall.output` 前缀生成 EB2 面元 HDF5 和 XDMF。最后细步的壁面响应与粗步平均载荷分开报告。
 
 单层 `wall.model = spalding` 可设置 `log.wall_interval_steps = 200`，默认 0 关闭。正整数表示每隔多少个基础步输出一次 `PLANAR_WALL_TARGET`，独立于常规指标间隔，纯推进计时须关闭。每步使用推进前的采样值，`[begin,end)` 内的 `low_x low_z high_x high_z` 是流体作用于低、高 y 壁面的目标切向应力，按壁面面积和步数平均。各分量乘以 `duration` 得到单位面积目标冲量，再乘单侧面积得到该侧总目标冲量。同窗的 `PLANAR_WALL_ACTUAL` 用相同符号与单位报告编码后读回的实际应力。其 `max_abs_error` 是窗内所有壁面格、步与切向的最大绝对目标偏差，`max_abs_mass` 是单格五条出入链接的净质量差绝对最大值。两项极值均不做面积或时间平均。
 

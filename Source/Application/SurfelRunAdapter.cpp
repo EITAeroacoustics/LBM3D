@@ -16,6 +16,7 @@
 #include <LBM3D.H>
 #include <PhysicalPopulations.H>
 #include <ReflectedTransportCorrection.H>
+#include <CurvedWall.H>
 #include <EbPackage.H>
 #include <RecordView.H>
 #include <SurfelPackagePrivate.H>
@@ -98,9 +99,10 @@ SurfelRunAdapter::SurfelRunAdapter(
     : m_directory(std::move(directory)), m_package(package),
       m_surface_density_path(options.density_path), m_mask(mask),
       m_report_storage(options.report_storage),
-      m_load_interval(options.load_interval) {
+      m_load_interval(options.load_interval), m_wall(options.wall.has_value()),
+      m_wall_interval(options.wall_interval), m_wall_path(options.wall_path) {
   BL_PROFILE("LBM.SurfaceSetup");
-  if (options.check_only && !options.check_points)
+  if (options.check_only && !options.check_points && !m_wall)
     return;
   int const finest_level = static_cast<int>(layouts.size()) - 1;
   m_fluid_boxes_by_level.reserve(layouts.size());
@@ -115,17 +117,37 @@ SurfelRunAdapter::SurfelRunAdapter(
       mask->AddLevel(level, geometries[level], layouts[level].boxes,
                      m_fluid_boxes_by_level.back());
     }
-    if (level == finest_level && !options.check_only)
+    if (level == finest_level && (!options.check_only || m_wall))
       local_transport = case_io::ReadEbBlocks(m_directory, package, layout);
   }
-  if (options.check_only)
+  if (options.check_only && !m_wall)
     return;
+  std::unique_ptr<ibm::detail::CurvedWall> wall;
+  if (m_wall) {
+    auto const& g = geometries.back();
+    wall = std::make_unique<ibm::detail::CurvedWall>(
+        local_transport, m_fluid_boxes_by_level.back(), g);
+    wall->SelectOuter(local_transport, m_fluid_boxes_by_level.back(),
+                      layouts.back().boxes, layouts.back().mapping,
+                      g.CellSize(0), *options.wall);
+    if (!m_wall_path.empty())
+      for (auto const& b : local_transport)
+        for (auto const& p : b.boundaries) {
+          auto center = p.centroid;
+          for (int i = 0; i < 3; ++i)
+            center[i] += g.LoEdge(p.cell[i] - g.Domain().smallEnd(i), i);
+          m_wall_centers.emplace(p.cell, center);
+        }
+    // Stencil and connectivity failures must also fail --check-config.
+    if (options.check_only)
+      return;
+  }
   m_reflected = std::make_unique<ibm::ReflectedTransportCorrection>(
       std::move(local_transport), m_fluid_boxes_by_level.back(),
       layouts.back().boxes, layouts.back().mapping, geometries.back(),
       // Reserve load storage before binding the first (possibly restarted)
       // step.
-      m_load_interval > 0);
+      m_load_interval > 0, std::move(wall));
   auto const center = m_reflected->MomentCenter();
   amrex::Print() << std::setprecision(17)
                  << "LBM_IBM_MOMENT_CENTER x=" << center[0]
@@ -147,6 +169,7 @@ void SurfelRunAdapter::Initialize(std::vector<LBM3D const*> const& levels) {
     return;
   }
   m_reflected->Initialize(levels.back()->DistributionState());
+  PlanWallSample(levels);
   if (m_load_interval > 0 && !m_package.bodies.empty())
     m_reflected->PlanBodyLoads(m_package.bodies);
   if (m_load_interval > 0)
@@ -199,6 +222,9 @@ void SurfelRunAdapter::AfterStep(std::vector<LBM3D const*> const& levels,
     return;
   }
   int const step = levels.front()->Step();
+  if (m_wall_interval && step % m_wall_interval == 0)
+    WriteWallSample(levels);
+  PlanWallSample(levels);
   if (composite_mass) {
     PrintFluidMass("LBM_IBM_FLUID_MASS", levels, *composite_mass);
   }
@@ -244,6 +270,13 @@ void SurfelRunAdapter::AfterStep(std::vector<LBM3D const*> const& levels,
   }
 }
 
+void SurfelRunAdapter::PlanWallSample(std::vector<LBM3D const*> const& levels) {
+  if (m_wall_interval > 0 &&
+      levels.front()->Step() % m_wall_interval == m_wall_interval - 1)
+    m_reflected->ObserveWallIn(int(
+        std::lround(levels.front()->TimeStep() / levels.back()->TimeStep())));
+}
+
 void SurfelRunAdapter::WriteFrame(LBM3D const& finest, int first_step,
                                   CentroidBudget* budget) {
   if (!m_surface_density_path.empty()) {
@@ -262,6 +295,8 @@ void SurfelRunAdapter::WriteFrame(LBM3D const& finest, int first_step,
 
 void SurfelRunAdapter::Finish(std::vector<LBM3D const*> const& levels,
                               double final_composite_mass) {
+  if (m_first_wall >= 0)
+    PublishSeries(m_wall_path);
   // Only a time series has created a surface plan before Finish.
   if (m_surface)
     PublishSeries(m_surface_density_path);

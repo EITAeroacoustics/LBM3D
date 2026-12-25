@@ -18,6 +18,7 @@ class ReflectedSampleIndex;
 }
 
 class ReflectedTargetRows;
+class ReflectedTargetRoutes;
 struct RoutedMassView;
 struct PostCollisionCellValues;
 
@@ -40,12 +41,23 @@ public:
 
   void PrepareImplicit(
       amrex::Gpu::DeviceVector<PostCollisionCellValues> const& cell_values);
-  void Apply(DistributionFab& state, RoutedMassView masses);
+  void PlanReturn(ReflectedTargetRows const& rows, ReflectedTargetRoutes& extra,
+                  detail::ReflectedSampleIndex const& samples,
+                  DistributionFab const& state);
+  void Apply(DistributionFab& state, RoutedMassView masses,
+             RoutedMassView const* correction = nullptr);
 
   std::size_t TargetSlots() const { return m_jobs.size(); }
   std::size_t TargetBoxes() const { return m_target_boxes; }
 
   // CUDA extended lambdas require their device record type to be accessible.
+  struct SolidSlot {
+    case_io::CellIndex cell;
+    int local, component;
+  };
+  struct ReturnRange {
+    int first, end;
+  };
   struct SlotJob {
     case_io::CellIndex slot_cell{};
     int local_box = 0;
@@ -64,12 +76,14 @@ public:
   };
 
   void AddStorage(detail::ReflectedStorage& bytes) const {
-    bytes.device +=
-        detail::PayloadBytes(m_device_requests, m_jobs, m_implicit_values);
+    bytes.device += detail::PayloadBytes(
+        m_device_requests, m_jobs, m_implicit_values, m_return, m_blocked);
     m_first_failure.AddStorage(bytes);
   }
 
 private:
+  lbm3d::detail::BoundaryPlan<ReturnRange> m_return;
+  lbm3d::detail::BoundaryPlan<SolidSlot> m_blocked;
   Samples m_mode;
   PostCollisionCellValues const* m_borrowed = nullptr;
   std::size_t m_target_boxes = 0;

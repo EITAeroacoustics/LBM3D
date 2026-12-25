@@ -1,0 +1,42 @@
+{
+  "along": {
+    "section": {
+      "count": 50,
+      "max_error": 2.8473872981660264e-09
+    },
+    "projected": {
+      "count": 50,
+      "max_error": 8.539359093795505e-09
+    }
+  },
+  "reverse": {
+    "section": {
+      "count": 50,
+      "max_error": 2.3364635989842064e-09
+    },
+    "projected": {
+      "count": 50,
+      "max_error": 9.649373649233111e-09
+    }
+  },
+  "span": {
+    "section": {
+      "count": 50,
+      "max_error": 1.8044374881006492e-09
+    },
+    "projected": {
+      "count": 50,
+      "max_error": 1.8044374883060638e-09
+    }
+  },
+  "half": {
+    "section": {
+      "count": 50,
+      "max_error": 1.5318628171501203e-09
+    },
+    "projected": {
+      "count": 50,
+      "max_error": 4.501714784560659e-09
+    }
+  }
+}

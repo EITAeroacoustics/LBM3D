@@ -249,7 +249,8 @@ void ReadDiagnosticOptions(input::OptionReader& options) {
         .Integer(1);
   for (auto const& [key, target] :
        {std::pair{"volume.output", "lbm3d.volume_path"},
-        std::pair{"surface.output", "lbm3d.surfel_density_path"}}) {
+        std::pair{"surface.output", "lbm3d.surfel_density_path"},
+        std::pair{"wall.output", "lbm3d.wall_path"}}) {
     if (!options.Has(key))
       continue;
     ReadField(options, key, target);

@@ -1,0 +1,16 @@
+{
+  "steps": 648,
+  "rest": true,
+  "before": {
+    "positive_cells": 277976,
+    "solid_cells": 34600,
+    "positive_sha256": "1c18cb5ca1abf1d67665a533d9349ef0e1f3bd541f61a1078ea98baf5979d5be",
+    "solid_sha256": "7d245645637f0240ba02dca7a66d7ea5cb53b7a9491467777b2a236df42f6950"
+  },
+  "after": {
+    "positive_cells": 277976,
+    "solid_cells": 34600,
+    "positive_sha256": "1c18cb5ca1abf1d67665a533d9349ef0e1f3bd541f61a1078ea98baf5979d5be",
+    "solid_sha256": "08c1da6294df02a507b17fdb61ccec325e2483b00e8c63f1a822c39bf32a2d1e"
+  }
+}

@@ -1,0 +1,131 @@
+{
+  "diameter": 96,
+  "steps": [
+    1800,
+    2400,
+    3000
+  ],
+  "strip_degrees": 2,
+  "cases": {
+    "matched": {
+      "all": {
+        "cells": 43256,
+        "area_fraction": 1.0,
+        "rms_persistent": 0.8108657429049269,
+        "rms_time": 0.00777101810944584,
+        "share_persistent": 1.0000000000000038
+      },
+      "tiny": {
+        "cells": 4224,
+        "area_fraction": 0.00909577079960663,
+        "rms_persistent": 1.7977408834805997,
+        "rms_time": 0.009705253003190504,
+        "share_persistent": 0.044709086099940065
+      },
+      "middle": {
+        "cells": 34400,
+        "area_fraction": 0.9817265433545238,
+        "rms_persistent": 0.7989786134420569,
+        "rms_time": 0.007760737249271641,
+        "share_persistent": 0.9531536967560285
+      },
+      "large": {
+        "cells": 4632,
+        "area_fraction": 0.009177685845869683,
+        "rms_persistent": 0.3912971491146094,
+        "rms_time": 0.006630835850186329,
+        "share_persistent": 0.0021372171440356092
+      }
+    },
+    "full": {
+      "all": {
+        "cells": 43256,
+        "area_fraction": 1.0,
+        "rms_persistent": 0.9132662024762787,
+        "rms_time": 0.012887840365094298,
+        "share_persistent": 0.9999999999999997
+      },
+      "tiny": {
+        "cells": 4224,
+        "area_fraction": 0.00909577079960663,
+        "rms_persistent": 2.0444005999452077,
+        "rms_time": 0.017757442689012512,
+        "share_persistent": 0.04558025346816944
+      },
+      "middle": {
+        "cells": 34400,
+        "area_fraction": 0.9817265433545238,
+        "rms_persistent": 0.8991119313674014,
+        "rms_time": 0.01287546078022304,
+        "share_persistent": 0.9515317483706603
+      },
+      "large": {
+        "cells": 4632,
+        "area_fraction": 0.009177685845869683,
+        "rms_persistent": 0.5123057711503951,
+        "rms_time": 0.007232881407098437,
+        "share_persistent": 0.0028879981611698805
+      }
+    },
+    "project": {
+      "all": {
+        "cells": 43256,
+        "area_fraction": 1.0,
+        "rms_persistent": 0.21200700949147894,
+        "rms_time": 0.007261248593523731,
+        "share_persistent": 0.9999999999999984
+      },
+      "tiny": {
+        "cells": 4224,
+        "area_fraction": 0.00909577079960663,
+        "rms_persistent": 0.31922346008988445,
+        "rms_time": 0.008367447150717699,
+        "share_persistent": 0.020621899661177966
+      },
+      "middle": {
+        "cells": 34400,
+        "area_fraction": 0.9817265433545238,
+        "rms_persistent": 0.21147586847937613,
+        "rms_time": 0.007258953443564463,
+        "share_persistent": 0.9768136675450195
+      },
+      "large": {
+        "cells": 4632,
+        "area_fraction": 0.009177685845869683,
+        "rms_persistent": 0.11206739766408731,
+        "rms_time": 0.006257511178346905,
+        "share_persistent": 0.0025644327938006517
+      }
+    },
+    "normal": {
+      "all": {
+        "cells": 43256,
+        "area_fraction": 1.0,
+        "rms_persistent": 0.19073971848895904,
+        "rms_time": 0.006384437157799331,
+        "share_persistent": 0.9999999999999987
+      },
+      "tiny": {
+        "cells": 4224,
+        "area_fraction": 0.00909577079960663,
+        "rms_persistent": 0.24729030421447462,
+        "rms_time": 0.006713260742014355,
+        "share_persistent": 0.01528873000582343
+      },
+      "middle": {
+        "cells": 34400,
+        "area_fraction": 0.9817265433545238,
+        "rms_persistent": 0.1903920758547944,
+        "rms_time": 0.006384211663945526,
+        "share_persistent": 0.9781512105784729
+      },
+      "large": {
+        "cells": 4632,
+        "area_fraction": 0.009177685845869683,
+        "rms_persistent": 0.16126065889744004,
+        "rms_time": 0.006066352822776863,
+        "share_persistent": 0.006560059415702286
+      }
+    }
+  }
+}

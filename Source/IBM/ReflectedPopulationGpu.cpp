@@ -1,4 +1,5 @@
 #include "ReflectedPopulationGpu.H"
+#include "ReflectedLoadProbe.H"
 #include "ReflectedSampleIndex.H"
 #include "ReflectedTargetRoutes.H"
 
@@ -648,6 +649,10 @@ ReflectedBodyLoad ReflectedPopulationGpu::ReduceBodyLoad(
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       m_loads_valid, "Reflected body load needs this step's source masses.");
   AMREX_ALWAYS_ASSERT(loads.empty() || loads.size() == 6 * m_planned_bodies);
+#if LBM_ENABLE_TEST_HOOKS
+  if (test::reflected_load_probe)
+    test::reflected_load_probe(geometry, m_source_keys, m_load_moments);
+#endif
   ReflectedBodyLoad result;
   if (m_jobs.empty()) {
     return result;

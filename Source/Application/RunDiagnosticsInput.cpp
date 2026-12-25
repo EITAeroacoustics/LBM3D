@@ -43,6 +43,7 @@ input::FilePlan InternalFiles(DiagnosticsConfig const& config) {
                "sample point output");
   DeclareField(files, "lbm3d.volume_path", config.volume_path);
   DeclareField(files, "lbm3d.surfel_density_path", config.surface_path);
+  DeclareField(files, "lbm3d.wall_path", config.wall_path);
   for (std::size_t n = 0; n < config.sample_planes.size(); ++n) {
     auto const& path = config.sample_planes[n].path;
     auto const key =
@@ -174,6 +175,7 @@ DiagnosticsConfig::DiagnosticsConfig(
       "Benchmark timing and LBM_FIELD_FIFO require LBM_ENABLE_TEST_HOOKS.");
 #endif
   lbm_pp.query("surfel_density_path", surface_path);
+  lbm_pp.query("wall_path", wall_path);
   bool const has_fields = HasScientificFields();
   needs_mask =
       has_fields || !probe_groups.empty() || !sample_points_input.empty();

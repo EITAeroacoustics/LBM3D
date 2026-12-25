@@ -49,7 +49,7 @@ Chen 2006 冻结标签 `lbm3d-chen2006-baseline-20261214` 是数值与性能对�
 - `SingleLevelDriver` 和 `FixedHierarchyDriver` 仅负责问题无关的初始化、推进、停止条件和步数进度；多层递归每个父步包含两个子步。不强制全局质量归约；质量及其容差由需要该诊断的案例或测试决定。
 - 单层 `uniform` 的 V24 逐面模式支持六个独立状态，入口与出口的外推仅限同一轴，任一开放面都不能配合体积力。`slip_wall` 共用镜面输运。改动逐面输入、包或边界时运行 `Tests/Core/user_config.py` 和 `Tests/Core/T23_face_boundaries.py`，核对固定几何各入口和远场的速度一致、出口和远场的密度一致。
 - 同层通信使用 `HaloExchange`，只交换所需方向的存储值；固定层间界面使用 `CoarseFineInterface` 做逐方向守恒体积拆分／合并。域外静止无滑移与镜面对称由 `ReflectingBoundary`、x 向速度入口／固定密度出口及 y/z 开放远场由 `OpenBoundary` 在 Halo 完成后按 AA 奇偶步处理。V24 仅在最细层执行 Surfel 反射输运修正；缓冲只在 L0 碰撞时使用 Type II 平衡态吸收项，细层不重复应用，首个细层 patch 与 L0 缓冲至少隔一粗格。求解驱动器与 `SolverParameters` 不承载缓冲参数。V24 缓冲厚度由前处理逐面指定。用户未填写的面关闭，内部记录写齐六个厚度，不设 24／12 格程序默认值。前处理将多个贴边面的强度平方和开方，再按覆盖该格点的最大面强度封顶，各面最大强度默认 0.15，仅存储受影响格点，求解时按稀疏区域拆分碰撞任务。旧宽度包不再运行，须重新前处理。生产推进不采用 Pull 或双缓冲，不支持非均匀或随时间变化的体积源、动态重网格或 VLES；Surfel IBM、入口／出口以及 Surfel 与加密联合计算均未通过球体物理验收；不引入 CSoA 或旧输入兼容分支。
-- 默认 `laminar` 与 `resolved`。可选 Smagorinsky 和平壁 `spalding`。固定 STL 只支持普通 EB2 反射。按[模型限制](../Examples/InputNames.md)核对可用组合和断点版本。物理签收范围见 [W2.2](https://github.com/EITAeroacoustics/LBM3D/blob/exaflow-les-baseline-20261219/Benchmarks/ChannelWMLES/w22_20261217/README.md)。
+- 默认 `laminar` 与 `resolved`。可选 Smagorinsky 和平壁 `spalding`。固定 STL 默认使用普通 EB2 反射，固定加密单体可显式选择[曲壁 Spalding 或 PGE-WM](../Benchmarks/CurvedWMLES/wall_io.md)。按[模型限制](../Examples/InputNames.md)核对可用组合和断点版本。物理签收范围见 [W2.2](https://github.com/EITAeroacoustics/LBM3D/blob/exaflow-les-baseline-20261219/Benchmarks/ChannelWMLES/w22_20261217/README.md)。
 
 ### 资源与扩展基准
 

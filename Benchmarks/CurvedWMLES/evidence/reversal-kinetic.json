@@ -1,0 +1,798 @@
+{
+  "m0-n24": {
+    "binary_sha256": "59e1277a507f443a9263d1be2393cace2f39b741c20a11e03408d4e1534f5fbe",
+    "stress_sha256": "e6b81d9f92bdafacec28893a12ad359a15240549adf3ff90fc2e21d8788a83e1",
+    "lo": {
+      "first": {
+        "final": 0.0007445796802730495,
+        "exact": 0.0007420289855072464,
+        "relative": 0.0034374597429767118
+      },
+      "second": {
+        "final": 0.0007444427962803209,
+        "exact": 0.0007420289855072464,
+        "relative": 0.0032529871746511674
+      }
+    },
+    "hi": {
+      "first": {
+        "final": 0.0007445796802730495,
+        "exact": 0.0007420289855072464,
+        "relative": 0.0034374597429767118
+      },
+      "second": {
+        "final": 0.0007444427962803209,
+        "exact": 0.0007420289855072464,
+        "relative": 0.0032529871746511674
+      }
+    }
+  },
+  "m1-n24": {
+    "binary_sha256": "59e1277a507f443a9263d1be2393cace2f39b741c20a11e03408d4e1534f5fbe",
+    "stress_sha256": "88728fdfbe66ef6ddc23ba3a1bd9feb60db163e649afc10051938851c9a79c29",
+    "lo": {
+      "first": {
+        "direct": 0.08500292792225929,
+        "transient": 0.18726545458527077
+      },
+      "second": {
+        "direct": 0.10834021810609407,
+        "transient": 0.32466709541034433
+      }
+    },
+    "hi": {
+      "first": {
+        "direct": 0.08500292792225929,
+        "transient": 0.18726545458527077
+      },
+      "second": {
+        "direct": 0.10834021810609407,
+        "transient": 0.32466709541034433
+      }
+    }
+  },
+  "m3-n24": {
+    "binary_sha256": "59e1277a507f443a9263d1be2393cace2f39b741c20a11e03408d4e1534f5fbe",
+    "stress_sha256": "d6a55058658ebc57a8a3240a066720b65b902fe5663ccb25c0d89c25e64dec84",
+    "lo": {
+      "first": {
+        "direct": {
+          "relative_l2": 0.10084318396199118,
+          "opposite_steps": 11,
+          "crossings": 1,
+          "reversal": 76.37872158660683,
+          "reversal_relative": -0.11281666485029895,
+          "initial": 9.678638941398865e-05,
+          "impulse_relative": 0.08737501874197173
+        },
+        "transient": {
+          "relative_l2": 0.15949730806839493,
+          "opposite_steps": 8,
+          "crossings": 1,
+          "reversal": 84.86623759557222,
+          "reversal_relative": -0.014229223170851069,
+          "initial": 9.678638941398865e-05,
+          "impulse_relative": 0.0515902370234558
+        },
+        "cubic": {
+          "relative_l2": 0.014101647558000249,
+          "opposite_steps": 2,
+          "crossings": 1,
+          "reversal": 84.86640481973659,
+          "reversal_relative": -0.014227280764788408,
+          "initial": -0.00019037003139871255,
+          "impulse_relative": 0.016094462336328635
+        }
+      },
+      "second": {
+        "direct": {
+          "relative_l2": 0.23279727258201569,
+          "opposite_steps": 32,
+          "crossings": 1,
+          "reversal": 55.83333648419933,
+          "reversal_relative": -0.3514632787036147,
+          "initial": 0.00018281873555975634,
+          "impulse_relative": 0.24900522953669368
+        },
+        "transient": {
+          "relative_l2": 0.3532607405913159,
+          "opposite_steps": 44,
+          "crossings": 1,
+          "reversal": 77.74535354787585,
+          "reversal_relative": -0.09694243867663865,
+          "initial": 0.00018281873555975634,
+          "impulse_relative": 0.16061178879300247
+        },
+        "cubic": {
+          "relative_l2": 0.01104656549451261,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 85.27454757099572,
+          "reversal_relative": -0.009486465001478428,
+          "initial": -0.00019037003139871255,
+          "impulse_relative": 0.012502672029930995
+        }
+      }
+    },
+    "hi": {
+      "first": {
+        "direct": {
+          "relative_l2": 0.10084318396199118,
+          "opposite_steps": 11,
+          "crossings": 1,
+          "reversal": 76.37872158660683,
+          "reversal_relative": -0.11281666485029895,
+          "initial": 9.678638941398865e-05,
+          "impulse_relative": 0.08737501874197173
+        },
+        "transient": {
+          "relative_l2": 0.15949730806839493,
+          "opposite_steps": 8,
+          "crossings": 1,
+          "reversal": 84.86623759557222,
+          "reversal_relative": -0.014229223170851069,
+          "initial": 9.678638941398865e-05,
+          "impulse_relative": 0.0515902370234558
+        },
+        "cubic": {
+          "relative_l2": 0.014101647558000249,
+          "opposite_steps": 2,
+          "crossings": 1,
+          "reversal": 84.86640481973659,
+          "reversal_relative": -0.014227280764788408,
+          "initial": -0.00019037003139871255,
+          "impulse_relative": 0.01609446233632864
+        }
+      },
+      "second": {
+        "direct": {
+          "relative_l2": 0.2327972725820156,
+          "opposite_steps": 32,
+          "crossings": 1,
+          "reversal": 55.83333648419933,
+          "reversal_relative": -0.3514632787036147,
+          "initial": 0.00018281873555975634,
+          "impulse_relative": 0.24900522953669357
+        },
+        "transient": {
+          "relative_l2": 0.3532607405913159,
+          "opposite_steps": 44,
+          "crossings": 1,
+          "reversal": 77.74535354787585,
+          "reversal_relative": -0.09694243867663865,
+          "initial": 0.00018281873555975634,
+          "impulse_relative": 0.1606117887930024
+        },
+        "cubic": {
+          "relative_l2": 0.011046565494512552,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 85.27454757099572,
+          "reversal_relative": -0.009486465001478428,
+          "initial": -0.00019037003139871255,
+          "impulse_relative": 0.012502672029930929
+        }
+      }
+    }
+  },
+  "m3-n40": {
+    "binary_sha256": "59e1277a507f443a9263d1be2393cace2f39b741c20a11e03408d4e1534f5fbe",
+    "stress_sha256": "b67b4c11536e4722e715d0bb0be78bec022ddf2c0c5b5fc7d9bd0040ddf9a539",
+    "lo": {
+      "first": {
+        "direct": {
+          "relative_l2": 0.03735939964411193,
+          "opposite_steps": 11,
+          "crossings": 1,
+          "reversal": 309.614416074,
+          "reversal_relative": -0.03204077347872103,
+          "initial": 1.3514707113762133e-05,
+          "impulse_relative": 0.025526032197722807
+        },
+        "transient": {
+          "relative_l2": 0.06956754707722507,
+          "opposite_steps": 5,
+          "crossings": 1,
+          "reversal": 318.06054304931155,
+          "reversal_relative": -0.005635328158083763,
+          "initial": 1.3514707113762133e-05,
+          "impulse_relative": 0.014511024693952051
+        },
+        "cubic": {
+          "relative_l2": 0.005904418831750352,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 318.06054304931155,
+          "reversal_relative": -0.005635328158083763,
+          "initial": -5.125365292316989e-05,
+          "impulse_relative": 0.006435625603472241
+        }
+      },
+      "second": {
+        "direct": {
+          "relative_l2": 0.07006716838847622,
+          "opposite_steps": 31,
+          "crossings": 1,
+          "reversal": 289.50453257532223,
+          "reversal_relative": -0.09491106073356514,
+          "initial": 2.5527780103772915e-05,
+          "impulse_relative": 0.06960648245856085
+        },
+        "transient": {
+          "relative_l2": 0.1424148061893161,
+          "opposite_steps": 18,
+          "crossings": 1,
+          "reversal": 318.44154105971074,
+          "reversal_relative": -0.004444199708289576,
+          "initial": 2.5527780103772915e-05,
+          "impulse_relative": 0.036814212223050605
+        },
+        "cubic": {
+          "relative_l2": 0.005178276044172168,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 318.4419468676322,
+          "reversal_relative": -0.0044429310156790525,
+          "initial": -5.125365292316989e-05,
+          "impulse_relative": 0.005696075388518957
+        }
+      }
+    },
+    "hi": {
+      "first": {
+        "direct": {
+          "relative_l2": 0.03735939964411193,
+          "opposite_steps": 11,
+          "crossings": 1,
+          "reversal": 309.614416074,
+          "reversal_relative": -0.03204077347872103,
+          "initial": 1.3514707113762133e-05,
+          "impulse_relative": 0.025526032197722804
+        },
+        "transient": {
+          "relative_l2": 0.06956754707722507,
+          "opposite_steps": 5,
+          "crossings": 1,
+          "reversal": 318.06054304931155,
+          "reversal_relative": -0.005635328158083763,
+          "initial": 1.3514707113762133e-05,
+          "impulse_relative": 0.014511024693952039
+        },
+        "cubic": {
+          "relative_l2": 0.005904418831750338,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 318.06054304931155,
+          "reversal_relative": -0.005635328158083763,
+          "initial": -5.125365292316989e-05,
+          "impulse_relative": 0.006435625603472227
+        }
+      },
+      "second": {
+        "direct": {
+          "relative_l2": 0.07006716838847617,
+          "opposite_steps": 31,
+          "crossings": 1,
+          "reversal": 289.50453257532223,
+          "reversal_relative": -0.09491106073356514,
+          "initial": 2.5527780103772915e-05,
+          "impulse_relative": 0.0696064824585608
+        },
+        "transient": {
+          "relative_l2": 0.1424148061893161,
+          "opposite_steps": 18,
+          "crossings": 1,
+          "reversal": 318.44154105971074,
+          "reversal_relative": -0.004444199708289576,
+          "initial": 2.5527780103772915e-05,
+          "impulse_relative": 0.036814212223050535
+        },
+        "cubic": {
+          "relative_l2": 0.005178276044172118,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 318.44194686763217,
+          "reversal_relative": -0.0044429310156791635,
+          "initial": -5.125365292316989e-05,
+          "impulse_relative": 0.005696075388518886
+        }
+      }
+    }
+  },
+  "m3-n72": {
+    "binary_sha256": "59e1277a507f443a9263d1be2393cace2f39b741c20a11e03408d4e1534f5fbe",
+    "stress_sha256": "d2b75a59c65ae6fc7d6ecad41450a7dfc95842fe451edba9e076f44fefcfd63d",
+    "lo": {
+      "first": {
+        "direct": {
+          "relative_l2": 0.015476548257510736,
+          "opposite_steps": 12,
+          "crossings": 1,
+          "reversal": 1220.520871227597,
+          "reversal_relative": -0.00916037189006269,
+          "initial": 1.78829861063655e-06,
+          "impulse_relative": 0.007598773722064668
+        },
+        "transient": {
+          "relative_l2": 0.03181818116305237,
+          "opposite_steps": 6,
+          "crossings": 1,
+          "reversal": 1228.9557600783942,
+          "reversal_relative": -0.0023127854791342717,
+          "initial": 1.78829861063655e-06,
+          "impulse_relative": 0.004544579175263351
+        },
+        "cubic": {
+          "relative_l2": 0.0026608743230572265,
+          "opposite_steps": 3,
+          "crossings": 1,
+          "reversal": 1228.9557600783942,
+          "reversal_relative": -0.0023127854791342717,
+          "initial": -1.3309346008861515e-05,
+          "impulse_relative": 0.0026565922252190424
+        }
+      },
+      "second": {
+        "direct": {
+          "relative_l2": 0.022552497158107258,
+          "opposite_steps": 32,
+          "crossings": 1,
+          "reversal": 1200.5257659286106,
+          "reversal_relative": -0.025392738878215804,
+          "initial": 3.377897375646817e-06,
+          "impulse_relative": 0.019086744217416848
+        },
+        "transient": {
+          "relative_l2": 0.061087676934380046,
+          "opposite_steps": 14,
+          "crossings": 1,
+          "reversal": 1229.319021582101,
+          "reversal_relative": -0.0020178836042671344,
+          "initial": 3.377897375646817e-06,
+          "impulse_relative": 0.009309250973213999
+        },
+        "cubic": {
+          "relative_l2": 0.0024448050990177905,
+          "opposite_steps": 2,
+          "crossings": 1,
+          "reversal": 1229.319021582101,
+          "reversal_relative": -0.0020178836042671344,
+          "initial": -1.3309346008861515e-05,
+          "impulse_relative": 0.002492460777433982
+        }
+      }
+    },
+    "hi": {
+      "first": {
+        "direct": {
+          "relative_l2": 0.015476542698993567,
+          "opposite_steps": 12,
+          "crossings": 1,
+          "reversal": 1220.520871227597,
+          "reversal_relative": -0.00916037189006269,
+          "initial": 1.78829861063655e-06,
+          "impulse_relative": 0.007598756406753808
+        },
+        "transient": {
+          "relative_l2": 0.03181817968713034,
+          "opposite_steps": 6,
+          "crossings": 1,
+          "reversal": 1228.9557600783942,
+          "reversal_relative": -0.0023127854791342717,
+          "initial": 1.78829861063655e-06,
+          "impulse_relative": 0.004544561714987386
+        },
+        "cubic": {
+          "relative_l2": 0.002660856674230802,
+          "opposite_steps": 3,
+          "crossings": 1,
+          "reversal": 1228.9557600783942,
+          "reversal_relative": -0.0023127854791342717,
+          "initial": -1.3309346008861515e-05,
+          "impulse_relative": 0.002656574764943073
+        }
+      },
+      "second": {
+        "direct": {
+          "relative_l2": 0.022552487342756836,
+          "opposite_steps": 32,
+          "crossings": 1,
+          "reversal": 1200.5257659286106,
+          "reversal_relative": -0.025392738878215804,
+          "initial": 3.377897375646817e-06,
+          "impulse_relative": 0.01908672290016583
+        },
+        "transient": {
+          "relative_l2": 0.061087676034531725,
+          "opposite_steps": 14,
+          "crossings": 1,
+          "reversal": 1229.319021582101,
+          "reversal_relative": -0.0020178836042671344,
+          "initial": 3.377897375646817e-06,
+          "impulse_relative": 0.009309229802036275
+        },
+        "cubic": {
+          "relative_l2": 0.0024447826146501914,
+          "opposite_steps": 2,
+          "crossings": 1,
+          "reversal": 1229.319021582101,
+          "reversal_relative": -0.0020178836042671344,
+          "initial": -1.3309346008861515e-05,
+          "impulse_relative": 0.0024924396062562673
+        }
+      }
+    }
+  },
+  "m4-n24": {
+    "binary_sha256": "59e1277a507f443a9263d1be2393cace2f39b741c20a11e03408d4e1534f5fbe",
+    "stress_sha256": "802ca239fed03b8e60b41aad64a17d8008b4aeb056e55ad06a918b9071689266",
+    "lo": {
+      "first": {
+        "direct": {
+          "relative_l2": 0.12994006982221953,
+          "opposite_steps": 9,
+          "crossings": 1,
+          "reversal": 10.224531351546194,
+          "reversal_relative": -0.4647071479709901,
+          "initial": 0.0,
+          "impulse_relative": 0.048034462317120226
+        },
+        "transient": {
+          "relative_l2": 0.11164351568898545,
+          "opposite_steps": 2,
+          "crossings": 1,
+          "reversal": 17.267926465241274,
+          "reversal_relative": -0.09595879865844426,
+          "initial": 0.0,
+          "impulse_relative": 0.030894171834001827
+        },
+        "cubic": {
+          "relative_l2": 0.01238827205639683,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 19.137879497364057,
+          "reversal_relative": 0.001940308626695808,
+          "initial": -0.00028692664935480144,
+          "impulse_relative": 0.009170137673551966
+        }
+      },
+      "second": {
+        "direct": {
+          "relative_l2": 0.37069924729661297,
+          "opposite_steps": 19,
+          "crossings": 0,
+          "reversal": null,
+          "reversal_relative": null,
+          "initial": 0.0,
+          "impulse_relative": 0.11759423664334892
+        },
+        "transient": {
+          "relative_l2": 0.15607351964624272,
+          "opposite_steps": 19,
+          "crossings": 0,
+          "reversal": null,
+          "reversal_relative": null,
+          "initial": 0.0,
+          "impulse_relative": 0.059622814497142664
+        },
+        "cubic": {
+          "relative_l2": 0.008106494482783562,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 19.464326414101038,
+          "reversal_relative": 0.019031038273662926,
+          "initial": -0.00028692664935480144,
+          "impulse_relative": 0.004795620763446368
+        }
+      }
+    },
+    "hi": {
+      "first": {
+        "direct": {
+          "relative_l2": 0.12994006982221953,
+          "opposite_steps": 9,
+          "crossings": 1,
+          "reversal": 10.224531351546194,
+          "reversal_relative": -0.4647071479709901,
+          "initial": 0.0,
+          "impulse_relative": 0.048034462317120226
+        },
+        "transient": {
+          "relative_l2": 0.11164351568898545,
+          "opposite_steps": 2,
+          "crossings": 1,
+          "reversal": 17.267926465241274,
+          "reversal_relative": -0.09595879865844426,
+          "initial": 0.0,
+          "impulse_relative": 0.030894171834001827
+        },
+        "cubic": {
+          "relative_l2": 0.01238827205639683,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 19.137879497364057,
+          "reversal_relative": 0.001940308626695808,
+          "initial": -0.00028692664935480144,
+          "impulse_relative": 0.009170137673551966
+        }
+      },
+      "second": {
+        "direct": {
+          "relative_l2": 0.37069924729661297,
+          "opposite_steps": 19,
+          "crossings": 0,
+          "reversal": null,
+          "reversal_relative": null,
+          "initial": 0.0,
+          "impulse_relative": 0.11759423664334892
+        },
+        "transient": {
+          "relative_l2": 0.15607351964624272,
+          "opposite_steps": 19,
+          "crossings": 0,
+          "reversal": null,
+          "reversal_relative": null,
+          "initial": 0.0,
+          "impulse_relative": 0.059622814497142664
+        },
+        "cubic": {
+          "relative_l2": 0.008106494482783562,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 19.464326414101038,
+          "reversal_relative": 0.019031038273662926,
+          "initial": -0.00028692664935480144,
+          "impulse_relative": 0.004795620763446368
+        }
+      }
+    }
+  },
+  "m4-n40": {
+    "binary_sha256": "59e1277a507f443a9263d1be2393cace2f39b741c20a11e03408d4e1534f5fbe",
+    "stress_sha256": "d38857c6d31b60e2a10698f975d2b6a19edfd78ef05d15f3702dab1685d3d77a",
+    "lo": {
+      "first": {
+        "direct": {
+          "relative_l2": 0.0437755833789581,
+          "opposite_steps": 9,
+          "crossings": 1,
+          "reversal": 61.98815656505132,
+          "reversal_relative": -0.1265226376418106,
+          "initial": 0.0,
+          "impulse_relative": 0.015100926329048693
+        },
+        "transient": {
+          "relative_l2": 0.062015167843776864,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 70.57710692147919,
+          "reversal_relative": -0.005495426663451153,
+          "initial": 0.0,
+          "impulse_relative": 0.010472315003456441
+        },
+        "cubic": {
+          "relative_l2": 0.005743411106091471,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 70.57822057541763,
+          "reversal_relative": -0.0054797341254143594,
+          "initial": -7.833836211646024e-05,
+          "impulse_relative": 0.004076398935359144
+        }
+      },
+      "second": {
+        "direct": {
+          "relative_l2": 0.11335977442539989,
+          "opposite_steps": 30,
+          "crossings": 1,
+          "reversal": 40.28666078660951,
+          "reversal_relative": -0.43231920173044047,
+          "initial": 0.0,
+          "impulse_relative": 0.03900665759676618
+        },
+        "transient": {
+          "relative_l2": 0.10242690201559261,
+          "opposite_steps": 5,
+          "crossings": 1,
+          "reversal": 65.08101181821515,
+          "reversal_relative": -0.0829411020971268,
+          "initial": 0.0,
+          "impulse_relative": 0.023260624758756225
+        },
+        "cubic": {
+          "relative_l2": 0.004704524055547258,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 70.99534496854625,
+          "reversal_relative": 0.00039798082651998357,
+          "initial": -7.833836211646024e-05,
+          "impulse_relative": 0.003596058766684347
+        }
+      }
+    },
+    "hi": {
+      "first": {
+        "direct": {
+          "relative_l2": 0.0437755833789581,
+          "opposite_steps": 9,
+          "crossings": 1,
+          "reversal": 61.98815656505132,
+          "reversal_relative": -0.1265226376418106,
+          "initial": 0.0,
+          "impulse_relative": 0.015100926329048692
+        },
+        "transient": {
+          "relative_l2": 0.06201516784377686,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 70.57710692147919,
+          "reversal_relative": -0.005495426663451153,
+          "initial": 0.0,
+          "impulse_relative": 0.010472315003456438
+        },
+        "cubic": {
+          "relative_l2": 0.005743411106091472,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 70.57822057541763,
+          "reversal_relative": -0.0054797341254143594,
+          "initial": -7.833836211646024e-05,
+          "impulse_relative": 0.004076398935359147
+        }
+      },
+      "second": {
+        "direct": {
+          "relative_l2": 0.11335977442539989,
+          "opposite_steps": 30,
+          "crossings": 1,
+          "reversal": 40.28666078660951,
+          "reversal_relative": -0.43231920173044047,
+          "initial": 0.0,
+          "impulse_relative": 0.03900665759676618
+        },
+        "transient": {
+          "relative_l2": 0.10242690201559264,
+          "opposite_steps": 5,
+          "crossings": 1,
+          "reversal": 65.08101181821515,
+          "reversal_relative": -0.0829411020971268,
+          "initial": 0.0,
+          "impulse_relative": 0.023260624758756225
+        },
+        "cubic": {
+          "relative_l2": 0.004704524055547258,
+          "opposite_steps": 0,
+          "crossings": 1,
+          "reversal": 70.99534496854625,
+          "reversal_relative": 0.00039798082651998357,
+          "initial": -7.833836211646024e-05,
+          "impulse_relative": 0.003596058766684348
+        }
+      }
+    }
+  },
+  "m4-n72": {
+    "binary_sha256": "59e1277a507f443a9263d1be2393cace2f39b741c20a11e03408d4e1534f5fbe",
+    "stress_sha256": "501bd982a1c4e3d7d9db623c03bd4d513a3badebe20511db8db85f251501e29b",
+    "lo": {
+      "first": {
+        "direct": {
+          "relative_l2": 0.01708995706432158,
+          "opposite_steps": 10,
+          "crossings": 1,
+          "reversal": 263.8330805963786,
+          "reversal_relative": -0.03462855528987219,
+          "initial": 0.0,
+          "impulse_relative": 0.004676705900692832
+        },
+        "transient": {
+          "relative_l2": 0.03218425380456571,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 272.3037800878226,
+          "reversal_relative": -0.0036340667015716255,
+          "initial": 0.0,
+          "impulse_relative": 0.0034736112344678047
+        },
+        "cubic": {
+          "relative_l2": 0.002651679783984163,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 272.3037800878226,
+          "reversal_relative": -0.0036340667015716255,
+          "initial": -2.036403421234018e-05,
+          "impulse_relative": 0.0017752570824973242
+        }
+      },
+      "second": {
+        "direct": {
+          "relative_l2": 0.03284406502186038,
+          "opposite_steps": 30,
+          "crossings": 1,
+          "reversal": 243.47057008081376,
+          "reversal_relative": -0.10913545999606622,
+          "initial": 0.0,
+          "impulse_relative": 0.011277134221971487
+        },
+        "transient": {
+          "relative_l2": 0.05536063515170979,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 272.72286082949483,
+          "reversal_relative": -0.002100640415058086,
+          "initial": 0.0,
+          "impulse_relative": 0.007177772835122885
+        },
+        "cubic": {
+          "relative_l2": 0.002354534243724438,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 272.7249458886107,
+          "reversal_relative": -0.002093011134732592,
+          "initial": -2.036403421234018e-05,
+          "impulse_relative": 0.0017047662914450692
+        }
+      }
+    },
+    "hi": {
+      "first": {
+        "direct": {
+          "relative_l2": 0.01708995706433738,
+          "opposite_steps": 10,
+          "crossings": 1,
+          "reversal": 263.8330805963786,
+          "reversal_relative": -0.03462855528987219,
+          "initial": 0.0,
+          "impulse_relative": 0.004676705900703638
+        },
+        "transient": {
+          "relative_l2": 0.03218425380456671,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 272.3037800878226,
+          "reversal_relative": -0.0036340667015716255,
+          "initial": 0.0,
+          "impulse_relative": 0.003473611234478615
+        },
+        "cubic": {
+          "relative_l2": 0.0026516797839962036,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 272.3037800878226,
+          "reversal_relative": -0.0036340667015716255,
+          "initial": -2.036403421234018e-05,
+          "impulse_relative": 0.001775257082508134
+        }
+      },
+      "second": {
+        "direct": {
+          "relative_l2": 0.03284406502186038,
+          "opposite_steps": 30,
+          "crossings": 1,
+          "reversal": 243.47057008081376,
+          "reversal_relative": -0.10913545999606622,
+          "initial": 0.0,
+          "impulse_relative": 0.011277134221971363
+        },
+        "transient": {
+          "relative_l2": 0.05536063515170979,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 272.72286082949483,
+          "reversal_relative": -0.002100640415058086,
+          "initial": 0.0,
+          "impulse_relative": 0.007177772835122767
+        },
+        "cubic": {
+          "relative_l2": 0.002354534243724377,
+          "opposite_steps": 1,
+          "crossings": 1,
+          "reversal": 272.7249458886107,
+          "reversal_relative": -0.002093011134732592,
+          "initial": -2.036403421234018e-05,
+          "impulse_relative": 0.0017047662914449482
+        }
+      }
+    }
+  }
+}

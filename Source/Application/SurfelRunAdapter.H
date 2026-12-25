@@ -2,6 +2,9 @@
 #define LBM3D_SURFEL_RUN_ADAPTER_H_
 
 #include <memory>
+#include <EbWallParameters.H>
+#include <map>
+#include <array>
 #include <SurfelData.H>
 #include <optional>
 #include <string>
@@ -28,6 +31,9 @@ struct SurfaceOptions {
   int load_interval;
   std::string density_path;
   bool report_storage = false;
+  std::optional<EbWallParameters> wall{};
+  int wall_interval = 0;
+  std::string wall_path{};
 };
 struct LoadedCasePackage;
 
@@ -63,7 +69,12 @@ public:
 
   double FluidMass(std::vector<LBM3D const*> const& levels,
                    double composite_mass);
-  bool ObservesSteps() const { return m_load_interval > 0; }
+  bool ObservesSteps() const {
+    return m_load_interval > 0 || m_wall_interval > 0;
+  }
+  std::vector<SurfelBoxData> const* RestCells(int level) const {
+    return m_wall ? &m_fluid_boxes_by_level.at(level) : nullptr;
+  }
   ibm::ReflectedTransportCorrection* Correction() const;
   void Initialize(std::vector<LBM3D const*> const& levels);
   void AfterStep(std::vector<LBM3D const*> const& levels,
@@ -86,6 +97,12 @@ private:
   std::optional<std::vector<SurfelBoxData>> m_initial_facets;
   bool m_report_storage;
   int m_load_interval = 0;
+  bool m_wall = false;
+  int m_wall_interval = 0, m_first_wall = -1;
+  std::string m_wall_path;
+  std::map<std::array<int, 3>, std::array<double, 3>> m_wall_centers;
+  void PlanWallSample(std::vector<LBM3D const*> const& levels);
+  void WriteWallSample(std::vector<LBM3D const*> const& levels);
   int m_mass_step = -1;
   double m_missing_mass = 0.;
   double m_base_volume = 0.0;

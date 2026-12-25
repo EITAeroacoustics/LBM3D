@@ -2,6 +2,7 @@
 #include <MpiProfile.H>
 
 #include "MpiOffsets.H"
+#include "CurvedWall.H"
 #include <GridQuery.H>
 #include <D3Q19.H>
 #include <PhysicalPopulations.H>
@@ -181,7 +182,8 @@ ReflectedPopulationGather::ReflectedPopulationGather(
 
 amrex::Gpu::DeviceVector<PostCollisionCellValues> const&
 ReflectedPopulationGather::Gather(PhysicalPopulationReader const& physical,
-                                  amrex::Real tau, bool old_step_even) {
+                                  amrex::Real tau, bool old_step_even,
+                                  detail::CurvedWall* wall) {
   auto& buffers = Workspace();
   auto& plan = old_step_even && !m_shared_phase ? m_even : m_odd;
   {
@@ -190,6 +192,10 @@ ReflectedPopulationGather::Gather(PhysicalPopulationReader const& physical,
   }
   auto* values = m_values.data();
   auto const& exports = m_sampler->Sample(physical, tau, &m_values);
+  // A wall cell is always locally requested. Its canonical sample is
+  // shared by local routes and every remote gradient and target request.
+  if (wall)
+    wall->Collide(physical, tau, values);
   auto const* source = exports.data();
   detail::ReflectedExchange::Pack(
       plan.pack, buffers,

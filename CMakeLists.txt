@@ -204,6 +204,10 @@ setup_target_for_cuda_compilation(lbm3d_hierarchy)
 
 add_library(lbm3d_ibm STATIC
     Source/IBM/CompositeFluidVolumeCorrection.cpp
+    Source/IBM/CurvedWall.cpp
+    Source/IBM/WallVelocityPlan.cpp
+    Source/IBM/WallReturn.cpp
+    Source/IBM/PressurePlan.cpp
     Source/IBM/PostCollisionCellSampler.cpp
     Source/IBM/ReflectedPopulationGather.cpp
     Source/IBM/ReflectedPopulationGpu.cpp
@@ -275,6 +279,7 @@ add_library(exaflow_objects OBJECT
     Source/Application/PlanarProfile.cpp
     Source/Application/PackageInitialState.cpp
     Source/Application/SurfelRunAdapter.cpp
+    Source/Application/EbWallOutput.cpp
     Source/Output/SurfelSurfaceDensity.cpp)
 target_link_libraries(exaflow_objects PUBLIC lbm3d_fwh lbm3d_input lbm3d_caseio lbm3d_hierarchy lbm3d_ibm)
 target_include_directories(exaflow_objects PRIVATE
@@ -424,6 +429,7 @@ install(FILES
     Source/LBM3D/Collision.H
     Source/LBM3D/PhysicsParameters.H
     Source/LBM3D/RelaxationPolicy.H
+    Source/LBM3D/EbWallParameters.H
     Source/LBM3D/WallLaw.H
     Source/LBM3D/Smagorinsky.H
     Source/LBM3D/Spalding.H
@@ -440,6 +446,7 @@ install(FILES
     Source/LBM3D/EquilibriumSponge.H
     Source/LBM3D/CaseDefinition.H
     Source/IBM/CompositeFluidVolumeCorrection.H
+    Source/IBM/WallObservation.H
     Source/IBM/ReflectedTransportCorrection.H
     ${lbm3d_caseio_headers}
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/lbm3d)
@@ -698,3 +705,13 @@ target_compile_definitions(lbm3d_refined_surfel_contract PRIVATE
     LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>)
 target_compile_options(lbm3d_refined_surfel_contract PRIVATE -UNDEBUG)
 setup_target_for_cuda_compilation(lbm3d_refined_surfel_contract)
+
+if (LBM_ENABLE_TEST_HOOKS)
+    add_executable(lbm3d_wall_channel_contract EXCLUDE_FROM_ALL
+        Tests/IBM/wall_channel_contract.cpp)
+    target_link_libraries(lbm3d_wall_channel_contract PRIVATE
+        lbm3d_ibm lbm3d_caseio lbm3d_solver)
+    target_compile_definitions(lbm3d_wall_channel_contract PRIVATE LBM_ENABLE_TEST_HOOKS=1)
+    target_compile_options(lbm3d_wall_channel_contract PRIVATE -UNDEBUG)
+    setup_target_for_cuda_compilation(lbm3d_wall_channel_contract)
+endif()
