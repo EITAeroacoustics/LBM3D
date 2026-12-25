@@ -2044,5 +2044,293 @@ class SelectionTest(unittest.TestCase):
                     regression.manifest_changes(root, manifest)
 
 
+class SelectionCoverageTest(unittest.TestCase):
+    def test_ledger_move_and_mixed_diff(self):
+        paths = ["Docs/phase-acceptance.csv", regression.PHASE_LEDGER]
+        doc = regression.plan(paths)
+        self.assertFalse(doc["unmapped"] or doc["jobs"] or doc["additional"])
+        [(check, files)] = doc["selection"]["required"].items()
+        self.assertTrue(check.endswith(".test_phase_ledger"))
+        self.assertCountEqual(files, paths)
+        observer = "Source/Sampling/StepObserver.H"
+        mixed = regression.plan([observer, *paths])
+        self.assertEqual(
+            regression.build_batch(mixed, []),
+            regression.build_batch(regression.plan([observer]), []),
+        )
+        self.assertEqual(
+            mixed["additional_commands"]["fwh-p3"], regression.P3_COMMANDS["les"]
+        )
+        self.assertEqual(mixed["additional_commands"]["fwh-p4"], regression.P4_NATIVE)
+        new = "Docs/Archive/DevelopmentPlans/new.csv"
+        self.assertEqual(regression.plan(paths + [new])["unmapped"], [new])
+        self.assertIn(
+            "fwh-p5", regression.plan(["Docs/fwh-acceptance.csv"])["additional"]
+        )
+
+    def test_release_and_core_inventory(self):
+        full = regression.plan([], full=True)
+        self.assertTrue(
+            {"layout-limits", "callback-mpi", "eb-wmles"} <= full["additional"].keys()
+        )
+        self.assertNotIn("eb-long75", full["additional"])
+        paths = ["Source/IBM/CurvedWall.cpp", "Benchmarks/CurvedWMLES/long75/launch.sh"]
+        for release in (True, False):
+            core = regression.plan(paths, full=release, core_only=True)
+            self.assertTrue({"eb-wmles", "eb-long75"} <= set(core["excluded"]))
+            self.assertFalse(set(core["additional"]) & set(core["excluded"]))
+            self.assertTrue({"33", "34"} <= core["jobs"].keys())
+            self.assertEqual(regression.wmles_regression.exit_status(core), 0)
+
+    def test_pending_blocks_only_affected_builds(self):
+        plan = regression.plan(
+            [],
+            review={
+                "require": {"78": "read", "22": "probe"},
+                "pending": {"78write": "writer", "user": "fixture"},
+            },
+        )
+        batch = regression.build_batch(plan, [])
+        self.assertEqual(batch["jobs"], ["22"])
+        self.assertEqual(set(batch["remaining"]), {"78", "78write", "pv", "user"})
+        self.assertFalse(batch["fixture_commands"])
+        self.assertFalse(regression.build_batch(plan, ["78"])["targets"])
+        self.assertEqual(regression.wmles_regression.exit_status(plan), 2)
+
+    def test_model_cli_preserves_blockers(self):
+        path = "Benchmarks/ChannelWMLES/channel.cpp"
+        plan = regression.plan([path], review={"pending": {"wmles": "waiting"}})
+        plan["build_batch"] = regression.build_batch(plan, [])
+        self.assertFalse(plan["build_batch"]["targets"])
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp) / "plan.json"
+            for cause in ("pending", "recheck", "isolate", "ok"):
+                candidate = plan if cause == "pending" else regression.plan([path])
+                if cause in {"recheck", "isolate"}:
+                    candidate["batch"] = {cause: ["channel"]}
+                file.write_text(json.dumps(candidate))
+                proc = subprocess.run(
+                    [
+                        sys.executable,
+                        "-B",
+                        regression.ROOT / "Tools/wmles_regression.py",
+                        "--plan",
+                        file,
+                        "--paths",
+                        path,
+                    ],
+                    text=True,
+                    capture_output=True,
+                )
+                self.assertEqual(
+                    proc.returncode, 0 if cause == "ok" else 2, proc.stderr
+                )
+                if cause == "pending":
+                    after = json.loads(proc.stdout)
+                    self.assertIn("channel", after["selection"]["pending"])
+                    self.assertNotIn(
+                        "channel", after["build_batch"]["fixture_commands"]
+                    )
+
+    def test_template_consumers_and_combined_commands(self):
+        assembly = "Examples/Assembly/"
+        run = regression.plan([assembly + "run.inputs"])
+        self.assertEqual(
+            run["additional_commands"],
+            {
+                "fwh-p4": regression.P4_STL + " && " + regression.P4_MIXED,
+                "fwh-p5": regression.P5_DELIVERY,
+            },
+        )
+        self.assertFalse(
+            {"fwh-p4-r3", "fwh-p4-r0", "fwh-p4-p6"} & run["additional"].keys()
+        )
+        for name in ("upper.stl", "lower.stl", "preprocess.inputs"):
+            plan = regression.plan([assembly + name, "Source/Sampling/StepObserver.H"])
+            command = plan["additional_commands"]["fwh-p4"]
+            self.assertEqual(command.count(regression.P4_STL), 1)
+            self.assertIn(regression.P4_R2, command)
+            self.assertNotIn("--native-only", command)
+            self.assertIn("fwh-p4-r3", plan["additional"])
+            self.assertEqual(
+                "fwh-p4-r0" in plan["additional"], name == "preprocess.inputs"
+            )
+        for name in ("preprocess.inputs", "layout.txt", "run.inputs", "body.stl"):
+            plan = regression.plan(["Examples/FixedSTL/" + name])
+            self.assertEqual(
+                "fwh-p4-r0" in plan["additional"],
+                name in {"preprocess.inputs", "layout.txt"},
+            )
+            self.assertEqual(
+                "fwh-p4-p6" in plan["additional"], bool(regression.ACOUSTIC_JOBS)
+            )
+        for other in (
+            ["unknown.file"],
+            ["Tests/FWH/check_p4.py", "Tests/FWH/p5/check_delivery.py"],
+        ):
+            plan = regression.plan([assembly + "run.inputs", *other])
+            self.assertFalse({"fwh-p4", "fwh-p5"} & plan["additional_commands"].keys())
+
+    def test_full_box_covers_les_and_is_covered_by_r0(self):
+        for name in ("run.inputs", "preprocess.inputs", "body.stl"):
+            paths = [
+                "Examples/RefinedSphere3D/" + name,
+                "Source/Sampling/StepObserver.H",
+            ]
+            self.assertEqual(
+                regression.plan(paths)["additional_commands"]["fwh-p3"],
+                regression.P3_BOX,
+            )
+            geometry = regression.plan(paths + ["Tests/FWH/P3Geometry.cpp"])
+            self.assertEqual(
+                geometry["additional_commands"]["fwh-p3"], regression.P3_BOX
+            )
+            combined = regression.plan(paths + ["Tests/FWH/check_p3_r0.py"])[
+                "additional_commands"
+            ]["fwh-p3"]
+            self.assertIn("--with-p3-r0", combined)
+            self.assertNotIn(regression.P3_BOX, combined)
+
+    def test_fixture_transitive_consumers(self):
+        for path, jobs in {
+            "Core/RefinementPerturbation.H": "density 27 28 thin",
+            "Core/RefinementFieldStream.H": "density 27 28 thin 31 diag sponge-guard 34 61-sparse-sponge eb-wmles",
+            "Core/ValidBoxPack.H": "density 31 diag 11 13 34 routes1 routes2 routes3 routes4",
+            "IBM/reflected_population_gpu.cpp": "build 33 73 gradient-contract",
+            "IBM/ReflectedPopulationReference.H": "gradient-contract",
+            "IBM/ReflectedPopulationReference.cpp": "gradient-contract",
+            "IBM/inputs_reflected_16": "gradient-contract",
+            "Core/inputs_wall_box_16": "13",
+            "Core/inputs_far_field_response": regression.FAR_FIELD,
+            "Core/inputs_equilibrium_sponge_response": regression.EQUILIBRIUM,
+            "Core/inputs_edge_sponge_response": "multiface-response",
+            "Preprocess/make_l_shape_stl.py": "70 71 T71-les 73 regions",
+        }.items():
+            with self.subTest(path=path):
+                plan = regression.plan(["Tests/" + path])
+                self.assertTrue(
+                    set(jobs.split()) <= plan["selection"]["required"].keys()
+                )
+        plan = regression.plan(["Benchmarks/TGV3D/T00_case_suite.py"])
+        self.assertTrue({"08", "14", "15", "61-mixed-sponge"} <= plan["jobs"].keys())
+
+    def test_benchmark_reference_inputs(self):
+        for grid in (128, 256, 512):
+            path = f"Benchmarks/TGV3D/inputs_dns_re1600_{grid}"
+            plan = regression.plan([path])
+            self.assertFalse(plan["unmapped"])
+            self.assertTrue(
+                any(
+                    k.endswith(".test_dns_inputs")
+                    for k in plan["selection"]["required"]
+                )
+            )
+            expanded = regression.wmles_regression.supplement([path], plan)
+            self.assertEqual(
+                set(expanded["jobs"]),
+                {"11", "15", "a5-decay"} if grid == 128 else set(),
+            )
+        for source in ("inputs_physics_64", "make_inputs.py"):
+            self.assertEqual(
+                set(regression.plan(["Benchmarks/TGV3D/" + source])["jobs"]), {"11"}
+            )
+        duct = regression.plan(["Benchmarks/SquareDuct/inputs_duct_32"])
+        self.assertEqual(duct["arguments"]["installed"], ["--only", "SquareDuct"])
+
+    def test_active_protocols_have_specific_checks(self):
+        for name, method in (
+            ("ACCEPTANCE.md", "test_re250_protocol"),
+            ("RE100_RE300_ACCEPTANCE.md", "test_re100_re300_protocol"),
+        ):
+            plan = regression.plan(["Benchmarks/RefinedSphere3D/" + name])
+            self.assertTrue(
+                any(k.endswith(method) for k in plan["selection"]["required"])
+            )
+            self.assertFalse(plan["jobs"] or plan["additional"])
+
+    @unittest.skipUnless(regression.ACOUSTIC_JOBS, "FW-H kit not present")
+    def test_kit_members_checked_once_without_losing_delivery(self):
+        manifest = regression.FWH_MANIFEST
+        members = regression.read_checksums(regression.ROOT / manifest)
+        paths = [manifest, *members]
+        for path in paths:
+            plan = regression.plan([path])
+            self.assertTrue(
+                any(
+                    k.endswith(".test_fwh_manifest")
+                    for k in plan["selection"]["required"]
+                ),
+                path,
+            )
+        combined = regression.plan(paths)
+        self.assertIn("fwh-p6-delivery", combined["additional"])
+        self.assertEqual(
+            [
+                v
+                for k, v in combined["selection"]["required"].items()
+                if k.endswith(".test_fwh_manifest")
+            ],
+            [sorted(paths)],
+        )
+        with patch.object(
+            regression, "read_checksums", side_effect=ValueError("bad digest")
+        ):
+            invalid = regression.plan([manifest])
+            self.assertEqual(regression.wmles_regression.exit_status(invalid), 2)
+            self.assertIn("fwh-p6-delivery", invalid["additional"])
+
+    def test_offline_curved_analysis_keeps_real_driver_obligations(self):
+        base = "Benchmarks/CurvedWMLES/"
+        readers = list(regression.CURVED_READERS)
+        self.assertEqual(
+            set(regression.plan(readers)["additional"]),
+            {"eb-analysis", "eb-long75-analysis"},
+        )
+        for file, task in (
+            ("production_check.py", "eb-wmles"),
+            ("j_fixed.py", "eb-wmles"),
+            ("fixture.py", "eb-wmles"),
+            ("long75/points.py", "eb-long75"),
+            ("long75/launch.sh", "eb-long75"),
+        ):
+            mixed = regression.plan([*readers, base + file])
+            self.assertIn(task, mixed["additional"])
+        self.assertFalse(regression.plan(readers, core_only=True)["additional"])
+
+    def test_channel_installation_and_offline_statistics(self):
+        base = "Examples/ChannelWMLES/"
+        page = regression.plan([base + "Statistics.html"])
+        self.assertFalse(page["jobs"] or page["additional"] or page["unmapped"])
+        self.assertFalse(regression.build_batch(page, [])["targets"])
+        for file in (
+            "W22/h35",
+            "W22/reverse",
+            "W22/h35-run",
+            "W22/h48",
+            "W22/h48-run",
+            "restart",
+            "statistics",
+            "perturbed",
+        ):
+            plan = regression.plan([base + file + ".inputs"])
+            self.assertIn("install", plan["additional"])
+            self.assertNotIn("channel", plan["jobs"])
+            self.assertEqual(
+                "installed" in plan["jobs"], file in {"W22/h35", "W22/reverse"}
+            )
+        high = "Benchmarks/ChannelWMLES/high_re_20261216/long/t140.inputs"
+        self.assertEqual(set(regression.plan([high])["additional"]), {"channel-re5200"})
+        plan = regression.plan([base + "Statistics.html", base + "run.inputs"])
+        self.assertEqual(
+            plan["arguments"]["channel"], ["--only", "input", "--only", "restart"]
+        )
+        self.assertIn(
+            "channel",
+            regression.plan(
+                [base + "Statistics.html"], review={"failed": {"channel": "failure"}}
+            )["jobs"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

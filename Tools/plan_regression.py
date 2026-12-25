@@ -49,6 +49,9 @@ JOBS = [job for group in FAMILIES.values() for job in group.split()]
 P3_BOX = "python3 -B Tests/FWH/check_p3.py --preprocess <preprocess> --solver <exaflow>"
 P4_STL = "python3 -B Tests/FWH/check_p4.py --preprocess <preprocess> --solver <exaflow>"
 P4_NATIVE = P4_STL + " --native-only"
+P4_MIXED = "python3 -B Tests/FWH/check_p4_mixed.py <preprocess> <exaflow>"
+P4_R2 = "python3 -B Tests/FWH/check_p4_r2.py <preprocess> <exaflow> <pvpython>"
+P5_DELIVERY = "python3 -B Tests/FWH/p5/check_delivery.py --preprocess <preprocess> --solver <installed-exaflow> --owner <build>/fwh_region_case"
 P3_R0 = (
     "python3 -B Tests/FWH/check_p3_r0.py --preprocess <preprocess> --solver <exaflow>"
 )
@@ -61,6 +64,10 @@ P3_COMMANDS = {
     "history": "python3 -B Tests/FWH/check_p3_history.py --preprocess <preprocess> --build <cuda-build> --hdf5 <parallel-hdf5-prefix>",
 }
 EXTRA = {
+    "eb-analysis": "在既有曲壁结果副本上复核受影响的读回、载荷和近壁统计。J 两律用 j_fixed.py 回读，省略 --solver，环通量用 ring_flux.py 单独核对",
+    "eb-long75-analysis": "按 long75/REPRODUCE.md 在副本上从变更的归约、统计或绘图步骤回放，使用已有输出或 NPZ，核对受影响的下游结果，原档只读",
+    "channel-re5200": "按 Examples/ChannelWMLES/README.md 核对 Re5200 受影响的原始或反号续算链、安装映射和统计证据，延长窗单列",
+    "multiface-response": "运行 1、2、4 秩 lbm3d_multiface_sponge_response，使用 Tests/Core/inputs_{edge,corner,six_face}_sponge_response，按 Benchmarks/Sphere3D/README.md 核对衰减",
     "eb-long75": "按 Benchmarks/CurvedWMLES/long75/REPRODUCE.md 核对运行输入、时间窗与统计回读，保留原始参考",
     "eb-wmles": "按 Benchmarks/CurvedWMLES/README.md 用生产程序运行 D48 两律单卡、双卡与续算检查，用验证构建复核 J 双卡启动段",
     "sponge-guard": "运行 1、2 秩 lbm3d_interface_diagnostics test.study=sponge_guard，核对稠密海绵守护区及空秩",
@@ -78,11 +85,11 @@ EXTRA = {
     "mesh-contract": "运行四进程 lbm3d_mesh_field_contract 及 Tests/Core/check_mesh_field.py，覆盖空进程与新增字段",
     "field-io": "运行 Tests/Core/field_io_benchmark.py，在独立诊断中用 lbm3d_field_io_trace 核实分片写入字节、空选择、打开、写入、刷新和关闭耗时",
     "field-replay": "python3 Tests/Core/installed_fields.py <install-prefix>",
-    "fwh-p5": "CPU_AMREX=<CPU前缀> bash Tests/FWH/p5/supports.sh，python3 -B Tests/FWH/p5/check_delivery.py --preprocess <preprocess> --solver <installed-exaflow> --owner <build>/fwh_region_case。多域执行 python3 -B Tests/FWH/p5/check_online.py --preprocess <preprocess> --owner <build>/fwh_joint_case --with-joint，复用两份 V24 包，最多四卡。历史 P5 清单只核对原封存版本",
+    "fwh-p5": f"CPU_AMREX=<CPU前缀> bash Tests/FWH/p5/supports.sh，{P5_DELIVERY}。多域执行 python3 -B Tests/FWH/p5/check_online.py --preprocess <preprocess> --owner <build>/fwh_joint_case --with-joint，复用两份 V24 包，最多四卡。历史 P5 清单只核对原封存版本",
     "fwh-p4-r4": "按 Tests/FWH/P4_R4.md 构建隔离程序，再执行 OPENBLAS_NUM_THREADS=1 python3 -B Tests/FWH/check_p4_r4.py --preprocess <preprocess> --solver <exaflow> --fixture <exaflow_p4_r4_test>",
     "fwh-p4-r3": "python3 -B Tests/FWH/check_p4_r3.py --preprocess <preprocess> --solver <exaflow> --ranks 2 --repeat 2",
     "fwh-p4-r0": "按 Tests/FWH/P4_R0.md 生成隔离构建，再执行 python3 -B Tests/FWH/check_p4_r0.py --preprocess <preprocess> --solver <exaflow_p4_r0_test> --dual",
-    "fwh-p4": f"bash Tests/FWH/check_p4_affine.sh <cuda-build> && {P4_STL} && python3 -B Tests/FWH/check_p4_mixed.py <preprocess> <exaflow> && python3 -B Tests/FWH/check_p4_r2.py <preprocess> <exaflow> <pvpython> && python3 -B Tests/FWH/check_p4_delivery.py <runtime>",
+    "fwh-p4": f"bash Tests/FWH/check_p4_affine.sh <cuda-build> && {P4_STL} && {P4_MIXED} && {P4_R2} && python3 -B Tests/FWH/check_p4_delivery.py <runtime>",
     "fwh-planar": "python3 -B Tests/FWH/check_planar_les.py --preprocess <preprocess> --solver <exaflow>",
     "fwh-p3": " && ".join(
         [
@@ -141,7 +148,9 @@ PROBE_RESTART = f"{PROBE} 82@restart"
 PROBE_SERIES = f"{PROBE} 82@segments"
 FIELDS = "78 79 80"
 DIAGNOSTIC_FILES = f"{PROBE_RESTART} 17@plane user@input,fields 82@paths 67 {FIELDS}"
-STAGED_TEXT = f"{PROBE_RESTART} 14 17@plane user@fields {FIELDS} regions 75 T77 mesh-contract"
+STAGED_TEXT = (
+    f"{PROBE_RESTART} 14 17@plane user@fields {FIELDS} regions 75 T77 mesh-contract"
+)
 RESTART = "75 82@paths,restart fault T77"
 CHECKPOINT_IO = (
     RESTART + " user@restart T84 verify@sphere fwh-p3 fwh-p4 fwh-p5 fwh-planar"
@@ -483,11 +492,27 @@ SCRIPTS = {
     "Benchmarks/ChannelWMLES/ChannelFlux.H": "channel",
     "Benchmarks/TGV3D/TaylorGreenVortex.H": "08 15 27 installed@TGV3D,RefinedTGV",
     "Tests/Core/composite_force_contract.cpp": "composite-force",
-    "Tests/Core/multiface_sponge_response.cpp": "build 65",
+    "Tests/Core/multiface_sponge_response.cpp": "build 65 multiface-response",
+    "Tests/Core/inputs_edge_sponge_response": "multiface-response",
+    "Tests/Core/inputs_corner_sponge_response": "multiface-response",
+    "Tests/Core/inputs_six_face_sponge_response": "multiface-response",
     "Tests/Core/oblique_sponge_response.cpp": "build 65",
     "Tests/IBM/population_gradient_plan.cpp": "gradient-contract",
     "Tests/IBM/reflected_population_gather.cpp": "build 33 73",
-    "Tests/IBM/reflected_population_gpu.cpp": "build 33 73",
+    "Tests/IBM/reflected_population_gpu.cpp": "build 33 73 gradient-contract",
+    "Tests/IBM/ReflectedPopulationReference.H": "gradient-contract",
+    "Tests/IBM/ReflectedPopulationReference.cpp": "gradient-contract",
+    "Tests/IBM/inputs_reflected_16": "gradient-contract",
+    "Benchmarks/TGV3D/T00_case_suite.py": "08 15 14 61-mixed-sponge",
+    "Benchmarks/RefinedSphere3D/T40_re250_fixed_gates.py": "sphere-layout-unit",
+    "Benchmarks/RefinedSphere3D/T53_re100_re300_fixed_gates.py": "sphere-layout-unit",
+    "Benchmarks/RefinedSphere3D/T54_re100_re300_grid.py": "sphere-layout-unit",
+    "Tests/Core/inputs_wall_box_16": "13",
+    "Tests/Core/inputs_wall_channel_16": "13",
+    "Tests/Core/inputs_wall_slab_16": "13",
+    "Tests/Core/inputs_equilibrium_sponge_response": EQUILIBRIUM,
+    "Tests/Core/inputs_far_field_response": FAR_FIELD,
+    "Tests/Core/inputs_oblique_sponge_response": "65",
     "Tests/Core/full_fine_reference_contract.cpp": "density",
     "Benchmarks/ChannelWMLES/PreprocessCase.cpp": "channel installed@ChannelWMLES",
     "Benchmarks/TGV3D/rank_gpu.py": (
@@ -503,6 +528,10 @@ SCRIPTS = {
     # Capacity and DNS reproduction require an explicit request. Ordinary
     # changes check their helpers locally and the fixture path using T11.
     "Benchmarks/TGV3D/T02_capacity_gate.py": "11",
+    "Benchmarks/TGV3D/make_inputs.py": "11",
+    "Benchmarks/TGV3D/inputs_physics_64": "11",
+    "Benchmarks/TGV3D/inputs_dns_re1600_128": "11 15",
+    "Benchmarks/SquareDuct/inputs_duct_32": "installed@SquareDuct",
     "Benchmarks/TGV3D/T03_single_gpu_limit.py": "11",
     "Benchmarks/TGV3D/T09_128_bitwise.py": "11",
     "Benchmarks/TGV3D/TGVCase.H": "08 15 27 installed@TGV3D,RefinedTGV",
@@ -520,7 +549,6 @@ SCRIPTS = {
     "Benchmarks/Sphere3D/SphereCase.H": "33 34 83 installed@RefinedSphere3D",
     "Benchmarks/Sphere3D/SphereInput.H": "83@inlet installed@RefinedSphere3D",
     "Tests/Core/aa_double_buffer_contract.cpp": "aa",
-    "Tests/Core/TestMesh.H": f"10 13 17 correction build 65 33 73 {ROUTES} {FAR_FIELD} {EQUILIBRIUM}",
     "Tests/Preprocess/TestCheck.H": "stl-contract 69",
     # Both RunDiagnostics (FIFO) and the wall contract use this fixture.
     "Tests/Core/StateStream.cpp": "11 13 15 19 23 24 27 31 34 62",
@@ -612,7 +640,64 @@ SCRIPTS = {
 }
 SCRIPTS["Tests/Core/StateStream.H"] = SCRIPTS["Tests/Core/StateStream.cpp"]
 
+# Shared fixtures inherit the union of their direct consumers, in dependency order.
+for fixture, users in {
+    "Core/TestMesh.H": (
+        "Core/lifecycle_contract.cpp",
+        "Core/wall_boundary_contract.cpp",
+        "Core/final_state_contract.cpp",
+        "Core/step_correction_contract.cpp",
+        "Core/equilibrium_sponge_response.cpp",
+        "Core/far_field_response.cpp",
+        "Core/multiface_sponge_response.cpp",
+        "Core/oblique_sponge_response.cpp",
+        "IBM/reflected_population_gather.cpp",
+        "IBM/reflected_population_gpu.cpp",
+        "IBM/reflected_target_routes.cpp",
+    ),
+    "Preprocess/make_l_shape_stl.py": (
+        "Preprocess/T70_eb_package.py",
+        "Preprocess/T71_eb_gpu.py",
+        "Preprocess/T73_eb_reversal.py",
+        "Preprocess/refinement_regions.py",
+    ),
+    "Core/RefinementPerturbation.H": (
+        "Core/full_fine_reference_contract.cpp",
+        "Core/refinement_hierarchy_contract.cpp",
+        "Core/refinement_level_contract.cpp",
+    ),
+    "Core/RefinementFieldStream.H": (
+        "Core/full_fine_reference_contract.cpp",
+        "Core/refinement_hierarchy_contract.cpp",
+        "Core/refinement_level_contract.cpp",
+        "Core/refinement_sparse_gap_contract.cpp",
+        "Core/interface_diagnostics.cpp",
+        "IBM/refined_surfel_contract.cpp",
+    ),
+    "Core/ValidBoxPack.H": (
+        "Core/RefinementFieldStream.H",
+        "Core/StateStream.cpp",
+        "IBM/reflected_target_routes.cpp",
+    ),
+}.items():
+    SCRIPTS[f"Tests/{fixture}"] = " ".join(SCRIPTS[f"Tests/{user}"] for user in users)
+
+PHASE_LEDGER = "Docs/Archive/DevelopmentPlans/phase-acceptance.csv"
+FWH_MANIFEST = "Tests/FWH/exaflow-fwh.sha256"
+ASSET_TEST = "Tests.Reviews.test_regression_assets"
+ASSET_CHECKS = {
+    **{
+        f"Benchmarks/TGV3D/inputs_dns_re1600_{grid}": "test_dns_inputs"
+        for grid in (128, 256, 512)
+    },
+    "Docs/phase-acceptance.csv": "test_phase_ledger",
+    PHASE_LEDGER: "test_phase_ledger",
+    "Benchmarks/RefinedSphere3D/ACCEPTANCE.md": "test_re250_protocol",
+    "Benchmarks/RefinedSphere3D/RE100_RE300_ACCEPTANCE.md": "test_re100_re300_protocol",
+}
+
 LOCAL = {
+    "Examples/ChannelWMLES/Statistics.html",
     "Tests/Core/resource_summary.py",
     "Docs/fwh-handoff.csv",
     "Tests/FWH/P2F_ranks.csv",
@@ -656,7 +741,7 @@ ACOUSTIC_RULES = {
     "Docs/FWH-install.md": "fwh-p6-delivery",
     "Docs/FWH.html": "fwh-p6-delivery",
     "Docs/Manual/index.html": "fwh-p6-delivery",
-    "Tests/FWH/exaflow-fwh.sha256": "fwh-p6-delivery",
+    FWH_MANIFEST: "fwh-p6-delivery",
     "Tests/FWH/P6_reference.zip": "fwh-p6-reference",
     "Tests/FWH/P6.md": "fwh-p6-reference",
     "Tests/FWH/check_axial.py": "fwh-p6-reference",
@@ -726,6 +811,7 @@ if any((ROOT / path).exists() for path in ACOUSTIC_RULES):
 
 # The full inventory and the core-only exclusions must stay in lockstep.
 MODULE_JOBS = (
+    "eb-wmles",
     "T71-les",
     "fwh-p2a",
     "fwh-p2b",
@@ -747,10 +833,29 @@ MODULE_JOBS = (
 )
 
 
+CURVED_READERS = {
+    **{
+        f"Benchmarks/CurvedWMLES/{name}.py": "eb-analysis"
+        for name in ("near_wall", "pressure_modes", "profiles", "report", "ring_flux")
+    },
+    **{
+        f"Benchmarks/CurvedWMLES/long75/{name}.py": "eb-long75-analysis"
+        for name in ("late", "plot_results", "reduce", "summarize")
+    },
+}
+
+
 def example_jobs(template: str, name: str) -> str | None:
     """Include scripts that read shipped inputs directly or build shared fixtures."""
     if template == "Assembly":
-        return "install bodies"
+        jobs = "install bodies"
+        if name in {"preprocess.inputs", "run.inputs", "lower.stl", "upper.stl"}:
+            jobs += " fwh-p4@assembly fwh-p5@delivery"
+            if name != "run.inputs":
+                jobs += " fwh-p4@r2 fwh-p4-r3"
+            if name == "preprocess.inputs":
+                jobs += " fwh-p4-r0"
+        return jobs
     if template == "UniformFlow":
         if name == "restart.inputs":
             return "install user@continuation"
@@ -772,9 +877,13 @@ def example_jobs(template: str, name: str) -> str | None:
         jobs += " p0-unit p0-run"
     geometry = name in {"preprocess.inputs", "body.stl"}
     if template == "ChannelWMLES":
-        jobs += " channel"
+        if name in {"perturbed.inputs", "statistics.inputs", "restart.inputs"}:
+            # These are read by the full installed_delivery.sh replay only.
+            return "install"
         if name in {"preprocess.inputs", "run.inputs"}:
-            jobs += "@input,restart"
+            jobs += " channel@input,restart"
+        else:
+            return None
     if template == "TGV3D":
         jobs += " smaginput@models,invalid,eb"
     if template == "RefinedSphere3D":
@@ -785,12 +894,18 @@ def example_jobs(template: str, name: str) -> str | None:
         jobs += " regions 81"
     if template == "RefinedSphere3D":
         jobs += " verify@sphere"
+        if geometry or name == "run.inputs":
+            jobs += " fwh-p3@box"
         if geometry:
             jobs += " 81 83@input,inlet,manifest,control 78 80 fault T77"
     if template == "FixedSTL" and (geometry or name == "layout.txt"):
         jobs += " fwh-p4-r4"
     if template == "FixedSTL" and (geometry or name in {"layout.txt", "run.inputs"}):
         jobs += " fwh-p4@native"
+        if ACOUSTIC_JOBS:
+            jobs += " fwh-p4-p6"
+        if name in {"preprocess.inputs", "layout.txt"}:
+            jobs += " fwh-p4-r0"
     if template in {"FixedSTL", "NonconvexSTL"} and (geometry or name == "layout.txt"):
         jobs += " 70 71 73"
         if template == "FixedSTL":
@@ -804,12 +919,20 @@ def affected(path: str) -> str | None:
     """An empty selection means local checks. None means manual review."""
     file = PurePosixPath(path)
     if (
-        path.startswith(
-            ("Benchmarks/ChannelWMLES/high_re_20261216/", "Examples/ChannelWMLES/W22/")
-        )
+        path.startswith("Benchmarks/ChannelWMLES/high_re_20261216/")
         and file.suffix == ".inputs"
     ):
-        return "install installed@ChannelWMLES channel"
+        return "channel-re5200"
+    if (
+        file.parent.as_posix() == "Examples/ChannelWMLES/W22"
+        and file.suffix == ".inputs"
+    ):
+        # Only the two Re5200 aliases are also read by installed_cases.py.
+        if file.name in {"h35.inputs", "reverse.inputs"}:
+            return "install installed@ChannelWMLES"
+        if file.name in {"h48.inputs", "h48-run.inputs", "h35-run.inputs"}:
+            return "install"
+        return None
     if path.startswith("Tests/FWH/p5/") or path in (
         "Tests/FWH/P5.md",
         "Tests/FWH/P5_C1.md",
@@ -835,6 +958,10 @@ def affected(path: str) -> str | None:
         "Tests/FWH/P5_R8.md",
     ):
         return "fwh-p5"
+    # Only known offline readers bypass production jobs. New drivers keep
+    # the conservative directory defaults below.
+    if path in CURVED_READERS:
+        return CURVED_READERS[path]
     if file.parent.as_posix() == "Benchmarks/CurvedWMLES/long75" and file.suffix in {
         ".sh",
         ".py",
@@ -861,6 +988,7 @@ def affected(path: str) -> str | None:
         return jobs
     if (
         path in LOCAL
+        or path in ASSET_CHECKS
         or path in wmles_regression.REPORTS
         or file.suffix in {".md", ".rst"}
     ):
@@ -1039,7 +1167,34 @@ def read_review(path: Path, manifest: Path | None) -> dict:
     return review
 
 
-def selection(result: dict, review: dict) -> dict:
+def select_assets(
+    result: dict, changes: list[str], required: dict, pending: dict
+) -> None:
+    """Combine cheap input checks with any independent producer or delivery jobs."""
+    tests = {}
+    for path in changes:
+        if method := ASSET_CHECKS.get(path):
+            tests.setdefault(method, []).append(path)
+    release = result["profile"] == "release" and not result["core_only"]
+    if ACOUSTIC_JOBS and (release or changes):
+        try:
+            members = read_checksums(ROOT / FWH_MANIFEST)
+        except (OSError, ValueError) as exc:
+            pending[f"path:{FWH_MANIFEST}"] = str(exc)
+        else:
+            touched = sorted(set(changes).intersection({FWH_MANIFEST, *members}))
+            if touched or release:
+                tests["test_fwh_manifest"] = touched or [FWH_MANIFEST]
+    command = f"local:python3 -B -m unittest {ASSET_TEST}"
+    source = "Tests/Reviews/test_regression_assets.py"
+    if source in changes:
+        required[command] = sorted({source}.union(*tests.values()))
+    else:
+        for method, paths in tests.items():
+            required[f"{command}.RegressionAssets.{method}"] = paths
+
+
+def selection(result: dict, review: dict, changes: list[str]) -> dict:
     """Classify obligations, never execution outcomes."""
     scheduled = result["jobs"] | result["additional"]
     pending = review.get("pending", {}).copy()
@@ -1047,6 +1202,12 @@ def selection(result: dict, review: dict) -> dict:
         pending[f"path:{path}"] = "影响范围未知，补查调用方和依赖"
     for job in result["excluded"]:
         pending[job] = "核心专项范围以外，另验"
+    # A native channel task can already have build targets before model expansion.
+    if "wmles" in pending:
+        for path in result["additional"].get("wmles", []):
+            for job in wmles_regression.jobs_for(path):
+                if job in scheduled:
+                    pending.setdefault(job, pending["wmles"])
     # Prerequisites are inserted before consumers by plan.add.
     for job in scheduled:
         blocked = [p for p in NEEDS.get(job, "").split() if p in pending]
@@ -1055,12 +1216,17 @@ def selection(result: dict, review: dict) -> dict:
         if blocked:
             pending.setdefault(job, "等待前置任务 " + " ".join(blocked))
     required = {job: why for job, why in scheduled.items() if job not in pending}
+    select_assets(result, changes, required, pending)
     for path in result["local_only"]:
+        if path in ASSET_CHECKS or path == "Tests/Reviews/test_regression_assets.py":
+            continue
         if path in {
             "Tools/plan_regression.py",
             "Tests/Reviews/test_plan_regression.py",
         }:
             check = "python3 -B -m unittest Tests.Reviews.test_plan_regression"
+        elif path == "Examples/ChannelWMLES/Statistics.html":
+            check = "核对安装路径和 RunReport 链接，用已有通道日志离线复核窗口、合并及 JSON 导出"
         elif path.startswith(".codex/"):
             check = "核对 TOML、角色授权与交接"
         elif path.endswith((".md", ".rst")):
@@ -1140,6 +1306,8 @@ def plan(
             "sphere-layout-unit",
             "tgv-unit",
             "bodies",
+            "layout-limits",
+            "callback-mpi",
             *MODULE_JOBS,
         ]:
             add(job, "完整清单")
@@ -1224,6 +1392,10 @@ def plan(
         # Keep module-specific tests visible without scheduling them on the core branch.
         for job in FAMILIES["湍流与壁面模型"].split() + [
             "wmles",
+            "eb-long75",
+            "eb-analysis",
+            "eb-long75-analysis",
+            "channel-re5200",
             *MODULE_JOBS,
         ]:
             if job in reasons:
@@ -1243,11 +1415,20 @@ def plan(
                     del reasons["installed"]
                     del targets["installed"]
     commands = {}
-    native = targets.pop("fwh-p4", None)
-    if native and "fwh-p4" in reasons and not (full or unknown):
-        if native != {"native"}:
-            raise ValueError(f"未知 P4 子任务 {native}")
-        commands["fwh-p4"] = P4_NATIVE
+    p4 = targets.pop("fwh-p4", None)
+    if p4 and "fwh-p4" in reasons and not (full or unknown):
+        if not p4 <= {"native", "assembly", "r2"}:
+            raise ValueError(f"未知 P4 子任务 {p4}")
+        # The three-case STL run already includes the native FixedSTL check.
+        steps = [P4_STL, P4_MIXED] if "assembly" in p4 else [P4_NATIVE]
+        if "r2" in p4:
+            steps.append(P4_R2)
+        commands["fwh-p4"] = " && ".join(steps)
+    p5 = targets.pop("fwh-p5", None)
+    if p5 and "fwh-p5" in reasons and not (full or unknown):
+        if p5 != {"delivery"}:
+            raise ValueError(f"未知 P5 子任务 {p5}")
+        commands["fwh-p5"] = P5_DELIVERY
     selected = targets.pop("fwh-p3", None)
     if "fwh-p3" in reasons:
         if full or unknown:
@@ -1256,8 +1437,11 @@ def plan(
             selected = set(P3_COMMANDS) if selected is None else selected
             steps = []
             if "r0" in selected:
-                # Both combined R0 commands already run LES on the L0 package.
-                selected.discard("les")
+                # Both combined R0 commands run the full box, including LES.
+                selected.difference_update(("les", "box"))
+            elif "box" in selected:
+                selected.difference_update(("les", "box", "geometry"))
+                steps.append(P3_BOX)
             if "geometry" in selected:
                 selected.remove("geometry")
                 if "r0" not in selected:
@@ -1319,7 +1503,7 @@ def plan(
     }
     if batch:
         result["batch"] = batch
-    result["selection"] = selection(result, review)
+    result["selection"] = selection(result, review, changes)
     return result
 
 
@@ -1346,8 +1530,7 @@ def relative_path(value: str) -> str:
     return str(path)
 
 
-def manifest_changes(root: Path, manifest: Path) -> list[str]:
-    root = root.resolve()
+def read_checksums(manifest: Path) -> dict[str, str]:
     previous = {}
     for line in manifest.read_text(encoding="utf-8").splitlines():
         match = re.fullmatch(r"([0-9a-fA-F]{64})  (.+)", line)
@@ -1359,7 +1542,12 @@ def manifest_changes(root: Path, manifest: Path) -> list[str]:
         previous[path] = match[1].lower()
     if not previous:
         raise ValueError("SHA-256 清单为空")
+    return previous
 
+
+def manifest_changes(root: Path, manifest: Path) -> list[str]:
+    root = root.resolve()
+    previous = read_checksums(manifest)
     changed = []
     for name in set(
         git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
@@ -1441,6 +1629,8 @@ def build_batch(result: dict, requested: list[str]) -> dict:
     batch = set(requested) if requested else jobs.copy()
     if outside := batch - jobs:
         raise ValueError("当前计划未选中 " + " ".join(sorted(outside)))
+    # Keep blocked obligations in remaining, never emit runnable fixtures for them.
+    batch.difference_update(result["selection"]["pending"])
     pending = list(batch)
     while pending:
         for prerequisite in NEEDS.get(pending.pop(), "").split():
@@ -1565,12 +1755,15 @@ def show(result: dict, explain: bool) -> None:
         if selected:
             print(f"  {family}  {' '.join(selected)}")
     for name in result["additional"]:
-        if name in result.get("build_batch", {}).get("fixture_commands", {}):
+        if name in decisions["pending"] or name in result.get("build_batch", {}).get(
+            "fixture_commands", {}
+        ):
             continue
         command = result["additional_commands"].get(name, EXTRA[name])
         print(f"  {name}  {command}")
     for name, args in result["arguments"].items():
-        print(f"  {name}  {' '.join(args)}")
+        if name not in decisions["pending"]:
+            print(f"  {name}  {' '.join(args)}")
     for name, provider in result["covered"].items():
         if name not in decisions["pending"]:
             print(f"  {name}  由 {provider} 同一矩阵覆盖，不重复启动")
@@ -1638,10 +1831,7 @@ def main() -> int:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
         show(result, args.explain)
-    batch = result.get("batch")
-    if batch and (batch["isolate"] or batch["recheck"]):
-        return 2
-    return 2 if result["unmapped"] or (review and review.get("pending")) else 0
+    return wmles_regression.exit_status(result)
 
 
 if __name__ == "__main__":

@@ -30,6 +30,7 @@ REPORTS = {
 }
 
 EXTRA = {
+    "Benchmarks/TGV3D/inputs_dns_re1600_128": "a5-decay",
     "Source/LBM3D/ChannelWall.cpp": "channel window-unit",
     "Source/LBM3D/WallLaw.H": "channel window-unit",
     "Source/LBM3D/WallEdge.H": "channel window-unit",
@@ -40,6 +41,15 @@ EXTRA = {
 
 def jobs_for(path):
     return SCRIPTS.get(path, EXTRA.get(path, "")).split()
+
+
+def exit_status(plan):
+    """Preserve unresolved obligations across both CLI entry points."""
+    pending = plan.get("selection", {}).get("pending", {})
+    batch = plan.get("batch", {})
+    if plan["unmapped"] or set(pending).difference(plan.get("excluded", ())):
+        return 2
+    return 2 if batch.get("isolate") or batch.get("recheck") else 0
 
 
 def supplement(paths, plan):
@@ -109,4 +119,4 @@ if __name__ == "__main__":
     )
     result = supplement(args.paths, base)
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    raise SystemExit(2 if result["unmapped"] else 0)
+    raise SystemExit(exit_status(result))
