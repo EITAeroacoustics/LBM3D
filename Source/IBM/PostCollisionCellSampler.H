@@ -10,7 +10,8 @@
 
 #include <array>
 #include <cstddef>
-#include <map>
+#include <functional>
+#include <utility>
 #include <vector>
 
 namespace lbm3d {
@@ -61,9 +62,10 @@ public:
     int directions;
     int grid = -1; // Routed grid for local and imported gather requests.
   };
-  using Slots = std::map<std::array<int, 3>, Destination>;
+  // Copying the cursor replays the ordered, unique jobs for upload.
+  using Next = std::function<std::pair<std::array<int, 3>, Destination>()>;
   PostCollisionCellSampler(DistributionFab const& distribution,
-                           Slots const& slots, std::size_t exports);
+                           std::size_t count, std::size_t exports, Next next);
   Values const& Sample(PhysicalPopulationReader const& physical,
                        amrex::Real tau, Values* consumer = nullptr);
 
@@ -73,7 +75,7 @@ public:
   }
 
 private:
-  void Bind(Slots const* slots, std::size_t stored);
+  void Bind(std::size_t count, std::size_t stored, Next next);
   std::size_t m_required_rows = 0;
 
   DistributionFab const& m_distribution;

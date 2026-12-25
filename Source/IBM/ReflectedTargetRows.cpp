@@ -16,6 +16,10 @@
 #include <AMReX_Geometry.H>
 #include <AMReX_IntVect.H>
 #include <AMReX_ParallelDescriptor.H>
+#if LBM_ENABLE_TEST_HOOKS
+#include <AMReX_ParmParse.H>
+#include <AMReX_Print.H>
+#endif
 
 #include <algorithm>
 #include <bit>
@@ -24,7 +28,6 @@
 #include <iomanip>
 #include <iterator>
 #include <limits>
-#include <map>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -39,18 +42,62 @@ namespace {
 using CellIndex = case_io::CellIndex;
 using SlotKey = std::pair<CellIndex, int>;
 
-// A predecessor is at most one cell away before periodic wrapping. Keep
-// only the last crossed box's halo, scoped to one AA discovery pass.
+// A predecessor is at most one cell away before periodic wrapping. The
+// last halo stays hot even if the shared setup table has filled up.
 class PredecessorLookup {
   amrex::BoxArray const& m_boxes;
   grid::CellLookup m_fallback;
-  grid::Hits m_neighbors;
+  ReflectedRowInputs::Neighborhoods* m_shared;
+  grid::Hits m_scratch;
+  grid::Hits const* m_neighbors = nullptr;
+#if LBM_ENABLE_TEST_HOOKS
+  std::size_t m_searches = 0, m_reuses = 0;
+#endif
   amrex::Box m_home;
   int m_id = -1, m_cached = -1;
 
+  grid::Hits const& Neighbors() {
+    if (m_shared) {
+      auto const found = m_shared->find(m_id);
+      if (found != m_shared->end()) {
+#if LBM_ENABLE_TEST_HOOKS
+        ++m_reuses;
+#endif
+        return found->second;
+      }
+    }
+#if LBM_ENABLE_TEST_HOOKS
+    ++m_searches;
+#endif
+    grid::Neighbors(m_boxes, m_id, 1, m_scratch);
+    // A uniform one-cell halo intersects at most 27 boxes. Leave larger
+    // fragmented neighborhoods in scratch and bound retained capacity.
+    if (m_shared && m_shared->size() < 64 && m_scratch.capacity() <= 32)
+      return m_shared->emplace(m_id, std::move(m_scratch)).first->second;
+    return m_scratch;
+  }
+
 public:
-  explicit PredecessorLookup(amrex::BoxArray const& boxes)
-      : m_boxes(boxes), m_fallback(boxes) {}
+  PredecessorLookup(amrex::BoxArray const& boxes,
+                    ReflectedRowInputs::Neighborhoods* shared)
+      : m_boxes(boxes), m_fallback(boxes), m_shared(shared) {}
+
+#if LBM_ENABLE_TEST_HOOKS
+  void Report(bool even) const {
+    bool enabled = false;
+    if (!m_shared || !amrex::ParmParse("lbm3d").query("mpi_profile", enabled) ||
+        !enabled)
+      return;
+    std::size_t bytes = 0;
+    for (auto const& entry : *m_shared)
+      bytes += entry.second.capacity() * sizeof(grid::Hits::value_type);
+    amrex::AllPrint() << "LBM_IBM_NEIGHBORS rank="
+                      << amrex::ParallelDescriptor::MyProc() << " even=" << even
+                      << " searches=" << m_searches << " reuses=" << m_reuses
+                      << " boxes=" << m_shared->size()
+                      << " capacity_bytes=" << bytes << '\n';
+  }
+#endif
 
   void Bind(int id) {
     m_id = id >= 0 && id < m_boxes.size() ? id : -1;
@@ -69,10 +116,10 @@ public:
           if (m_home.smallEnd(d) == std::numeric_limits<int>::min() ||
               m_home.bigEnd(d) == std::numeric_limits<int>::max())
             return m_fallback.FindOwner(cell, mapping);
-        grid::Neighbors(m_boxes, m_id, 1, m_neighbors);
+        m_neighbors = &Neighbors();
         m_cached = m_id;
       }
-      for (auto const& [id, region] : m_neighbors)
+      for (auto const& [id, region] : *m_neighbors)
         if (region.contains(iv))
           return mapping[id];
     }
@@ -210,14 +257,13 @@ ReflectedRowInputs::ReflectedRowInputs(
           "Reflected fluid volume must have one valid-cell owner.");
     }
   }
-  // Production records are grouped in increasing cell order. The end hint
-  // also permits nonadjacent repeats in unsorted standalone input.
-  auto current = source_masks.end();
+  // Consecutive directions share a lookup. Standalone records may repeat
+  // a source nonconsecutively, so always merge into its existing entry.
+  auto current = requests.end();
   for (auto const& source : local.records) {
-    if (current == source_masks.end() || current->first != source.source_cell)
-      current =
-          source_masks.try_emplace(source_masks.end(), source.source_cell);
-    current->second.Add(source.incoming_direction);
+    if (current == requests.end() || current->first != source.source_cell)
+      current = requests.try_emplace(source.source_cell).first;
+    current->second.source.Add(source.incoming_direction);
   }
 }
 
@@ -231,13 +277,13 @@ ReflectedRowInputs::BaseCandidates(amrex::Geometry const& geometry,
   std::unordered_map<amrex::IntVect, Proposal, amrex::IntVect::hasher>
       candidate_rows;
   candidate_rows.reserve(local_fluids.size());
-  for (auto const& [cell, mask] : source_masks) {
+  for (auto const& [cell, masks] : requests) {
     // Fluid records below already contribute every moving successor.
     if (local_fluids.contains(cell))
       continue;
     for (int q = 1; q < d3q19::ndir; ++q) {
       CellIndex successor{};
-      if ((mask.Bits() & (1 << q)) &&
+      if ((masks.source.Bits() & (1 << q)) &&
           ShiftCell(cell, q, 1, geometry, successor))
         candidate_rows[amrex::IntVect(successor)].directions.Add(q);
     }
@@ -299,9 +345,11 @@ ReflectedTargetRows::ReflectedTargetRows(
     ReflectedRowInputs const& inputs, ReflectedTargetRoutes& target_routes,
     amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
     amrex::Geometry const& geometry, bool old_step_even,
-    ReflectedRowInputs::Candidates const& candidates) {
+    ReflectedRowInputs::Candidates const& candidates,
+    ReflectedRowInputs::Neighborhoods* neighborhoods) {
+  PredecessorLookup predecessors(boxes, neighborhoods);
   auto const& local_fluids = inputs.local_fluids;
-  auto const& source_masks = inputs.source_masks;
+  auto const& requests = inputs.requests;
   auto const& source_route_volumes = inputs.source_route_volumes;
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const my_rank = amrex::ParallelDescriptor::MyProc();
@@ -353,7 +401,7 @@ ReflectedTargetRows::ReflectedTargetRows(
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           row.target == key.target && row.direction == key.direction,
           "Reflected target row conflicts with its AA slot.");
-      // Local proposals were checked by even_slots. A remote cell needs
+      // Local proposals were checked by predecessors. A remote cell needs
       // one ownership check, but each component must still invert its slot.
       auto const [it, inserted] = slot_masks.try_emplace(slot.first);
       if (received && inserted)
@@ -363,13 +411,12 @@ ReflectedTargetRows::ReflectedTargetRows(
       it->second.Add(slot.second);
     };
     detail::RankedRecords<RowKey> row_messages;
-    PredecessorLookup even_slots(boxes);
     // Explicit slots already belong to this rank. Merge them after the
     // distributed base proposals arrive, without routing them a second time.
     for (auto const& [target, mask, grid_id] : candidates) {
       if (grid_id < 0)
         continue;
-      even_slots.Bind(grid_id);
+      predecessors.Bind(grid_id);
       for (int q = 0; q < d3q19::ndir; ++q) {
         if (!(mask.Bits() & (1 << q)))
           continue;
@@ -377,7 +424,7 @@ ReflectedTargetRows::ReflectedTargetRows(
         SlotKey slot;
         if (!MakeSlot(key, geometry, old_step_even, slot))
           continue;
-        int const owner = even_slots.FindOwner(slot.first, mapping);
+        int const owner = predecessors.FindOwner(slot.first, mapping);
         if (owner < 0) {
           auto const fluid = local_fluids.find(key.target);
           AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -574,9 +621,10 @@ ReflectedTargetRows::ReflectedTargetRows(
     return found == local_fluids.end() ? cell_volume : found->second.volume;
   };
   auto const read_predecessor = [&](CellIndex const& cell) {
-    auto const source = source_masks.find(cell);
-    return CellVolume{read_volume(cell),
-                      source == source_masks.end() ? 0 : source->second.Bits()};
+    auto const source = requests.find(cell);
+    int const bits =
+        source == requests.end() ? 0 : source->second.source.Bits();
+    return CellVolume{read_volume(cell), bits};
   };
   auto const apply_reply = [&](int index, bool predecessor, CellVolume reply) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(index >= 0 &&
@@ -650,7 +698,6 @@ ReflectedTargetRows::ReflectedTargetRows(
     masks[i].expected |= 1;
     apply_reply(static_cast<int>(i), false, {m_rows[first].target_volume, 0});
   };
-  PredecessorLookup odd_predecessors(boxes);
   auto candidate = candidates.begin();
   // Only duplicates of remote even targets must wait for the first reply.
   std::vector<std::pair<int, int>> pending_targets;
@@ -683,10 +730,10 @@ ReflectedTargetRows::ReflectedTargetRows(
         while (candidate != candidates.end() &&
                candidate->target < row.target_cell)
           ++candidate;
-        odd_predecessors.Bind(candidate != candidates.end() &&
-                                      candidate->target == row.target_cell
-                                  ? candidate->grid
-                                  : -1);
+        predecessors.Bind(candidate != candidates.end() &&
+                                  candidate->target == row.target_cell
+                              ? candidate->grid
+                              : -1);
         request_volume(my_rank, static_cast<int>(index), false);
       }
     }
@@ -695,13 +742,16 @@ ReflectedTargetRows::ReflectedTargetRows(
                                    geometry, predecessor)) {
       int const source_owner =
           old_step_even ? my_rank
-                        : odd_predecessors.FindOwner(predecessor, mapping);
+                        : predecessors.FindOwner(predecessor, mapping);
       if (source_owner >= 0) {
         row.implicit_predecessor_cell = predecessor;
         request_volume(source_owner, static_cast<int>(index), true);
       }
     }
   }
+#if LBM_ENABLE_TEST_HOOKS
+  predecessors.Report(old_step_even);
+#endif
   if (repeated_predecessors.empty())
     decltype(queried_cells)().swap(queried_cells);
   {

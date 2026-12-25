@@ -89,7 +89,7 @@ V24 前处理通过 `EbPackageWriter.H` 中的 `WriteEbBlocksWithSamples` 写出
 
 单步修正器通过 `RequiresSpongeFreeLevel()` 声明是否需要无海绵层。当前 Surfel 修正器的碰撞后采样接口没有 Type II 海绵系数，因此声明需要；核心在推进前拒绝把它与同层海绵组合。现有分层球体包仅在 L0 使用海绵，在最细层执行 Surfel 修正，因此满足该约束。若以后需要同层组合，应先扩展修正器的源项输入与数值验证。
 
-前处理通过 `AmrMesh` 管理 L0 至最细层。整块粗化后只重建变化层的分块和映射，逐级检查父层有效块并集。海绵、镜面对称面和表面输出子块通过 `MakeSimilarDM` 按有效区匹配唯一父块，匹配不计 ghost。海绵加权分区通过 `SpongeLayout::ParentIndex` 查询父块，不再维护 `parent_boxes` 数组。使用旧版公开结构体的外部开发代码需要重新编译。
+前处理通过 `AmrMesh` 管理 L0 至最细层。整块粗化后只重建变化层的分块和映射，逐级检查父层有效块并集。海绵子块通过 `MakeSimilarDM` 按有效区匹配唯一父块，匹配不计 ghost。镜面对称面直接使用 AMReX 求交返回的父块编号，按父块归属构造 `DistributionMapping`。海绵加权分区通过 `SpongeLayout::ParentIndex` 查询父块，不再维护 `parent_boxes` 数组。使用旧版公开结构体的外部开发代码需要重新编译。
 
 固定层级驱动器、复合指标和截面接口统一接收 `BoxArray` 表示每层子区域在父层坐标中的实际覆盖范围；单个矩形区域也用只含一个 `Box` 的 `BoxArray` 表示。
 

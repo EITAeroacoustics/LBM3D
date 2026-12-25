@@ -1,4 +1,5 @@
 #include "CoarseFineExchange.H"
+#include <BoundaryPlan.H>
 #include <DeviceTable.H>
 #include <LBM3D.H>
 #include <MpiProfile.H>
@@ -7,6 +8,7 @@
 #include <AMReX_Vector.H>
 
 #include <algorithm>
+#include <bit>
 #include <array>
 #include <map>
 #include <utility>
@@ -20,6 +22,19 @@ constexpr int tile_size = CoarseFineExchange::tile_size;
 using Tile = CoarseFineExchange::Tile;
 using Hits = std::vector<std::pair<int, Box>>;
 using Groups = std::map<int, std::vector<Tile>>;
+
+static_assert([] {
+  for (int q = 0; q < d3q19::ndir; ++q) {
+    for (bool flag : {false, true}) {
+      Tile t{};
+      t.link = Tile::EncodeLink(d3q19::cx[q], d3q19::cy[q], d3q19::cz[q], flag);
+      if (t.Delta(0) != d3q19::cx[q] || t.Delta(1) != d3q19::cy[q] ||
+          t.Delta(2) != d3q19::cz[q] || t.Reentry() != flag)
+        return false;
+    }
+  }
+  return true;
+}());
 
 // Both plans and every direction of an intersection use the same endpoints.
 struct Endpoints {
@@ -54,15 +69,13 @@ struct Builder {
            {lo[0], lo[1], lo[2]},
            region.length(0),
            region.length(1),
-           static_cast<int>(std::min<Long>(cells - first, tile_size)),
            pair.level_local,
            pair.shell_local,
+           static_cast<unsigned char>(std::min<Long>(cells - first, tile_size)),
            static_cast<unsigned char>(q),
            static_cast<unsigned char>(d3q19::opposite[q]),
-           {static_cast<signed char>(d3q19::cx[q]),
-            static_cast<signed char>(d3q19::cy[q]),
-            static_cast<signed char>(d3q19::cz[q])},
-           reentry});
+           Tile::EncodeLink(d3q19::cx[q], d3q19::cy[q], d3q19::cz[q],
+                            reentry)});
     }
   }
 };
@@ -113,7 +126,7 @@ void Copy(Gpu::DeviceVector<Tile> const& tiles, FineTransfer phase,
           return;
         IntVect const b = tile.Cell(lane);
         int const q = tile.q;
-        IntVect const shift(tile.delta[0], tile.delta[1], tile.delta[2]);
+        IntVect const shift(tile.Delta(0), tile.Delta(1), tile.Delta(2));
         auto const a = b - shift;
         Long const index = tile.offset + lane;
         bool const incoming = ToLevel(phase);
@@ -136,8 +149,9 @@ void Copy(Gpu::DeviceVector<Tile> const& tiles, FineTransfer phase,
           else
             dst(a, tile.opposite) = value;
         } else {
-          auto const target =
-              phase == FineTransfer::Snapshot && !tile.reentry ? b + shift : b;
+          auto const target = phase == FineTransfer::Snapshot && !tile.Reentry()
+                                  ? b + shift
+                                  : b;
           shell_fields[tile.shell_box](target, q) = value;
         }
       });
@@ -193,7 +207,10 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
     endpoints.clear();
     for (auto const& [middle, overlap] : hits) {
       Endpoints const pair(source, middle, my_rank);
-      for (int q = 1; q < d3q19::ndir; ++q) {
+      // Filter only B. A hit two cells away can still be C.
+      auto directions = OneStepDirections(origin, overlap) & ~1u;
+      for (; directions; directions &= directions - 1) {
+        int const q = std::countr_zero(directions);
         IntVect const shift(d3q19::cx[q], d3q19::cy[q], d3q19::cz[q]);
         Box const region = amrex::shift(origin, shift) & overlap;
         if (!region.ok())
@@ -314,13 +331,13 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
     }
     // The footprint depends on the shell and direction, not the parent
     // intersection. Rest never streams or uses a gradient.
-    std::array<Box, d3q19::ndir> footprint;
+    std::array<Box, d3q19::ndir> donors, footprint;
     footprint[0] = region;
     for (int q = 1; q < d3q19::ndir; ++q) {
       IntVect const delta(d3q19::cx[q], d3q19::cy[q], d3q19::cz[q]);
-      auto donors = amrex::shift(region, delta);
-      donors.minBox(region);
-      footprint[q] = amrex::grow(donors, 1);
+      donors[q] = amrex::shift(region, delta);
+      donors[q].minBox(region);
+      footprint[q] = amrex::grow(donors[q], 1);
     }
     int const destination = bind(coarse_shell, index);
     for (auto const& [parent_index, overlap] : hits) {
@@ -334,6 +351,20 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
         // for either AA parity. A diagonal can also use the mixed offsets.
         // Enlarge by one axial neighbor for centered shell differences.
         Box needed = footprint[q] & overlap;
+        // Keep a single rectangular copy per hit. Outside the donor box
+        // only a face can contribute an axial slope. Clipping tangentially
+        // also drops hits that touch only an edge or corner.
+        if (q && needed.ok() && !needed.intersects(donors[q])) {
+          for (int d = 0; d < 3; ++d) {
+            if (needed.bigEnd(d) < donors[q].smallEnd(d) ||
+                needed.smallEnd(d) > donors[q].bigEnd(d)) {
+              Box face = donors[q];
+              face.grow(d, 1);
+              needed &= face;
+              break;
+            }
+          }
+        }
         if (needed.ok())
           coarse.Add(needed, q, false, pair);
         Box sources = overlap;

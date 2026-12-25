@@ -81,10 +81,12 @@ class MeshFile : public ScientificFile {
   void BeginField(FieldDescriptor const& field) {
     auto const& [name, type, components, lifetime, association] = field;
     Check(components == 1 || components == 3);
-    m_grid << "<Attribute Name=\"" << name << "\" AttributeType=\""
-           << (components == 3 ? "Vector" : "Scalar") << "\" Center=\""
-           << (association == FieldAssociation::Cell ? "Cell" : "Node")
-           << "\">";
+    if (m_write_xml) {
+      m_grid << "<Attribute Name=\"" << name << "\" AttributeType=\""
+             << (components == 3 ? "Vector" : "Scalar") << "\" Center=\""
+             << (association == FieldAssociation::Cell ? "Cell" : "Node")
+             << "\">";
+    }
   }
 
 public:
@@ -124,8 +126,10 @@ public:
           },
           [&](auto offset, auto n) { dataset.Write(offset, n, buffer); });
     }
-    DataItem(name, type, lifetime, shape);
-    m_grid << "\n";
+    if (m_write_xml) {
+      DataItem(name, type, lifetime, shape);
+      m_grid << "\n";
+    }
   }
 
   // Encode both columns from a single pass through borrowed sample batches.
@@ -143,8 +147,10 @@ public:
       hsize_t dims[] = {hsize_t(rows.total), hsize_t(components)};
       std::span<hsize_t const> shape{dims, components == 1 ? 1u : 2u};
       BeginField(field);
-      DataItem(field.name, field.type, field.lifetime, shape);
-      m_grid << "\n</Attribute>\n";
+      if (m_write_xml) {
+        DataItem(field.name, field.type, field.lifetime, shape);
+        m_grid << "\n</Attribute>\n";
+      }
       return Dataset(*this, field.name, shape, field.type);
     };
     auto scalar = open(fields.density, 1);
@@ -172,17 +178,22 @@ public:
 
   template <class Generate>
   void Points(MeshRows const& rows, Generate generate) {
-    m_grid << "<Geometry GeometryType=\"XYZ\">";
+    if (m_write_xml)
+      m_grid << "<Geometry GeometryType=\"XYZ\">";
     Array<double>("points", rows, 3, H5T_NATIVE_DOUBLE, generate);
-    m_grid << "</Geometry>\n";
+    if (m_write_xml)
+      m_grid << "</Geometry>\n";
   }
 
   template <class Generate>
   void Topology(MeshRows const& rows, std::int64_t cells, Generate generate) {
-    m_grid << "<Topology TopologyType=\"Mixed\" NumberOfElements=\"" << cells
-           << "\">";
+    if (m_write_xml) {
+      m_grid << "<Topology TopologyType=\"Mixed\" NumberOfElements=\"" << cells
+             << "\">";
+    }
     Array<std::int64_t>("connectivity", rows, 1, H5T_NATIVE_INT64, generate);
-    m_grid << "</Topology>\n";
+    if (m_write_xml)
+      m_grid << "</Topology>\n";
   }
 
   // Already contiguous in file order. Borrow the samples only until the
@@ -206,8 +217,10 @@ public:
         written += n;
       }
     }
-    DataItem(field.name, field.type, field.lifetime, shape);
-    m_grid << "\n</Attribute>\n";
+    if (m_write_xml) {
+      DataItem(field.name, field.type, field.lifetime, shape);
+      m_grid << "\n</Attribute>\n";
+    }
   }
 
   template <class Generate>
@@ -223,7 +236,8 @@ public:
       Check(type == H5T_NATIVE_DOUBLE);
       Array<double>(name, rows, components, type, generate, lifetime);
     }
-    m_grid << "</Attribute>\n";
+    if (m_write_xml)
+      m_grid << "</Attribute>\n";
   }
 };
 } // namespace lbm3d

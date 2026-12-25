@@ -110,7 +110,8 @@ public:
     std::fill(fractions.begin(), fractions.end(), 1.);
     // Linear offsets are monotone along each axis. The corner interval
     // bounds the candidate set, but may contain gaps between rows.
-    if (entries.size() > 32 && region != valid && region.ok() &&
+    bool const whole = region == valid;
+    if (entries.size() > 32 && !whole && region.ok() &&
         valid.contains(region)) {
       auto lo = valid.index(region.smallEnd()),
            hi = valid.index(region.bigEnd());
@@ -126,14 +127,18 @@ public:
     for (auto const& cell : entries) {
       if (fractions.empty() && cell.fraction > 0.)
         continue;
-      auto const iv = valid.atOffset(cell.offset);
-      if (region.contains(iv)) {
-        auto const q = region.index(iv);
-        if (!fractions.empty())
-          fractions[q] = cell.fraction;
-        kinds[q] = cell.fraction > 0. ? 2 : 1;
-        solid += kinds[q] == 1;
+      // AddBlock already validated and indexed complete FABs in AMReX order.
+      auto q = cell.offset;
+      if (!whole) {
+        auto const iv = valid.atOffset(q);
+        if (!region.contains(iv))
+          continue;
+        q = region.index(iv);
       }
+      if (!fractions.empty())
+        fractions[q] = cell.fraction;
+      kinds[q] = cell.fraction > 0. ? 2 : 1;
+      solid += kinds[q] == 1;
     }
     return solid;
   }

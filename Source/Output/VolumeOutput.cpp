@@ -238,7 +238,8 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
   std::vector<Selection::Row> rows;
   Parts hits;
   int const me = mpi::MyProc();
-  auto stage = [&](volume::Window const& window, Parts& parts) {
+  auto stage = [&](volume::Window const& window, Parts& parts,
+                   auto const& peers) {
     auto const& [box, round, writer] = window;
     auto& batch = result.emplace_back();
     batch.round = round;
@@ -246,21 +247,27 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
     // order. Global block IDs fix the order within each message.
     // Only the writer consumes the global row order. Other participants
     // send a single subsequence in increasing global block order.
-    if (me != writer)
+    if (me != writer) {
       std::erase_if(parts,
                     [&](auto const& part) { return dm[part.first] != me; });
-    auto order = [&](int id) {
-      int const peer = dm[id];
-      return std::pair{peer == writer ? -1 : peer, id};
-    };
-    std::sort(parts.begin(), parts.end(), [&](auto const& a, auto const& b) {
-      return order(a.first) < order(b.first);
-    });
-    for (auto const& [id, part] : parts)
-      if (dm[id] == me) {
-        batch.tiles.push_back({id, state.localindex(id), part, {}});
-        batch.count += part.numPts();
-      }
+      std::sort(parts.begin(), parts.end(),
+                [](auto const& a, auto const& b) { return a.first < b.first; });
+    } else {
+      auto order = [&](int id) {
+        int const peer = dm[id];
+        return std::pair{peer == writer ? -1 : peer, id};
+      };
+      std::sort(parts.begin(), parts.end(), [&](auto const& a, auto const& b) {
+        return order(a.first) < order(b.first);
+      });
+    }
+    // The local tiles are the entire sender list or the writer's prefix.
+    batch.count = peers.at(me).count;
+    for (auto const& [id, part] : parts) {
+      if (me == writer && dm[id] != me)
+        break;
+      batch.tiles.push_back({id, state.localindex(id), part, {}});
+    }
     if (batch.count == box.numPts())
       return;
     batch.strip = std::make_unique<Strip>();
@@ -270,14 +277,10 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
       return;
     auto& out = plan.output;
     out.count = box.numPts();
-    for (auto const& [id, part] : parts) {
-      int const peer = dm[id];
-      if (peer == me)
-        continue;
-      if (plan.sources.empty() || plan.sources.back().first != peer)
-        plan.sources.emplace_back(peer, 0);
-      plan.sources.back().second += part.numPts();
-    }
+    // TryStrips already counted each contributor in ascending rank order.
+    for (auto const& [peer, contribution] : peers)
+      if (peer != me)
+        plan.sources.emplace_back(peer, contribution.count);
     out.PlanRows(rows, parts, std::mem_fn(&Parts::value_type::second));
     out.tiles.push_back({-1, -1, box, {}});
   };
@@ -326,14 +329,6 @@ struct Workspace {
 
   bool PrepareMask(amrex::BoxArray const& boxes, int level, Batch const& batch,
                    OutputMask const& mask, std::span<double> fractions) {
-    auto const& runs = std::get<Batch::Runs>(batch.excluded);
-    if (!runs.empty()) {
-      AMREX_ALWAYS_ASSERT(fractions.empty());
-      std::fill_n(flags.data(), batch.count, 3);
-      for (auto const& run : runs)
-        std::fill_n(flags.data() + run.offset, run.length, 0);
-      return true;
-    }
     bool masked = false;
     int base = 0;
     for (auto const& tile : batch.tiles) {
@@ -364,17 +359,34 @@ struct Workspace {
               std::span<double> fractions) {
     if (!batch.count)
       return;
-    auto const& state = solver.DistributionState();
-    auto const reader = solver.MakePhysicalPopulationReader();
     // Regular batches use implicit full-fluid values even on the first
     // frame. Their extent may exceed the shared mask capacity.
-    auto const* bits = std::get_if<Batch::Bitmap>(&batch.excluded);
+    auto const* runs = std::get_if<Batch::Runs>(&batch.excluded);
+    // A fully excluded batch always fits a single run. On later frames
+    // provide the same invalid samples for strip exchange and file encoding.
+    if (runs && runs->size() == 1 && runs->front().length == batch.count) {
+      auto const nan = std::numeric_limits<double>::quiet_NaN();
+      std::fill_n(readback.host.data(), batch.count,
+                  Moments{nan, nan, nan, nan});
+      return;
+    }
+    auto const& state = solver.DistributionState();
+    auto const reader = solver.MakePhysicalPopulationReader();
+    bool const bitmap = !runs || !runs->empty();
     std::size_t bytes = 0;
-    if (bits) {
-      // Stage the compact mask in the existing pinned batch buffer.
-      AMREX_ALWAYS_ASSERT(fractions.empty() && bits->size() <= flags.size());
-      std::copy(bits->begin(), bits->end(), flags.begin());
-      bytes = bits->size();
+    if (bitmap) {
+      // Reuse the pinned batch buffer without expanding to one byte per cell.
+      bytes = (batch.count + 7) / 8;
+      AMREX_ALWAYS_ASSERT(fractions.empty() && bytes <= flags.size());
+      if (runs) {
+        std::fill_n(flags.data(), bytes, 0);
+        for (auto const& run : *runs)
+          FieldReadback::ExcludeRange(flags.data(), run.offset, run.length);
+      } else {
+        auto const& bits = std::get<Batch::Bitmap>(batch.excluded);
+        AMREX_ALWAYS_ASSERT(bits.size() == bytes);
+        std::copy(bits.begin(), bits.end(), flags.begin());
+      }
     } else if (!batch.regular &&
                PrepareMask(state.boxArray(), level, batch, mask, fractions)) {
       bytes = batch.count;
@@ -382,7 +394,7 @@ struct Workspace {
     auto const* kinds = readback.UploadAsync({flags.data(), bytes});
     int base = 0;
     for (auto const& tile : batch.tiles) {
-      if (bits)
+      if (bitmap)
         readback.GatherAsync<true>(state, reader, tile.local, tile.box, kinds,
                                    base, tile.box.numPts(), nullptr, base);
       else
@@ -490,13 +502,15 @@ public:
                             H5P_DEFAULT);
     Check(group >= 0);
     Attribute(group, "level", H5T_NATIVE_INT, level);
-    m_grid << "<Grid Name=\"" << name
-           << "\" GridType=\"Uniform\"><Time Value=\"" << solver.Time()
-           << "\"/>\n<Topology TopologyType=\"3DCoRectMesh\" Dimensions=\""
-           << n[2] + 1 << " " << n[1] + 1 << " " << n[0] + 1
-           << "\"/><Geometry GeometryType=\"ORIGIN_DXDYDZ\"><DataItem "
-              "Dimensions=\"3\" Format=\"XML\" NumberType=\"Float\" "
-              "Precision=\"8\">";
+    if (m_write_xml) {
+      m_grid << "<Grid Name=\"" << name
+             << "\" GridType=\"Uniform\"><Time Value=\"" << solver.Time()
+             << "\"/>\n<Topology TopologyType=\"3DCoRectMesh\" Dimensions=\""
+             << n[2] + 1 << " " << n[1] + 1 << " " << n[0] + 1
+             << "\"/><Geometry GeometryType=\"ORIGIN_DXDYDZ\"><DataItem "
+                "Dimensions=\"3\" Format=\"XML\" NumberType=\"Float\" "
+                "Precision=\"8\">";
+    }
     for (int d = 2; d >= 0; --d) {
       auto suffix = std::to_string(d);
       double const origin =
@@ -505,12 +519,15 @@ public:
       Attribute(group, ("spacing_" + suffix).c_str(), H5T_NATIVE_DOUBLE, dx[d]);
       Attribute(group, ("lower_" + suffix).c_str(), H5T_NATIVE_INT,
                 region.smallEnd(d));
-      m_grid << origin << " ";
+      if (m_write_xml)
+        m_grid << origin << " ";
     }
-    m_grid << "</DataItem><DataItem Dimensions=\"3\" Format=\"XML\" "
-              "NumberType=\"Float\" Precision=\"8\">"
-           << dx[2] << " " << dx[1] << " " << dx[0]
-           << "</DataItem></Geometry>\n";
+    if (m_write_xml) {
+      m_grid << "</DataItem><DataItem Dimensions=\"3\" Format=\"XML\" "
+                "NumberType=\"Float\" Precision=\"8\">"
+             << dx[2] << " " << dx[1] << " " << dx[0]
+             << "</DataItem></Geometry>\n";
+    }
     GridFields const schema{};
     Field density{schema.density}, velocity{schema.velocity},
         fraction{schema.fraction}, kind{schema.kind}, valid{schema.valid},
@@ -528,14 +545,17 @@ public:
         field.dataset = CreateDataset(group, field.name, field.type, shape,
                                       create, field.space);
       }
-      m_grid << "<Attribute Center=\"Cell\" Name=\"" << field.name
-             << "\" AttributeType=\"" << (vector ? "Vector" : "Scalar")
-             << "\">";
-      DataItem(field.name, field.type, field.lifetime, shape, name);
-      m_grid << "</Attribute>\n";
+      if (m_write_xml) {
+        m_grid << "<Attribute Center=\"Cell\" Name=\"" << field.name
+               << "\" AttributeType=\"" << (vector ? "Vector" : "Scalar")
+               << "\">";
+        DataItem(field.name, field.type, field.lifetime, shape, name);
+        m_grid << "</Attribute>\n";
+      }
     }
     Check(H5Pclose(create) >= 0);
-    m_grid << "</Grid>\n";
+    if (m_write_xml)
+      m_grid << "</Grid>\n";
     auto& values = m_readback.encoding;
     std::span<double> fractions;
     if (Writes(fraction.lifetime) && !work.flags.empty())
@@ -605,7 +625,7 @@ public:
     Check(H5Gclose(group) >= 0);
   }
   void Finish() {
-    if (!m_series)
+    if (!m_series && m_write_xml)
       m_grid << "</Grid>\n";
     Publish();
   }

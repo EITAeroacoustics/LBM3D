@@ -50,11 +50,12 @@ FixedHierarchyDriver::FixedHierarchyDriver(
         "level; fixed coarse-fine transfer does not support forcing.");
   }
   m_covered_regions.reserve(layouts.size() - 1);
+  m_shell_layouts.reserve(layouts.size() - 1);
   for (std::size_t level = 1; level < layouts.size(); ++level) {
     auto covered = layouts[level].boxes;
     covered.coarsen(2);
-    CoarseFineInterface::ValidateLayout(layouts[level - 1].boxes,
-                                        layouts[level].boxes, covered);
+    m_shell_layouts.push_back(CoarseFineInterface::CheckCoverage(
+        layouts[level - 1].boxes, layouts[level].boxes, covered));
     m_covered_regions.push_back(std::move(covered));
   }
   auto const sponge = definitions.front().sponge_strength;
@@ -118,8 +119,10 @@ char const* FixedHierarchyDriver::Run(
         "Restart level clocks are not synchronized.");
     m_interfaces.push_back(std::unique_ptr<CoarseFineInterface>(
         new CoarseFineInterface(*m_levels[level], *m_levels[level + 1],
-                                m_covered_regions[level], &workspace)));
+                                m_covered_regions[level], &workspace,
+                                m_shell_layouts[level])));
   }
+  std::vector<detail::ShellLayout>().swap(m_shell_layouts);
   if (after_init) {
     detail::CollectiveCallback(ParallelDescriptor::Communicator(), "after_init",
                                m_levels.front()->Step(),

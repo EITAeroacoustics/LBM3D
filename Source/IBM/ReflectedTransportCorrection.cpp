@@ -27,19 +27,14 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
-#include <limits>
 #include <iterator>
-#include <map>
+#include <limits>
 #include <memory>
-
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
 namespace lbm3d::ibm {
 namespace {
-
-using CellIndex = case_io::CellIndex;
 
 // Peers can already be waiting in a sample, mass or halo exchange. A vote
 // here would not reach them. Bypass configurable AMReX error handlers.
@@ -188,41 +183,38 @@ struct ReflectedTransportCorrection::Impl {
     detail::LocalReflectedSources const local(std::move(transport_boxes),
                                               sources, gradients, boxes,
                                               mapping, geometry);
-    std::vector<double> volumes;
-    even_routes = std::make_unique<ReflectedTargetRoutes>(
-        local, geometry, true, &exchange_workspace, &volumes);
-    std::map<CellIndex, ReflectedPopulationGather::DirectionMask> source_masks;
+    canonical.path_count = local.path_count;
+    ReflectedRowInputs::Requests requests;
     {
       BL_PROFILE("LBM.ReflectedTransportCorrection::Rows");
-      ReflectedRowInputs inputs(local, surfel_boxes, std::move(volumes));
+      ReflectedRowInputs inputs(local, surfel_boxes, {});
       auto const candidates = inputs.BaseCandidates(geometry, boxes);
+      ReflectedRowInputs::Neighborhoods neighborhoods;
+      even_routes = std::make_unique<ReflectedTargetRoutes>(
+          local, geometry, true, &exchange_workspace,
+          &inputs.source_route_volumes, candidates);
       even_rows = std::make_unique<ReflectedTargetRows>(
-          inputs, *even_routes, boxes, mapping, geometry, true, candidates);
+          inputs, *even_routes, boxes, mapping, geometry, true, candidates,
+          &neighborhoods);
       even_routes->ReleaseHostTargets();
       odd_routes = std::make_unique<ReflectedTargetRoutes>(
           *even_routes, boxes, mapping, geometry, exchange_workspace,
           candidates);
       odd_rows = std::make_unique<ReflectedTargetRows>(
-          inputs, *odd_routes, boxes, mapping, geometry, false, candidates);
+          inputs, *odd_routes, boxes, mapping, geometry, false, candidates,
+          &neighborhoods);
       odd_routes->ReleaseHostTargets();
-      source_masks = std::move(inputs.source_masks);
+      requests = std::move(inputs.requests);
     }
-    // Keep the source masks immutable while expanding the gradient stencil.
-    // Both phases share one cell index, even when only the odd step needs it.
-    struct Masks {
-      ReflectedPopulationGather::DirectionMask common, odd;
-    };
-    std::unordered_map<CellIndex, Masks, ReflectedRowInputs::FluidCellHash>
-        requests;
-    requests.reserve(source_masks.size());
-    for (auto const& [cell, directions] : source_masks)
-      requests[cell].common = directions;
+    // A stencil neighbor can itself be a source. Never propagate directions
+    // acquired from a previous stencil, even if it inserted this cell.
     for (auto const& gradient : gradients) {
-      auto const directions = source_masks.at(gradient.source_cell);
+      auto const directions = requests.at(gradient.source_cell).source;
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          directions.Bits() != 0, "Reflected gradient cell has no source.");
       for (auto const& neighbor : gradient.neighbors)
         requests[neighbor.cell].common.Merge(directions);
     }
-    source_masks.clear();
     for (auto const& row : even_rows->Rows())
       if (row.has_implicit_predecessor)
         requests[row.implicit_predecessor_cell].common.Add(
@@ -233,8 +225,11 @@ struct ReflectedTransportCorrection::Impl {
 
     // Gather sorts the unique cells before assigning sample indices.
     needed_values.reserve(requests.size());
-    for (auto const& [cell, masks] : requests)
-      needed_values.emplace_back(cell, masks.common, masks.odd);
+    for (auto const& [cell, masks] : requests) {
+      auto common = masks.source;
+      common.Merge(masks.common);
+      needed_values.emplace_back(cell, common, masks.odd);
+    }
   }
 
   void Initialize(DistributionFab const& distribution) {
@@ -254,8 +249,7 @@ struct ReflectedTransportCorrection::Impl {
       // GPU job outputs are numbered, before releasing the route records.
       gpu = std::make_unique<ReflectedPopulationGpu>(
           std::move(sources), std::move(gradients), samples,
-          odd_routes->SourceRoutes(),
-          ReflectedPopulationGpu::SourceOrder::Canonical);
+          odd_routes->SourceRoutes(), canonical);
       if (collect_loads)
         gpu->ReserveLoads();
       even_routes->ReleaseRouteRecords();
@@ -287,6 +281,7 @@ struct ReflectedTransportCorrection::Impl {
   amrex::DistributionMapping route_mapping;
   bool collect_loads;
   std::array<double, 3> moment_center{};
+  ReflectedPopulationGpu::CanonicalSources canonical{};
   std::vector<case_io::TransportSourceData> sources;
   std::vector<case_io::GradientStencilData> gradients;
   std::vector<ReflectedPopulationGather::DirectionRequest> needed_values;

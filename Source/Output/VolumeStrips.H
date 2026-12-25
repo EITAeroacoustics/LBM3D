@@ -93,7 +93,7 @@ bool TryStrips(amrex::BoxArray const& boxes,
       load.at(writer).written += box.numPts();
       rounds = std::max(rounds, round + 1);
       if (peers.contains(pd::MyProc()))
-        stage(Window{box, round, writer}, parts);
+        stage(Window{box, round, writer}, parts, peers);
     }
   }
   // Leave lightly fragmented regions and long dependency chains local.
@@ -107,7 +107,7 @@ inline std::vector<Window> PlanStrips(amrex::BoxArray const& boxes,
                                       amrex::Box const& region) {
   std::vector<Window> result;
   if (!TryStrips(boxes, dm, region,
-                 [&](Window w, auto&) { result.push_back(w); }))
+                 [&](Window w, auto&, auto const&) { result.push_back(w); }))
     return {};
   return result;
 }

@@ -185,9 +185,10 @@ private:
                      DistributionFab const& f, TagUsage usage,
                      amrex::Long& count);
 
-  static void BuildDependencies(AADependencyPlan& dependencies,
-                                Plan const& plan, DistributionFab const& f,
-                                bool even);
+  static void BuildProducers(AADependencyPlan& dependencies, Plan const& plan,
+                             DistributionFab const& f, bool even);
+  static void CompleteDependencies(AADependencyPlan& dependencies,
+                                   DistributionFab const& f);
 
   void Begin(bool reverse);
 

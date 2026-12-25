@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <utility>
 
 namespace lbm3d::ibm {
@@ -89,37 +90,22 @@ ReflectedPopulationGather::ReflectedPopulationGather(
           std::size_t(std::numeric_limits<int>::max() / components),
       "Too many reflected population samples for MPI_Alltoallv.");
 
-  // The transport plan already needs the routed grids. Standalone MPI
-  // callers only need them until the requests have been packed.
+  // Replay the routed grids during binding, including standalone calls.
   std::vector<int> scratch_grids;
-  if (!cell_grids && ranks > 1)
-    cell_grids = &scratch_grids;
-  if (cell_grids) {
-    cell_grids->clear();
-    cell_grids->reserve(requested_values.size());
-  }
+  auto& grids = cell_grids ? *cell_grids : scratch_grids;
+  grids.clear();
+  grids.reserve(requested_values.size());
   grid::CellLookup lookup(boxes);
-  PostCollisionCellSampler::Slots indices;
   detail::RankedRecords<int> remote;
   for (std::size_t index = 0; index < requested_values.size(); ++index) {
     auto const& request = requested_values[index];
     int const grid = lookup.Find(request.cell);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(grid >= 0,
                                      "Cell outside the valid grid layout.");
-    if (cell_grids)
-      cell_grids->push_back(grid);
+    grids.push_back(grid);
     int const owner = mapping[grid];
-    if (owner == my_rank) {
-      // Local cells form a sorted, unique subsequence of the consumer rows.
-      int const directions = local_values == LocalValues::All
-                                 ? (1 << components) - 1
-                                 : request.all.Bits();
-      indices.emplace_hint(indices.end(), request.cell,
-                           PostCollisionCellSampler::Destination{
-                               -1 - static_cast<int>(index), directions, grid});
-    } else {
+    if (owner != my_rank)
       remote.emplace_back(owner, static_cast<int>(index));
-    }
   }
   auto const outgoing_offsets =
       detail::GroupByRank(std::move(remote), remote_positions, components);
@@ -128,7 +114,7 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   for (std::size_t index = 0; index < remote_positions.size(); ++index) {
     std::size_t const position = remote_positions[index];
     auto const& request = requested_values[position];
-    int const grid = (*cell_grids)[position];
+    int const grid = grids[position];
     std::uint64_t const offset =
         boxes[grid].index(amrex::IntVect(request.cell));
     send_cells[width * index] = grid;
@@ -138,7 +124,6 @@ ReflectedPopulationGather::ReflectedPopulationGather(
     send_cells[width * index + 4] = request.even.Bits();
     shared_phase &= request.all.Bits() == request.even.Bits();
   }
-  std::vector<int>().swap(scratch_grids);
   static_assert(width <= components);
   auto const incoming_offsets = detail::ReceiveOffsets(
       outgoing_offsets, components,
@@ -149,6 +134,8 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   std::vector<int>().swap(send_cells);
   // One slot per sampled cell, even when several peers request the same
   // directions. Local and imported rows have disjoint writers.
+  using Destination = PostCollisionCellSampler::Destination;
+  std::map<CellIndex, Destination> incoming;
   int exports = 0;
   for (int i = 0; i < incoming_offsets.back(); ++i) {
     auto* record = receive_cells.data() + width * i;
@@ -169,18 +156,53 @@ ReflectedPopulationGather::ReflectedPopulationGather(
     shared_phase &= record[3] == record[4];
     auto const iv = box.atOffset(static_cast<amrex::Long>(offset));
     CellIndex const cell{iv[0], iv[1], iv[2]};
-    auto const [it, inserted] = indices.try_emplace(
-        cell, PostCollisionCellSampler::Destination{exports, 0, grid});
+    auto const [it, inserted] =
+        incoming.try_emplace(cell, Destination{exports, 0, grid});
+    if (inserted) {
+      auto const row =
+          std::lower_bound(requested_values.begin(), requested_values.end(),
+                           cell, [](auto const& request, auto const& key) {
+                             return request.cell < key;
+                           });
+      if (row != requested_values.end() && row->cell == cell) {
+        auto const index = row - requested_values.begin();
+        AMREX_ALWAYS_ASSERT(grids[index] == grid);
+        it->second.slot = -1 - static_cast<int>(index);
+      } else {
+        ++exports;
+      }
+    }
     AMREX_ALWAYS_ASSERT(it->second.grid == grid);
     it->second.directions |= record[3];
-    exports += inserted;
     // Reuse the consumed grid word for the signed slot of both phases.
     record[0] = it->second.slot;
   }
-  m_sampler = std::make_unique<PostCollisionCellSampler>(distribution, indices,
-                                                         exports);
 
-  PostCollisionCellSampler::Slots().swap(indices);
+  // Merge the local subsequence with peer requests in cell order. Only
+  // incoming cells need a tree node. Keep export IDs in first-seen order.
+  auto next =
+      [&, i = std::size_t{0},
+       it = incoming.cbegin()]() mutable -> std::pair<CellIndex, Destination> {
+    while (i < grids.size() && mapping[grids[i]] != my_rank)
+      ++i;
+    if (it != incoming.end() &&
+        (i == grids.size() || it->first < requested_values[i].cell))
+      return *it++;
+    AMREX_ALWAYS_ASSERT(i < grids.size());
+    auto const index = i++;
+    auto const& request = requested_values[index];
+    int directions = local_values == LocalValues::All ? (1 << components) - 1
+                                                      : request.all.Bits();
+    if (it != incoming.end() && it->first == request.cell)
+      directions |= (it++)->second.directions;
+    return {request.cell, Destination{-1 - static_cast<int>(index), directions,
+                                      grids[index]}};
+  };
+  auto const count = grids.size() - remote_positions.size() + exports;
+  m_sampler = std::make_unique<PostCollisionCellSampler>(distribution, count,
+                                                         exports, next);
+  decltype(incoming)().swap(incoming);
+  std::vector<int>().swap(scratch_grids);
   m_shared_phase = shared_phase;
   // Expand the masks once in rank, request, then ascending direction order.
   // Both cell totals were bounded by INT_MAX / ndir before expansion.

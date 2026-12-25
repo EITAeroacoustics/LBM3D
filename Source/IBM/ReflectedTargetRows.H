@@ -2,10 +2,10 @@
 #define LBM3D_IBM_REFLECTED_TARGET_ROWS_H_
 
 #include <ReflectedTransportData.H>
+#include <GridQuery.H>
 #include <AMReX_IntVect.H>
 
 #include <cstddef>
-#include <map>
 #include <unordered_map>
 #include "ReflectedPopulationGather.H"
 #include <utility>
@@ -52,6 +52,8 @@ struct ReflectedRowInputs {
   // the phase-specific AA slot rank and must be overlaid separately.
   using Candidate = ReflectedRowCandidate;
   using Candidates = std::vector<Candidate>;
+  // Borrowed only by the two row builds on this exact BoxArray.
+  using Neighborhoods = std::unordered_map<int, grid::Hits>;
   Candidates BaseCandidates(amrex::Geometry const& geometry,
                             amrex::BoxArray const& boxes) const;
 
@@ -67,8 +69,14 @@ struct ReflectedRowInputs {
     int grid;
   };
   std::unordered_map<case_io::CellIndex, Fluid, FluidCellHash> local_fluids;
-  std::map<case_io::CellIndex, ReflectedPopulationGather::DirectionMask>
-      source_masks;
+  // Keep the original source directions separate from stencil additions.
+  // Only source bits participate in successor and predecessor audits.
+  struct RequestMasks {
+    ReflectedPopulationGather::DirectionMask source, common, odd;
+  };
+  using Requests =
+      std::unordered_map<case_io::CellIndex, RequestMasks, FluidCellHash>;
+  Requests requests;
   std::vector<double> source_route_volumes;
 };
 
@@ -108,12 +116,12 @@ public:
                       amrex::DistributionMapping const& mapping,
                       amrex::Geometry const& geometry, bool old_step_even);
 
-  ReflectedTargetRows(ReflectedRowInputs const& inputs,
-                      ReflectedTargetRoutes& target_routes,
-                      amrex::BoxArray const& boxes,
-                      amrex::DistributionMapping const& mapping,
-                      amrex::Geometry const& geometry, bool old_step_even,
-                      ReflectedRowInputs::Candidates const& candidates);
+  ReflectedTargetRows(
+      ReflectedRowInputs const& inputs, ReflectedTargetRoutes& target_routes,
+      amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
+      amrex::Geometry const& geometry, bool old_step_even,
+      ReflectedRowInputs::Candidates const& candidates,
+      ReflectedRowInputs::Neighborhoods* neighborhoods = nullptr);
 
   std::vector<ReflectedTargetRow> const& Rows() const noexcept {
     return m_rows;

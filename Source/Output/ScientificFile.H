@@ -85,6 +85,7 @@ protected:
   std::string const& Prefix(FieldLifetime lifetime) const {
     return lifetime == FieldLifetime::PerFrame ? m_prefix : m_static_prefix;
   }
+  bool const m_write_xml = amrex::ParallelDescriptor::IOProcessor();
   std::ostream& m_grid = m_text.Stream();
   void Check(bool ok) const {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(ok, "Parallel scientific output failed: " +
@@ -120,7 +121,7 @@ protected:
            << shape.front();
     for (auto n : shape.subspan(1))
       m_grid << " " << n;
-    m_grid << "\">" << m_data.filename().string() << ":/" << Prefix(lifetime);
+    m_grid << "\">" << Prefix(lifetime);
     if (!group.empty())
       m_grid << group << "/";
     m_grid << name << "</DataItem>";
@@ -139,17 +140,21 @@ public:
     if (!m_append)
       Attribute(m_file, "layout_version", H5T_NATIVE_INT, m_series ? 3 : 2);
     m_frame = m_file;
+    if (m_write_xml)
+      m_prefix = m_static_prefix = m_data.filename().string() + ":/";
     if (m_series) {
       auto group = "Step_" + std::to_string(step);
-      m_prefix = group + "/";
-      m_static_prefix = "Step_" + std::to_string(first_step) + "/";
+      if (m_write_xml) {
+        m_prefix += group + "/";
+        m_static_prefix += "Step_" + std::to_string(first_step) + "/";
+      }
       m_frame = H5Gcreate2(m_file, group.c_str(), H5P_DEFAULT, H5P_DEFAULT,
                            H5P_DEFAULT);
       Check(m_frame >= 0);
     }
     Attribute(m_frame, "coarse_step", H5T_NATIVE_INT, step);
     Attribute(m_frame, "time", H5T_NATIVE_DOUBLE, time);
-    if (amrex::ParallelDescriptor::IOProcessor()) {
+    if (m_write_xml) {
       auto tmp = m_xml.string() + ".tmp";
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_append ? ResumeSeries(m_text, tmp)
                                                 : m_text.Create(tmp),
@@ -182,7 +187,7 @@ public:
     m_archive.End();
     amrex::ParallelDescriptor::ReduceIntMax(failed);
     Check(!failed);
-    if (amrex::ParallelDescriptor::IOProcessor()) {
+    if (m_write_xml) {
       m_grid << frame_end;
       if (!m_series)
         m_grid << xml_end;

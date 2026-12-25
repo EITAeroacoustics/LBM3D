@@ -31,6 +31,11 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
     int const u = (axis + 1) % 3, v = (axis + 2) % 3;
     grid::Hits hits;
     std::array<std::vector<unsigned char>, 4> splits;
+    auto find_hits = [&](int level, amrex::Box halo) {
+      halo.grow(u, 1);
+      halo.grow(v, 1);
+      grid::Intersections(covered[level], halo, hits);
+    };
     std::size_t masked = 0;
     auto append = [&](int level, int local, int id, amrex::Box const& valid,
                       amrex::Box const& box) {
@@ -65,15 +70,10 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
       auto& kinds = tile.kinds;
       auto const first_visible = tile.first_visible;
       auto const visible_count = tile.visible_count;
-      // The visible tile has no finer coverage inside. One tangential
-      // halo query serves all four strips. Clip out diagonal-only hits
-      // and keep opposite edges separate even on a one-cell tile.
+      // Clip the slice hits to each visible tile's edges. Keep opposite
+      // edges separate even on a one-cell tile.
       bool has_splits = false;
-      if (level < int(covered.size())) {
-        auto halo = box;
-        halo.grow(u, 1);
-        halo.grow(v, 1);
-        grid::Intersections(covered[level], halo, hits);
+      if (!hits.empty()) {
         for (int edge = 0; edge < 4; ++edge) {
           int const d = edge % 2 ? u : v, along = edge % 2 ? v : u;
           bool const high = edge == 1 || edge == 2;
@@ -157,13 +157,36 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
         auto const slice = valid & slab;
         if (!slice.ok())
           continue;
+        // Every visible tile and its four edge strips fit this envelope.
+        // Keep AMReX's native traversal order for partially covered slices.
+        if (level < int(covered.size())) {
+          find_hits(level, slice);
+        } else {
+          hits.clear();
+        }
+        // Aligned 2:1 coverage is disjoint, so clipped areas add exactly.
+        amrex::Long hidden = 0;
+        for (auto const& hit : hits) {
+          auto const part = hit.second & slice;
+          if (part.ok())
+            hidden += part.numPts();
+        }
+        if (hidden == slice.numPts())
+          continue;
+        if (!hidden) {
+          append(level, local, id, valid, slice);
+          continue;
+        }
         amrex::BoxList visible;
-        if (level < int(covered.size()))
-          covered[level].complementIn(visible, slice);
-        else
-          visible.push_back(slice);
-        for (auto const& box : visible)
+        covered[level].complementIn(visible, slice);
+        // One rectangular cut can produce four fragments. Bound replay
+        // of a slice's hits when multiple cuts fragment it more heavily.
+        bool const fragmented = visible.data().size() > splits.size();
+        for (auto const& box : visible) {
+          if (fragmented)
+            find_hits(level, box);
           append(level, local, id, valid, box);
+        }
       }
     }
     AMREX_ALWAYS_ASSERT(visible_cells == cells.size());
