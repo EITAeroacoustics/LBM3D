@@ -13,6 +13,7 @@
 #include <AMReX_Math.H>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -109,7 +110,8 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
   std::size_t used_neighbors = 0;
   auto stencil = gradients.begin();
   jobs.reserve(sources.size());
-  m_source_keys.reserve(sources.size());
+  static_assert(d3q19::ndir <= std::numeric_limits<unsigned>::digits);
+  m_source_cells.reserve(std::min(gradients.size(), sources.size()));
   // Every output consumes at least one of the checked physical paths.
   int output_count = 0;
   if (!expected_routes) {
@@ -120,11 +122,13 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
   constexpr std::size_t width = 32;
   std::array<int, width> starts{}, strides{};
   for (auto& source : sources) {
-    if (!m_source_keys.empty() &&
-        m_source_keys.back().cell == source.source_cell &&
-        m_source_keys.back().incoming_direction == source.incoming_direction) {
+    bool const same_cell = !m_source_cells.empty() &&
+                           m_source_cells.back().cell == source.source_cell;
+    if (same_cell &&
+        jobs.back().incoming_direction == source.incoming_direction)
       throw std::invalid_argument("Duplicate reflected population source.");
-    }
+    if (same_cell && jobs.back().incoming_direction > source.incoming_direction)
+      throw std::invalid_argument("Reflected source directions out of order.");
     if (source.incoming_direction <= 0 ||
         source.incoming_direction >= d3q19::ndir ||
         !std::isfinite(source.fluid.volume) || source.fluid.volume <= 0.0 ||
@@ -187,9 +191,10 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
                      source.hit_second_moment[symmetric[i][j]]);
     // Share the source term and its ordered neighbors across directions.
     // The two counts fit int independently, so their sum fits unsigned int.
-    if (!jobs.empty() && m_source_keys.back().cell == source.source_cell) {
+    if (same_cell) {
       job.first_term = jobs.back().first_term;
     } else {
+      m_source_cells.push_back({source.source_cell, 0});
       used_neighbors += stencil->neighbors.size();
       CheckedCount(used_neighbors);
       job.first_term = static_cast<unsigned int>(terms.size());
@@ -266,7 +271,7 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
     // Path moments are now in the compact route table.
     decltype(source.targets)().swap(source.targets);
     jobs.push_back(job);
-    m_source_keys.push_back({source.source_cell, source.incoming_direction});
+    m_source_cells.back().directions |= 1u << source.incoming_direction;
     if (!expected_routes)
       m_route_offsets.push_back(output_count);
   }
@@ -286,20 +291,47 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
     m_first_failure.Define();
 }
 
+std::vector<ReflectedSourceKey> ReflectedPopulationGpu::Sources() const {
+  std::vector<ReflectedSourceKey> keys;
+  keys.reserve(SourceCount());
+  for (auto const& row : m_source_cells)
+    for (auto bits = row.directions; bits; bits &= bits - 1)
+      keys.push_back({row.cell, std::countr_zero(bits)});
+  return keys;
+}
+
+// Decode only the failing job. No per-direction index or host copy of the
+// device jobs is needed on the normal path.
+ReflectedSourceKey ReflectedPopulationGpu::FailedSource(int index) const {
+  for (auto const& row : m_source_cells) {
+    int const count = std::popcount(row.directions);
+    if (index < count) {
+      auto bits = row.directions;
+      for (int i = 0; i < index; ++i)
+        bits &= bits - 1;
+      return {row.cell, std::countr_zero(bits)};
+    }
+    index -= count;
+  }
+  throw std::logic_error("Invalid reflected source failure index.");
+}
+
 void ReflectedPopulationGpu::ReserveLoads() {
   if (m_jobs.empty() || !m_load_moments.empty())
     return;
   // Keep the original index space for both total and per-body chunks.
-  std::vector<LoadGeometry> geometry(m_source_keys.size());
-  for (std::size_t i = 0; i < geometry.size(); ++i) {
-    auto const& key = m_source_keys[i];
-    int const q = key.incoming_direction;
-    auto& entry = geometry[i];
-    for (int d = 0; d < 3; ++d)
-      entry.source_cell[d] = key.cell[d];
-    entry.velocity[0] = static_cast<signed char>(d3q19::cx[q]);
-    entry.velocity[1] = static_cast<signed char>(d3q19::cy[q]);
-    entry.velocity[2] = static_cast<signed char>(d3q19::cz[q]);
+  std::vector<LoadGeometry> geometry(SourceCount());
+  auto next = geometry.begin();
+  for (auto const& row : m_source_cells) {
+    for (auto bits = row.directions; bits; bits &= bits - 1) {
+      int const q = std::countr_zero(bits);
+      auto& entry = *next++;
+      for (int d = 0; d < 3; ++d)
+        entry.source_cell[d] = row.cell[d];
+      entry.velocity[0] = static_cast<signed char>(d3q19::cx[q]);
+      entry.velocity[1] = static_cast<signed char>(d3q19::cy[q]);
+      entry.velocity[2] = static_cast<signed char>(d3q19::cz[q]);
+    }
   }
   CopyToDevice(geometry, m_load_geometry);
   m_load_moments.resize(m_jobs.size());
@@ -490,7 +522,7 @@ void ReflectedPopulationGpu::Evaluate(
         : reason_code == 3 ? "Invalid reflected source hit mass"
         : reason_code == 4 ? "Invalid reflected source hit moment"
                            : "Reflected source population mass does not close";
-    auto const& source = m_source_keys[failed_source];
+    auto const source = FailedSource(failed_source);
     throw std::runtime_error(
         std::string(reason) + " at source " + std::to_string(failed_source) +
         " cell=(" + std::to_string(source.cell[0]) + "," +
@@ -575,30 +607,26 @@ void ReflectedPopulationGpu::PlanBodyLoads(
     return;
   ValidateBodyRegions(bodies);
   ReserveLoads();
-  int const count = CheckedCount(m_source_keys.size());
+  int const count = CheckedCount(SourceCount());
   // A sole body covers the validated source sequence in exactly the same
   // order and chunk boundaries as the total. No second device plan is needed.
   if (bodies.size() == 1) {
-    for (int i = 0; i < count; ++i)
-      if ((i == 0 || m_source_keys[i - 1].cell != m_source_keys[i].cell) &&
-          !bodies.front().support.contains(
-              amrex::IntVect(m_source_keys[i].cell)))
+    for (auto const& row : m_source_cells)
+      if (!bodies.front().support.contains(amrex::IntVect(row.cell)))
         throw std::invalid_argument("EB2 source outside named body supports");
     m_planned_bodies = 1;
     return;
   }
   CheckedCount(bodies.size());
-  std::vector<int> owners(count), cursor(bodies.size());
+  std::vector<int> owners(m_source_cells.size()), cursor(bodies.size());
   {
     grid::BodyLookup lookup(bodies);
-    for (int i = 0; i < count; ++i) {
-      int const owner = i && m_source_keys[i - 1].cell == m_source_keys[i].cell
-                            ? owners[i - 1]
-                            : lookup.Find(m_source_keys[i].cell);
+    for (std::size_t i = 0; i < m_source_cells.size(); ++i) {
+      int const owner = lookup.Find(m_source_cells[i].cell);
       if (owner < 0)
         throw std::invalid_argument("EB2 source outside named body supports");
       owners[i] = owner;
-      ++cursor[owner];
+      cursor[owner] += std::popcount(m_source_cells[i].directions);
     }
   }
   m_planned_bodies = bodies.size();
@@ -620,8 +648,12 @@ void ReflectedPopulationGpu::PlanBodyLoads(
   }
   // Stable scatter preserves the source order within each body chunk.
   std::vector<int> indices(count);
-  for (int i = 0; i < count; ++i)
-    indices[cursor[owners[i]]++] = i;
+  int source = 0;
+  for (std::size_t i = 0; i < m_source_cells.size(); ++i) {
+    int& next = cursor[owners[i]];
+    for (int n = std::popcount(m_source_cells[i].directions); n; --n)
+      indices[next++] = source++;
+  }
   std::vector<int>().swap(owners);
   // Reuse only if every chunk has the very same source sequence and
   // FP64 summation boundary as the rank total. A rank can own a subset

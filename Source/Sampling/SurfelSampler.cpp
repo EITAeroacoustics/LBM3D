@@ -53,7 +53,11 @@ struct ShellBinding {
 struct MomentGrid {
   amrex::BoxArray patches;
   amrex::DistributionMapping mapping;
+  // Full selections keep the source BoxArray and its global indices.
   std::vector<int> selected_to_original;
+  int Original(int patch) const noexcept {
+    return selected_to_original.empty() ? patch : selected_to_original[patch];
+  }
   // Valid cell offsets in local FAB order, including requests from peers.
   std::vector<std::size_t> first;
   std::vector<int> cells;
@@ -171,7 +175,7 @@ std::shared_ptr<ShellBinding const> BindShell(amrex::FabArrayBase const& source,
   work.local_sources.reserve(patches.size());
   for (std::size_t i = 0; i < patches.size(); ++i) {
     int const patch = patches[i];
-    auto const id = grid.selected_to_original[patch];
+    auto const id = grid.Original(patch);
     int const local = source.localindex(id);
     AMREX_ALWAYS_ASSERT(local >= 0);
     work.local_sources.push_back(local);
@@ -460,16 +464,21 @@ static void BindGrid(std::span<SurfaceSamplingPlan* const> plans,
                      std::vector<int> needed, amrex::BoxArray const& boxes,
                      amrex::DistributionMapping const& mapping) {
   auto grid = std::make_shared<MomentGrid>();
-  amrex::BoxList selected;
-  amrex::Vector<int> owners;
-  for (int i = 0; i < boxes.size(); ++i)
-    if (needed[i]) {
-      grid->selected_to_original.push_back(i);
-      selected.push_back(boxes[i]);
-      owners.push_back(mapping[i]);
-    }
-  grid->patches = amrex::BoxArray(std::move(selected));
-  grid->mapping = amrex::DistributionMapping(std::move(owners));
+  if (std::find(needed.begin(), needed.end(), 0) == needed.end()) {
+    grid->patches = boxes;
+    grid->mapping = mapping;
+  } else {
+    amrex::BoxList selected;
+    amrex::Vector<int> owners;
+    for (int i = 0; i < boxes.size(); ++i)
+      if (needed[i]) {
+        grid->selected_to_original.push_back(i);
+        selected.push_back(boxes[i]);
+        owners.push_back(mapping[i]);
+      }
+    grid->patches = amrex::BoxArray(std::move(selected));
+    grid->mapping = amrex::DistributionMapping(std::move(owners));
+  }
 
   // SumBoundary also uses AMReX internal temporaries in the default
   // arena. Keep GPU execution enabled even with host-staged MPI.
@@ -482,7 +491,7 @@ static void BindGrid(std::span<SurfaceSamplingPlan* const> plans,
   std::fill(needed.begin(), needed.end(), -1);
   int local = 0;
   for (int patch : marks.IndexArray())
-    needed[grid->selected_to_original[patch]] = local++;
+    needed[grid->Original(patch)] = local++;
   for (auto* plan : plans) {
     plan->grid = grid;
     plan->local_patches.resize(plan->tables.size());
@@ -505,8 +514,8 @@ void ShareMomentGrid(std::vector<SurfaceSamplingPlan*> const& plans,
       return;
     needed.resize(boxes.size());
     for (auto plan : plans)
-      for (int i : plan->grid->selected_to_original)
-        needed[i] = 1;
+      for (int patch = 0; patch < plan->grid->patches.size(); ++patch)
+        needed[plan->grid->Original(patch)] = 1;
   }
   AMREX_ALWAYS_ASSERT(needed.size() == boxes.size());
   BindGrid(plans, std::move(needed), boxes, mapping);

@@ -138,9 +138,14 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   auto receive_cells = detail::ExchangePayload<width>(
       send_cells, outgoing_offsets, incoming_offsets);
 
+  // Both phases have the same peer and cell order. Compare the merged
+  // direction masks in both directions as their records are consumed.
+  bool shared_phase = true;
   std::vector<std::array<int, 2>> remote_masks(remote_positions.size());
-  for (std::size_t i = 0; i < remote_masks.size(); ++i)
+  for (std::size_t i = 0; i < remote_masks.size(); ++i) {
     remote_masks[i] = {send_cells[width * i + 3], send_cells[width * i + 4]};
+    shared_phase &= remote_masks[i][0] == remote_masks[i][1];
+  }
   std::vector<int>().swap(send_cells);
   // One slot per sampled cell, even when several peers request the same
   // directions. Local and imported rows have disjoint writers.
@@ -161,6 +166,7 @@ ReflectedPopulationGather::ReflectedPopulationGather(
         record[3] > 0 && record[3] < (1 << components) &&
             (record[4] & ~record[3]) == 0,
         "Invalid reflected population direction masks.");
+    shared_phase &= record[3] == record[4];
     auto const iv = box.atOffset(static_cast<amrex::Long>(offset));
     CellIndex const cell{iv[0], iv[1], iv[2]};
     auto const [it, inserted] = indices.try_emplace(
@@ -175,14 +181,7 @@ ReflectedPopulationGather::ReflectedPopulationGather(
                                                          exports);
 
   PostCollisionCellSampler::Slots().swap(indices);
-  // Inputs have a common rank and cell order. Reuse only if both the
-  // inbound and outbound direction sequences agree on this rank.
-  m_shared_phase =
-      std::all_of(remote_masks.begin(), remote_masks.end(),
-                  [](auto const& mask) { return mask[0] == mask[1]; });
-  for (int i = 0; m_shared_phase && i < incoming_offsets.back(); ++i)
-    m_shared_phase =
-        receive_cells[width * i + 3] == receive_cells[width * i + 4];
+  m_shared_phase = shared_phase;
   // Expand the masks once in rank, request, then ascending direction order.
   // Both cell totals were bounded by INT_MAX / ndir before expansion.
   auto build = [&](Plan& plan, int phase) {

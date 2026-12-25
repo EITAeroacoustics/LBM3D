@@ -82,6 +82,7 @@ ReflectedTargetWriter::ReflectedTargetWriter(
       requests.push_back({slot, row.outgoing_direction, cell});
     }
   }
+  static_assert(d3q19::ndir - 1 <= std::numeric_limits<unsigned char>::max());
   // Upload visits input rows in order, including the first missing sample.
   int next_request = 0;
   m_target_boxes =
@@ -89,15 +90,20 @@ ReflectedTargetWriter::ReflectedTargetWriter(
         auto const& row = targets[index];
         job.slot_cell = row.slot_cell;
         job.local_box = local;
-        job.slot_component = row.slot_component;
+        job.slot_component = static_cast<unsigned char>(row.slot_component);
         job.first_route = row.first_route;
         job.end_route = row.end_route;
         job.implicit_volume = row.implicit_volume;
         job.target_volume = row.target_volume;
         if (row.has_implicit_predecessor) {
-          if (requests[next_request].sample_index < 0)
+          auto const& request = requests[next_request];
+          if (request.sample_index < 0)
             throw std::out_of_range("Missing implicit reflected sample cell.");
-          job.implicit_sample_index = next_request++;
+          job.implicit_direction =
+              static_cast<unsigned char>(request.direction);
+          job.implicit_sample_index =
+              mode == Samples::Borrow ? request.sample_index : next_request;
+          ++next_request;
         }
       });
   m_device_requests.Upload(requests);
@@ -163,17 +169,14 @@ auto const rest_weights = lbm3d::detail::MakePopulationStencil().weights;
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE double
 RowMass(ReflectedTargetWriter::SlotJob const& job,
         double const* implicit_values, PostCollisionCellValues const* samples,
-        ReflectedTargetWriter::ImplicitRequest const* requests,
         RoutedMassView route_masses) noexcept {
   double mass = 0.0;
   if (job.implicit_sample_index >= 0) {
     int const slot = job.implicit_sample_index;
-    if (samples) {
-      auto const& r = requests[slot];
-      mass = job.implicit_volume *
-             samples[r.sample_index].populations[r.direction];
-    } else
-      mass = job.implicit_volume * implicit_values[slot];
+    double const value = samples
+                             ? samples[slot].populations[job.implicit_direction]
+                             : implicit_values[slot];
+    mass = job.implicit_volume * value;
   }
   for (int route = job.first_route; route < job.end_route; ++route) {
     mass += route_masses[route];
@@ -188,15 +191,13 @@ void ReflectedTargetWriter::Apply(DistributionFab& state,
   AMREX_ALWAYS_ASSERT(route_masses.size == m_route_count);
   auto const* implicit_values = m_implicit_values.data();
   auto const* samples = m_borrowed;
-  auto const* requests = m_device_requests.data();
   AMREX_ALWAYS_ASSERT(m_mode == Samples::Snapshot ||
                       m_device_requests.empty() || samples);
   if (!m_jobs.empty()) {
     auto const fields = state.arrays();
     auto const weights = rest_weights;
     m_jobs.Submit([=] AMREX_GPU_DEVICE(SlotJob const& job, int) noexcept {
-      double const mass =
-          RowMass(job, implicit_values, samples, requests, route_masses);
+      double const mass = RowMass(job, implicit_values, samples, route_masses);
       auto const stored = EncodePopulation(mass / job.target_volume,
                                            weights[job.slot_component]);
       fields[job.local_box](job.slot_cell[0], job.slot_cell[1],

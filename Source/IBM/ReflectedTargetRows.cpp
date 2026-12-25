@@ -86,36 +86,43 @@ struct RowKey {
   int direction;
 };
 
-struct VolumeQuery {
-  int row_index;
-  int kind; // 0: target volume; 1: predecessor volume and source status.
-  CellIndex cell;
-};
-
-struct VolumeReply {
-  int row_index;
-  int kind;
-  double volume;
-  int source_bits;
-};
-
-template <typename T> struct ReceivedRecords {
-  std::vector<T> values;
-  std::vector<int> send_offsets, receive_offsets;
-};
-
-template <typename T, typename Reply = T>
-ReceivedRecords<T> ExchangeRecords(detail::RankedRecords<T> outgoing) {
-  // Reject either direction's byte count before allocating the payloads.
-  constexpr int width = std::max(sizeof(T), sizeof(Reply));
+template <typename T>
+std::vector<T> ExchangeRecords(detail::RankedRecords<T> outgoing) {
   std::vector<T> send_values;
-  auto send_offsets =
-      detail::GroupByRank(std::move(outgoing), send_values, width);
-  auto receive_offsets = detail::ReceiveOffsets(
-      send_offsets, width,
+  auto const send_offsets =
+      detail::GroupByRank(std::move(outgoing), send_values, sizeof(T));
+  auto const receive_offsets = detail::ReceiveOffsets(
+      send_offsets, sizeof(T),
       "Received reflected target rows exceed MPI count range.");
-  return {detail::ExchangePayload(send_values, send_offsets, receive_offsets),
-          std::move(send_offsets), std::move(receive_offsets)};
+  return detail::ExchangePayload(send_values, send_offsets, receive_offsets);
+}
+
+// A remote query is always a target on even steps and a predecessor on odd
+// steps. Keep the grouped row indices local. One reply per cell, in the
+// exact request order within each peer, permits reversing the same offsets.
+template <class Read>
+auto ExchangeVolumes(detail::RankedRecords<int> queries,
+                     std::vector<ReflectedTargetRow> const& rows,
+                     bool old_step_even, std::vector<int>& indices, Read read) {
+  using Reply = decltype(read(CellIndex{}));
+  constexpr int width = std::max(sizeof(CellIndex), sizeof(Reply));
+  auto const send = detail::GroupByRank(std::move(queries), indices, width);
+  auto const receive = detail::ReceiveOffsets(
+      send, width, "Received reflected volume queries exceed MPI count range.");
+  std::vector<Reply> replies;
+  {
+    std::vector<CellIndex> cells;
+    cells.reserve(indices.size());
+    for (int i : indices)
+      cells.push_back(old_step_even ? rows[i].target_cell
+                                    : rows[i].implicit_predecessor_cell);
+    auto const requests = detail::ExchangePayload(cells, send, receive);
+    std::vector<CellIndex>().swap(cells);
+    replies.reserve(requests.size());
+    for (auto const& cell : requests)
+      replies.push_back(read(cell));
+  }
+  return detail::ExchangePayload(replies, receive, send);
 }
 
 bool MakeSlot(RowKey const& key, amrex::Geometry const& geometry,
@@ -127,8 +134,8 @@ bool MakeSlot(RowKey const& key, amrex::Geometry const& geometry,
 std::vector<double> SourceRouteVolumes(
     std::vector<case_io::TransportSourceData> const& local_sources,
     std::vector<ReflectedTargetRoute> const& source_routes) {
-  // The correction visits canonical keys in order, possibly with several
-  // paths per key. Standalone plans may supply the same paths out of order.
+  // Standalone plans may supply paths out of order or independently
+  // constructed routes. Match every key and check both directions.
   auto const route_key = [](ReflectedTargetRoute const& r) {
     return std::tie(r.source_cell, r.incoming_direction, r.target_cell,
                     r.outgoing_direction);
@@ -170,12 +177,16 @@ ReflectedRowInputs::ReflectedRowInputs(
     amrex::DistributionMapping const& mapping)
     : ReflectedRowInputs(
           detail::LocalReflectedSources(local_sources, boxes, mapping),
-          local_surfel_boxes, routes) {}
+          local_surfel_boxes, {}) {
+  source_route_volumes =
+      SourceRouteVolumes(local_sources, routes.SourceRoutes());
+}
 
 ReflectedRowInputs::ReflectedRowInputs(
     detail::LocalReflectedSources const& local,
     std::vector<SurfelBoxData> const& local_surfel_boxes,
-    ReflectedTargetRoutes const& routes) {
+    std::vector<double> volumes)
+    : source_route_volumes(std::move(volumes)) {
   auto const& boxes = local.boxes;
   auto const& mapping = local.mapping;
   int const my_rank = amrex::ParallelDescriptor::MyProc();
@@ -201,8 +212,6 @@ ReflectedRowInputs::ReflectedRowInputs(
   }
   for (auto const& source : local.records)
     source_masks[source.source_cell].Add(source.incoming_direction);
-  source_route_volumes =
-      SourceRouteVolumes(local.records, routes.SourceRoutes());
 }
 
 ReflectedRowInputs::Candidates
@@ -376,8 +385,7 @@ ReflectedTargetRows::ReflectedTargetRows(
       }
     }
     {
-      auto const received_rows =
-          ExchangeRecords(std::move(row_messages)).values;
+      auto const received_rows = ExchangeRecords(std::move(row_messages));
       for (RowKey const& key : received_rows) {
         SlotKey slot;
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -468,7 +476,7 @@ ReflectedTargetRows::ReflectedTargetRows(
     });
     while (base != candidates.end())
       emit_base();
-    auto received = ExchangeRecords(std::move(odd_messages)).values;
+    auto received = ExchangeRecords(std::move(odd_messages));
     for (auto const& row : received) {
       auto const bits = static_cast<unsigned>(row.directions);
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -541,7 +549,7 @@ ReflectedTargetRows::ReflectedTargetRows(
     }
   }
 
-  detail::RankedRecords<VolumeQuery> queries;
+  detail::RankedRecords<int> queries;
   AMREX_ALWAYS_ASSERT(m_rows.size() <=
                       std::size_t(std::numeric_limits<int>::max()));
   // Each mask needs one bit per query kind (target and predecessor).
@@ -554,45 +562,26 @@ ReflectedTargetRows::ReflectedTargetRows(
     double volume;
     int source_bits;
   };
-  auto const read_cell = [&](VolumeQuery const& query) {
-    auto const found = local_fluids.find(query.cell);
-    double const volume =
-        found == local_fluids.end() ? cell_volume : found->second.volume;
-    auto const source =
-        query.kind == 1 ? source_masks.find(query.cell) : source_masks.end();
-    return CellVolume{volume,
+  auto const read_volume = [&](CellIndex const& cell) {
+    auto const found = local_fluids.find(cell);
+    return found == local_fluids.end() ? cell_volume : found->second.volume;
+  };
+  auto const read_predecessor = [&](CellIndex const& cell) {
+    auto const source = source_masks.find(cell);
+    return CellVolume{read_volume(cell),
                       source == source_masks.end() ? 0 : source->second.Bits()};
   };
-  // Even rows are sorted by local predecessor. Interleaved target queries
-  // must not replace its volume or the mask used by subsequent directions.
-  std::optional<CellIndex> last_predecessor;
-  CellVolume cached{};
-  auto const lookup_volume = [&](VolumeQuery const& query, bool local = false) {
-    CellVolume data;
-    if (local && old_step_even && query.kind == 1) {
-      if (last_predecessor != query.cell) {
-        cached = read_cell(query);
-        last_predecessor = query.cell;
-      }
-      data = cached;
-    } else {
-      data = read_cell(query);
-    }
-    return VolumeReply{query.row_index, query.kind, data.volume,
-                       data.source_bits};
-  };
-  auto const apply_reply = [&](VolumeReply const& reply) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        reply.row_index >= 0 && std::size_t(reply.row_index) < m_rows.size() &&
-            (reply.kind == 0 || reply.kind == 1),
-        "Invalid reflected target volume reply.");
-    auto& row = m_rows[reply.row_index];
-    int const bit = reply.kind == 0 ? 1 : 2;
-    auto& seen = masks[reply.row_index].seen;
+  auto const apply_reply = [&](int index, bool predecessor, CellVolume reply) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(index >= 0 &&
+                                         std::size_t(index) < m_rows.size(),
+                                     "Invalid reflected target volume reply.");
+    auto& row = m_rows[index];
+    int const bit = 1 << predecessor;
+    auto& seen = masks[index].seen;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         (seen & bit) == 0, "Duplicate reflected target volume reply.");
     seen |= bit;
-    if (reply.kind == 0) {
+    if (!predecessor) {
       row.target_volume = reply.volume;
     } else if (!(reply.source_bits & (1 << row.outgoing_direction)) &&
                reply.volume > 0.0) {
@@ -615,26 +604,44 @@ ReflectedTargetRows::ReflectedTargetRows(
   std::vector<int> repeated_predecessors;
   // Resolve rank-local volume queries immediately. Remote and local rows
   // share the exact same reply validation and closure audit.
-  auto const request_volume = [&](int owner, VolumeQuery const& query) {
-    masks[query.row_index].expected |= 1 << query.kind;
+  std::optional<CellIndex> last_predecessor;
+  CellVolume cached{};
+  auto const request_volume = [&](int owner, int index, bool predecessor) {
+    auto const& row = m_rows[index];
+    masks[index].expected |= 1 << predecessor;
     if (owner == my_rank) {
-      apply_reply(lookup_volume(query, true));
+      if (!predecessor) {
+        apply_reply(index, false, {read_volume(row.target_cell), 0});
+      } else if (!old_step_even) {
+        auto const value = read_predecessor(row.implicit_predecessor_cell);
+        apply_reply(index, true, value);
+      } else {
+        // Only even rows are sorted by predecessor. Interleaved target
+        // queries must leave its volume and full direction mask intact.
+        auto const& cell = row.implicit_predecessor_cell;
+        if (last_predecessor != cell) {
+          cached = read_predecessor(cell);
+          last_predecessor = cell;
+        }
+        apply_reply(index, true, cached);
+      }
       return;
     }
-    if (!old_step_even) {
-      AMREX_ASSERT(query.kind == 1);
-      if (!queried_cells.try_emplace(amrex::IntVect(query.cell), -1).second) {
-        repeated_predecessors.push_back(query.row_index);
+    AMREX_ALWAYS_ASSERT(predecessor == !old_step_even);
+    if (predecessor) {
+      auto const cell = amrex::IntVect(row.implicit_predecessor_cell);
+      if (!queried_cells.try_emplace(cell, -1).second) {
+        repeated_predecessors.push_back(index);
         return;
       }
     }
-    queries.emplace_back(owner, query);
+    queries.emplace_back(owner, index);
   };
   auto const replay_target = [&](std::size_t i, std::size_t first) {
     AMREX_ALWAYS_ASSERT(first < i && (masks[first].seen & 1) &&
                         m_rows[first].target_cell == m_rows[i].target_cell);
     masks[i].expected |= 1;
-    apply_reply({static_cast<int>(i), 0, m_rows[first].target_volume, 0});
+    apply_reply(static_cast<int>(i), false, {m_rows[first].target_volume, 0});
   };
   PredecessorLookup odd_predecessors(boxes);
   auto candidate = candidates.begin();
@@ -651,7 +658,7 @@ ReflectedTargetRows::ReflectedTargetRows(
         int const owner = inserted ? lookup.Owner(row.target_cell, mapping)
                                    : mapping[-1 - it->second];
         it->second = static_cast<int>(index);
-        request_volume(owner, {static_cast<int>(index), 0, row.target_cell});
+        request_volume(owner, static_cast<int>(index), false);
       } else {
         if (masks[it->second].seen & 1)
           replay_target(index, it->second);
@@ -673,7 +680,7 @@ ReflectedTargetRows::ReflectedTargetRows(
                                       candidate->target == row.target_cell
                                   ? candidate->grid
                                   : -1);
-        request_volume(my_rank, {static_cast<int>(index), 0, row.target_cell});
+        request_volume(my_rank, static_cast<int>(index), false);
       }
     }
     CellIndex predecessor = row.slot_cell;
@@ -684,46 +691,41 @@ ReflectedTargetRows::ReflectedTargetRows(
                         : odd_predecessors.FindOwner(predecessor, mapping);
       if (source_owner >= 0) {
         row.implicit_predecessor_cell = predecessor;
-        request_volume(source_owner, {static_cast<int>(index), 1, predecessor});
+        request_volume(source_owner, static_cast<int>(index), true);
       }
     }
   }
   if (repeated_predecessors.empty())
     decltype(queried_cells)().swap(queried_cells);
   {
-    auto received_queries =
-        ExchangeRecords<VolumeQuery, VolumeReply>(std::move(queries));
-    // One reply per query in sender order. Reverse the record offsets even on
-    // idle ranks and scale them by the reply width inside ExchangePayload.
-    std::vector<VolumeReply> replies;
-    replies.reserve(received_queries.values.size());
-    for (auto const& query : received_queries.values)
-      replies.push_back(lookup_volume(query));
-    std::vector<VolumeQuery>().swap(received_queries.values);
-    auto const received_replies =
-        detail::ExchangePayload(replies, received_queries.receive_offsets,
-                                received_queries.send_offsets);
-    std::vector<VolumeReply>().swap(replies);
-    auto const predecessor_reply = [&](int row) -> int& {
-      auto const cell = amrex::IntVect(m_rows[row].implicit_predecessor_cell);
-      auto const it = queried_cells.find(cell);
-      AMREX_ALWAYS_ASSERT(it != queried_cells.end());
-      return it->second;
-    };
-    for (std::size_t i = 0; i < received_replies.size(); ++i) {
-      auto const& reply = received_replies[i];
-      apply_reply(reply);
-      if (!repeated_predecessors.empty()) {
-        auto& offset = predecessor_reply(reply.row_index);
-        AMREX_ALWAYS_ASSERT(reply.kind == 1 && offset == -1);
-        offset = static_cast<int>(i);
+    std::vector<int> indices;
+    if (old_step_even) {
+      auto const volumes = ExchangeVolumes(std::move(queries), m_rows, true,
+                                           indices, read_volume);
+      for (std::size_t i = 0; i < volumes.size(); ++i)
+        apply_reply(indices[i], false, {volumes[i], 0});
+    } else {
+      auto const replies = ExchangeVolumes(std::move(queries), m_rows, false,
+                                           indices, read_predecessor);
+      auto const predecessor_reply = [&](int row) -> int& {
+        auto const cell = amrex::IntVect(m_rows[row].implicit_predecessor_cell);
+        auto const it = queried_cells.find(cell);
+        AMREX_ALWAYS_ASSERT(it != queried_cells.end());
+        return it->second;
+      };
+      for (std::size_t i = 0; i < replies.size(); ++i) {
+        apply_reply(indices[i], true, replies[i]);
+        if (!repeated_predecessors.empty()) {
+          auto& offset = predecessor_reply(indices[i]);
+          AMREX_ALWAYS_ASSERT(offset == -1);
+          offset = static_cast<int>(i);
+        }
       }
-    }
-    for (int row : repeated_predecessors) {
-      int const offset = predecessor_reply(row);
-      AMREX_ALWAYS_ASSERT(offset >= 0);
-      auto const& reply = received_replies[offset];
-      apply_reply({row, 1, reply.volume, reply.source_bits});
+      for (int row : repeated_predecessors) {
+        int const offset = predecessor_reply(row);
+        AMREX_ALWAYS_ASSERT(offset >= 0);
+        apply_reply(row, true, replies[offset]);
+      }
     }
   }
   for (auto const& [row, first] : pending_targets)

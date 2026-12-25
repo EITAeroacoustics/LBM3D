@@ -66,15 +66,27 @@ void VisitOrdered(std::vector<T> const& records, bool ordered, Less less,
 }
 
 std::vector<ReflectedTargetRoute>
-CanonicalRoutes(detail::LocalReflectedSources const& local) {
+CanonicalRoutes(detail::LocalReflectedSources const& local,
+                std::vector<double>* volumes) {
   std::vector<ReflectedTargetRoute> routes;
+  if (volumes) {
+    AMREX_ALWAYS_ASSERT(local.ordered && volumes->empty());
+    volumes->reserve(local.path_count);
+  }
   int const my_rank = amrex::ParallelDescriptor::MyProc();
   bool const sorted = local.ordered;
   VisitOrdered(local.records, sorted, SourceBefore, [&](auto const& source) {
     // One mass per key. The GPU still limits each physical path separately.
     case_io::TransportTargetData const* previous = nullptr;
     VisitOrdered(source.targets, sorted, TargetBefore, [&](auto const& target) {
-      if (previous && !TargetBefore(*previous, target))
+      bool const same = previous && !TargetBefore(*previous, target);
+      if (volumes) {
+        // Accumulate every physical path in stable order, including repeats.
+        if (!same)
+          volumes->push_back(0.0);
+        volumes->back() += target.moment.volume;
+      }
+      if (same)
         return;
       previous = &target;
       int const index = static_cast<int>(routes.size());
@@ -98,7 +110,6 @@ detail::LocalReflectedSources::LocalReflectedSources(
     : records(sources), boxes(layout), mapping(owners) {
   int const my_rank = amrex::ParallelDescriptor::MyProc();
   grid::CellLookup lookup(boxes);
-  std::size_t route_count = 0;
   // A cell's directions share its AMReX owner. Only reuse adjacent hits so
   // standalone plans can still supply sources in any order.
   case_io::CellIndex const* checked_cell = nullptr;
@@ -109,16 +120,15 @@ detail::LocalReflectedSources::LocalReflectedSources(
           "Reflected source must belong to its current MPI rank.");
       checked_cell = &source.source_cell;
     }
-    CountPaths(route_count, source.targets.size());
+    CountPaths(source.targets.size());
   }
 }
 
-void detail::LocalReflectedSources::CountPaths(std::size_t& total,
-                                               std::size_t count) {
+void detail::LocalReflectedSources::CountPaths(std::size_t count) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      count <= std::size_t(std::numeric_limits<int>::max()) - total,
+      count <= std::size_t(std::numeric_limits<int>::max()) - path_count,
       "Too many reflected paths for GPU indices.");
-  total += count;
+  path_count += count;
 }
 
 void detail::OrderReflectedSources(
@@ -153,9 +163,9 @@ ReflectedTargetRoutes::ReflectedTargetRoutes(
 
 ReflectedTargetRoutes::ReflectedTargetRoutes(
     detail::LocalReflectedSources const& local, amrex::Geometry const& geometry,
-    bool old_step_even, Staging* workspace)
+    bool old_step_even, Staging* workspace, std::vector<double>* volumes)
     : m_even(old_step_even), m_workspace(workspace),
-      m_source_routes(CanonicalRoutes(local)) {
+      m_source_routes(CanonicalRoutes(local, volumes)) {
   BindSlots(local.boxes, local.mapping, geometry);
 }
 

@@ -7,7 +7,7 @@
 #include <AMReX_Geometry.H>
 #include <algorithm>
 #include <cmath>
-#include <cstdint>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <span>
@@ -97,10 +97,12 @@ public:
   // Write in AMReX box order directly into the caller's host storage.
   // An empty fraction span requests only the solid exclusion mask. In this
   // mode all positive volumes are valid, including partially filled cells.
-  // Return true if any slot must be excluded from physical sampling.
-  static bool FillSlice(std::span<Entry const> entries, amrex::Box const& valid,
-                        amrex::Box const& region, std::span<std::uint8_t> kinds,
-                        std::span<double> fractions) {
+  // AddBlock guarantees unique offsets. Count each excluded slot once.
+  static std::size_t FillSlice(std::span<Entry const> entries,
+                               amrex::Box const& valid,
+                               amrex::Box const& region,
+                               std::span<std::uint8_t> kinds,
+                               std::span<double> fractions) {
     AMREX_ALWAYS_ASSERT(
         kinds.size() == std::size_t(region.numPts()) &&
         (fractions.empty() || fractions.size() == kinds.size()));
@@ -120,7 +122,7 @@ public:
           [](auto offset, auto const& entry) { return offset < entry.offset; });
       entries = std::span<Entry const>(first, last);
     }
-    bool solid = false;
+    std::size_t solid = 0;
     for (auto const& cell : entries) {
       if (fractions.empty() && cell.fraction > 0.)
         continue;
@@ -130,7 +132,7 @@ public:
         if (!fractions.empty())
           fractions[q] = cell.fraction;
         kinds[q] = cell.fraction > 0. ? 2 : 1;
-        solid |= kinds[q] == 1;
+        solid += kinds[q] == 1;
       }
     }
     return solid;

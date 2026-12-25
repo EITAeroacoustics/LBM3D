@@ -47,6 +47,7 @@ struct FieldReadback {
 
   // A single stream orders each copy before the next tile overwrites
   // device. Host ranges must be disjoint until the caller waits.
+  template <bool Bitmap = false>
   void GatherAsync(DistributionFab const& state,
                    PhysicalPopulationReader const& reader, int local,
                    amrex::Box const& box, std::uint8_t const* kinds,
@@ -73,9 +74,12 @@ struct FieldReadback {
           box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
             auto q = box.index(amrex::IntVect(i, j, k));
             // Covered (0) and solid (1) cells have no physical sample.
-            values[q] = kinds && kinds[q] < 2
-                            ? Moments{nan, nan, nan, nan}
-                            : reader.ReadMoments(field, local, i, j, k);
+            // Packed exclusions span tiles, including partial bytes.
+            auto const bit = offset + q;
+            bool const excluded = Bitmap ? (kinds[bit / 8] >> (bit % 8)) & 1
+                                         : kinds && kinds[q] < 2;
+            values[q] = excluded ? Moments{nan, nan, nan, nan}
+                                 : reader.ReadMoments(field, local, i, j, k);
           });
     }
     amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, m_device.begin(),

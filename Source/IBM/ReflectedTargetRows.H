@@ -39,7 +39,7 @@ struct ReflectedRowInputs {
 
   ReflectedRowInputs(detail::LocalReflectedSources const& local,
                      std::vector<SurfelBoxData> const& local_surfel_boxes,
-                     ReflectedTargetRoutes const& routes);
+                     std::vector<double> volumes);
 
   // Moving successors are phase independent. Explicit routes are owned by
   // the phase-specific AA slot rank and must be overlaid separately.

@@ -128,7 +128,7 @@ struct Batch : Selection {
   int round = 0;
   std::unique_ptr<Strip> strip;
   using Runs = std::vector<Run>;
-  using Bitmap = std::vector<std::uint64_t>;
+  using Bitmap = std::vector<std::uint8_t>;
   std::variant<Runs, Bitmap> excluded;
   bool regular = true;
 
@@ -145,10 +145,10 @@ struct Batch : Selection {
         continue;
       }
       if (int(compact.size()) == limit) {
-        auto& bits = excluded.emplace<Bitmap>((count + 63) / 64, 0);
+        auto& bits = excluded.emplace<Bitmap>((count + 7) / 8, 0);
         for (int j = 0; j < count; ++j)
           if (kinds[j] < 2)
-            bits[j / 64] |= std::uint64_t{1} << (j % 64);
+            bits[j / 8] |= 1u << (j % 8);
         break;
       }
       int const first = i;
@@ -329,12 +329,6 @@ struct Workspace {
 
   bool PrepareMask(amrex::BoxArray const& boxes, int level, Batch const& batch,
                    OutputMask const& mask, std::span<double> fractions) {
-    if (auto const* bits = std::get_if<Batch::Bitmap>(&batch.excluded)) {
-      AMREX_ALWAYS_ASSERT(fractions.empty());
-      for (int i = 0; i < batch.count; ++i)
-        flags[i] = ((*bits)[i / 64] >> (i % 64)) & 1 ? 0 : 3;
-      return true;
-    }
     auto const& runs = std::get<Batch::Runs>(batch.excluded);
     if (!runs.empty()) {
       AMREX_ALWAYS_ASSERT(fractions.empty());
@@ -350,8 +344,9 @@ struct Workspace {
       auto kinds = std::span(flags.data() + base, std::size_t(box.numPts()));
       auto fluid = fractions.empty() ? std::span<double>{}
                                      : fractions.subspan(base, box.numPts());
-      masked |= OutputMask::FillSlice(mask.Entries(level, tile.block),
-                                      boxes[tile.block], box, kinds, fluid);
+      masked |=
+          OutputMask::FillSlice(mask.Entries(level, tile.block),
+                                boxes[tile.block], box, kinds, fluid) != 0;
       for (auto const& hit : tile.covered) {
         masked = true;
         ForEachRow(hit, [&](IntVect const& start) {
@@ -376,15 +371,26 @@ struct Workspace {
     auto const reader = solver.MakePhysicalPopulationReader();
     // Regular batches use implicit full-fluid values even on the first
     // frame. Their extent may exceed the shared mask capacity.
-    bool const masked = !batch.regular && PrepareMask(state.boxArray(), level,
-                                                      batch, mask, fractions);
-    auto const* kinds =
-        masked ? readback.UploadAsync({flags.data(), std::size_t(batch.count)})
-               : nullptr;
+    auto const* bits = std::get_if<Batch::Bitmap>(&batch.excluded);
+    std::size_t bytes = 0;
+    if (bits) {
+      // Stage the compact mask in the existing pinned batch buffer.
+      AMREX_ALWAYS_ASSERT(fractions.empty() && bits->size() <= flags.size());
+      std::copy(bits->begin(), bits->end(), flags.begin());
+      bytes = bits->size();
+    } else if (!batch.regular &&
+               PrepareMask(state.boxArray(), level, batch, mask, fractions)) {
+      bytes = batch.count;
+    }
+    auto const* kinds = readback.UploadAsync({flags.data(), bytes});
     int base = 0;
     for (auto const& tile : batch.tiles) {
-      readback.GatherAsync(state, reader, tile.local, tile.box,
-                           kinds ? kinds + base : nullptr, base);
+      if (bits)
+        readback.GatherAsync<true>(state, reader, tile.local, tile.box, kinds,
+                                   base);
+      else
+        readback.GatherAsync(state, reader, tile.local, tile.box,
+                             kinds ? kinds + base : nullptr, base);
       base += tile.box.numPts();
     }
     amrex::Gpu::streamSynchronize();

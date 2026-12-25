@@ -76,9 +76,9 @@ public:
                              expected_routes = std::nullopt,
                          SourceOrder order = SourceOrder::Unspecified);
 
-  std::vector<ReflectedSourceKey> const& Sources() const noexcept {
-    return m_source_keys;
-  }
+  std::size_t SourceCount() const noexcept { return m_jobs.size(); }
+  // Materialize the canonical keys only for a host reference comparison.
+  std::vector<ReflectedSourceKey> Sources() const;
   std::vector<ReflectedRouteKey> const& Routes() const noexcept {
     return m_route_keys;
   }
@@ -169,7 +169,7 @@ public:
                 SourceOutput output);
 
   void AddStorage(detail::ReflectedStorage& bytes) const {
-    bytes.host += detail::PayloadBytes(m_source_keys, m_route_keys,
+    bytes.host += detail::PayloadBytes(m_source_cells, m_route_keys,
                                        m_route_offsets, m_result.source_masses);
     m_first_failure.AddStorage(bytes);
     bytes.device += SourceStorageBytes();
@@ -184,7 +184,13 @@ public:
   }
 
 private:
-  std::vector<ReflectedSourceKey> m_source_keys;
+  // Source jobs are contiguous by cell, then ascending incoming direction.
+  struct SourceCell {
+    case_io::CellIndex cell;
+    unsigned directions;
+  };
+  std::vector<SourceCell> m_source_cells;
+  ReflectedSourceKey FailedSource(int index) const;
   std::vector<ReflectedRouteKey> m_route_keys;
   std::vector<int> m_route_offsets;
   std::size_t m_cell_count = 0;

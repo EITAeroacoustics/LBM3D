@@ -49,9 +49,10 @@ struct LocalReflectedSources {
   amrex::DistributionMapping const& mapping;
   // Only the EB constructor sorts both the records and their path lists.
   bool const ordered = false;
+  std::size_t path_count = 0;
 
 private:
-  static void CountPaths(std::size_t& total, std::size_t count);
+  void CountPaths(std::size_t count);
 };
 } // namespace detail
 
@@ -101,9 +102,11 @@ public:
       amrex::Geometry const& geometry, bool old_step_even,
       Staging* workspace = nullptr);
 
+  // Ordered EB sources can emit audit volumes alongside the canonical keys.
   ReflectedTargetRoutes(detail::LocalReflectedSources const& local,
                         amrex::Geometry const& geometry, bool old_step_even,
-                        Staging* workspace = nullptr);
+                        Staging* workspace = nullptr,
+                        std::vector<double>* volumes = nullptr);
 
   // Same layout and canonical source order, opposite AA phase. Build before
   // the first plan releases its records. Slot ownership can change by phase.
