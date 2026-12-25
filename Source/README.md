@@ -169,7 +169,7 @@ Halo 标签只保存本地 FAB 下标，借用分布函数场的 AMReX 数组表
 
 探针与积分面按同一分区一次生成点位网格。Application 通过 `Sampling/PointLayout.H` 准备各组，设备批次与归集细节由采样模块处理。两个计划绑定完成后即可释放临时网格描述。观察器持有跨组串行复用的探针缓冲，固壁缓存预算由 Sampling 在首帧统一分配。
 
-表面采样返回的行视图仅在 Frame 调用期间有效。Output 按进程复用一个可容纳最大本地面的字段缓冲区。每面数据传输返回后即可复用，空行也按原面序参与集体操作。逐帧写入与按批提交的界限见[表面采样协议](SurfaceSampling.md)。
+表面采样返回的行视图仅在 Frame 调用期间有效。Output 按进程复用一个可容纳最大本地面的字段缓冲区。每面数据传输返回后即可复用，空行也按原面序参与集体操作。逐帧写入与按批提交的界限见[表面采样协议](SurfaceSampling.md)。协议中“后续 P6”是当时的规划，离线回放现已独立交付。安装与运行见[FW-H 使用说明](../Docs/FWH-install.md)，历史任务和交付记录见[声学归档](../Docs/Archive/README.md#采样与声学)。
 
 `ReadRunConfig` 汇总本次运行的 `RunConfig`，其中 `PartitionOptions` 由 `GridMappingPlan` 用于请求 AMReX 分区。`RunPlan` 确定映射、停止条件和断点计划，`CheckpointPlan` 校验续算元数据和输出路径。预检和实际运行共用这些检查，按需准备几何掩码与探针归属（`PreparedDiagnostics`）。预检到此结束，不创建推进对象。只有正式运行才建立 `RunSession`，由诊断和断点写入对象维护采样进度及已保存步号。完整 AA 载荷的校验仍在各进程读入所属数据块时进行。
 

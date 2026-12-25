@@ -2,15 +2,4 @@
 
 四层全周期凹角。body.stl 采用 T71 同一闭合 L 形实体，layout.txt 指定每层块，用于多次反射短程检查。
 
-复制整个目录到新的可写目录，进入该副本。以下命令使用一个 GPU，安装根目录由 EXAFLOW_ROOT 指定。
-
-```sh
-p="$EXAFLOW_ROOT/bin/exaflow_preprocess"
-s="$EXAFLOW_ROOT/bin/exaflow"
-"$p" --check-config preprocess.inputs
-"$p" --config preprocess.inputs
-"$s" --check-config run.inputs
-"$s" --config run.inputs
-```
-
-终步用 ParaView 打开 center.xdmf 和 surface.xdmf，对应流场格心数据和表面面元质心密度。 这些短程输入用于程序验证，物理结论需独立验收。
+按[单卡运行说明](../README.md#单卡运行)复制整个目录并进入副本。将安装目录下的 `bin` 加入 `PATH`，依次运行 `exaflow_preprocess --config preprocess.inputs`、`exaflow --config run.inputs`。每步先用 `--check-config` 预检对应文件。核对 `center.xdmf` 和 `surface.xdmf`。

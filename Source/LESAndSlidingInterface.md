@@ -214,11 +214,7 @@ region_targets.Finalize();
 2. **模块验证。** LES、壁面反馈、滑移和组合分开选测。多域从 1 rank 到 2、4 rank，包含空界面 rank、跨块写回、两种奇偶、跨整圈和换分区续算。交换内外域的推进先后次序核对结果，再核对传递误差、资源和吞吐。跨分区结果与物理对照分别报告。
 3. **工程验收。** 推力、力矩、功率、相位及分辨率收敛由用户按[项目目标](../项目目标.md)把控。单点参考、面积映射和固定域回归均不代表滑移耦合或螺旋桨结果已通过。
 
-现有离线对照可在仓库根目录复跑，仅依赖 Python 标准库。
-
-```sh
-python3 -B -m unittest Benchmarks.SlidingInterface.test_operators Benchmarks.SlidingInterface.test_periodic
-```
+离线命令和对照范围见[滑移界面研究](../Benchmarks/SlidingInterface/README.md)，仅依赖 Python 标准库。
 
 第 4 节的单格复算可直接使用设计基线的离线函数。最后一项比较两种初态的 yy 二阶矩，未经过 FP32 存储。
 

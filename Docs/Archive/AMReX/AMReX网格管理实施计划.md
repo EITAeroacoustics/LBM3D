@@ -1,6 +1,6 @@
 # AMReX 网格管理统一实施记录
 
-2026-12-13 · G0～G5 已实施，G6 验证结果及限制见[验证记录](Tests/Reviews/amrex_grid_20261213.md)。代码交付范围见[定版审查](Tests/Reviews/amrex_grid_release_20261213.md)。16³ 四层 TGV 物理判据仍失败。适用范围为三维固定层级、CPU 前处理、GPU 求解、案例包及测试工具。以[现有用户输入](Examples/RefinementDesign.md)、[网格回归记录](Tests/Reviews/refinement_regions_20261213.md)和[开发规则](AGENTS.md)为基线。
+2026-12-13 · G0～G5 已实施，G6 验证结果及限制见[验证记录](../../../Tests/Reviews/amrex_grid_20261213.md)。代码交付范围见[定版审查](../../../Tests/Reviews/amrex_grid_release_20261213.md)。16³ 四层 TGV 物理判据仍失败。适用范围为三维固定层级、CPU 前处理、GPU 求解、案例包及测试工具。以[现有用户输入](../../../Examples/RefinementDesign.md)、[网格回归记录](../../../Tests/Reviews/refinement_regions_20261213.md)和[开发规则](../../../AGENTS.md)为基线。
 
 ## 完成标准
 
@@ -22,7 +22,7 @@
 
 ### G1 统一布局所有权
 
-涉及 [PreprocessGrid.H](Source/Preprocess/PreprocessGrid.H)、[TaggedGrid.cpp](Source/Preprocess/TaggedGrid.cpp)、[RefinedLevelInput.H](Source/Model/RefinedLevelInput.H)、[GridLayout.H](Source/LBM3D/GridLayout.H)。
+涉及 [PreprocessGrid.H](../../../Source/Preprocess/PreprocessGrid.H)、[TaggedGrid.cpp](../../../Source/Preprocess/TaggedGrid.cpp)、[RefinedLevelInput.H](../../../Source/Model/RefinedLevelInput.H)、[GridLayout.H](../../../Source/LBM3D/GridLayout.H)。
 
 - 生成阶段使用 `AmrMesh` 的逐层布局和映射。取消 `InitialGrid` 中可与基类不同步的 `m_boxes/m_mapping` 及单独赋值入口。通过 AMReX 支持的层级设置接口安装导入或更新后的布局，成对更新块和映射，检查层数与几何一致。
 - 生成完成后一次性交接只读布局。清点 `RefinedLevelInput`、`GridLayout` 及包元数据的实际使用者，保留必要的模块边界。父层包围盒只由子层投影计算，稀疏覆盖查询必须使用实际块并集。禁止前处理依赖求解器内部类型。
@@ -31,7 +31,7 @@
 
 ### G2 统一网格生成，解除包格式耦合
 
-涉及 [UserInput.cpp](Source/Input/UserInput.cpp)、[preprocess.cpp](Source/Preprocess/preprocess.cpp)、[PreprocessGrid.cpp](Source/Preprocess/PreprocessGrid.cpp)、[CasePackageWriter.cpp](Source/CaseIO/CasePackageWriter.cpp)。
+涉及 [UserInput.cpp](../../../Source/Input/UserInput.cpp)、[preprocess.cpp](../../../Source/Preprocess/preprocess.cpp)、[PreprocessGrid.cpp](../../../Source/Preprocess/PreprocessGrid.cpp)、[CasePackageWriter.cpp](../../../Source/CaseIO/CasePackageWriter.cpp)。
 
 - 先分离输入来源、几何类型和覆盖约束。原有 `mode != "nested"` 同时决定稀疏布局及后续写包，直接把无 STL 输入切到 `tagged` 会触发 V10 合同冲突。
 - 区域坐标只转换一次。统一执行边界吸附、半开区间换算、索引溢出和两父格嵌套检查。清点原生 `regions`、`parent_boxes` 和 `coarse_lo/hi` 调用者，迁移内部输入后移除重复换算及旧分支，不增加用户开关。
@@ -48,7 +48,7 @@
 
 ### G3 分离固体判据与布局修改
 
-涉及 [SolidCoarsening.cpp](Source/Preprocess/SolidCoarsening.cpp)、[EbSurface.cpp](Source/Preprocess/EbSurface.cpp)、[区域回归](Tests/Preprocess/refinement_regions.py)。
+涉及 [SolidCoarsening.cpp](../../../Source/Preprocess/SolidCoarsening.cpp)、[EbSurface.cpp](../../../Source/Preprocess/EbSurface.cpp)、[区域回归](../../../Tests/Preprocess/refinement_regions.py)。
 
 - EB2 与输运模块只读当前布局，按原块编号给出保护标记。保留流体、切割格、边界、反射源与目标、梯度、子层两父格保护和父层接管区的固体判定。禁止按包围盒或块中心直接删块。
 - 从最细层向 L1 依次确定结果。先合并跨 rank 保护依赖，使用上一步已保留的子层 `BoxArray` 投影。统一布局入口按原序筛选整块，更新发生变化层的映射。L0 完整，无删块时复用原布局。任何 rank 发现非法接管都须使整次前处理失败，不发布 Complete。
@@ -57,7 +57,7 @@
 
 ### G4 收敛辅助网格与并行分区
 
-涉及 [CoarseFineInterfacePlan.cpp](Source/Refinement/CoarseFineInterfacePlan.cpp)、[CoveredCellPlan.H](Source/Solver/CoveredCellPlan.H)、[GridMappingPlan.cpp](Source/Application/GridMappingPlan.cpp)。
+涉及 [CoarseFineInterfacePlan.cpp](../../../Source/Refinement/CoarseFineInterfacePlan.cpp)、[CoveredCellPlan.H](../../../Source/Solver/CoveredCellPlan.H)、[GridMappingPlan.cpp](../../../Source/Application/GridMappingPlan.cpp)。
 
 - 单独测量当前逐段差集去重、壳层构造、供体统计及通信计划耗时。试用 AMReX 批量并集、差集、去重和空间查询实现一父格壳层。按覆盖集合双向比较，覆盖内部孔洞、对角缺口及薄补丁。辅助分块可变化，供体集合、有效写入和守恒关系必须一致。
 - 对比当前手动调整壳层所有权与 AMReX 默认、加权映射。检查每个 rank 的界面任务、通信量、等待、内存及步耗时。只有数值与性能门槛均通过才移除手动改写所有权的循环。若存在稳定退化，记录未收敛项，继续调整代价模型。
@@ -66,7 +66,7 @@
 
 ### G5 迁移测试并清除重复实现
 
-- 从 [历史布局参考](Benchmarks/RefinedSphere3D/sphere_layout_reference.py)、[T38](Benchmarks/RefinedSphere3D/T38_l4_surface_shell.py) 及网格、域尺寸、L5 敏感性生成器建立反向依赖表。先迁移调用者，再删除 Python 的生产性切块、差集和壳层生成函数。
+- 从 [历史布局参考](../../../Benchmarks/RefinedSphere3D/sphere_layout_reference.py)、[T38](../../../Benchmarks/RefinedSphere3D/T38_l4_surface_shell.py) 及网格、域尺寸、L5 敏感性生成器建立反向依赖表。先迁移调用者，再删除 Python 的生产性切块、差集和壳层生成函数。
 - 普通案例只生成配置、调用安装程序和检查结果。需要固定布局的历史对照保留布局文件、来源及校验和。仅用于独立验算的几何参考放在测试目录，禁止反向接入生产路径。无法由当前配置表达的研究案例先保留并登记依赖。
 - 删除前检查 Python 导入、命令行入口、CI、文档及归档复现命令。删除后在干净安装目录、不依赖源码和编译器运行普通案例。专项合同测试继续由开发构建单独提供。
 
@@ -75,10 +75,10 @@
 | 范围 | 必跑检查 |
 |---|---|
 | 所有阶段 | 模块边界、改动行风格、Python 单测、受影响用例及失败输入。工作站按校验和同步，受影响目标干净构建，记录测试钩子和 AMReX 路径 |
-| 布局、配置与案例包 | [区域回归](Tests/Preprocess/refinement_regions.py)、[安装案例](Tests/Core/installed_cases.py)、T15、T33、T34、T70，跨 1／2／4 rank 生成和读回。补齐非对齐矩形及预检与正式布局一致性测试 |
+| 布局、配置与案例包 | [区域回归](../../../Tests/Preprocess/refinement_regions.py)、[安装案例](../../../Tests/Core/installed_cases.py)、T15、T33、T34、T70，跨 1／2／4 rank 生成和读回。补齐非对齐矩形及预检与正式布局一致性测试 |
 | EB2 与保护依赖 | T69、T70、T71。涉及流体路由时增加 T58。核对当前包版本和测试适用性，旧测试无法运行时先迁移等价判据 |
 | 固定层级与界面 | T27、T28 结构及薄补丁、T29、T30、T31、T34。按既有协议验证 0／1／2／10／100 步适用窗口、复合守恒和跨卡逐位一致 |
-| 并行效率 | [T74](Tests/Core/T74_mpi_profile.py) 加四档小球，记录最大与平均负载、空 rank、同层与层间字节、主机和设备峰值。影响推进时加 [T16](Benchmarks/SquareDuctScaling/T16_square_duct_scaling.py) 128／256／512 强弱扩展，1／2／4 卡，预热 10 步、计时 50 步 |
+| 并行效率 | [T74](../../../Tests/Core/T74_mpi_profile.py) 加四档小球，记录最大与平均负载、空 rank、同层与层间字节、主机和设备峰值。影响推进时加 [T16](../../../Benchmarks/SquareDuctScaling/T16_square_duct_scaling.py) 128／256／512 强弱扩展，1／2／4 卡，预热 10 步、计时 50 步 |
 | 发布 | 生产版关闭测试钩子，验证版独立打包。附输入、版本、校验和、验证摘要和残留项清单。临时场和断点完成核对后清理 |
 
 性能对照固定硬件、进程、线程、分块和输入，至少三组交替顺序。区分同布局实现对照与布局变化带来的工作量变化。采样和纯推进分别运行，报告原始样本、中位数和波动范围。稳定退化或无法解释的变化须定位后再合并。单机结果不外推多节点效率。
@@ -92,7 +92,7 @@
 - G9 海绵读写共用父块映射。镜面及可视化子块使用 AMReX 按零 ghost 匹配唯一父块。粗细层界面壳层仍按原有供体范围映射。
 - G10 细块对齐复用 `BoxArray::coarsenable`。区域、标签和案例包校验共用两父格覆盖检查。求解器保留独立入口校验，避免依赖前处理模块。
 
-本轮按用户要求仅做[短程验证](Tests/Reviews/amrex_grid_short_20261213.md)，不重跑长程、容量及扩展矩阵。
+本轮按用户要求仅做[短程验证](../../../Tests/Reviews/amrex_grid_short_20261213.md)，不重跑长程、容量及扩展矩阵。
 
 ## G11 及追加五轮审查
 
@@ -106,4 +106,4 @@
 | 4 | 并行所有权和边界 | EB2 按 IndexArray 访问本地块，镜面按 intersections 建立补丁，检查无所属块的失败路径 |
 | 5 | 独立安装和跨分区回归 | 核对打包、安装、外部消费、无回退、短程回放和历史布局复现范围 |
 
-验证和剩余边界见[五轮复查记录](Tests/Reviews/amrex_grid_five_passes_20261213.md)。
+验证和剩余边界见[五轮复查记录](../../../Tests/Reviews/amrex_grid_five_passes_20261213.md)。

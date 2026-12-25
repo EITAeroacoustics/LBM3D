@@ -1,15 +1,19 @@
 # TGV、周期方管与固定分层小球测试
 
-默认构建只有 `exaflow_preprocess` 和 `exaflow` 两个生产程序。当前 Benchmark 脚本使用这两个程序；前处理生成的四分量初始场案例包保存在临时目录，结束后删除。求解器的常规运行不输出全场流场或 checkpoint。二阶平衡态构建的 TGV 混合精度 DNS 精度已验收，不作为日常回归门槛；当前三阶平衡态构建须重验物理判据。
+生产入口 `exaflow_preprocess` 和 `exaflow` 读取用户配置。下方 T00 套件混用配置文件和原生参数，须使用构建目录中的[测试入口](../../Tools/regression_selection.md#开发测试入口)。[测试参数解析器](../../Tests/Core/ContractInput.cpp)把 `--config` 交给生产解析器，也接受 T15 等测试的直接赋值。临时四分量初始场案例包在测试结束后删除。
+
+二阶平衡态构建的 TGV 混合精度 DNS 精度已验收，不作为日常回归门槛。当前三阶平衡态构建须重验物理判据。
 
 ## 常规门槛
+
+先在 CPU 构建中生成 `lbm3d_preprocess_contract`，在启用 `-DLBM_ENABLE_TEST_HOOKS=ON` 的 CUDA 验证构建中生成 `lbm3d_solver_contract`。脚本不运行 CMake。最后一个位置参数须指向尚不存在的输出目录。常规回归不请求全场输出或断点，整场对照由验证脚本显式启用。
 
 ```sh
 python3 Benchmarks/TGV3D/T00_case_suite.py \
   build-preprocess-cpu/lbm3d_preprocess_contract build/lbm3d/lbm3d_solver_contract /path/to/new-run-dir
 ```
 
-默认运行 `smoke,package`，因此须先以 `-DLBM_ENABLE_TEST_HOOKS=ON` 构建验证版。`--checks` 可选择 `smoke,package,duct,sphere` 的子集。TGV3D 不再运行扩展效率测试，单卡容量测试仍使用 T02／T03；强弱扩展见 [SquareDuctScaling](../SquareDuctScaling/README.md)。测试程序不运行 CMake。
+默认运行 `smoke,package`。`--checks` 可选择 `smoke,package,duct,sphere` 的子集。选择 `sphere` 时另构建 `lbm3d_refined_surfel_contract`，通过 `--sphere-contract` 传入。单卡容量仍用 T02／T03，强弱扩展见 [SquareDuctScaling](../SquareDuctScaling/README.md)。
 
 覆盖三类边界时，使用同一验证构建的求解器与分层测试目标。TGV 全周期，方管为 y 向周期体积力驱动，入口和出口由分层小球覆盖。T16 独立运行，避免并发测试干扰性能统计。
 

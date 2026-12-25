@@ -1,6 +1,6 @@
 # exaflow 用户使用手册
 
-已安装 `exaflow_preprocess` 和 `exaflow` 后，复制模板、编辑文本、提交作业即可。以下示例使用 CPU 前处理和 CUDA 求解，运行机器需要相应的 MPI、OpenMP 和 GPU 运行环境。
+已安装程序可直接更换模板、网格、参数、STL、分区和卡数。支持范围内的计算只需配置文件和相应的 MPI、OpenMP 及 GPU 运行环境，无需 Python 或重新编译。新增算法或几何能力则需更新程序。
 
 本版只提供 `exaflow_preprocess` 与 `exaflow` 两个生产命令。将发布包解压到新目录，更新作业脚本和 PATH，模板改从 `share/exaflow` 复制。不要叠加解压到旧安装目录，旧目录里的命令链接不会由解压程序移除。核对 `command -v exaflow` 指向新安装。
 
@@ -67,9 +67,22 @@ TGV 示例用 U*=0.04、L*=1、域长 2π、192 格，得到 Re=1600、ν*=0.000
 
 需要三维扰动初态时，按[三维扰动通道](InputNames.md#三维扰动通道)在新目录中搭配 `ChannelWMLES/perturbed.inputs` 和原 `run.inputs` 使用。
 
-生产模板使用相同命令，分别复制到独立目录。重新计算时更换探针或截面输出名。模板用于短程检查，方管 400 步的结果不代表已到稳态。
+每个工况将完整模板复制到独立可写目录，保留点表、STL 和布局文件。按[第一次运行](#第一次运行)依次预检、写包、再次预检并求解。更改几何、网格、边界、初态或体积力时重新写包，重算时更换探针或截面输出名。短程结果用于检查流程，方管 400 步不能证明已达稳态。
 
-第一次使用先复制 UniformFlow。普通固定物体外流按 `FixedSTL/README.md` 选用 `external.inputs`，无需指定球心、半径或扰动。普通模板逐面声明边界，预检摘要中核对六面的有效类型，周期面必须成对。见[边界配对表](InputNames.md#六面边界)。
+### 单卡运行
+
+在已设置 `PATH` 的单卡环境中，进入模板副本后执行以下命令。仅在上一步成功时继续。命令适用于使用默认文件名的生产模板。FixedSTL 外流输入和独立 T16 验证另见下文。
+
+```sh
+exaflow_preprocess --check-config preprocess.inputs
+exaflow_preprocess --config preprocess.inputs
+exaflow --check-config run.inputs
+exaflow --config run.inputs
+```
+
+RefinedTGV、RefinedSphere3D 和 NonconvexSTL 可用 ParaView 打开 `center.xdmf` 查看终态格心场。后两者另有 `surface.xdmf`，记录表面面元质心密度。物理结论需独立验收。
+
+第一次使用先复制 UniformFlow。普通固定物体外流按 `FixedSTL/README.md` 选用 `external.inputs`，无需指定球心、半径或扰动。预检摘要中核对六面的有效类型，周期面必须成对。见[边界配对表](InputNames.md#六面边界)。
 
 局部加密可从 `RefinedTGV/preprocess.inputs` 的单区域或 `RefinedSphere3D/preprocess.inputs` 的多区域模板开始。在前处理配置中指定物理角点和层号。固定 STL 区域模式默认自动粗化固体内部，精确布局模式保留指定的块。详见[区域输入、粗化开关和布局复用](InputNames.md#用物理坐标指定加密区域)。
 
