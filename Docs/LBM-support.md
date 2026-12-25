@@ -6,7 +6,8 @@
 | --- | --- | --- | --- |
 | TGV 周期立方体，单层 | Smagorinsky，无外力，三轴周期 | [LES 集成复核](../Tests/Reviews/les_main_20261219/M3.md)中的历史时程与谱，限定原算例资源 | 限定通过 |
 | H48/L7、H35/L4 双初态，单层 | Smagorinsky、定常流向体积力、光滑平壁 Spalding，横向和流向周期 | [三个统计窗](../Tests/Reviews/les_main_20261219/M3.md)，单机，跨卡校对不扩大统计签收范围 | 限定通过 |
-| 固定单体短窗，四层 2:1 | Smagorinsky，无体积力，EB2 普通反射，速度入口、密度出口、远场 | [流程验收](P0.7-signoff.md)，单机单卡及指定双卡续算 | 限定通过，仅流程 |
+| 固定单体短窗，四层 2:1 | Smagorinsky，无体积力，EB2 普通反射，速度入口、密度出口、远场 | [原流程](P0.7-signoff.md)与 [V24 复验](../Tests/Reviews/v24_4329fc5f/README.md)，限单机 32 帧启动窗和指定跨卡续算 | 限定通过，仅流程 |
+| 固定加密 EB2 单体，最细层有面元 | `eb_wmles`，正系数 Smagorinsky，零体力，无 Type II 海绵。曲壁 Spalding 或 PGE-WM | [单卡、双卡及续算](../Benchmarks/CurvedWMLES/merge_check.md)，D48 上每种壁面律的末态 AA 摘要在不同分区间一致。另有 [D48～D96 网格敏感性研究](../Benchmarks/CurvedWMLES/long75/README.md) | 软件回归通过，网格敏感性仍影响阻力和压力 |
 | 固定体气动力、壁压和噪声物理签收 | [项目目标](../项目目标.md)限定的静止外形 | 尚无本阶段签收证据 | P1 暂停 |
 
-[开发测试](../Tools/regression_selection.md)另有层流、均匀流、组合边界和静止多体等回归用例。用例存在不代表物理签收。本版的适用范围见[项目目标](../项目目标.md#适用范围)。冻结 LES 基线上的固定 STL 保留普通反射。当前版本可显式启用[固定单体曲壁 WMLES](../Benchmarks/CurvedWMLES/production_results.md)，证据限单机一至两卡软件验证。本版不提供学生隔离 SDK。多节点性能尚未验证，冻结制品的结论仅适用于对应版本。
+[开发测试](../Tools/regression_selection.md)还覆盖层流、均匀流、组合边界和静止多体。多节点性能待验证。冻结制品的结论仅适用于对应版本，平壁统计和普通反射的流程验收均不能外推到曲壁模型。产品范围见[项目目标](../项目目标.md#适用范围)。本版不提供学生隔离 SDK。

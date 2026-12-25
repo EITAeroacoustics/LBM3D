@@ -6,7 +6,9 @@
 
 ## 当前文件协议交付
 
-移交版 `EXAFLOW_FWH_V1-1.0.0` 的[协议路径表](../Tests/FWH/v1/PROTOCOL.md)、[独立使用步骤](../Tests/FWH/v1/README.md)、[样例预期摘要](../Tests/FWH/v1/expected.json)及[验收记录](../Tests/FWH/P2G_results.md)可直接用于核心联调。通过[打包命令](../Tests/FWH/README.md#p2-g-文件协议移交)重建并检验压缩包。独立复验不需要历史快照。核心集成时复用同一人工输入、双端逐值比较和断点前缀判据。
+以下为 P2-G 移交时的协议和试验记录。当前固定网格流程以[声学工具安装说明](FWH-install.md)和[支持清单](LBM-support.md)为准。
+
+移交版 `EXAFLOW_FWH_V1-1.0.0` 的[协议路径表](../Tests/FWH/v1/PROTOCOL.md)、[独立使用步骤](../Tests/FWH/v1/README.md)、[样例预期摘要](../Tests/FWH/v1/expected.json)及[验收记录](../Tests/FWH/P2G_results.md)可直接用于核心联调。如需重建旧协议包，请在[历史版本](https://github.com/EITAeroacoustics/LBM3D/blob/ab79e06006b18ca42023a32e54947c177d5f4aee/Tests/FWH/README.md#p2-g-文件协议移交)中使用当时的打包命令。核心集成时复用同一人工输入、双端逐值比较和断点前缀判据。
 
 [P3 接口核对及实测](../Tests/FWH/P3_results.md)已覆盖固定域同步读取。后续[生产接入](../Tests/FWH/P3_production.md)已在本分支验证独立掩码请求、具名盒配置、多面发布及有效前缀恢复。移交核心时须协调公共文件接口和断点可选记录，保留未启用时的既有格式。
 

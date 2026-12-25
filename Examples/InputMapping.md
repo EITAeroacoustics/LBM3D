@@ -5,7 +5,7 @@
 | 新版用户键 | 当前程序键 | 处理规则 |
 | --- | --- | --- |
 | `package.directory` | `package.path` | 两个阶段共用 |
-| `run.mapping`、`run.mapping_weights` | `lbm3d.mapping`、`lbm3d.mapping_weights` | 按本次运行选择分区和成本 |
+| `run.mapping`、`run.mapping_weights` | `lbm3d.mapping`、`lbm3d.mapping_weights` | 默认 weighted_sfc，四项权重均为 1。显式 automatic 不接受权重 |
 | `run.population_budget_mib` | `lbm3d.population_budget_mib` | 限制各 rank 所有层的 AA 数组有效区和 ghost 总字节数 |
 | `checkpoint.prefix`、`checkpoint.interval`、`checkpoint.hdf5_driver` | 同名 | 终态和指定整粗步保存 |
 | `restart.path` | 同名 | 原案例包和已完成的独立断点共同启动 |
@@ -62,6 +62,7 @@
 | `probe.groups` | `lbm3d.probe_groups` | 空格分隔组名 |
 | `probe.<组名>.points_file`、`output_file` | `lbm3d.probe.<组名>.input`、`output` | 点位 CSV 与结果 CSV，路径必须不同 |
 | `probe.<组名>.fields` | `lbm3d.probe.<组名>.fields` | density、velocity_x、velocity_y、velocity_z 依次对应 rho、ux、uy、uz |
+| `probe.<组名>.interpolation` | `lbm3d.probe.<组名>.interpolation` | linear（默认）按请求坐标三线性插值，cell 读取所在格 |
 | `probe.<组名>.interval_steps` | `lbm3d.probe.<组名>.interval_steps` | 正整数 |
 
 均匀流前处理入口应先根据三轴边界生成 `geometry.is_periodic`，只有 periodic 对应 1。示例得到 `0 1 1`。入口在构造网格前设置 `amr.max_level = 0`，固定加密仍由独立的层级参数描述。用户文件不再填写这两项。

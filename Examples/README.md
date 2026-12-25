@@ -10,6 +10,8 @@ export EXAFLOW_ROOT="$PWD"
 export PATH="$EXAFLOW_ROOT/bin:$PATH"
 ```
 
+[第一次运行](#第一次运行) · [选择模板](#选择模板) · [模型和载荷](InputNames.md#模型和载荷) · [核对结果](#核对结果) · [升级旧算例包](#升级旧算例包)
+
 ## 命令行输入
 
 前处理、求解和计时验证程序只接受 `--check-config 文件名` 或 `--config 文件名`。每次指定一个文件。不能直接传入 AMReX 输入文件、附加 `键=值` 或用命令行覆盖参数。批量计算时为每个任务准备独立配置并先预检。
@@ -47,34 +49,42 @@ TGV 示例用 U*=0.04、L*=1、域长 2π、192 格，得到 Re=1600、ν*=0.000
 
 ## 选择模板
 
+安装目录为 `share/exaflow/`。基础组件提供下表前四项。启用基准案例的 CPU 安装包另提供六套生产模板和通道扰动初态。最后一项 T16 随独立验证组件安装。
+
 | 目录 | 计算 | 终态检查 |
 | --- | --- | --- |
 | UniformFlow | 均匀来流，100 步 | `centerline.csv` 的三点时间序列 |
 | [WallComparison](WallComparison/) | 静止无滑移壁与完全滑移壁，10 步 | `slip.csv` 的两处近壁速度 |
 | [ChannelWMLES](ChannelWMLES/README.md) | 单层平行板通道，Smagorinsky + Spalding，100 步 | 均匀启动只查流程。另有两段各 200 步的壁面统计与续算示例 |
+| [Assembly](Assembly/README.md) | 两份独立 STL 的固定双球 | 分体与总载荷 |
 | TGV3D | 64³ 全周期 Taylor–Green 涡，11 步 | 第 10、11 步 `LBM_METRICS` |
 | SquareDuct | 32×8×32 方管，沿 y 方向施加均匀力，400 步 | `sample_plane.xdmf` 的 1,024 个格心 |
-| FixedSTL | 固定 STL，选[外流区域加密](FixedSTL/external.inputs)或全周期显式布局 | 载荷、中心截面和表面密度 |
-| Assembly | 两份独立 STL 的固定双球 | 分体与总载荷 |
-| [NonconvexSTL](NonconvexSTL/README.md) | L 形非凸体，与 FixedSTL 共用 EB2 | 基础反射输出切面和表面。 |
+| FixedSTL | 固定 STL，选 `external.inputs` 外流区域加密或全周期显式布局 | 载荷、中心截面和表面密度 |
+| NonconvexSTL | L 形非凸体，与 FixedSTL 共用 EB2 | 基础反射输出切面和表面。 |
 | RefinedTGV | 全周期两层嵌套 | 中心截面 |
 | RefinedSphere3D | 四层球体，x 入口出口，y 自由滑移和对称，z 远场，六面缓冲 | 载荷、中心截面和表面密度 |
 | SquareDuctScaling | 验证版 T16，128³ 单卡示例 | 仅日志中的 20 步计时 |
 
-需要三维扰动初态时，启用基准案例的 CPU 安装包还提供 ChannelWMLES/perturbed.inputs。按[三维扰动通道](InputNames.md#三维扰动通道)在新目录中搭配原 run.inputs 使用。
+需要三维扰动初态时，按[三维扰动通道](InputNames.md#三维扰动通道)在新目录中搭配 `ChannelWMLES/perturbed.inputs` 和原 `run.inputs` 使用。
 
-基础运行组件包含 UniformFlow、WallComparison 和 ChannelWMLES。其余生产模板随包含基准案例的 CPU 运行组件安装。生产模板使用相同命令，分别复制到独立目录。重新计算时更换探针或截面输出名。模板用于短程检查，方管 400 步的结果不代表已到稳态。
+生产模板使用相同命令，分别复制到独立目录。重新计算时更换探针或截面输出名。模板用于短程检查，方管 400 步的结果不代表已到稳态。
 
-第一次使用先复制 UniformFlow。普通固定物体外流按 [FixedSTL 说明](FixedSTL/README.md)选用 `external.inputs`，无需指定球心、半径或扰动。普通模板逐面声明边界，预检摘要中核对六面的有效类型，周期面必须成对。见[边界配对表](InputNames.md#六面边界)。
+第一次使用先复制 UniformFlow。普通固定物体外流按 `FixedSTL/README.md` 选用 `external.inputs`，无需指定球心、半径或扰动。普通模板逐面声明边界，预检摘要中核对六面的有效类型，周期面必须成对。见[边界配对表](InputNames.md#六面边界)。
 
-局部加密可从 [RefinedTGV](RefinedTGV/preprocess.inputs) 的单区域或 [RefinedSphere3D](RefinedSphere3D/preprocess.inputs) 的多区域模板开始。在前处理配置中指定物理角点和层号。固定 STL 区域模式默认自动粗化固体内部，精确布局模式保留指定的块。详见[区域输入、粗化开关和布局复用](InputNames.md#用物理坐标指定加密区域)。
+局部加密可从 `RefinedTGV/preprocess.inputs` 的单区域或 `RefinedSphere3D/preprocess.inputs` 的多区域模板开始。在前处理配置中指定物理角点和层号。固定 STL 区域模式默认自动粗化固体内部，精确布局模式保留指定的块。详见[区域输入、粗化开关和布局复用](InputNames.md#用物理坐标指定加密区域)。
+
+## 选择壁面模型与分区
+
+普通固定 STL 使用默认的 `wall.model = resolved`。单层平行板通道使用 [ChannelWMLES](ChannelWMLES/README.md) 模板。若要在固定加密 EB2 单体上启用壁面函数，请检查零体力、无海绵和最细层面元条件，再按[固定曲壁配置](InputNames.md#固定曲壁-wmles)修改求解文件。多体 Assembly 和带缓冲的 RefinedSphere3D 原模板不符合这些条件。
+
+前处理写出的网格块可供不同卡数复用。求解默认按 AMReX 加权空间填充曲线（`weighted_sfc`）分配网格块。若旧作业依赖原默认分区，显式设置 `run.mapping = automatic` 并去掉 `run.mapping_weights`。比较性能时保留原始配置、实际进程数和 GPU 分配记录。
 
 ## 第一次运行
 
-将 [UniformFlow](UniformFlow/) 整个目录复制到可写的共享工作区，从副本中启动两个程序。以下命令假定两个程序已加入 PATH，安装目录为 `/opt/exaflow`。使用作业系统时按站点要求申请资源并替换启动命令。
+将 [UniformFlow](UniformFlow/) 整个目录复制到可写的共享工作区，从副本中启动两个程序。以下命令假定已按本页开头设置 `EXAFLOW_ROOT` 和 `PATH`。使用作业系统时按站点要求申请资源并替换启动命令。
 
 ```sh
-cp -R /opt/exaflow/share/exaflow/UniformFlow my-flow
+cp -R "$EXAFLOW_ROOT/share/exaflow/UniformFlow" my-flow
 cd my-flow
 
 # CPU 作业，先预检，再写入案例包
@@ -123,7 +133,7 @@ mpiexec -n 1 exaflow --check-config restart.inputs
 mpiexec -n 1 exaflow --config restart.inputs
 ```
 
-[续算配置](UniformFlow/restart.inputs)的目标步号是 150，本段再算 50 步。`centerline-resumed.csv` 应有 15 行采样数据，终态断点为 `continuation_150`。周期保存、分片搬迁和中断后的探针拼接见[断点与分区](InputNames.md#断点与分区追加到-runinputs)。
+[续算配置](UniformFlow/restart.inputs)的目标步号是 150，本段再算 50 步。`centerline-resumed.csv` 应有 15 行采样数据，终态断点为 `continuation_150`。周期保存、分片搬迁和中断后的探针拼接见[断点与分区](InputNames.md#断点与分区)。
 
 ## 常见问题
 
@@ -149,13 +159,13 @@ mpiexec -n 1 exaflow --config restart.inputs
 
 V24 将已生成的曲面支撑表和分区提示纳入主清单。请将整个包保存在同一目录结构中。请求曲面密度时必须有 `SurfaceSupportV2`，支撑不足时应检查几何与网格后重新前处理。
 
-**EB2 包**指含固定实体几何的 V24 算例包。以[小球绕流](RefinedSphere3D/preprocess.inputs)为例，填写 `surface.stl_file` 后，前处理程序调用 AMReX 的嵌入边界模块 EB2，计算球面切过的格子、流体体积、壁面位置和法向。LBM3D 根据这些信息生成反射输运数据，一并写入算例包。用户无需另备 EB2 文件。没有实体的均匀流和 TGV 也使用 V24，包内没有这些几何记录。
+**EB2 包**指含固定实体几何的 V24 算例包。以 `RefinedSphere3D/preprocess.inputs` 为例，填写 `surface.stl_file` 后，前处理程序调用 AMReX 的嵌入边界模块 EB2，计算球面切过的格子、流体体积、壁面位置和法向。LBM3D 根据这些信息生成反射输运数据，一并写入算例包。用户无需另备 EB2 文件。没有实体的均匀流和 TGV 也使用 V24，包内没有这些几何记录。
 
 ## 六面边界和分组探针
 
 每个面独立填写类型和参数，周期面必须成对。速度入口填写速度，密度出口填写密度，远场填写两者。可以将 `x_min` 设为远场并保留 `x_max` 密度出口。参见 [UniformFlow](UniformFlow/preprocess.inputs) 和[六面边界](InputNames.md#六面边界)。
 
-采样时按 [run.inputs](UniformFlow/run.inputs) 填入 `probe.groups` 和各组的点表、输出路径、字段与采样间隔。只有一组时也要写明组名。
+采样时按 [run.inputs](UniformFlow/run.inputs) 填入 `probe.groups` 和各组的点表、输出路径、字段与采样间隔。只有一组时也要写明组名。探针默认在请求坐标做三线性插值。若要复现旧的所在格读数，显式设置该组的 `interpolation = cell`。详见[分组探针](InputNames.md#分组探针插值)。
 
 ## 安装后验证
 

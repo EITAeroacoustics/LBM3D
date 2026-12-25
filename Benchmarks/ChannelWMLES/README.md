@@ -4,7 +4,7 @@
 
 ## 历史试验
 
-[平壁与无壁对照](FLAT_CONTROL.md)及[分项命令](TESTS.md#平壁统计与无壁衰减)用于追溯早期算法。下文的旧配置与计时按记录日期解读。曲面反馈已退出主线，研究材料见[原版本目录](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/README.md)。恢复时请检出对应版本，避免与现行求解器混用。
+[平壁与无壁对照](FLAT_CONTROL.md)及[分项命令](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/TESTS.md#平壁统计与无壁衰减)用于追溯早期算法。下文的旧配置与计时按记录日期解读。旧曲面反馈已退役。现行曲壁实现见[固定 EB2 曲壁 WMLES](../CurvedWMLES/README.md)，旧研究材料见[原版本目录](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/README.md)。恢复时请检出对应版本，避免与现行求解器混用。
 
 ## 生产程序
 

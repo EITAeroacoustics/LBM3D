@@ -1,6 +1,6 @@
 # P2-F 固定批长下的并行资源与写入开销
 
-2026-12-17，候选 `7805de27 + 523389075307141f179589a54cbb1db7df1072855df935450e7984b6ad190db5`。工作站 a-Default-string，Linux 本地 ext4，GCC 11.4、Open MPI 4.1.2、Parallel HDF5 1.14.6、Python 3.10.12、h5py 3.12.1、NumPy 1.26.4。CPU MPI 单机，最多四进程，OpenMP、OpenBLAS 各一线程，GPU 不可见。按[复现说明](README.md#p2-f-固定批长的资源与写入测量)执行两轮，第二轮反序。32 个主作业、[88 条逐进程记录](P2F_ranks.csv)均通过。另做四次跟踪，不混入主矩阵。
+2026-12-17，候选 `7805de27 + 523389075307141f179589a54cbb1db7df1072855df935450e7984b6ad190db5`。工作站 a-Default-string，Linux 本地 ext4，GCC 11.4、Open MPI 4.1.2、Parallel HDF5 1.14.6、Python 3.10.12、h5py 3.12.1、NumPy 1.26.4。CPU MPI 单机，最多四进程，OpenMP、OpenBLAS 各一线程，GPU 不可见。按[原版本复现说明](https://github.com/EITAeroacoustics/LBM3D/blob/ab79e06006b18ca42023a32e54947c177d5f4aee/Tests/FWH/README.md#p2-f-固定批长的资源与写入测量)执行两轮，第二轮反序。32 个主作业、[88 条逐进程记录](P2F_ranks.csv)均通过。另做四次跟踪，不混入主矩阵。
 
 ## 结论与建议
 

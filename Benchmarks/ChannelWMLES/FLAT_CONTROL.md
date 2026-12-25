@@ -4,7 +4,7 @@
 
 ![H32 流量漂移、近壁速度偏差、相同高度的网格比较及无壁耗散峰](control_20261215/comparison.png)
 
-[通道数据](control_20261215/channel.json) · [漂移分解](control_20261215/drift.json) · [TGV 数据](control_20261215/decay.json) · [构建与验证记录](control_20261215/validation.txt) · [复现命令](TESTS.md#平壁统计与无壁衰减)
+[通道数据](control_20261215/channel.json) · [漂移分解](control_20261215/drift.json) · [TGV 数据](control_20261215/decay.json) · [构建与验证记录](control_20261215/validation.txt) · [复现命令](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/TESTS.md#平壁统计与无壁衰减)
 
 ## 阶段④试验约定
 

@@ -14,6 +14,8 @@
 
 ## 每个最细层子步
 
+下表描述普通反射。启用固定曲壁 WMLES 时，[反射修正器](ReflectedTransportCorrection.cpp)还会在绑定阶段建立[速度采样计划](WallVelocityPlan.cpp)，PGE-WM 另建[压力梯度计划](PressurePlan.cpp)。各细步复用计划，按当前流场计算壁面响应。[J 再入射](IncidentReturn.H)的修正量由对应 AA 槽的所有者写回。改变分区后重新建表。诊断与粗步载荷的取样时刻见[曲壁输出](../../Benchmarks/CurvedWMLES/wall_io.md#可选输出)。
+
 | 次序 | 所有者与数据 | 必须完成后才能开始的操作 |
 | --- | --- | --- |
 | 1. 读旧态 | 格点所有者按当前 AA 奇偶状态读取源格、梯度邻格和隐式前驱，每个去重格点在 GPU 解码一次完整入射分布，按方向掩码计算碰撞后物理 `f_q` | IBM 反射计算 |

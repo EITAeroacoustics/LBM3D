@@ -2,7 +2,7 @@
 
 2026-12-17，本地工作站 a-Default-string，Linux，GCC 11.4、Open MPI 4.1.2、Parallel HDF5 1.14.6、Python 3.10.12、NumPy 1.26.4、h5py 3.12.1。候选 `7805de27 + 805fa4080308f15c9649daa913b8d92a671591ba11d1b381bf7d9a1d7fd42dca`。单节点，CPU MPI 最多四进程，计算线程限一，GPU 可见列表为空。
 
-在仓库根目录以 `python3 -B Tests/FWH/check_p2e.py --hdf5 /path/to/parallel-hdf5` 运行，替换为安装前缀。详见[复现说明](README.md#p2-e-cpu-mpi-分区与人工断点续写)。最终候选独立编译、连续运行两轮，每轮 8 个 MPI 作业。测试专用驱动只构造小型属性、段首索引和运动硬链接，复用 P2-B 的 XDMF 发布。几何、时间步、物理时刻、授权历史和新场值由 Parallel HDF5 MPIO 分布式读写。写入期间无整面汇聚。归档关闭后由单进程按帧独立核验。
+在仓库根目录以 `python3 -B Tests/FWH/check_p2e.py --hdf5 /path/to/parallel-hdf5` 运行，替换为安装前缀。详见[原版本复现说明](https://github.com/EITAeroacoustics/LBM3D/blob/ab79e06006b18ca42023a32e54947c177d5f4aee/Tests/FWH/README.md#p2-e-cpu-mpi-分区与人工断点续写)。最终候选独立编译、连续运行两轮，每轮 8 个 MPI 作业。测试专用驱动只构造小型属性、段首索引和运动硬链接，复用 P2-B 的 XDMF 发布。几何、时间步、物理时刻、授权历史和新场值由 Parallel HDF5 MPIO 分布式读写。写入期间无整面汇聚。归档关闭后由单进程按帧独立核验。
 
 ## 所有权与唯一写入
 

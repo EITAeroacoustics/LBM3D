@@ -1,6 +1,6 @@
 # 前处理程序
 
-> 固定 STL 可使用普通 EB2 反射、质心输出和 FW-H 固壁采样。研究版曲面壁面函数的采样及正性约束块已经退出。旧包迁移与平壁模型范围见[输入说明](../../Examples/InputNames.md)。
+> 前处理将固定 STL 的 EB2 几何与反射计划写入 V24。普通反射和[固定曲壁 WMLES](../../Examples/InputNames.md#固定曲壁-wmles)共用这套数据。曲壁取样计划在求解时按实际分区建立。旧研究包的采样和保护块不再使用，迁移见[输入说明](../../Examples/InputNames.md#模型和载荷)。
 
 以下 AMReX 参数示例仅供[开发测试](../../Tools/regression_selection.md#开发测试入口)。交付命令只接受 `--config FILE` 或 `--check-config FILE`。
 
@@ -22,7 +22,7 @@
 
 输运构建先给块内及一层输运幽灵格中的切割子格按固定顺序编号，用 `BaseFab<int>` 定位 `PODVector` 中的八个权重。各子格独立拟合，随后只读。候选源格按原遍历顺序汇总。生成梯度模板前释放临时权重、候选列表和输运结果数组，保留格体积、一阶矩和已接受的源格索引。上述临时数据均不写入 V24。
 
-构建 `lbm3d_eb_transport_contract`、`lbm3d_eb_package_contract` 和 `lbm3d_preprocess_contract` 后，分别运行 [T69](../../Tests/Preprocess/eb_transport_20261212.md) 和 [T70](../../Tests/Preprocess/eb_package_20261212.md)。[方法契约](../IBM/METHOD.md#v18-的几何和所有权)定义坐标系、法向、共享格面归属和双端守恒。
+构建 `lbm3d_eb_transport_contract`、`lbm3d_eb_package_contract` 和 `lbm3d_preprocess_contract` 后，分别运行 [T69](../../Tests/Preprocess/eb_transport_20261212.md) 和 [T70](../../Tests/Preprocess/eb_package_20261212.md)。[方法契约](../IBM/METHOD.md#v24-的几何和所有权)定义坐标系、法向、共享格面归属和双端守恒。
 
 ## 功能与职责边界
 

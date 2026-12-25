@@ -1,12 +1,21 @@
-# P4 物理模型接口与迁移方案
+# 物理模型接口与 P4 迁移记录
 
-> 本版本以[LES 冻结范围](https://github.com/EITAeroacoustics/LBM3D/blob/exaflow-les-baseline-20261219/Release/LES/README.md)为准。仅接受 resolved 和平壁 spalding。曲面壁面函数及其专用采样已退出。普通固定 STL 的质心输出、载荷与 FW-H 固壁采样继续保留。
+## 现行接口
 
-[松弛分派](LBM3D/RelaxationPolicy.H)由 AA 和 IBM 共用。[壁面律](LBM3D/WallLaw.H)仅用于平壁。固定 STL 的普通反射独立执行。
+[模型选项](Application/ModelOptions.H)解析模型和参数。[应用层](Application/ModelOptions.cpp)核对案例包并生成续算身份。AA 和 IBM 共用[松弛分派](LBM3D/RelaxationPolicy.H)。默认采用 `laminar` 与 `resolved`，固定 STL 使用普通 EB2 反射。
+
+| 求解选项 | 调用路径 | 验证入口 |
+|---|---|---|
+| `wall.model = spalding` | [平壁通道](LBM3D/ChannelWall.cpp)按指定格层取样，通过平壁参数传递壁面律和反射方式 | [平壁统计与续算](../Examples/ChannelWMLES/README.md) |
+| `wall.model = eb_wmles` | [固定 EB2 曲壁](IBM/CurvedWall.cpp)按目标高度选流体格。[再入射](IBM/WallReturn.cpp)共用 J 重构，PGE-WM 另建[压力梯度计划](IBM/PressurePlan.cpp) | [曲壁双律与跨卡续算](../Benchmarks/CurvedWMLES/merge_check.md) |
+
+两条路径的采样参数不可互换。可用组合与默认值见[用户输入](../Examples/InputNames.md#模型和载荷)，物理验证范围见[支持清单](../Docs/LBM-support.md)。
+
+## P4 迁移方案（历史）
 
 **下文保留迁移设计。** 基线为 `codex/lbm3d-amrex-release` 的 `d4f53af`。本轮承接[已完成的应用层模型规则](../Tests/Reviews/core_p4_20261215.md)，进一步隔离内核选择和壁面律。下文新增的类型与函数均为拟议接口。模型的数值研究与物理验收仍按[湍流与壁面模型计划](TurbulencePlan.md)独立推进。
 
-**当前范围。** 湍流闭合只考虑 LES，壁面函数独立选择。螺旋桨滑移网格的参考系、跨域输运和同步单独设计，见[两条开发线的接口与迁移方案](LESAndSlidingInterface.md)。[多域和多固体装配](RegionAssembly.md)持有区域、运动及固体归属。P4 不在驱动或松弛模型中预埋动网格开关。下文的零改动目标针对迁移后的同类模型扩展。
+**P4 设计范围。** 湍流闭合只考虑 LES，壁面函数独立选择。螺旋桨滑移网格的参考系、跨域输运和同步单独设计，见[两条开发线的接口与迁移方案](LESAndSlidingInterface.md)。[多域和多固体装配](RegionAssembly.md)持有区域、运动及固体归属。P4 不在驱动或松弛模型中预埋动网格开关。下文的零改动目标针对迁移后的同类模型扩展。
 
 ## 1. 怎样判断独立化完成
 

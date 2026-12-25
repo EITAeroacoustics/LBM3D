@@ -31,7 +31,7 @@
 
 | 开发线 | 先完成 | 何时组合 |
 |---|---|---|
-| [LES 与壁面律](PhysicsModelInterfaces.md) | 应用层生成只读执行参数，AA 与 IBM 共用松弛分派，Spalding 仅用于平壁 | 固定 STL 使用普通 EB2 反射。切换物理参数时核对断点身份 |
+| [LES 与壁面律](PhysicsModelInterfaces.md) | 应用层核对配置，AA 与 IBM 共用松弛分派。平壁与曲壁各自管理取样和施加方式 | 固定 STL 默认普通反射。启用曲壁 WMLES 时核对几何、壁面律、取样高度与断点身份 |
 | [区域与固体](RegionAssembly.md) | 固定域中双 STL 独立归属与逐体统计，另用无桨双域验证同步和独立运动 | 固体归属和区域运动均通过后接带桨算例。滑移交换、固体反射及壁面反馈分别验收 |
 | [采样与离线积分](SurfaceSampling.md) | 人工双桨回放、固定盒、单体 Surfel 面元质心、双球、多转子依次接入。时序读写与离线积分可用人工数据并行开发 | 双球依赖具名固体，旋转固壁依赖全域时钟与姿态。积分不依赖动量交换载荷或 LES |
 | 产品命名 | 产品使用 `exaflow`，方法与数值核心保留 `LBM3D` | 不与数值、文件格式或模型接口迁移放在同一提交 |
@@ -83,7 +83,7 @@ physics.relaxation.cs = 0.10;
 physics.planar_wall = lbm3d::PlanarWallParameters{4};
 ```
 
-格面插值需显式指定 `physics.planar_wall->reflection = lbm3d::WallReflection::ShiftedCentered`。切换反射方式请从案例包重新启动。松弛分派接收 `RelaxationParameters`，平壁律通过绑定参数的 `PlanarWallLaw` 实例调用。曲面反馈参数、采样表和保护接口已移除，普通反射调用见 [IBM 示例](../Tests/PackageConsumer/ibm.cpp)。旧研究包须用原几何和布局重新做普通前处理。
+格面插值需显式指定 `physics.planar_wall->reflection = lbm3d::WallReflection::ShiftedCentered`。切换反射方式请从案例包重新启动。松弛分派接收 `RelaxationParameters`，平壁律通过绑定参数的 `PlanarWallLaw` 实例调用。固定 EB2 曲壁从[应用层模型选项](Application/ModelOptions.H)进入独立的[反射修正器](IBM/ReflectedTransportCorrection.cpp)，不使用 `physics.planar_wall`。旧研究版的保护表已移除。普通反射调用见 [IBM 示例](../Tests/PackageConsumer/ibm.cpp)。旧研究包须用原几何和布局重新做普通前处理。
 
 ## 扩展前先确定改动边界
 

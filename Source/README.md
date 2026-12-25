@@ -1,8 +1,8 @@
 # exaflow 求解器
 
-> 原基线以[LES 冻结范围](https://github.com/EITAeroacoustics/LBM3D/blob/exaflow-les-baseline-20261219/Release/LES/README.md)为准。生产程序另提供[固定 EB2 曲壁 WMLES](../Benchmarks/CurvedWMLES/wall_io.md)。默认 resolved 和平壁 spalding 保持原义。普通固定 STL 的质心输出、载荷与 FW-H 固壁采样继续保留。
+> 默认层流与普通反射。启用 Smagorinsky LES 后可在指定工况选择[平壁通道](../Examples/ChannelWMLES/README.md)或[固定 EB2 曲壁 WMLES](../Benchmarks/CurvedWMLES/wall_io.md)。[历史 LES 基线](https://github.com/EITAeroacoustics/LBM3D/blob/exaflow-les-baseline-20261219/Release/LES/README.md)只覆盖当时的模型组合。
 
-当前范围见[项目目标](../项目目标.md)，进度见[实施任务](../LBM3D实施任务.md)。[核心开发基线](../BASELINE.md)仅记录对应版本。
+当前范围见[项目目标](../项目目标.md)，进度见[实施任务](../LBM3D实施任务.md)。[版本基线](../BASELINE.md)区分源码标签、工程版本与文件格式。
 
 以下 AMReX 参数示例仅供[开发测试](../Tools/regression_selection.md#开发测试入口)。交付命令只接受 `--config FILE` 或 `--check-config FILE`。
 

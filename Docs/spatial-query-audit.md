@@ -18,7 +18,7 @@ git grep -nE 'MPI_Alltoallv?\(' 86f3fdd4e90c -- Source
 | 位置 | 原工作量及重复原因 | 本轮处理或保留原因 |
 |---|---|---|
 | [EB2 采样计划](../Source/Preprocess/EbSamplePlan.cpp) | 每个流体记录的 18 个非静止方向都可能重新定位同一个接收单元 | 直接用所属块号。跨块目标、周期移位后的前驱和请求去重仍按有效格判定 |
-| [IBM](../Source/IBM/SurfelGrid.H) | 反射路由、目标行、布居收集、槽位写入、碰后采样与 Surfel 采样各自查归属 | 共用单元查询。每次建表复用上一个有效块和交集缓冲。保留奇偶步槽位、局部编号、不可达单元和严格归属的不同语义 |
+| [IBM 审计基线](https://github.com/EITAeroacoustics/LBM3D/blob/86f3fdd4e90cf86c11481c1bde5c7fc00d5546b2/Source/IBM/SurfelGrid.H) | 反射路由、目标行、布居收集、槽位写入、碰后采样与 Surfel 采样各自查归属 | 共用单元查询。每次建表复用上一个有效块和交集缓冲。保留奇偶步槽位、局部编号、不可达单元和严格归属的不同语义 |
 | [包写入](../Source/CaseIO/EbPackageWriter.cpp) | EB 工作量和进程无关的块对统计分别定位目标 | 复用查询实现，各阶段独立计数。两表含义不同，保留原有归约和归档顺序，不为所有路径另存目标表 |
 | [分区代价](../Source/Application/GridMappingPlan.cpp)、[固体粗化](../Source/Preprocess/SolidCoarsening.cpp) | 全块构图、候选分区打分、整层投影后再排除受保护块 | 同层膨胀和父层相交共用接口。仅投影待检查的子块。负载优化仍需要全局块代价和完整候选评分 |
 | [探针](../Source/Sampling/SamplePointPlan.cpp)、[FW-H](../Source/Sampling/IntegrationSurfaceObserver.H) | 两套从细到粗的坐标定位。FW-H 对每个去重后的支撑格又查选定层和物理坐标 | 一次定位返回层、块和格。保留两种端点判据。中心坐标不能回映到原整数格时单独复核。保留八点插值顺序和每批探针的原始行号 |

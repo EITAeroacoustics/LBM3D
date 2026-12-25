@@ -1,5 +1,7 @@
 # LBM3D 湍流与壁面模型执行方案
 
+**现行模型**　体内采用分子黏度或 Smagorinsky LES。启用壁面函数时，平壁通道和固定 EB2 曲壁分别使用 `spalding` 和 `eb_wmles`。曲壁可选 Spalding 或 PGE-WM，复用 V24 几何和 J 高阶矩再入射。[现行接口](PhysicsModelInterfaces.md#现行接口)与[曲壁验收范围](../Benchmarks/CurvedWMLES/README.md)单独维护。下文的旧曲面响应方案及退出决定仅适用于相应历史版本。
+
 ## A5 冻结范围
 
 2026-12-18 起，Smagorinsky LES 体内闭合转入维护。依据 [V2 限定签收](https://github.com/EITAeroacoustics/LBM3D/blob/exaflow-les-baseline-20261219/Benchmarks/ChannelWMLES/w22_20261217/README.md)及 [C 版复核](https://github.com/EITAeroacoustics/LBM3D/blob/exaflow-les-baseline-20261219/Benchmarks/ChannelWMLES/w22_20261217/closure/version.md)。[源码摘要](../Benchmarks/ChannelWMLES/A5_20261218.sha256)取自 C 版，覆盖闭合、参数、调度和碰撞依赖。在仓库根目录运行 `sha256sum -c Benchmarks/ChannelWMLES/A5_20261218.sha256` 可比对这五个文件。共享头文件发生变化时按实际影响复核。
@@ -8,7 +10,7 @@
 - 维护限于缺陷修复、数值等价的性能优化和回归。若改变数值结果，单列版本并复核受影响的 V2 证据。64³ 失败、128³ 峰时限制和未验证的正强度海绵组合保留。A6 VLES、WALE 和动态 Smagorinsky 暂缓。
 - 平壁 Spalding 仅保留 [W2.2 限定范围](https://github.com/EITAeroacoustics/LBM3D/blob/exaflow-les-baseline-20261219/Benchmarks/ChannelWMLES/w22_20261217/README.md)。[本次冻结](https://github.com/EITAeroacoustics/LBM3D/blob/exaflow-les-baseline-20261219/Release/LES/README.md)排除曲面 WMLES 研究增量。
 
-## 原实施方案（历史记录，曲面选项已退出）
+## 原实施方案（历史记录）
 
 2026-12-13 · A5 体内闭合、A7.1 标量反解与 A7.2 平壁修正已接入，见[通道试验](../Benchmarks/ChannelWMLES/README.md)，物理适用范围仍需验证。当前仅考虑 **A5 Smagorinsky LES 与 A7 平壁及曲面 WMLES**。首个工程目标是 Smagorinsky 加 Spalding。A6 暂缓，保留原研究记录。A5 实现与剩余验证见[记录](../Tests/Reviews/a5_20261213.md)。
 
@@ -97,7 +99,7 @@ U=0 直接返回零。拒绝非正 y、ν、ρ 和非有限输入。正根在 (0
 
 ### A7.3 再接 EB2 Surfel
 
-此项研究已暂停。固定 STL 保留 EB2 几何、基础反射与载荷统计，使用 `wall.model = resolved`。平壁 Spalding 的签收不覆盖曲面。旧采样、响应组、限幅与力偶方案仅供[历史研究追溯](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/README.md)。
+旧曲面反馈研究已暂停。该阶段的固定 STL 保留 EB2 几何、基础反射与载荷统计，使用 `wall.model = resolved`。平壁 Spalding 的签收不覆盖曲面。旧采样、响应组、限幅与力偶方案仅供[历史研究追溯](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/README.md)。
 
 ## 5. A6 零方程 VLES
 

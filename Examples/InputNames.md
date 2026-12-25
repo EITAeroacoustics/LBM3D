@@ -1,6 +1,6 @@
 # exaflow 配置参数
 
-[返回使用手册](README.md) · [完整示例](UniformFlow/)
+[使用手册](README.md) · [模型和载荷](#模型和载荷) · [固定曲壁](#固定曲壁-wmles) · [分区](#断点与分区) · [探针](#分组探针插值) · [完整示例](UniformFlow/)
 
 适用于 `--config` 和 `--check-config`。使用 UTF-8 文本，每行一个 `键 = 值`，`#` 后为注释。区分大小写，向量用空格分隔。文件路径相对启动目录解析，请使用不含空白、`#` 和 `=` 的路径。命令行只接受一个配置文件，不能追加参数覆盖。
 
@@ -99,7 +99,7 @@ boundary.x_min.velocity = 0.02 0 0
 
 固定 STL 和球体也按面填写参数。当前固定几何使用一个开放边界参考状态。入口和所有远场须填写相同的三分量速度，出口和所有远场须填写相同的正密度。预检拒绝缺项和不一致的面值。初始速度独立设置。
 
-**非轴向来流**　以下示例从静止启动。可用这段配置替换 [FixedSTL/external.inputs](FixedSTL/external.inputs) 中从 `initial.velocity` 开始的边界设置。非零入口速度须指向域内。
+**非轴向来流**　以下示例从静止启动。可用这段配置替换 `FixedSTL/external.inputs` 中从 `initial.velocity` 开始的边界设置。非零入口速度须指向域内。
 
 ```ini
 initial.velocity = 0 0 0
@@ -131,7 +131,7 @@ boundary.z_max.density = 1
 | `symmetry` 或 `slip_wall` | `symmetry` 或 `slip_wall` | 镜面反射，可在同一轴混用这两个名称，不支持有限滑移长度 |
 | `no_slip_wall` | `no_slip_wall` | 仅单层均匀流可设静止无滑移壁面，固定几何的域外边界不可选 |
 
-[小球模板](RefinedSphere3D/preprocess.inputs)演示了三种配对。预检保留原输入名，`# effective boundaries` 显示实际类型。理想自由滑移在包和求解日志中记为 `symmetry`。同轴一端无滑移、另一端远场的组合暂不支持。
+基准案例中的 `RefinedSphere3D/preprocess.inputs` 演示了三种配对。预检保留原输入名，`# effective boundaries` 显示实际类型。理想自由滑移在包和求解日志中记为 `symmetry`。同轴一端无滑移、另一端远场的组合暂不支持。
 
 x 轴入口出口组合分别填 `boundary.x_min.type = velocity_inlet` 和 `boundary.x_max.type = density_outlet`。
 
@@ -150,7 +150,7 @@ x 轴入口出口组合分别填 `boundary.x_min.type = velocity_inlet` 和 `bou
 
 ### 用物理坐标指定加密区域
 
-在 `preprocess.inputs` 中填写。下面的区域适用于算域 [0,32)³、基础网格 32³ 的[分层 TGV](RefinedTGV/preprocess.inputs)。
+在 `preprocess.inputs` 中填写。下面的区域适用于算域 [0,32)³、基础网格 32³ 的分层 TGV（`RefinedTGV/preprocess.inputs`）。
 
 ```ini
 refinement.mode = regions
@@ -160,7 +160,7 @@ refinement.center.upper_corner = 24 24 24
 ```
 
 - 将 `center` 换成有意义的名称，小写字母开头，后接小写字母、数字或下划线。每个区域写齐三项，顺序不限。角点按 x、y、z 填无量纲物理坐标，下界包含，上界不含。前处理向外对齐到父层格面。
-- L0 为基础层。细层从 1 到 16 连续编号，最高层号加一为总层数。每层间距减半，固定 2:1。先定义父区，再给出嵌在其中的更细区域，四周至少留两父格。固定 STL 同层可填多个区域，取并集，实际分块可扩大。参见[近场与尾流示例](RefinedSphere3D/preprocess.inputs)。
+- L0 为基础层。细层从 1 到 16 连续编号，最高层号加一为总层数。每层间距减半，固定 2:1。先定义父区，再给出嵌在其中的更细区域，四周至少留两父格。固定 STL 同层可填多个区域，取并集，实际分块可扩大。近场与尾流示例见 `RefinedSphere3D/preprocess.inputs`。
 - 固定 STL 的区域模式默认 `refinement.coarsen_solid_interior = true`。保留流体、切割格、反射输运及梯度支撑和层间嵌套需要的完整块。仅从最细层向内逐级移除确认纯固体且父层可接管的整块，最低到 L0。各层分块由 AMReX `BoxArray` 统一管理，保留块的范围与相对顺序不变。不会切碎现有块，也不固定保留一圈块。设为 `false` 可保留原分块。无 STL 或精确布局模式不得开启。
 
 ### 导出和复用精确布局
@@ -178,7 +178,7 @@ refinement.mode = layout
 refinement.layout_file = actual.txt
 ```
 
-格式见 [layout.txt](FixedSTL/layout.txt)。文件头含版本、总层数及总块数。每行依次填层号、该层三个全局下界索引和三个全局上界索引，索引从零开始且上界不含。L0 必须完整覆盖算域。细层每个块的下界和不含端点的上界都须为偶数。将细块索引除以 2 并向六面各扩两格后，整个区域须落在父层有效块的并集内。父层内部的空洞也会触发预检错误。精确布局保留块顺序和范围，MPI rank 数可以变化。
+格式见 `FixedSTL/layout.txt`。文件头含版本、总层数及总块数。每行依次填层号、该层三个全局下界索引和三个全局上界索引，索引从零开始且上界不含。L0 必须完整覆盖算域。细层每个块的下界和不含端点的上界都须为偶数。将细块索引除以 2 并向六面各扩两格后，整个区域须落在父层有效块的并集内。父层内部的空洞也会触发预检错误。精确布局保留块顺序和范围，MPI rank 数可以变化。
 
 求解时只读取案例包，无需再次提供布局。
 
@@ -206,7 +206,9 @@ run.max_steps = 100
 
 固定 STL 的 `loads.interval_steps` 以粗步计，正整数启用周期载荷日志，0 关闭。
 
-固定 STL 保留普通 EB2 反射、力与力矩、质心输出和 FW-H 固壁采样。已移除的曲面 WMLES 输入 `wall.model = eb_spalding`、`surface.eb_wall_sampling` 和 `surface.eb_wall_guard` 会报错。含 02 或 05 研究块的旧包需从原始 STL 重新前处理。普通反射的配置预检不读取完整 EB 输运块，不能代替正式启动时的块格式检查。先确认采用普通反射，再移除两项前处理开关、设置 `wall.model = resolved` 并写入新目录，从初态开始。所有旧版包都须重新生成。
+固定 STL 默认采用普通 EB2 反射。可输出力、力矩、面元质心密度及 FW-H 固壁采样。普通反射预检不读取完整的 EB 输运块，正式启动时仍会检查块格式。
+
+**旧研究配置迁移**　删除 `surface.eb_wall_sampling` 和 `surface.eb_wall_guard`，不要沿用 `wall.model = eb_spalding`。含 02 或 05 研究块的包和早于 V24 的包都要从原始 STL 在新目录中重新生成。选择普通反射或下述曲壁模型后，从新包初态启动。
 
 缺省采用 `turbulence.model = laminar` 和 `wall.model = resolved`，只使用分子黏度。能否视为 DNS 取决于空间和时间分辨率。启用局部 Smagorinsky LES 时，在求解输入中增加以下设置。
 
@@ -229,11 +231,27 @@ wall.model = resolved
 - `# model_level` 按层给出无量纲格距 h 和分子松弛时间 `tau_molecular`。开启 Smagorinsky 后，`cs_delta_over_h` 等于 Cs 乘滤宽比。局部有效松弛时间还依赖当前格点的流动状态。
 - 只有平壁 Spalding 报告 `sample_distance`，即采样格心到壁面的无量纲距离。曲壁模式通过 `WALL_SAMPLING` 报告实际距离范围，普通反射无此输出。
 
-若报告 `Incompatible or incomplete checkpoint`，先对照本次预检与原生效记录中的 `# model_identity`。检查原断点 Header 中的 nu、cs、滤宽、壁面律和采样层。即使 `cs_delta_over_h` 相同，也要分别匹配两个输入。若决定改变求解参数，请去掉 `restart.path`，使用新输出前缀从原案例包初态开始。改变 EB2 静态采样计划需要重新前处理。模型身份相同仍需检查网格、边界、存储精度、层时钟和断点完整性。
+若报告 `Incompatible or incomplete checkpoint`，先对照本次预检与原生效记录中的 `# model_identity`。检查原断点 Header 中的 nu、cs、滤宽、壁面律和采样层。即使 `cs_delta_over_h` 相同，也要分别匹配两个输入。若决定改变求解参数，请去掉 `restart.path`，使用新输出前缀从原案例包初态开始。仅改变曲壁律、有效常数或目标采样高度时，可复用满足条件的 V24 包，但须从初态重算。改变几何、网格或海绵配置需重新前处理。模型身份相同仍需检查网格、边界、存储精度、层时钟和断点完整性。
 
-固定曲壁选择 `wall.model = eb_wmles`。目标采样高度 `wall.sample_height_over_h` 默认为 1，范围 (0,2]。内层常数 `wall.spalding.kappa`、`wall.spalding.intercept` 默认为 0.40、5.5。选 `wall.law = pge` 时可另设 `wall.pge.kappa`、`wall.pge.intercept`，默认为 0.41、5.0。详见[配置、采样与续算](../Benchmarks/CurvedWMLES/wall_io.md)。
+#### 固定曲壁 WMLES
 
-只有平壁 `spalding` 接受 `wall.sample_layer`。从通道模板切回默认层流时，按上段要求从初态运行，另选输出前缀，并按以下步骤修改求解配置。
+使用固定加密的 V24 单体包，最细层须含 EB2 面元，体力为零，且没有 Type II 海绵。前处理无需额外的壁面模型开关。以下片段替换 `run.inputs` 中原有的模型设置。保留包目录、黏度和停止条件。示例系数只用于说明写法。
+
+```ini
+turbulence.model = smagorinsky
+turbulence.cs = 0.16
+wall.model = eb_wmles
+wall.law = pge
+```
+
+- 省略 `wall.law` 或填 `spalding` 使用曲壁 Spalding。不要把平壁的 `wall.model = spalding` 用在曲壁上。
+- `wall.sample_height_over_h` 是目标采样距离与最细格宽之比，默认 1，范围 (0, 2]。实际采样取连通的完整流体格，运行时核对 `WALL_SAMPLING` 中的距离范围。
+- 两种曲壁律共用内层常数 `wall.spalding.kappa`、`wall.spalding.intercept`，默认 0.40、5.5。仅 `pge` 可另设 `wall.pge.kappa`、`wall.pge.intercept`，默认 0.41、5.0。移除平壁专用的 `wall.sample_layer`、`wall.reflection`、`wall.kappa` 和 `wall.intercept`。
+- 需要面元输出时，设置正的 `log.wall_interval_steps` 和新的 `wall.output` 前缀，再预检完整配置。输出的面元状态取该粗步的最后一个细步，载荷日志按整个粗步平均。
+
+#### 单层平壁通道
+
+只有平壁 `spalding` 接受 `wall.sample_layer`。从通道模板切回默认层流时，从案例包初态运行，另选输出前缀，并按以下步骤修改求解配置。
 
 1. 设置 `turbulence.model = laminar` 和 `wall.model = resolved`，也可省略这两个模型键。
 2. 删除 `turbulence.cs`、`turbulence.filter_width_ratio`、`wall.sample_layer`、`wall.reflection`、`wall.kappa` 和 `wall.intercept`，即使它们取原模型的默认值。
@@ -336,7 +354,9 @@ series.interval_steps = 100
 - 每个输出项仅有一个 `.h5` 和一个 `.xdmf`。作业正常结束后打开 `.xdmf`，选 XDMF 3 读取器并 Apply，用时间控件切换或播放。运行期间 `.xdmf.tmp` 还未发布。中断后保留原文件，使用独立的有效断点续算。
 - 该选项不改变探针、载荷或断点频率。体场较大，可仅选择截面和表面。
 
-### 断点与分区　追加到 run.inputs
+### 断点与分区
+
+以下参数写入 `run.inputs`。
 
 | 参数 | 用法 |
 | --- | --- |
@@ -473,6 +493,8 @@ probe.centerline.interval_steps = 10
 
 开启后逐步在 GPU 统计边界与有效缓冲格，按窗口归约。缓冲区采样有额外同步，窗口端点按需计算流体质量。用 [RunReport.html](RunReport.html) 查看累计收支和相对残差绝对值最大的窗口。
 
+#### 分组探针插值
+
 **探针只在采样间隔的正整数倍步采样。** 不采第 0 步，终步不额外补采。例如运行 105 步、间隔 10 步时，最后一次采样在第 100 步。若运行不足 10 步，结果文件只有表头。
 
 省略探针段即可关闭采样。启用后，每组指定点表、输出文件、字段和正整数采样间隔。组名唯一，只用字母、数字和下划线，多组用空格分隔。字段可从示例四项中任选，不能重复。
@@ -508,7 +530,7 @@ run.inputs:2  fluid.kinematic_viscocity = 0.06 — did you mean fluid.kinematic_
 
 ## 三维扰动通道
 
-[perturbed.inputs](ChannelWMLES/perturbed.inputs) 随启用基准案例的 CPU 安装包提供。用它代替均匀启动的 preprocess.inputs，搭配同目录 [run.inputs](ChannelWMLES/run.inputs)。请在空目录操作。两个前处理文件默认都写入 channel，不能混用已有案例包。
+`ChannelWMLES/perturbed.inputs` 随启用基准案例的 CPU 安装包提供。用它代替均匀启动的 preprocess.inputs，搭配同目录 [run.inputs](ChannelWMLES/run.inputs)。请在空目录操作。两个前处理文件默认都写入 channel，不能混用已有案例包。
 
 ```sh
 exaflow_preprocess --check-config perturbed.inputs

@@ -16,4 +16,4 @@ python3 -B Tests/FWH/check_planar_les.py --preprocess "$PRE" --solver "$SOLVER"
 
 - 平壁、FW-H、平面及体数据联合检查采用 48×16×24 小通道，5 步。检查 AA、观察器、参数身份和扩展断点，物理复核另用 [W2.2 输入](../../Examples/ChannelWMLES/README.md)。
 - A5 核心文件运行 `sha256sum -c Benchmarks/ChannelWMLES/A5_20261218.sha256`。长窗和冻结证据见[发行记录](https://github.com/EITAeroacoustics/LBM3D/blob/exaflow-les-baseline-20261219/Release/LES/README.md)。
-- [原试验操作记录](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/TESTS.md)仅供查阅。曲面 WMLES 测试与数据生成工具不再维护。
+- [原试验操作记录](https://github.com/EITAeroacoustics/LBM3D/blob/80a1fa042d6916433619aebc88c550b7b77a3ae6/Benchmarks/ChannelWMLES/TESTS.md)仅供查阅。旧曲面试验工具不再维护。现行固定曲壁的生产与验证构建分别按[曲壁复验](../CurvedWMLES/README.md#复验)执行。
