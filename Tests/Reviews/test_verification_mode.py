@@ -18,6 +18,10 @@ class VerificationModeTest(unittest.TestCase):
             cwd=work,
             env=dict(
                 os.environ,
+                # Both executables and mpirun are stubs. A host-only CI mask
+                # must not short-circuit the assertion check in the launcher.
+                CUDA_VISIBLE_DEVICES="stub0,stub1,stub2,stub3",
+                LBM_GPU_MAP="stub0,stub1,stub2,stub3",
                 PYTHONOPTIMIZE=str(level),
                 PATH=str(work) + os.pathsep + os.environ["PATH"],
             ),

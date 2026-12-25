@@ -655,6 +655,16 @@ class ScalingComparisonTest(unittest.TestCase):
             ):
                 compare(self.new, self.new)
 
+    def test_mpi_comparison_requires_different_launch_arguments(self):
+        self.old["mpi_options"] = "--mca pml ucx"
+        for options in ("--mca pml ucx ", "--mca pml 'ucx'"):
+            self.new["mpi_options"] = options
+            with (
+                self.subTest(options=options),
+                self.assertRaisesRegex(ValueError, "different mpi_options"),
+            ):
+                compare(self.old, self.new, compare_mpi=True)
+
     def test_mpi_only(self):
         with self.assertRaisesRegex(ValueError, "different mpi_options"):
             compare(self.old, self.new, compare_mpi=True)

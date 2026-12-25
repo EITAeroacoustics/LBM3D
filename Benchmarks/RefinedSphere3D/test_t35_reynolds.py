@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import sys
 import unittest
 from pathlib import Path
@@ -10,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sphere_test_common import eb_bounds_index, eb_sponge_faces  # noqa: E402
 from T33_sparse_sphere import input_text  # noqa: E402
-from T35_re250_sparse import parse_run  # noqa: E402
+from T35_re250_sparse import diagnostic_window_end, parse_run, parse_timing  # noqa: E402
 
 
 def solver_log(viscosity: float) -> str:
@@ -109,6 +110,35 @@ class T35ReynoldsTest(unittest.TestCase):
             eb_sponge_faces(header, text)
         with self.assertRaisesRegex(ValueError, "nonnegative"):
             source((-1, 12))
+
+    def test_timing_summary_matches_the_measured_window(self) -> None:
+        summary = parse_timing(
+            "LBM_TIMING_START step=10\n"
+            "LBM_REFINED_TIMING steps=20 elapsed_max_s=0.690836217 "
+            "sec_per_step=0.03454181085\n"
+        )
+        self.assertEqual(summary["warmup_coarse_steps"], 10)
+        self.assertEqual(summary["measured_coarse_steps"], 20)
+        self.assertEqual(summary["elapsed_max_seconds"], 0.690836217)
+        self.assertEqual(summary["seconds_per_coarse_step"], 0.03454181085)
+        self.assertFalse(summary["collects_body_loads"])
+
+    def test_historical_timing_window_is_not_current(self) -> None:
+        with self.assertRaisesRegex(ValueError, r"10\+20 step marker"):
+            parse_timing(
+                "LBM_TIMING_START step=10\n"
+                "LBM_REFINED_TIMING steps=50 elapsed_max_s=1 sec_per_step=0.02\n"
+            )
+
+    def test_preflight_uses_the_load_clock_at_window_edges(self) -> None:
+        settings = {"speed": 0.1, "diameter": 12.0, "coarse_dt": 2.0}
+        # The sixth coarse step is the second sample in the closed window.
+        self.assertEqual(diagnostic_window_end(settings, 10, 2, 0.06, 0.1), 0.1)
+        with self.assertRaisesRegex(ValueError, "at least two load samples"):
+            diagnostic_window_end(settings, 10, 2, math.nextafter(0.1, math.inf), 0.14)
+        # The default endpoint must include the final load even if multiplying
+        # the step by dt before scaling would round one float lower.
+        self.assertEqual(diagnostic_window_end(settings, 81, 1, 0.0, None), 1.35)
 
     def test_requested_reynolds_controls_viscosity_check(self) -> None:
         settings = {

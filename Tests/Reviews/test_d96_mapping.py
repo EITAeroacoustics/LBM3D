@@ -6,7 +6,12 @@ import unittest
 from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Core"))
-from T76_d96_mapping import check_route_cut, mapping_summary, rank_totals  # noqa: E402
+from T76_d96_mapping import (  # noqa: E402
+    check_route_cut,
+    check_window,
+    mapping_summary,
+    rank_totals,
+)
 
 
 def level_row(rank, steps, cells):
@@ -33,6 +38,50 @@ def level_row(rank, steps, cells):
         0,
     )
     return dict(row, rank=rank, steps=steps, cells=cells)
+
+
+class MappingWindowTest(unittest.TestCase):
+    window = (
+        "CASE PACKAGE mapping=automatic\n"
+        "CASE PACKAGE level1_mapping=automatic\n"
+        "LBM_RUN_CONTROL max_step=30 progress_interval=30\n"
+        "LBM_TIMING_START step=10\n"
+        "LBM_REFINED_TIMING steps=20 elapsed_max_s=0.2 sec_per_step=0.01\n"
+        "CASE PACKAGE completed step=30 time=60 fine_step=60 level_steps=30,60\n"
+    )
+
+    def test_profile_and_timing_are_independent(self):
+        profile = self.window.replace(
+            "LBM_REFINED_TIMING", "LBM_MPI_PROFILE level=0 rank=0\nLBM_REFINED_TIMING"
+        )
+        self.assertEqual(check_window(self.window, "automatic", 2, profile=False), 0.01)
+        check_window(profile, "automatic", 2, profile=True)
+        single = profile.replace("CASE PACKAGE level1_mapping=automatic\n", "").replace(
+            "REFINED", "SINGLE_LEVEL"
+        )
+        check_window(single, "automatic", 1, profile=True)
+        for log, enabled in ((profile, False), (self.window, True)):
+            with self.assertRaisesRegex(ValueError, "MPI profiling"):
+                check_window(log, "automatic", 2, profile=enabled)
+
+    def test_mismatched_mapping_or_window(self):
+        for original, replacement in (
+            ("mapping=automatic", "mapping=weighted_sfc"),
+            ("level1_mapping=automatic", "level1_mapping=automatic_other"),
+            ("step=10", "step=5"),
+            ("steps=20", "steps=19"),
+            ("elapsed_max_s=0.2", "elapsed_max_s=0.3"),
+            ("completed step=30", "completed step=29"),
+            ("LBM_REFINED_TIMING", "LBM_SINGLE_LEVEL_TIMING"),
+            ("LBM_TIMING_START", "LBM_TIMING_START step=10\nLBM_TIMING_START"),
+        ):
+            with self.subTest(original=original), self.assertRaises(ValueError):
+                check_window(
+                    self.window.replace(original, replacement, 1),
+                    "automatic",
+                    2,
+                    profile=False,
+                )
 
 
 class RankTotalsTest(unittest.TestCase):

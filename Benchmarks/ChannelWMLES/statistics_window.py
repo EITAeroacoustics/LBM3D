@@ -80,10 +80,18 @@ def read_profiles(log, steps, half, layer, start, end, dt):
     # Fold the first cell and sampling height across both walls for drift.
     near = {j: {} for j in {0, layer - 1}}
     seen = {t: 0 for t in steps if t}
+    peak_ma = max(row["peak_Ma"] for t, row in steps.items() if t <= end)
     count = (end - start) // dt
     tail = [[array("d", [0.0]) * count for _ in range(5)] for _ in range(2 * half)]
     with log.open() as stream:
         for line in stream:
+            # Optional per-step audits fill the gaps between profiles.
+            # Include spin-up through the cutoff without storing each step.
+            if line.startswith("CHANNEL_MACH "):
+                record = dict(pair.split("=") for pair in line.split()[1:])
+                if int(record["step"]) <= end:
+                    peak_ma = max(peak_ma, float(record["peak_Ma"]))
+                continue
             if not line.startswith("BIN "):
                 continue
             _, step, index, *fields = line.split()
@@ -105,7 +113,7 @@ def read_profiles(log, steps, half, layer, start, end, dt):
                     column[slot] = value
     if any(mask != (1 << (2 * half)) - 1 for mask in seen.values()):
         raise ValueError("incomplete profile")
-    return wall, tail, near
+    return wall, tail, near, peak_ma
 
 
 def integrated_wall(steps, sums, half, first, last, interval):
@@ -139,7 +147,7 @@ def check_impulses(log):
     end = max(steps)
     if not sums or len(steps) != end + 1 or end % 100:
         raise ValueError("need complete 100-step groups at unit cadence")
-    wall, _, _ = read_profiles(log, steps, half, layer, end, end, 1)
+    wall, _, _, _ = read_profiles(log, steps, half, layer, end, end, 1)
     worst = 0.0
     for t in range(end):
         a, b, c = steps[t], steps[t + 1], sums[t + 1]
@@ -201,7 +209,7 @@ def summarize(log, history=False, through=None):
         raise ValueError(
             "need ten friction times with equally spaced samples per window"
         )
-    wall, tail, near = read_profiles(log, steps, half, layer, start, end, dt)
+    wall, tail, near, peak_ma = read_profiles(log, steps, half, layer, start, end, dt)
 
     def window(first, last):
         selected = range(first + dt, last + 1, dt)
@@ -251,7 +259,7 @@ def summarize(log, history=False, through=None):
         layer=layer,
         half=half,
         nominal_y_plus=(layer - 0.5) * 587.19 / half,
-        peak_ma=max(row["peak_Ma"] for t, row in steps.items() if t <= end),
+        peak_ma=peak_ma,
         mass_drift=max(
             abs(row["rho"] - steps[0]["rho"]) for t, row in steps.items() if t <= end
         ),

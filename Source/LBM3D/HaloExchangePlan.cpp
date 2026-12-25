@@ -229,6 +229,13 @@ void HaloExchange::PrepareTags(
   Gpu::HostVector<lbm3d::detail::HaloExchangeTag> host_tags(segments.size());
   std::vector<lbm3d::detail::HaloExchangeGroup> host_groups;
   constexpr Long group_size = detail::halo_group_size;
+  // AddTag packs consecutive nonempty segments. Count each tail separately.
+  Long group_count = 1 + (segments.back().box.numPts() - 1) / group_size;
+  for (std::size_t t = 1; t < segments.size(); ++t) {
+    Long const cells = segments[t].offset - segments[t - 1].offset;
+    group_count += 1 + (cells - 1) / group_size;
+  }
+  host_groups.reserve(group_count);
   for (std::size_t t = 0; t < segments.size(); ++t) {
     auto const& segment = segments[t];
     auto& tag = host_tags[t];

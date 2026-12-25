@@ -129,8 +129,23 @@ class WindowTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 compare(summary, table)
 
+    def test_mach_audit_respects_cutoff_and_profile_cadence(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "pilot"
+            path.write_text(self.pilot(12000, 100))
+            early = summarize(path, through=10)
+            full = summarize(path)
+            self.assertEqual(early["peak_ma"], 0.12)
+            # The first peak precedes the first profile. The second falls
+            # one step beyond the cutoff at ten friction times.
+            path.write_text(self.pilot(12000, 100, mach_audit={99: 0.21, 10001: 0.25}))
+            early["peak_ma"] = 0.21
+            full["peak_ma"] = 0.25
+            self.assertEqual(summarize(path, through=10), early)
+            self.assertEqual(summarize(path), full)
+
     @staticmethod
-    def pilot(steps=100, interval=1):
+    def pilot(steps=100, interval=1, mach_audit=None):
         # The two sides and the spanwise impulse differ. For unit cadence,
         # alternating requests distinguish old and post-update samples.
         lines = []
@@ -139,6 +154,11 @@ class WindowTest(unittest.TestCase):
             stress = a * DRIVE
             momentum = 0.07 + (t % 2) * DRIVE / 8
             if t:
+                if mach_audit is not None:
+                    for step in range(t - interval + 1, t):
+                        lines.append(
+                            f"CHANNEL_MACH step={step} peak_Ma={mach_audit.get(step, 0.12)}"
+                        )
                 for j in range(8):
                     shear = stress * ({1: 0.5, 6: 1.5}.get(j, 0))
                     lines.append(f"BIN {t} {j} 0.07 0 0 0 {shear}")

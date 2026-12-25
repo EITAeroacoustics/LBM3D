@@ -17,7 +17,7 @@
 | sphere_static 的 `initial.velocity`、`boundary.x_max.density` | `sphere.ux/uy/uz`、`sphere.outlet_density` | 边界对应 sphere.inlet_outlet、sphere.boundary_y、sphere.boundary_z |
 | `initial.wake_perturbation_amplitude`、`sphere.center`、`sphere.radius` | `sphere.wake_perturbation_amplitude`、`sphere.center_x/y/z`、`sphere.radius` | 仅球体扰动 |
 | `loads.interval_steps` | `ibm.load_interval` | 仅固定 STL |
-| `run.benchmark = t16` | `lbm3d.timing=1`、`lbm3d.progress_interval=60`、`package.mapping_detail=1`、`amrex.the_arena_init_size=0` | 验证组件，固定 60 步，仅允许 laminar 和 resolved |
+| `run.benchmark = t16` | `max_step=30`、`lbm3d.timing=1`、`lbm3d.progress_interval=30`、`package.mapping_detail=1`、`amrex.the_arena_init_size=0` | [验证组件专用计时](InputNames.md#验证组件专用计时) |
 | `initial.velocity_amplitude` | `tgv.U0` | 仅 TGV，全周期 |
 | `force.density_x` | `case.force_x` | 单层 uniform，有限的 x 向体积力密度，缺省 0 |
 | channel_wmles 的 `force.density_x` | `channel.force_x` | 正数，单层，x/z 周期 |

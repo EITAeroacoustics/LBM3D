@@ -618,6 +618,7 @@ class SelectionTest(unittest.TestCase):
         paths = [
             "Source/Application/Checkpoint.cpp",
             "Source/Application/PlanarProfile.cpp",
+            "Source/Application/RunDiagnostics.cpp",
             "Source/Application/RunPlan.cpp",
             "Tests/FWH/check_planar_les.py",
         ]
@@ -1290,6 +1291,59 @@ class SelectionTest(unittest.TestCase):
         )
         unknown = "Benchmarks/ChannelWMLES/receiver_20261215/new.csv"
         self.assertEqual(regression.plan([unknown])["unmapped"], [unknown])
+
+    def test_wmles_native_job_precedes_argument_and_build_selection(self):
+        for paths in (
+            ["Source/Application/RunPlan.cpp"],
+            ["Examples/ChannelWMLES/run.inputs", "Benchmarks/ChannelWMLES/channel.cpp"],
+        ):
+            with self.subTest(paths=paths):
+                plan = regression.plan(paths)
+                self.assertNotIn("channel", plan["arguments"])
+                batch = regression.build_batch(plan, ["channel"])
+                self.assertIn("lbm3d_channel_wmles", batch["targets"]["GPU"])
+                self.assertNotIn("--only", batch["fixture_commands"]["channel"])
+                self.assertIn("channel", plan["selection"]["required"])
+                self.assertNotIn("channel", plan["selection"]["omitted"])
+
+    def test_wmles_expansion_preserves_decisions_and_build_scope(self):
+        paths = [
+            "Benchmarks/ChannelWMLES/statistics_window.py",
+            "Tests/Core/T10_lifecycle_contract.py",
+        ]
+        tasks = {"flat-replay", "window-unit"}
+        for requested in ([], ["10"]):
+            plan = regression.plan(paths)
+            plan["build_batch"] = regression.build_batch(plan, requested)
+            # The two command-line tools exchange JSON, not shared list objects.
+            copy = json.loads(json.dumps(plan))
+            result = regression.wmles_regression.supplement(paths, copy)
+            decision, batch = result["selection"], result["build_batch"]
+            self.assertNotIn("wmles", decision["required"])
+            self.assertNotIn("wmles", result["additional"])
+            self.assertTrue(tasks <= decision["required"].keys())
+            self.assertEqual(set(batch["remaining"]), tasks)
+            self.assertEqual(set(batch["manual"]), set() if requested else tasks)
+            self.assertEqual(batch["targets"], plan["build_batch"]["targets"])
+
+    def test_wmles_review_obligations_survive_expansion(self):
+        paths = ["Benchmarks/ChannelWMLES/channel.cpp"]
+
+        def expand(changes, review):
+            plan = regression.plan(changes, review=review)
+            return regression.wmles_regression.supplement(changes, plan)
+
+        result = expand([], {"failed": {"wmles": "prior failure"}})
+        self.assertIn("wmles", result["additional"])
+        self.assertIn("wmles", result["selection"]["required"])
+        waiting = expand(paths, {"pending": {"wmles": "missing input"}})["selection"]
+        self.assertTrue({"channel", "window-unit"} <= waiting["pending"].keys())
+        self.assertFalse(waiting["required"].keys() & waiting["pending"].keys())
+        selected = expand(paths, {"reuse": {"channel": {"log": "old.log"}}})[
+            "selection"
+        ]
+        self.assertIn("channel", selected["required"])
+        self.assertNotIn("channel", selected["reuse"])
 
     def test_release_and_external_examples(self):
         for core in (False, True):

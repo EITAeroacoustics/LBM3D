@@ -230,7 +230,12 @@ wall.model = resolved
 
 若报告 `Incompatible or incomplete checkpoint`，先对照本次预检与原生效记录中的 `# model_identity`。检查原断点 Header 中的 nu、cs、滤宽、壁面律和采样层。即使 `cs_delta_over_h` 相同，也要分别匹配两个输入。若决定改变求解参数，请去掉 `restart.path`，使用新输出前缀从原案例包初态开始。改变 EB2 静态采样计划需要重新前处理。模型身份相同仍需检查网格、边界、存储精度、层时钟和断点完整性。
 
-只有平壁 `spalding` 接受 `wall.sample_layer`。切回默认设置时，删除该项和 `turbulence.cs`，将两个模型分别设为 `laminar` 和 `resolved`，也可以省略两个模型键。模型选项可用 `exaflow --check-config run.inputs` 预检。
+只有平壁 `spalding` 接受 `wall.sample_layer`。从通道模板切回默认层流时，按上段要求从初态运行，另选输出前缀，并按以下步骤修改求解配置。
+
+1. 设置 `turbulence.model = laminar` 和 `wall.model = resolved`，也可省略这两个模型键。
+2. 删除 `turbulence.cs`、`turbulence.filter_width_ratio`、`wall.sample_layer`、`wall.reflection`、`wall.kappa` 和 `wall.intercept`，即使它们取原模型的默认值。
+3. 删除 `log.wall_interval_steps` 和 `log.planar_profile_interval_steps`，或将两项都设为 0。
+4. 用 `exaflow --check-config run.inputs` 预检修改后的配置文件。
 
 [平壁 WMLES 试验模板](ChannelWMLES/preprocess.inputs)使用单层 uniform，x/z 周期，y 两侧为静止 no_slip_wall。可在前处理文件指定有限的 `force.density_x`，缺省为零。改变体积力需要重新写包。求解文件保留上面的正 Smagorinsky 系数，将壁面部分替换为
 
@@ -249,7 +254,9 @@ wall.sample_layer = 1
 
 ### 验证组件专用计时
 
-T16 验证版单层计时单独填写 `run.benchmark = t16`、`package.directory`、`fluid.kinematic_viscosity`，可选 `run.max_steps = 60`。仅允许默认的 `turbulence.model = laminar` 和 `wall.model = resolved`，禁止其他求解项。预热 10 步后计时 50 步，不写求解配置副本或任何场、探针与断点。请保留原始输入和标准输出。
+T16 单层计时使用验证版求解器。填写 `run.benchmark = t16`、`package.directory` 和 `fluid.kinematic_viscosity`。`run.max_steps` 可省略，填写时只能为 30。仅允许默认模型 `turbulence.model = laminar` 和 `wall.model = resolved`，请省略其他求解项。
+
+前 10 步预热，第 11 至 30 步计时。请保留原始输入和标准输出，程序不写求解配置副本、场、探针或断点。
 
 ### 停止条件
 

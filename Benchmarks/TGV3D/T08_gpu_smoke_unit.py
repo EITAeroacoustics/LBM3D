@@ -39,9 +39,9 @@ class SmokeMetrics(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.path = Path(directory.name) / "run.log"
 
-    def parse(self, log, steps=10, ranks=4):
+    def parse(self, log, steps=10, ranks=4, cs=None):
         self.path.write_text(log)
-        return parse_metrics(self.path, steps, ranks)
+        return parse_metrics(self.path, steps, ranks, cs)
 
     @patch.dict(os.environ, CUDA_VISIBLE_DEVICES="3,1,0,2", clear=True)
     def test_dns_launch(self):
@@ -141,6 +141,27 @@ class SmokeMetrics(unittest.TestCase):
         for ranks in (0, 5):
             with self.assertRaises(ValueError):
                 run(Path("solver"), self.path.parent, 0, ranks, None, self.path.parent)
+
+    def test_model_identity(self):
+        laminar = smoke_log(4, 10)
+        closure = "CLOSURE v1 filter_width_ratio=1 (default) [h]\n"
+        for cs in (0.0, 0.1):
+            model = f"TURBULENCE model=smagorinsky cs={cs:.17g} wall=resolved\n"
+            les = model + closure + laminar
+            with self.subTest(cs=cs):
+                self.assertEqual(self.parse(les, cs=cs), self.parse(laminar))
+                with self.assertRaisesRegex(ValueError, "expected laminar"):
+                    self.parse(les)
+                for invalid in (
+                    laminar,
+                    model + laminar,
+                    model + les,
+                    les.replace(f"cs={cs:.17g}", "cs=0.12"),
+                    les.replace("wall=resolved", "wall=spalding"),
+                    les.replace("ratio=1", "ratio=2"),
+                ):
+                    with self.assertRaisesRegex(ValueError, "expected Smagorinsky"):
+                        self.parse(invalid, cs=cs)
 
     def test_wrong_rank_count(self):
         with self.assertRaisesRegex(ValueError, "4 ranks"):
