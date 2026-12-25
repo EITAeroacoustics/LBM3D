@@ -235,6 +235,44 @@ def mapping_summary(rows, seconds):
     }
 
 
+def check_window(text, mode, levels, *, profile):
+    # Profiling adds instrumentation and must never supply a timing sample.
+    if ("LBM_MPI_PROFILE " in text) != profile:
+        raise ValueError("unexpected MPI profiling state")
+    mappings = re.findall(r"^CASE PACKAGE (?:level(\d+)_)?mapping=(.*)$", text, re.M)
+    expected = [(str(level) if level else "", mode) for level in range(levels)]
+    if mappings != expected:
+        raise ValueError(f"expected {mode} on all {levels} levels, got {mappings}")
+
+    records = re.findall(
+        r"^(?:LBM_TIMING_START |LBM_(?:REFINED|SINGLE_LEVEL)_TIMING |"
+        r"CASE PACKAGE completed ).*$",
+        text,
+        re.M,
+    )
+    if (
+        len(records) != 3
+        or records[0] != "LBM_TIMING_START step=10"
+        or not re.match(r"CASE PACKAGE completed step=30(?:\s|$)", records[2])
+    ):
+        raise ValueError("expected one 10+20 window ending at step 30")
+    kind = "REFINED" if levels > 1 else "SINGLE_LEVEL"
+    timing = re.fullmatch(
+        rf"LBM_{kind}_TIMING steps=20 elapsed_max_s=(\S+) sec_per_step=(\S+)",
+        records[1],
+    )
+    if not timing:
+        raise ValueError(f"expected 20 measured {kind} steps")
+    elapsed, seconds = map(float, timing.groups())
+    if not (
+        math.isfinite(elapsed)
+        and seconds > 0
+        and math.isclose(elapsed, 20 * seconds, rel_tol=1e-8)
+    ):
+        raise ValueError("inconsistent elapsed and per-step timings")
+    return seconds
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("solver", type=Path)
@@ -306,10 +344,13 @@ def main():
                 timeout=1200,
             )
         text = path.read_text()
-        if f"mapping={mode}" not in text or "step=30 " not in text:
-            raise ValueError(path)
+        level_count = args.profile_only or 5
+        try:
+            seconds = check_window(text, mode, level_count, profile=profile)
+        except ValueError as error:
+            raise ValueError(f"{path}: {error}") from error
         if profile:
-            levels = summarize(text, 4, args.profile_only or 5)
+            levels = summarize(text, 4, level_count)
             check_route_cut(package, text, levels, profile_only=bool(args.profile_only))
             if args.profile_only:
                 report["weights"] = [1.0] * 4
@@ -368,7 +409,6 @@ def main():
                 for v in levels
             ]
         else:
-            seconds = float(re.search(r"sec_per_step=([0-9.eE+-]+)", text)[1])
             report["seconds"].setdefault(mode, []).append(seconds)
             report["summary"][mode] = mapping_summary(
                 report["rank_totals"][mode], report["seconds"][mode]

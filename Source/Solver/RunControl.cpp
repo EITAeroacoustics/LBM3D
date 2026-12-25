@@ -7,6 +7,7 @@
 #include <AMReX_Print.H>
 
 #include <cmath>
+#include <iomanip>
 #include <limits>
 
 using namespace amrex;
@@ -55,32 +56,32 @@ StopPlan SolverParameters::PlanStop(int levels, Real dt, int start) const {
 namespace detail {
 
 RunControl::RunControl(SolverParameters const& parameters)
-    : m_parameters(parameters),
-      m_max_step(parameters.max_step.value_or(std::numeric_limits<int>::max())),
-      m_stop_time(
-          parameters.stop_time.value_or(std::numeric_limits<Real>::max())),
-      m_wall_time_limit_s(parameters.wall_time_limit_s),
-      m_progress_interval(parameters.progress_interval) {
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_max_step >= 0,
+    : m_parameters(parameters) {
+  int const max_step =
+      parameters.max_step.value_or(std::numeric_limits<int>::max());
+  Real const stop_time =
+      parameters.stop_time.value_or(std::numeric_limits<Real>::max());
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(max_step >= 0,
                                    "max_step must be nonnegative.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(m_stop_time) &&
-                                       m_stop_time > Real(0.0),
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(stop_time) &&
+                                       stop_time > Real(0.0),
                                    "stop_time must be finite and positive.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      std::isfinite(m_wall_time_limit_s) && m_wall_time_limit_s >= Real(0.0),
+      std::isfinite(parameters.wall_time_limit_s) &&
+          parameters.wall_time_limit_s >= Real(0.0),
       "lbm3d.wall_time_limit_s must be finite and nonnegative.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       parameters.max_step || parameters.stop_time ||
-          m_wall_time_limit_s > Real(0.0),
+          parameters.wall_time_limit_s > Real(0.0),
       "Set max_step, stop_time, or a positive lbm3d.wall_time_limit_s.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_progress_interval > 0,
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(parameters.progress_interval > 0,
                                    "lbm3d.progress_interval must be positive");
 
-  Print() << "LBM_RUN_CONTROL max_step=" << m_max_step
-          << " stop_time=" << m_stop_time
-          << " wall_time_limit_s=" << m_wall_time_limit_s
+  Print() << std::setprecision(17) << "LBM_RUN_CONTROL max_step=" << max_step
+          << " stop_time=" << stop_time
+          << " wall_time_limit_s=" << parameters.wall_time_limit_s
           << " wall_check_interval=" << SolverParameters::wall_check_interval
-          << " progress_interval=" << m_progress_interval << '\n';
+          << " progress_interval=" << parameters.progress_interval << '\n';
 }
 
 void RunControl::Start(int initial_step, int levels, Real dt) {
@@ -103,21 +104,21 @@ bool RunControl::FinishStep(LBM3D const& solver) const {
   bool reached_wall_limit = false;
   bool const check_wall_time =
       SolverParameters::WallTimeCheckDue(m_initial_step, step);
-  if (!reached_end && m_wall_time_limit_s > 0.0 && check_wall_time) {
+  if (!reached_end && m_parameters.wall_time_limit_s > 0.0 && check_wall_time) {
     // FP64 holds every MPI rank code exactly. Share the existing wall poll.
     Real values[] = {amrex::second() - m_wall_start, Real(m_observer_code)};
     ParallelDescriptor::ReduceRealMax(values, m_observer.Distributed() ? 2 : 1);
     m_observer.Rethrow(ParallelDescriptor::Communicator(), int(values[1]));
     elapsed = values[0];
-    reached_wall_limit = elapsed >= m_wall_time_limit_s;
+    reached_wall_limit = elapsed >= m_parameters.wall_time_limit_s;
   } else if (m_observer.Distributed()) {
     m_observer.Resolve(ParallelDescriptor::Communicator(), m_observer_code);
   }
   bool const report_progress = step - m_initial_step == 1 ||
-                               step % m_progress_interval == 0 || reached_end ||
-                               reached_wall_limit;
+                               step % m_parameters.progress_interval == 0 ||
+                               reached_end || reached_wall_limit;
   if (report_progress) {
-    Print() << "LBM STEP " << step << " ends."
+    Print() << std::setprecision(17) << "LBM STEP " << step << " ends."
             << " TIME = " << solver.Time() << " DT = " << solver.TimeStep()
             << '\n';
   }

@@ -50,73 +50,62 @@ void ValidateRun(LoadedCasePackage const& package, SolverInput const& input,
     session.Report(summary.str());
 }
 
+void ReportSponge(amrex::Print& out, LoadedCasePackage const& package) {
+  out << " sponge_mode="
+      << (package.sponge_layout.boxes.empty() ? "none" : "precomputed");
+  if (!package.sponge_layout.boxes.empty()) {
+    out << " sparse_cells=" << package.sponge_layout.boxes.numPts()
+        << " sponge_overlap=rss_local_max_cap";
+  }
+}
+
 void ReportSingle(std::string const& directory,
                   LoadedCasePackage const& package,
                   SolverParameters const& parameters,
                   RunDiagnostics const& diagnostics, LBM3D const& solver) {
   auto const& geometry = solver.DomainGeometry();
-  amrex::Print() << std::setprecision(17) << "LBM_RUN package=" << directory
-                 << " version=" << package.version << " units=" << package.units
-                 << " ranks=" << amrex::ParallelDescriptor::NProcs()
-                 << " boxes=" << package.boxes.size()
-                 << " cells=" << geometry.Domain().length(0) << ','
-                 << geometry.Domain().length(1) << ','
-                 << geometry.Domain().length(2)
-                 << " blocking_factor=" << package.blocking_factor[0] << ','
-                 << package.blocking_factor[1] << ','
-                 << package.blocking_factor[2]
-                 << " max_grid_size=" << package.max_grid_size[0] << ','
-                 << package.max_grid_size[1] << ',' << package.max_grid_size[2]
-                 << " prob_lo=" << package.prob_lo[0] << ','
-                 << package.prob_lo[1] << ',' << package.prob_lo[2]
-                 << " prob_hi=" << package.prob_hi[0] << ','
-                 << package.prob_hi[1] << ',' << package.prob_hi[2]
-                 << " boundary=";
+  amrex::Print out;
+  out << std::setprecision(17) << "LBM_RUN package=" << directory
+      << " version=" << package.version << " units=" << package.units
+      << " ranks=" << amrex::ParallelDescriptor::NProcs()
+      << " boxes=" << package.boxes.size()
+      << " cells=" << geometry.Domain().length(0) << ','
+      << geometry.Domain().length(1) << ',' << geometry.Domain().length(2)
+      << " blocking_factor=" << package.blocking_factor[0] << ','
+      << package.blocking_factor[1] << ',' << package.blocking_factor[2]
+      << " max_grid_size=" << package.max_grid_size[0] << ','
+      << package.max_grid_size[1] << ',' << package.max_grid_size[2]
+      << " prob_lo=" << package.prob_lo[0] << ',' << package.prob_lo[1] << ','
+      << package.prob_lo[2] << " prob_hi=" << package.prob_hi[0] << ','
+      << package.prob_hi[1] << ',' << package.prob_hi[2] << " boundary=";
   for (int d = 0; d < 3; ++d) {
-    amrex::Print() << static_cast<int>(package.boundary.lo[d]) << ','
-                   << static_cast<int>(package.boundary.hi[d])
-                   << (d == 2 ? ' ' : ',');
+    out << static_cast<int>(package.boundary.lo[d]) << ','
+        << static_cast<int>(package.boundary.hi[d]) << (d == 2 ? ' ' : ',');
   }
-  amrex::Print() << "force=" << package.uniform_body_force.x << ','
-                 << package.uniform_body_force.y << ','
-                 << package.uniform_body_force.z << " nu=" << parameters.nu
-                 << " dt=" << solver.TimeStep()
-                 << " tau=" << solver.RelaxationTime();
-  amrex::Print() << " sponge_mode="
-                 << (package.sponge_layout.boxes.empty() ? "none"
-                                                         : "precomputed");
-  if (!package.sponge_layout.boxes.empty()) {
-    amrex::Print() << " sparse_cells=" << package.sponge_layout.boxes.numPts()
-                   << " sponge_overlap=rss_local_max_cap";
-  }
-  amrex::Print() << " metrics_interval=" << diagnostics.MetricsInterval()
-                 << " field_summary=" << diagnostics.FieldSummary()
-                 << " timing=" << diagnostics.Timing() << '\n';
+  out << "force=" << package.uniform_body_force.x << ','
+      << package.uniform_body_force.y << ',' << package.uniform_body_force.z
+      << " nu=" << parameters.nu << " dt=" << solver.TimeStep()
+      << " tau=" << solver.RelaxationTime();
+  ReportSponge(out, package);
+  out << " metrics_interval=" << diagnostics.MetricsInterval()
+      << " field_summary=" << diagnostics.FieldSummary()
+      << " timing=" << diagnostics.Timing() << '\n';
 }
+
 void ReportRefined(std::string const& directory,
                    LoadedCasePackage const& package,
                    SolverParameters const& parameters) {
   int const level_count = LevelCount(package);
-  std::ostringstream cell_counts;
-  for (int level = 0; level < level_count; ++level) {
-    cell_counts << (level == 0 ? "" : ",")
-                << LevelBoxes(package, level).numPts();
-  }
-  amrex::Print() << std::setprecision(17)
-                 << "LBM_RUN_REFINED package=" << directory
-                 << " version=" << package.version << " units=" << package.units
-                 << " ranks=" << amrex::ParallelDescriptor::NProcs()
-                 << " levels=" << level_count
-                 << " level_cells=" << cell_counts.str()
-                 << " ratio=2 nu=" << parameters.nu;
-  amrex::Print() << " sponge_mode="
-                 << (package.sponge_layout.boxes.empty() ? "none"
-                                                         : "precomputed");
-  if (!package.sponge_layout.boxes.empty()) {
-    amrex::Print() << " sparse_cells=" << package.sponge_layout.boxes.numPts()
-                   << " sponge_overlap=rss_local_max_cap";
-  }
-  amrex::Print() << '\n';
+  amrex::Print out;
+  out << std::setprecision(17) << "LBM_RUN_REFINED package=" << directory
+      << " version=" << package.version << " units=" << package.units
+      << " ranks=" << amrex::ParallelDescriptor::NProcs()
+      << " levels=" << level_count << " level_cells=";
+  for (int level = 0; level < level_count; ++level)
+    out << (level == 0 ? "" : ",") << LevelBoxes(package, level).numPts();
+  out << " ratio=2 nu=" << parameters.nu;
+  ReportSponge(out, package);
+  out << '\n';
 }
 
 // Parse each group once, before choosing the layout or allocating AA fields.

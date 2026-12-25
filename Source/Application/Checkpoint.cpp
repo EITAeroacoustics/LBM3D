@@ -22,6 +22,7 @@
 #include <iomanip>
 #include <fstream>
 #include <sstream>
+#include <string_view>
 #include <algorithm>
 #include <limits>
 #include <cmath>
@@ -102,8 +103,8 @@ std::string Header(std::string const& metadata, int step, int levels,
   text << metadata;
   return text.str();
 }
-std::string Marker(std::string const& header) {
-  return header.substr(0, header.find(' ') + 1) +
+std::string Marker(std::string_view header) {
+  return std::string(header.substr(0, header.find(' ') + 1)) +
          std::to_string(case_io::Digest(header.data(), header.size(), 0)) +
          "\n";
 }
@@ -309,16 +310,18 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
   for (int i = 0; i < levels; ++i)
     out << "dt " << i << " " << LevelGeometry(package, i).CellSize(0) << "\n";
   out << Text(directory + "/Header");
-  m_metadata = out.str();
+  // Retain the package text beyond validation only for subsequent saves.
+  auto const metadata = out.view();
+  if (WritesState())
+    m_metadata = metadata;
   if (m_restart.empty()) {
     CheckPlannedOutputs(m_prefix, m_interval, 0, package, parameters,
                         diagnostics);
     return;
   }
   auto marker = Text(m_restart + "/Complete");
-  auto header = Text(m_restart + "/Header");
-
-  std::istringstream input(header);
+  std::istringstream input(Text(m_restart + "/Header"));
+  auto const header = input.view();
   std::string magic;
   input >> magic >> m_step;
   if (magic == "LBM3D_RESTART_2")
@@ -346,16 +349,18 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
         ". For unmarked refined checkpoints use the original solver, or start "
         "from the case package.");
 
-  auto expected = Header(m_metadata, m_step, levels, m_identities);
+  // Compare the exact serialized prefix and package bytes without rebuilding
+  // a second copy of the full grid description on every rank.
+  auto const prefix = Header({}, m_step, levels, m_identities);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       input && m_step >= 0 &&
           m_step <= (std::numeric_limits<int>::max() >> (levels - 1)) &&
-          marker == Marker(header) &&
-          header.compare(0, expected.size(), expected) == 0,
+          marker == Marker(header) && header.starts_with(prefix) &&
+          header.substr(prefix.size()).starts_with(metadata),
       "Incompatible or incomplete checkpoint: verify precision, nu, "
       "turbulence, wall.reflection, grid, "
       "boundary, package and level clocks.");
-  ReadExtensions(header.substr(expected.size()));
+  ReadExtensions(std::string(header.substr(prefix.size() + metadata.size())));
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!parameters.max_step ||
                                        m_step <= *parameters.max_step,
                                    "max_step precedes restart step.");

@@ -134,10 +134,12 @@ The coordinate trace includes face, edge, corner, and enter-then-exit paths.
 The virtual one-coarse-cell outer band does not collide at the fine time
 step; only the active fine patch collides. Coarse donor snapshots, fine
 outgoing staging, and incoming routes now use only this outer interface shell.
-Their storage grows with patch surface area; the active 19-component fine
-distribution still grows with patch volume. The first-step shell stores 19 components
-without ghosts. Both incoming phases and second-step outgoing values reuse
-one other shell array. Neither array grows with the fine patch volume.
+Their storage grows with patch surface area. The active fine distribution,
+coarse snapshot and restriction result retain all 19 directions. The two
+outgoing phases share a ghost-free fine staging array. Only moving directions
+cross the interface, so physical direction `q` in 1 through 18 occupies
+component `q - 1`. Incoming interpolation writes directly to the local fine
+state or to a peer buffer.
 
 ### Fine interface exchange
 
@@ -164,9 +166,9 @@ tiles skip interpolation and still participate in the exchange.
 When C is exterior, the predecessor of the snapshot slot is exterior.
 For a reentry slot its predecessor is fine. These cases are disjoint,
 even on concave boundaries. Full incoming uses the reverse link's saved
-population for reentry. Writing the valid full incoming slots before reading
-second outgoing ghosts lets the two phases share a buffer. Neither phase
-touches the other's fine slots. Restriction reads the first or second
+population for reentry before the second outgoing phase can overwrite
+that staging slot. The full incoming writes to valid cells and the second
+outgoing reads from ghosts. Restriction reads the first or second
 outgoing value at the target subvolume in its physical direction.
 
 Each phase groups directions by the actual peer. The sender and receiver

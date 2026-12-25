@@ -38,18 +38,53 @@ EXTRA = {
 }
 
 
+def jobs_for(path):
+    return SCRIPTS.get(path, EXTRA.get(path, "")).split()
+
+
 def supplement(paths, plan):
     if plan.get("core_only"):
         raise ValueError("Select a model-enabled plan for WMLES")
     jobs = plan["jobs"]
-    selected = plan.get("additional", {}).pop("wmles", [])
+    additional = plan.get("additional", {})
+    selected = additional.get("wmles", [])
+    expanded = set()
     for path in sorted(set(paths) | set(plan["unmapped"]) | set(selected)):
         if (path in SCRIPTS or path in REPORTS) and path in plan["unmapped"]:
             plan["unmapped"].remove(path)
-        for job in SCRIPTS.get(path, EXTRA.get(path, "")).split():
+        for job in jobs_for(path):
+            expanded.add(job)
             reasons = jobs.setdefault(job, [])
             if path not in reasons:
                 reasons.append(path)
+
+    # Review obligations such as an unresolved failure need not name a file.
+    # Only replace the placeholder when all its reasons were expanded.
+    resolved = bool(selected) and all(jobs_for(reason) for reason in selected)
+    if resolved:
+        del additional["wmles"]
+    if decision := plan.get("selection"):
+        required, pending = decision["required"], decision["pending"]
+        if resolved:
+            required.pop("wmles", None)
+        for job in sorted(expanded):
+            decision["omitted"].pop(job, None)
+            decision["reuse"].pop(job, None)
+            if "wmles" in pending:
+                pending.setdefault(job, pending["wmles"])
+            if job in pending:
+                required.pop(job, None)
+            else:
+                required[job] = jobs[job]
+    if batch := plan.get("build_batch"):
+        # The native channel job was selected before generating targets.
+        # Keep other model tasks outside an explicitly requested build.
+        for key in ("remaining", "manual"):
+            if "wmles" in batch[key]:
+                remaining = set(batch[key]) | expanded.difference(batch["jobs"])
+                if resolved:
+                    remaining.remove("wmles")
+                batch[key] = sorted(remaining)
     return plan
 
 

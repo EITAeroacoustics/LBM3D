@@ -174,20 +174,15 @@ PointLocation PointLookup::Locate(std::array<amrex::Real, 3> const& point,
   PointLocation result{point};
   for (int l = int(levels.size()) - 1; l >= 0; --l) {
     auto const& g = levels[l].geometry;
-    auto const& domain = g.Domain();
     bool inside = true;
     for (int d = 0; d < 3; ++d) {
-      // Keep each reader's endpoint convention under roundoff.
-      if (bounds == Bounds::Surface &&
-          !(point[d] >= g.ProbLo(d) && point[d] < g.ProbHi(d)))
-        return result;
-      auto const offset = (point[d] - g.ProbLo(d)) / g.CellSize(d);
-      if (bounds == Bounds::Probe &&
-          !(offset >= 0 && offset < domain.length(d))) {
+      if (!ContainsCoordinate(g, d, point[d])) {
+        if (bounds == Bounds::Surface)
+          return result;
         inside = false;
         break;
       }
-      result.cell[d] = domain.smallEnd(d) + int(std::floor(offset));
+      result.cell[d] = ContainingCell(g, d, point[d]);
     }
     if (!inside)
       continue;
@@ -476,8 +471,7 @@ DistributedPoints ReadProbeGroup(std::string const& path,
       auto const& geometry = levels.front().geometry;
       for (int axis = 0; axis < 3; ++axis)
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            point.requested[axis] >= geometry.ProbLo(axis) &&
-                point.requested[axis] < geometry.ProbHi(axis),
+            ContainsCoordinate(geometry, axis, point.requested[axis]),
             "Sample point lies outside the physical domain at line " +
                 std::to_string(reader.LineNumber()) + ": " + path);
     }

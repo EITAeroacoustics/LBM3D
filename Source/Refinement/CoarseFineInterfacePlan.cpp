@@ -244,7 +244,8 @@ CoarseFineInterface::CoarseFineInterface(
     detail::CopyToDevice(boxes, m_restriction_boxes);
     detail::CopyToDevice(groups, m_restriction_groups);
   }
-  m_fine_transfer_stage.define(fine_shell, shell_mapping, d3q19::ndir, 0);
+  m_fine_transfer_stage.define(fine_shell, shell_mapping,
+                               detail::fine_stage_components, 0);
 
   m_exchange = std::make_unique<detail::CoarseFineExchange>(
       level, m_fine_transfer_stage, Access::State(coarse), m_coarse_shell,

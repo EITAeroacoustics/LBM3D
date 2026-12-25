@@ -190,7 +190,7 @@ SOURCE = {
         "PackageInitialState": "08 15 27 33 34 83",
         "SurfelRunAdapter": f"bodies {REFLECTION} 67 78 82@restart fwh-p4-r4 fwh-p4@native",
         "RunDiagnosticsInput": f"user 17 22 82 {FIELDS} installed T84",
-        "RunDiagnostics": f"08 17 22 27 67 82 {FIELDS} 75 probe-fault T84",
+        "RunDiagnostics": f"08 17 22 27 67 82 {FIELDS} 75 probe-fault T84 fwh-planar",
         "StateMetrics": "08 11 17@state 27 81",
         "StateSummary": "08 11 17@state 27",
         "SolverInput": "user 10 17 82 83 smaginput channel installed fwh-p3@les",
@@ -1137,6 +1137,11 @@ def plan(
     for path in changes:
         if path in wmles_regression.EXTRA:
             add("wmles", path)
+        # A shared executable may also be requested by a narrower template.
+        # Merge model coverage before selecting its arguments and build targets.
+        for job in wmles_regression.jobs_for(path):
+            if job in JOBS:
+                add(job, path)
         selected = affected(path)
         if selected is None:
             unknown.append(path)

@@ -93,6 +93,25 @@ struct PointBuffers {
 };
 
 namespace sample_point_detail {
+inline bool ContainsCoordinate(amrex::Geometry const& geometry, int axis,
+                               amrex::Real position) {
+  return position >= geometry.ProbLo(axis) && position < geometry.ProbHi(axis);
+}
+
+// After the physical domain check, use the nearest AMReX face to decide
+// which half-open cell owns the point. The offset can round across a face.
+inline int ContainingCell(amrex::Geometry const& geometry, int axis,
+                          amrex::Real position) {
+  auto const& domain = geometry.Domain();
+  auto const offset =
+      (position - geometry.ProbLo(axis)) / geometry.CellSize(axis);
+  if (offset >= domain.length(axis) - 0.5)
+    return domain.bigEnd(axis);
+  int const face = static_cast<int>(offset + 0.5);
+  int const right = domain.smallEnd(axis) + face;
+  return position < geometry.LoEdge(face, axis) ? right - 1 : right;
+}
+
 struct PointPlan;
 std::vector<PointLevel> PointLevels(std::vector<LBM3D const*> const& levels);
 } // namespace sample_point_detail

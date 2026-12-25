@@ -233,14 +233,22 @@ class InputPair:
                 # phase error. Only use a zero epoch if the file supports it.
                 stride = first.metadata["interval_steps"]
                 last_step = first.step + steps * stride
-                tick = self.last / last_step
-                if (
-                    tick > 0
-                    and first.step * tick == first.time
-                    and second.step * tick == second.time
-                    and last_step * tick == self.last
+                # Dividing a rounded timestamp by its step can land one
+                # float away from the tick that generated the timestamps.
+                estimate = self.last / last_step
+                for tick in (
+                    estimate,
+                    math.nextafter(estimate, 0.0),
+                    math.nextafter(estimate, math.inf),
                 ):
-                    dt = tick * stride
+                    if (
+                        tick > 0
+                        and first.step * tick == first.time
+                        and second.step * tick == second.time
+                        and last_step * tick == self.last
+                    ):
+                        dt = tick * stride
+                        break
         require(math.isfinite(dt) and dt > 0, "invalid sampling interval")
         return dt
 

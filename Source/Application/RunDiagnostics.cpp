@@ -93,6 +93,55 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE WallExchange MeasureWallExchange(
   return result;
 }
 
+using WallValues = amrex::GpuArray<double, 6>;
+using WallReduction = amrex::GpuTuple<double, double, double, double, double,
+                                      double, double, double, double, double>;
+
+// Requested and delivered x,z impulses, then peak shear error and leakage.
+// A one-step reduction starts at zero just like the first step of a window.
+struct WallStep {
+  PhysicalPopulationReader reader;
+  amrex::MultiArray4<Population const> arrays;
+  amrex::MultiArray4<amrex::Real const> source;
+  amrex::MultiArray4<int const> arrived;
+  int const* local_boxes;
+  int low;
+  bool centered;
+
+  AMREX_GPU_DEVICE AMREX_FORCE_INLINE WallValues
+  operator()(int face, int i, int j, int k,
+             amrex::Array4<amrex::Real> const& previous = {},
+             bool first = true) const noexcept {
+    auto const& stored = arrays[local_boxes[face]];
+    auto const exchange =
+        j == low ? MeasureWallExchange<-1>(reader, stored, arrived, centered,
+                                           face, source[face], i, j, k)
+                 : MeasureWallExchange<1>(reader, stored, arrived, centered,
+                                          face, source[face], i, j, k);
+    // The delivered shear is centered at the receiver. Its periodic
+    // integral equals the original Spalding request on each wall.
+    auto const shear =
+        centered ? wall_edge::CenteredStress(source[face], arrived, face,
+                                             j == low ? 0 : 1, i, j, k)
+                 : amrex::GpuArray<amrex::Real, 2>{source[face](i, j, k, 0),
+                                                   source[face](i, j, k, 1)};
+    double const dx = exchange.x + shear[0];
+    double const dz = exchange.z + shear[1];
+    WallValues totals{-shear[0],
+                      -shear[1],
+                      exchange.x,
+                      exchange.z,
+                      amrex::max(std::abs(dx), std::abs(dz)),
+                      std::abs(exchange.mass)};
+    // Load each previous value only after measuring the current wall links.
+    for (int c = 0; c < 4; ++c)
+      totals[c] = (first ? 0. : previous(i, j, k, c)) + totals[c];
+    for (int c = 4; c < 6; ++c)
+      totals[c] = amrex::max(first ? 0. : previous(i, j, k, c), totals[c]);
+    return totals;
+  }
+};
+
 // Use the wall owner's copy of the applied request and its completed AA
 // links. No extra sampling exchange is needed, even for remote requests.
 class PlanarWallObserver final : public StepObserver {
@@ -116,44 +165,25 @@ public:
     bool const centered = wall.arrivals != nullptr;
     using Edges = decltype(wall.arrivals->const_arrays());
     auto const arrived = centered ? wall.arrivals->const_arrays() : Edges{};
+    WallStep const measure{reader,  arrays,           stress->const_arrays(),
+                           arrived, wall.local_boxes, low,
+                           centered};
+    if (m_interval == 1) {
+      // ParReduce completes the borrowed reads before returning the host tuple.
+      ReduceWindow(solver, *stress, measure);
+      return;
+    }
     if (!m_sum.isDefined())
       m_sum.define(stress->boxArray(), stress->DistributionMap(), 6, 0);
     bool const first = solver.Step() == m_begin + 1;
-    auto const source = stress->const_arrays();
     auto const sum = m_sum.arrays();
-    amrex::ParallelFor(m_sum, [=] AMREX_GPU_DEVICE(int face, int i, int j,
-                                                   int k) noexcept {
-      auto const& stored = arrays[wall.local_boxes[face]];
-      auto const exchange =
-          j == low ? MeasureWallExchange<-1>(reader, stored, arrived, centered,
-                                             face, source[face], i, j, k)
-                   : MeasureWallExchange<1>(reader, stored, arrived, centered,
-                                            face, source[face], i, j, k);
-      // The delivered shear is centered at the receiver. Its periodic
-      // integral equals the original Spalding request on each wall.
-      auto const shear =
-          centered ? wall_edge::CenteredStress(source[face], arrived, face,
-                                               j == low ? 0 : 1, i, j, k)
-                   : amrex::GpuArray<amrex::Real, 2>{source[face](i, j, k, 0),
-                                                     source[face](i, j, k, 1)};
-      double const actual[] = {exchange.x, exchange.z};
-      auto const& totals = sum[face];
-      for (int d = 0; d < 2; ++d) {
-        double const target = -shear[d];
-        auto& requested = totals(i, j, k, d);
-        auto& measured = totals(i, j, k, d + 2);
-        requested = (first ? 0. : requested) + target;
-        measured = (first ? 0. : measured) + actual[d];
-      }
-      // Preserve local extremes even when rounding cancels in a mean.
-      auto& error = totals(i, j, k, 4);
-      auto& leakage = totals(i, j, k, 5);
-      double const dx = actual[0] + shear[0];
-      double const dz = actual[1] + shear[1];
-      error = amrex::max(first ? 0. : error,
-                         amrex::max(std::abs(dx), std::abs(dz)));
-      leakage = amrex::max(first ? 0. : leakage, std::abs(exchange.mass));
-    });
+    amrex::ParallelFor(
+        m_sum, [=] AMREX_GPU_DEVICE(int face, int i, int j, int k) noexcept {
+          auto const& totals = sum[face];
+          auto const current = measure(face, i, j, k, totals, first);
+          for (int c = 0; c < 6; ++c)
+            totals(i, j, k, c) = current[c];
+        });
     // Release the borrowed face data before the next AA advance.
     amrex::Gpu::streamSynchronize();
     if (solver.Step() % m_interval == 0)
@@ -166,30 +196,43 @@ public:
   void Finish(Levels const& levels) override { Flush(*levels.front()); }
 
   void Flush(LBM3D const& solver) {
-    int const end = solver.Step();
-    if (end == m_begin)
+    if (solver.Step() == m_begin)
       return;
-    auto const& domain = solver.DomainGeometry().Domain();
-    int const low = domain.smallEnd(1);
     auto const sum = m_sum.const_arrays();
+    auto const read = [=] AMREX_GPU_DEVICE(int face, int i, int j,
+                                           int k) noexcept -> WallValues {
+      auto const& totals = sum[face];
+      return {totals(i, j, k, 0), totals(i, j, k, 1), totals(i, j, k, 2),
+              totals(i, j, k, 3), totals(i, j, k, 4), totals(i, j, k, 5)};
+    };
+    ReduceWindow(solver, m_sum, read);
+  }
+
+  template <class Read>
+  void ReduceWindow(LBM3D const& solver, amrex::MultiFab const& layout,
+                    Read read) {
+    int const low = solver.DomainGeometry().Domain().smallEnd(1);
     using Sum = amrex::ReduceOpSum;
     using Max = amrex::ReduceOpMax;
     auto const local = amrex::ParReduce(
         amrex::TypeList<Sum, Sum, Sum, Sum, Sum, Sum, Sum, Sum, Max, Max>{},
         amrex::TypeList<double, double, double, double, double, double, double,
                         double, double, double>{},
-        m_sum, amrex::IntVect(0),
-        [=] AMREX_GPU_DEVICE(int face, int i, int j, int k) noexcept
-            -> amrex::GpuTuple<double, double, double, double, double, double,
-                               double, double, double, double> {
-          auto const& totals = sum[face];
-          double const x = totals(i, j, k, 0), z = totals(i, j, k, 1);
-          double const ax = totals(i, j, k, 2), az = totals(i, j, k, 3);
-          double const err = totals(i, j, k, 4), mass = totals(i, j, k, 5);
+        layout, amrex::IntVect(0),
+        [=] AMREX_GPU_DEVICE(int face, int i, int j,
+                             int k) noexcept -> WallReduction {
+          auto const v = read(face, i, j, k);
           if (j == low)
-            return {x, z, 0., 0., ax, az, 0., 0., err, mass};
-          return {0., 0., x, z, 0., 0., ax, az, err, mass};
+            return {v[0], v[1], 0., 0., v[2], v[3], 0., 0., v[4], v[5]};
+          return {0., 0., v[0], v[1], 0., 0., v[2], v[3], v[4], v[5]};
         });
+    Report(solver, local);
+  }
+
+private:
+  void Report(LBM3D const& solver, WallReduction const& local) {
+    int const end = solver.Step();
+    auto const& domain = solver.DomainGeometry().Domain();
     double values[] = {amrex::get<0>(local), amrex::get<1>(local),
                        amrex::get<2>(local), amrex::get<3>(local),
                        amrex::get<4>(local), amrex::get<5>(local),
@@ -235,7 +278,6 @@ public:
     m_begin = end;
   }
 
-private:
   int m_interval, m_layer, m_begin = 0;
   double m_nu;
   amrex::MultiFab m_sum;
@@ -560,7 +602,7 @@ int RunDiagnostics::WriteFrame(std::vector<amrex::BoxArray> const& covered) {
       m_fields->ReportStorage();
   }
   m_last_frame = step;
-  amrex::Print() << "LBM_SERIES coarse_step=" << step
+  amrex::Print() << std::setprecision(17) << "LBM_SERIES coarse_step=" << step
                  << " time=" << m_levels.front()->Time() << '\n';
   return m_first_frame;
 }

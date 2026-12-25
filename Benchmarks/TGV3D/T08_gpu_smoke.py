@@ -33,8 +33,32 @@ STAT_TOL = 1e-9
 MASS_TOL = 1e-8
 
 
-def parse_metrics(path: Path, expected_step: int, expected_ranks: int) -> dict:
+def parse_metrics(
+    path: Path,
+    expected_step: int,
+    expected_ranks: int,
+    expected_cs: float | None = None,
+) -> dict:
     log = path.read_text(errors="replace")
+    # Explicit Cs=0 and laminar runs can produce identical fields but carry
+    # different model identities. Check the solver's resolved parameters.
+    models = re.findall(r"^(?:TURBULENCE|CLOSURE)\b.*$", log, re.M)
+    if expected_cs is not None:
+        model = re.fullmatch(
+            r"TURBULENCE model=smagorinsky cs=([\d.eE+-]+) wall=resolved",
+            models[0] if models else "",
+        )
+        if (
+            not model
+            or float(model[1]) != expected_cs
+            or models[1:] != ["CLOSURE v1 filter_width_ratio=1 (default) [h]"]
+        ):
+            raise ValueError(
+                f"expected Smagorinsky Cs={expected_cs} and unit filter width: {path}"
+            )
+    elif models:
+        raise ValueError(f"expected laminar run: {path}")
+
     # Keep the markers in emission order to bind all samples to one solve.
     records = RUN_RECORD.findall(log)
     if len(records) != 5 + max(1, expected_step):
@@ -199,7 +223,9 @@ def main() -> None:
                 two_gpu=args.two_gpu,
             )
             result["run_input_sha256"] = compact.sha256(config)
-            result["metrics"] = parse_metrics(Path(result["log"]), steps, ranks)
+            result["metrics"] = parse_metrics(
+                Path(result["log"]), steps, ranks, args.smagorinsky_cs
+            )
             if ranks > 1 and not result["rank0_halo_send_values"]:
                 raise ValueError(f"MPI halo was not exercised: {result['log']}")
             report["runs"][f"{ranks}:{steps}"] = result

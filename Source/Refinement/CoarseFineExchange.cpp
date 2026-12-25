@@ -109,6 +109,12 @@ void RemoteNeighbors(DistributionFab const& origins,
 
 enum class Operation { Local, Pack, Unpack };
 
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE bool
+UsesParentShell(FineTransfer phase) noexcept {
+  return phase == FineTransfer::CoarseSnapshot ||
+         phase == FineTransfer::ShiftedRestriction;
+}
+
 template <Operation Op>
 void Copy(Gpu::DeviceVector<Tile> const& tiles, FineTransfer phase,
           DistributionFab& level, DistributionFab& shell, Population* buffer) {
@@ -126,6 +132,7 @@ void Copy(Gpu::DeviceVector<Tile> const& tiles, FineTransfer phase,
           return;
         IntVect const b = tile.Cell(lane);
         int const q = tile.q;
+        int const shell_q = UsesParentShell(phase) ? q : FineStageComponent(q);
         IntVect const shift(tile.Delta(0), tile.Delta(1), tile.Delta(2));
         auto const a = b - shift;
         Long const index = tile.offset + lane;
@@ -134,7 +141,7 @@ void Copy(Gpu::DeviceVector<Tile> const& tiles, FineTransfer phase,
         if (Op == Operation::Unpack) {
           value = buffer[index];
         } else if (incoming) {
-          value = shell_fields[tile.shell_box](b, q);
+          value = shell_fields[tile.shell_box](b, shell_q);
         } else {
           auto const src = level_fields[tile.level_box];
           value = phase == FineTransfer::Snapshot ? src(a, tile.opposite)
@@ -152,7 +159,7 @@ void Copy(Gpu::DeviceVector<Tile> const& tiles, FineTransfer phase,
           auto const target = phase == FineTransfer::Snapshot && !tile.Reentry()
                                   ? b + shift
                                   : b;
-          shell_fields[tile.shell_box](target, q) = value;
+          shell_fields[tile.shell_box](target, shell_q) = value;
         }
       });
 }
@@ -421,8 +428,7 @@ void CoarseFineExchange::Transfer(FineTransfer phase, DistributionFab& level,
   }
   if (!IsIncoming(phase))
     Copy<Operation::Local>(plan.local.tiles, phase, level, shell, nullptr);
-  bool const parent = phase == FineTransfer::CoarseSnapshot ||
-                      phase == FineTransfer::ShiftedRestriction;
+  bool const parent = UsesParentShell(phase);
   auto wait = [&](std::size_t begin, std::size_t end) {
     profile::HostTimer const timer(parent ? &profile::Metrics::parent_wait_s
                                           : &profile::Metrics::interface_wait_s,

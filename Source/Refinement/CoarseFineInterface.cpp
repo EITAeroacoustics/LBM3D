@@ -180,10 +180,11 @@ void LaunchIncoming(detail::CoarseFineExchange::IncomingTiles tiles,
         ++child[axis];
       }
       Population const value =
-          snapshot ? first_states[local_box](target, q)
-                   : EncodePopulation(
-                         reconstruction.Child(child[0], child[1], child[2]),
-                         stencil->weights[q]);
+          snapshot
+              ? first_states[local_box](target, detail::FineStageComponent(q))
+              : EncodePopulation(
+                    reconstruction.Child(child[0], child[1], child[2]),
+                    stencil->weights[q]);
       if (index >= tiles.local_count)
         packed[tile.offset + lane + n] = value;
       else if (full_step) {
@@ -323,7 +324,8 @@ void CoarseFineInterface::RestrictFineToCoarse() {
       // slot. Otherwise only a covered half source needs that slot.
       if (use_fine & (1u << child)) {
         children[child] =
-            DecodePopulation(outgoing(fine_x, fine_y, fine_z, direction),
+            DecodePopulation(outgoing(fine_x, fine_y, fine_z,
+                                      detail::FineStageComponent(direction)),
                              stencil->weights[direction]);
         continue;
       }

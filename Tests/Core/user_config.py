@@ -3,6 +3,7 @@
 import argparse
 import csv
 import errno
+import math
 import os
 import shutil
 import subprocess
@@ -32,6 +33,11 @@ TARGETS = (
     "continuation",
     "walls",
 )
+
+
+def reported_stop_time(log):
+    (line,) = (row for row in log.splitlines() if row.startswith("LBM_RUN_CONTROL "))
+    return float(line.split(" stop_time=")[1].split()[0])
 
 
 def check_uniform(work, launch, preprocess, solver, selected, *, two_gpu=False):
@@ -242,10 +248,14 @@ boundary.z_max.type = periodic
         assert output.read_bytes() == baseline
 
     if "control" in selected:
+        # With dt=1 the next representable time above 1 needs a second step.
+        stop = math.nextafter(1.0, 2.0)
         (work / "minimal.inputs").write_text(
-            minimal + "run.stop_simulation_time = 1.5\n"
+            minimal + f"run.stop_simulation_time = {stop}\n"
         )
         result = launch(solver, "minimal.inputs", check=False)
+        assert "completed step=2 " in result
+        assert reported_stop_time(result) == stop
         assert (
             "stop=simulation_time" in result
             and "log.progress_interval_steps = 100" in result
@@ -377,6 +387,69 @@ boundary.z_max.type = periodic
             item = xml.find(f"./Domain/Grid/Attribute[@Name='{field}']/DataItem")
             assert item is not None and item.text == f"late-plane.h5:/{field}"
         assert (work / "late-plane.h5").stat().st_size > 0
+
+        # With dx=0.1625 the excluded x upper bound maps just below 56,
+        # but the last representable interior y maps to exactly 40.
+        edge = work / "edge.inputs"
+        edge.write_text(
+            pre.replace("package.directory = package", "package.directory = edge")
+            .replace(
+                "domain.lower_corner = 0 0 0", "domain.lower_corner = 0 -3.25 -3.25"
+            )
+            .replace(
+                "domain.upper_corner = 128 64 64", "domain.upper_corner = 9.1 3.25 3.25"
+            )
+            .replace("grid.cell_counts = 128 64 64", "grid.cell_counts = 56 40 40")
+        )
+        launch(preprocess, edge.name, check=False)
+        nu = 0.012345678901234567
+        options = (
+            f"package.directory = edge\nfluid.kinematic_viscosity = {nu}\n"
+            "run.max_steps = 1\nplane.output = edge_slice\n"
+        )
+        edge.write_text(options + "plane.axis = x\nplane.position = 9.1\n")
+        launch(solver, edge.name, error="must lie inside the physical domain")
+        y = math.nextafter(3.25, 0.0)
+        # At the x midplane division can round down. Just below the y
+        # midplane, subtraction can round up to the face.
+        (work / "edge.csv").write_text(
+            f"x,y,z\n4.55,{y},0\n"
+            f"{math.nextafter(4.55, 0.0)},-1e-17,0\n"
+            f"{math.nextafter(4.55, 9.1)},{y},0\n"
+        )
+        edge.write_text(
+            options
+            + f"plane.axis = y\nplane.position = {y}\n"
+            + "probe.groups = last\nprobe.last.points_file = edge.csv\n"
+            + "probe.last.output_file = last.csv\nprobe.last.fields = density\n"
+            + "probe.last.interval_steps = 1\nprobe.last.interpolation = cell\n"
+        )
+        launch(solver, edge.name)
+        log = launch(solver, edge.name, check=False)
+        (run_line,) = (line for line in log.splitlines() if line.startswith("LBM_RUN "))
+        assert float(run_line.split(" nu=")[1].split()[0]) == nu
+        assert reported_stop_time(log) == sys.float_info.max
+        with (work / "last.csv").open() as stream:
+            indices = [(int(row["i"]), int(row["j"])) for row in csv.DictReader(stream)]
+        assert indices == [(28, 39), (27, 19), (28, 39)], indices
+        assert (work / "edge_slice.xdmf").is_file()
+
+        # At step 3 the full timestamp differs from the rounded decimal 0.4875.
+        clock = work / "clock.inputs"
+        clock.write_text(
+            f"package.directory = edge\nfluid.kinematic_viscosity = {nu}\n"
+            "run.max_steps = 3\nseries.interval_steps = 3\n"
+            "plane.output = clock_slice\nplane.axis = y\nplane.cell_index = 0\n"
+        )
+        lines = launch(solver, clock.name, check=False).splitlines()
+        dt = float(run_line.split(" dt=")[1].split()[0])
+        frames = ET.parse(work / "clock_slice.xdmf").findall("Domain/Grid/Grid/Time")
+        assert [float(frame.attrib["Value"]) for frame in frames] == [0.0, 3 * dt]
+        (frame,) = (s for s in lines if s.startswith("LBM_SERIES coarse_step=3 "))
+        (progress,) = (s for s in lines if s.startswith("LBM STEP 3 ends."))
+        assert float(frame.split(" time=")[1]) == 3 * dt
+        assert float(progress.split(" TIME = ")[1].split()[0]) == 3 * dt
+        assert float(progress.split(" DT = ")[1]) == dt
 
     def invalid_settings(cases):
         for option, message in cases:

@@ -33,10 +33,6 @@ private:
   SolverParameters m_parameters;
   StopPlan m_plan{};
   int m_initial_step = 0;
-  int m_max_step;
-  amrex::Real m_stop_time;
-  amrex::Real m_wall_time_limit_s;
-  int m_progress_interval;
   amrex::Real m_wall_start = 0.0;
 };
 

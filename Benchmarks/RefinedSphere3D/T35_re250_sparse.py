@@ -38,8 +38,8 @@ DEFAULT_REYNOLDS = 250
 SUPPORTED_REYNOLDS = (100, 250, 300)
 INITIAL_DENSITY = 1.0
 TIMING = re.compile(
-    r"^LBM_REFINED_TIMING steps=20 elapsed_max_s=([^ ]+) "
-    r"sec_per_step=([^\n]+)$",
+    r"^LBM_REFINED_TIMING steps=(?P<steps>20) elapsed_max_s=(?P<elapsed>[^ ]+) "
+    r"sec_per_step=(?P<per_step>[^\n]+)$",
     re.M,
 )
 RUN_PACKAGE = re.compile(r"^LBM_RUN_REFINED package=(.+?) version=", re.M)
@@ -166,6 +166,29 @@ def case_settings(inputs: Path) -> dict:
     }
 
 
+def tstar_per_step(settings: dict) -> float:
+    # Use the grid clock for both preflight and analysis. Recovering dt from
+    # the rounded completion time can move a sample across a window endpoint.
+    return settings["coarse_dt"] * settings["speed"] / settings["diameter"]
+
+
+def diagnostic_window_end(
+    settings: dict, steps: int, load_interval: int, start: float, end: float | None
+) -> float:
+    scale = tstar_per_step(settings)
+    final_tstar = steps * scale
+    window_end = final_tstar if end is None else end
+    if start >= final_tstar or window_end > final_tstar:
+        raise ValueError("Diagnostic window must lie within the requested run")
+    sample_count = sum(
+        start <= step * scale <= window_end
+        for step in range(load_interval, steps + 1, load_interval)
+    )
+    if sample_count < 2:
+        raise ValueError("Diagnostic window needs at least two load samples")
+    return window_end
+
+
 def parse_run(
     log: str,
     settings: dict,
@@ -231,8 +254,7 @@ def parse_run(
             f"Solver completion or package differs from the requested Re={reynolds} case"
         )
 
-    coarse_dt = actual_time / completed
-    tstar_scale = coarse_dt * settings["speed"] / settings["diameter"]
+    tstar_scale = tstar_per_step(settings)
     metrics = []
     for step, level, mass, momentum, kinetic in METRICS.findall(log):
         values = (float(mass), *parse_vector(momentum), float(kinetic))
@@ -321,7 +343,7 @@ def parse_run(
         {
             "completed_coarse_steps": completed,
             "completed_tstar": completed * tstar_scale,
-            "coarse_dt": coarse_dt,
+            "coarse_dt": settings["coarse_dt"],
             "level_steps": level_steps,
             "level_cells": level_cells,
             "final_fluid_volume": volume,
@@ -360,6 +382,19 @@ def parse_run(
         },
         loads,
     )
+
+
+def parse_timing(log: str) -> dict:
+    timing = TIMING.search(log)
+    if timing is None:
+        raise ValueError("Timing log lacks the 10+20 step marker")
+    return {
+        "warmup_coarse_steps": 10,
+        "measured_coarse_steps": int(timing["steps"]),
+        "collects_body_loads": False,
+        "elapsed_max_seconds": float(timing["elapsed"]),
+        "seconds_per_coarse_step": float(timing["per_step"]),
+    }
 
 
 def check_series_index(index: Path, last_step: int, interval: int, dt: float) -> None:
@@ -454,20 +489,16 @@ def main() -> None:
     settings = case_settings(inputs)
     if settings["version"] != "LBM3D_CASE_V24":
         parser.error("Regenerate the sphere package with EB2 before running T35")
-    final_tstar = (
-        args.steps * settings["coarse_dt"] * settings["speed"] / settings["diameter"]
-    )
-    window_end = args.window_end_tstar or final_tstar
-    if args.window_start_tstar >= final_tstar or window_end > final_tstar:
-        parser.error("Diagnostic window must lie within the requested run")
-    sample_count = sum(
-        args.window_start_tstar
-        <= step * settings["coarse_dt"] * settings["speed"] / settings["diameter"]
-        <= window_end
-        for step in range(args.load_interval, args.steps + 1, args.load_interval)
-    )
-    if sample_count < 2:
-        parser.error("Diagnostic window needs at least two load samples")
+    try:
+        window_end = diagnostic_window_end(
+            settings,
+            args.steps,
+            args.load_interval,
+            args.window_start_tstar,
+            args.window_end_tstar,
+        )
+    except ValueError as error:
+        parser.error(str(error))
 
     args.output.mkdir(parents=True, exist_ok=False)
     environment = os.environ.copy()
@@ -724,16 +755,9 @@ def main() -> None:
                 )
             if completed.returncode:
                 raise RuntimeError("Pure-step timing failed; see timing.log")
-            timing = TIMING.search((args.output / "timing.log").read_text())
-            if timing is None:
-                raise ValueError("Timing log lacks the 10+20 step marker")
-            report["pure_step_timing"] = {
-                "warmup_coarse_steps": 10,
-                "measured_coarse_steps": 50,
-                "collects_body_loads": False,
-                "elapsed_max_seconds": float(timing.group(1)),
-                "seconds_per_coarse_step": float(timing.group(2)),
-            }
+            report["pure_step_timing"] = parse_timing(
+                (args.output / "timing.log").read_text()
+            )
         report["status"] = "trial_complete"
         save()
         print(

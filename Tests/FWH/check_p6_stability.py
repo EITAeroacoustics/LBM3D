@@ -224,9 +224,11 @@ runpy.run_module('Postprocess.FWH.acoustic',run_name='__main__')
         self.assertEqual(data, self.out.read_bytes())
 
     def test_clock(self):
-        for rotor in (False, True):
-            with self.subTest(rotor=rotor):
-                self.fixture(10000003, rotor)
+        # The second window's rounded final time divided by its step
+        # falls one float below the original tick.
+        for start, rotor in ((10000003, False), (100000999, False), (10000003, True)):
+            with self.subTest(start=start, rotor=rotor):
+                self.fixture(start, rotor)
                 if rotor:
                     for flag in ("--estimate", "--check-config", "--workers=1"):
                         self.assertIn("time-domain only", self.run_cli(flag, code=2))
@@ -248,7 +250,7 @@ runpy.run_module('Postprocess.FWH.acoustic',run_name='__main__')
                         * 4
                         / (4 * np.pi * 16)
                         * (1 + 1j * w * delay)
-                        * np.exp(-1j * w * (delay + 1000000.3))
+                        * np.exp(-1j * w * (delay + start * 0.1))
                     )
                     self.assertLess(abs(z[0, 0] / ref - 1), 1e-8)
 

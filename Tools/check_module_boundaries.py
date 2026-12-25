@@ -313,16 +313,8 @@ def source_headers(root: Path) -> tuple[dict[str, Path], list[str]]:
     return headers, findings
 
 
-def included_headers(path: Path) -> list[str]:
-    return INCLUDE.findall(path.read_text(encoding="utf-8"))
-
-
-def check_direct_access(path: Path, source: str) -> list[str]:
-    module = path.parts[1]
-    observer = module in {"Sampling", "Output"}
-    restrict_io = module not in {"CaseIO", "Output"}
-    if not (observer and "Advance" in source) and not (restrict_io and "#" in source):
-        return []
+def scan_source(path: Path, source: str) -> tuple[list[str], list[str]]:
+    """Use one view of direct includes for imports, HDF5 and installed headers."""
 
     # Keep offsets so quoted include names and diagnostics use the original text.
     def mask(match):
@@ -333,20 +325,27 @@ def check_direct_access(path: Path, source: str) -> list[str]:
 
     code = NON_CODE.sub(mask, source)
     findings = []
-    if observer:
+    if path.parts[1] in {"Sampling", "Output"}:
         for call in ADVANCE.finditer(code):
             line = source.count("\n", 0, call.start()) + 1
             findings.append(f"{path}:{line} observers cannot advance AA")
-    if restrict_io:
-        for include in INCLUDE.finditer(code):
-            name = source[include.start(1) : include.end(1)]
-            if Path(name).name.lower() in HDF5_HEADERS:
-                line = source.count("\n", 0, include.start(1)) + 1
-                findings.append(f"{path}:{line} route HDF5 via CaseIO/Output")
-    return findings
+    includes = []
+    for match in INCLUDE.finditer(code):
+        name = source[match.start(1) : match.end(1)]
+        includes.append(name)
+        if (
+            path.parts[1] not in {"CaseIO", "Output"}
+            and Path(name).name.lower() in HDF5_HEADERS
+        ):
+            line = source.count("\n", 0, match.start(1)) + 1
+            findings.append(f"{path}:{line} route HDF5 via CaseIO/Output")
+    return includes, findings
 
 
-def check_imports(root: Path, headers: dict[str, Path]) -> list[str]:
+def check_imports(
+    root: Path, headers: dict[str, Path]
+) -> tuple[dict[Path, list[str]], list[str]]:
+    header_imports = {}
     findings: list[str] = []
     for module in sorted((root / "Source").iterdir()):
         if not module.is_dir():
@@ -360,8 +359,11 @@ def check_imports(root: Path, headers: dict[str, Path]) -> list[str]:
             relative = path.relative_to(root)
             owner = source_target(relative)
             source = path.read_text(encoding="utf-8")
-            findings.extend(check_direct_access(relative, source))
-            for include in INCLUDE.findall(source):
+            includes, violations = scan_source(relative, source)
+            findings.extend(violations)
+            if path.suffix in HEADER_SUFFIXES:
+                header_imports[path] = includes
+            for include in includes:
                 target = headers.get(Path(include).name)
                 if target is None:
                     continue
@@ -402,7 +404,7 @@ def check_imports(root: Path, headers: dict[str, Path]) -> list[str]:
                         f"{path.relative_to(root)} ({owner}) includes {include} "
                         f"from forbidden target {dependency}"
                     )
-    return findings
+    return header_imports, findings
 
 
 def installed_header_sets(root: Path) -> tuple[list[set[Path]], list[str]]:
@@ -456,7 +458,9 @@ def installed_header_sets(root: Path) -> tuple[list[set[Path]], list[str]]:
     return installed_sets, findings
 
 
-def check_installed_headers(root: Path, headers: dict[str, Path]) -> list[str]:
+def check_installed_headers(
+    root: Path, headers: dict[str, Path], header_imports: dict[Path, list[str]]
+) -> list[str]:
     installed_sets, findings = installed_header_sets(root)
     for backend, installed in zip(("CPU", "CUDA"), installed_sets):
         for path in sorted(installed):
@@ -465,7 +469,12 @@ def check_installed_headers(root: Path, headers: dict[str, Path]) -> list[str]:
                     f"{backend} install lists missing header {path.relative_to(root)}"
                 )
                 continue
-            for include in included_headers(path):
+            if path not in header_imports:
+                findings.append(
+                    f"{backend} install lists unscanned header {path.relative_to(root)}"
+                )
+                continue
+            for include in header_imports[path]:
                 target = headers.get(Path(include).name)
                 if target is not None and target not in installed:
                     findings.append(
@@ -477,9 +486,10 @@ def check_installed_headers(root: Path, headers: dict[str, Path]) -> list[str]:
 
 def check_repository(root: Path) -> list[str]:
     headers, findings = source_headers(root)
-    findings.extend(check_imports(root, headers))
+    header_imports, violations = check_imports(root, headers)
+    findings.extend(violations)
     findings.extend(check_target_links(root))
-    findings.extend(check_installed_headers(root, headers))
+    findings.extend(check_installed_headers(root, headers, header_imports))
     return findings
 
 

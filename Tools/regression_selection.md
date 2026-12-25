@@ -305,6 +305,8 @@ python3 Tools/plan_regression.py --paths "$@" --json > plan.json
 python3 Tools/wmles_regression.py --paths "$@" --plan plan.json
 ```
 
+共享的通道程序在生成构建目标前参与选测。只改通道示例输入时仍可选跑输入与续算。若同时修改原生通道程序，须覆盖冲量和收支。展开后的专项任务同步列入选测结论和构建计划的剩余任务，显式指定的构建范围保持不变。未结失败、补测和待验证原因仍需按原记录核实。
+
 ## 按测试目标执行
 
 安装后的模板和验证程序分开选测。`install` 运行 `Tests/Core/installed_delivery.sh`，检查模板在解包环境中的运行和复用。`verify` 从解包目录执行 `python3 verification/bin/exaflow_verify.py 新目录`，按 `arguments.verify` 追加 `--case tgv`、`--case duct` 或 `--case sphere`。涉及多个验证案例或验证入口自身变化时，缺省 `standard` 同时检查 TGV、方管和小球。小球的六次恢复预检读取元数据，不能取代 T75 和 T82 的实际续算。

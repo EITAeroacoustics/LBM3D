@@ -3,6 +3,7 @@
 import argparse
 import json
 import re
+import shlex
 from pathlib import Path
 from statistics import median
 
@@ -123,7 +124,8 @@ def compare(before, after, *, compare_mpi=False, inspect_only=False):
             "solver_sha256"
         ):
             raise ValueError("MPI comparison requires identical solver_sha256")
-        if before["mpi_options"] == after["mpi_options"]:
+        # Launch.prefix passes the split arguments to mpirun.
+        if shlex.split(before["mpi_options"]) == shlex.split(after["mpi_options"]):
             raise ValueError("MPI comparison requires different mpi_options")
     elif before["mpi_options"] != after["mpi_options"]:
         raise ValueError("different mpi_options")

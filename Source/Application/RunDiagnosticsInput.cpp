@@ -1,6 +1,7 @@
 #include "RunDiagnostics.H"
 
 #include "DiagnosticOptions.H"
+#include "PointLayout.H"
 #include "SamplePoints.H"
 #include "SolverParameters.H"
 
@@ -38,13 +39,10 @@ int PlaneIndexAtPosition(amrex::Geometry const& geometry, int axis,
                          double position, std::string const& name) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(position),
                                    name + " must be finite.");
-  auto const& domain = geometry.Domain();
-  double const offset =
-      (position - geometry.ProbLo(axis)) / geometry.CellSize(axis);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      offset >= 0.0 && offset < domain.length(axis),
+      sample_point_detail::ContainsCoordinate(geometry, axis, position),
       name + " must lie inside the physical domain.");
-  return domain.smallEnd(axis) + static_cast<int>(offset);
+  return sample_point_detail::ContainingCell(geometry, axis, position);
 }
 
 input::FilePlan InternalFiles(DiagnosticsConfig const& config) {

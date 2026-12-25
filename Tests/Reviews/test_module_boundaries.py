@@ -88,6 +88,27 @@ class ModuleBoundariesTest(unittest.TestCase):
         )
         self.assertEqual(check_repository(self.root), [])
 
+    def test_imports_and_installation_use_the_same_active_includes(self):
+        self.write("LBM3D/Private.H")
+        self.core.write_text(
+            '/*\n#include "SingleLevelDriver.H"\n*/\n'
+            'auto example = R"doc(\n#include <Private.H>\n)doc";\n'
+        )
+        self.assertEqual(check_repository(self.root), [])
+
+        self.core.write_text(
+            '#include /* layer */ "SingleLevelDriver.H"\n'
+            "/* local */ # include <Private.H>\n"
+        )
+        self.assertEqual(
+            check_repository(self.root),
+            [
+                "Source/LBM3D/Core.H includes SingleLevelDriver.H from forbidden module Solver",
+                "CUDA installed Source/LBM3D/Core.H includes uninstalled Source/Solver/SingleLevelDriver.H",
+                "CUDA installed Source/LBM3D/Core.H includes uninstalled Source/LBM3D/Private.H",
+            ],
+        )
+
     def test_application_uses_point_layout(self):
         self.write("Sampling/PointLayout.H")
         self.write("Application/RunDiagnostics.H", "#include <PointLayout.H>")

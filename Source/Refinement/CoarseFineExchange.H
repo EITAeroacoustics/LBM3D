@@ -34,6 +34,14 @@ ToLevel(FineTransfer phase) noexcept {
   return IsIncoming(phase) || phase == FineTransfer::ShiftedRestriction;
 }
 
+// Only moving directions cross the fine boundary. Tiles, AA slots and
+// both parent fields retain their physical D3Q19 direction numbers.
+inline constexpr int fine_stage_components = d3q19::ndir - 1;
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE constexpr int
+FineStageComponent(int q) noexcept {
+  return q - 1;
+}
+
 class CoarseFineExchange {
 public:
   // A present list contains all remote fine origins touching local shells,

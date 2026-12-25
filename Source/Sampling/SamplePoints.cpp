@@ -29,11 +29,8 @@ void ValidateSamplePointsInput(std::string const& input_path,
     PointLocation point;
     while (reader.Next(point)) {
       for (int axis = 0; axis < 3; ++axis) {
-        amrex::Real const offset =
-            (point.requested[axis] - geometry.ProbLo(axis)) /
-            geometry.CellSize(axis);
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            offset >= 0.0 && offset < geometry.Domain().length(axis),
+            ContainsCoordinate(geometry, axis, point.requested[axis]),
             "Sample point lies outside the physical domain at line " +
                 std::to_string(reader.LineNumber()) + ": " + input_path);
       }
