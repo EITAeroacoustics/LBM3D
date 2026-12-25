@@ -756,9 +756,12 @@ struct Patch {
 };
 std::string Location(std::string const& name, SurfelBoxData const& box,
                      SurfelFacetData const& f) {
-  auto const& c = f.surfel_cell;
-  return name + " box=" + std::to_string(box.box_id) +
-         " subcell=" + std::to_string(f.subcell_id) + " cell=(" +
+  return Location(name, box.box_id, f.subcell_id, f.surfel_cell);
+}
+std::string Location(std::string const& name, int box_id, std::uint64_t subcell,
+                     std::array<int, 3> const& c) {
+  return name + " box=" + std::to_string(box_id) +
+         " subcell=" + std::to_string(subcell) + " cell=(" +
          std::to_string(c[0]) + "," + std::to_string(c[1]) + "," +
          std::to_string(c[2]) + ")";
 }

@@ -42,6 +42,7 @@ public:
   std::vector<std::size_t> slots;
   std::vector<std::unique_ptr<surface::IntegrationSurfaceSampler>> samplers;
   std::vector<std::unique_ptr<surface::SolidSurface>> walls;
+  std::shared_ptr<MomentFrame> const frame = std::make_shared<MomentFrame>();
   surface::WallTransfer transfer;
   struct Rotor {
     CaseRegion region;
@@ -204,18 +205,17 @@ private:
       cache_bytes = surface::SolidSurface::CacheWalls(walls, budget);
       upload = amrex::second() - started;
     }
-    frame.Begin();
+    frame->Begin();
     for (std::size_t i = 0; i < walls.size(); ++i) {
       auto r = rotors.empty() ? nullptr : &rotors.at(i);
       auto relative =
           r && r->region.velocity == VelocityFrame::CorrectedRelative;
-      views[slots[i]] =
-          walls[i]->Sample(r ? *r->field : finest, *mask, frame, cost, transfer,
-                           relative ? &r->motion : nullptr, r ? r->phase : 0.);
+      views[slots[i]] = walls[i]->Sample(
+          r ? *r->field : finest, *mask, *frame, cost, transfer,
+          relative ? &r->motion : nullptr, r ? r->phase : 0.);
     }
   }
 
-  MomentFrame frame;
   MomentCost cost;
   double checkpoint = 0, upload = 0;
   std::size_t cache_bytes = 0;
@@ -542,9 +542,10 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
                                  " surfaces " + selected.at(body) + " and " +
                                  id);
       bool const multi = package.bodies.size() > 1;
-      // A single fixed body is its own complete occluder set. Native
-      // output still needs the original blocks, including empty ones.
-      bool const take_geometry = !multi && !moving && !run.initial_facets;
+      // The fixed single body uses the native stencil and facet order.
+      bool const archived = !multi && !moving && package.has_native_support;
+      bool const share = archived && run.native;
+      bool const take_geometry = !multi && !moving && !run.native;
       std::optional<std::vector<SurfaceStencil>> support;
       if (selected.size() == 1) {
         auto const& finest = grid.back();
@@ -593,18 +594,21 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
           throw std::runtime_error(
               "invalid solid facet identity, ownership, normal or geometry: " +
               id);
-        if (take_geometry && package.has_native_support) {
-          // Read and validate the entire partition before moving any facets.
-          // The archive checks row counts, so both filters preserve alignment.
+        if (archived) {
+          // Validate the full partition first. Only standalone FW-H drops
+          // empty blocks, always keeping stencils and facets aligned.
           support = case_io::ReadSurfaceSupport(directory, package.surfel_level,
                                                 finest.geometry, finest.boxes,
                                                 partition, source);
-          std::erase_if(*support,
-                        [](auto const& t) { return t.starts.size() == 1; });
+          if (!share)
+            std::erase_if(*support,
+                          [](auto const& t) { return t.starts.size() == 1; });
         }
       }
       std::vector<SurfelBoxData> local;
-      if (facets_by_body.empty()) {
+      if (share) {
+        local = std::move(source);
+      } else if (facets_by_body.empty()) {
         for (auto& box : source)
           if (!box.facets.empty())
             local.push_back(take_geometry ? std::move(box) : box);
@@ -636,10 +640,13 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
       }
       wall->Prepare(grid.back().geometry, grid.back().boxes,
                     grid.back().mapping, prepared.mask, body,
-                    take_geometry ? nullptr : &source,
+                    take_geometry || share ? nullptr : &source,
                     rotor ? SupportSearch::VisibleThreeCellRetry
                           : SupportSearch::Standard,
-                    moving ? nullptr : &fixed_needed, std::move(support));
+                    moving ? nullptr : &fixed_needed, std::move(support),
+                    share ? run.native : nullptr);
+      if (share && !checkpoint.Restarting())
+        (*run.native)->wall_frame = observer->frame;
       observer->walls.push_back(std::move(wall));
       continue;
     }
@@ -677,23 +684,22 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
     if (l == 0 && !package.sponge_layout.boxes.empty() &&
         package.sponge_layout.boxes.contains(iv))
       return "sponge";
-    auto const& entries = prepared.mask.Entries(l, id);
-    auto offset = grid[l].boxes[id].index(iv);
-    auto it =
-        std::lower_bound(entries.begin(), entries.end(), offset,
-                         [](auto const& e, auto k) { return e.offset < k; });
-    if (it != entries.end() && it->offset == offset)
-      return it->fraction == 0 ? "solid" : "cut";
+    auto const offset = grid[l].boxes[id].index(iv);
+    if (auto const* entry = prepared.mask.Find(l, id, offset))
+      return entry->fraction == 0 ? "solid" : "cut";
     return {};
   };
-  if (run.initial_facets && !selected.empty())
-    run.initial_facets->emplace(std::move(source));
+  if (run.native && !*run.native && !selected.empty()) {
+    *run.native = std::make_shared<SurfaceSamplingPlan>();
+    (*run.native)->facets = std::move(source);
+  }
   using Sampler = surface::IntegrationSurfaceSampler;
   for (auto const& entry : fixed)
     geometry.push_back(entry.second);
   observer->samplers = Sampler::Prepare(
       fixed, window, grid, reject,
-      window.Through(run.stop) - window.Through(checkpoint.StartStep()));
+      window.Through(run.stop) - window.Through(checkpoint.StartStep()),
+      prepared.probes.inputs);
   observer->report_storage = run.report_storage;
   if (!moving && !observer->walls.empty())
     surface::SolidSurface::ShareFixedGrid(observer->walls, grid.back().boxes,

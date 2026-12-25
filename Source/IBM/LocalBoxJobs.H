@@ -39,7 +39,7 @@ public:
   }
 
   // A routed grid belongs to this plan only. Validate its cell and owner
-  // directly. Standalone jobs and incoming-only cells still need Find.
+  // directly. Standalone jobs without routed grid IDs still need Find.
   bool Add(std::array<int, 3> const& cell, int grid = -1) {
     AMREX_ASSERT(m_local.size() < m_local.capacity());
     if (grid != -1 &&

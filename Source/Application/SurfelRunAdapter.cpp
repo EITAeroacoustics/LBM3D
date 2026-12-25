@@ -70,7 +70,7 @@ SurfaceOptions ReadSurfaceOptions(LoadedCasePackage const& package,
             std::to_string(DiagnosticsConfig::timing_end_step) + ".");
   }
 
-  return {check_only, diagnostics.HasProbes(), load_interval,
+  return {check_only, diagnostics.NeedsPointPlan(), load_interval,
           diagnostics.surface_path, diagnostics.report_storage};
 }
 
@@ -250,11 +250,10 @@ void SurfelRunAdapter::WriteFrame(LBM3D const& finest, int first_step,
     bool const report = m_report_storage && !m_surface;
     WriteSurfelSurfaceDensity(finest, m_package, m_directory, *m_mask,
                               m_surface, m_surface_density_path, first_step,
-                              budget, std::move(m_initial_facets));
-    m_initial_facets.reset();
+                              budget, m_sampling);
     if (report) {
       SampleStorage bytes;
-      m_surface->frame.AddStorage(bytes, m_surface->sampling);
+      m_surface->frame.AddStorage(bytes, *m_sampling);
       bytes.Report("surface");
     }
   }
@@ -268,6 +267,7 @@ void SurfelRunAdapter::Finish(std::vector<LBM3D const*> const& levels,
   else
     WriteFrame(*levels.back(), -1);
   m_surface.reset();
+  m_sampling.reset();
   if (m_reflected) {
     PrintFluidMass("LBM_IBM_MASS", levels, final_composite_mass);
   }

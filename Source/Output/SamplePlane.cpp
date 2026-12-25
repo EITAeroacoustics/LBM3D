@@ -8,7 +8,6 @@
 #include <GridQuery.H>
 #include <AMReX_BoxList.H>
 #include <AMReX_Loop.H>
-#include <AMReX_MFIter.H>
 
 namespace lbm3d {
 void WriteNativePlane(std::vector<LBM3D const*> const& levels,
@@ -18,81 +17,81 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
                       FieldReadback& readback, int first_step) {
   BL_PROFILE("LBM.WriteNativePlane");
   std::vector<PlaneLevelView> views;
-  std::vector<PlaneCell> cells;
+  // Append only the actual visible rows. Segmented storage avoids an
+  // upper-bound allocation for solid tiles and a second pass over EB data.
+  PlaneRows rows;
   if (!plan.layout.faces.total) {
+    auto& cells = rows.emplace();
     auto const& fine = levels.back()->DomainGeometry();
-    int offset = index - fine.Domain().smallEnd(axis);
-    std::size_t capacity = 0, samples = 0, visible_cells = 0;
-    views.reserve(levels.size());
-    for (int level = 0; level < int(levels.size()); ++level) {
-      auto const& solver = *levels[level];
-      auto const& geom = solver.DomainGeometry();
-      auto const& state = solver.DistributionState();
-      views.push_back({geom, state.boxArray(), state.DistributionMap()});
-
-      int plane = geom.Domain().smallEnd(axis) +
-                  (offset >> (levels.size() - 1 - level));
-      for (amrex::MFIter mfi(state, false); mfi.isValid(); ++mfi) {
-        auto slice = mfi.validbox();
-        if (plane < slice.smallEnd(axis) || plane > slice.bigEnd(axis))
-          continue;
-        slice.setRange(axis, plane);
-        amrex::BoxList visible;
-        if (level < int(covered.size()))
-          covered[level].complementIn(visible, slice);
-        else
-          visible.push_back(slice);
-        for (auto const& box : visible) {
-          auto const n = std::size_t(box.numPts());
-          auto& tile = plan.tiles.emplace_back(
-              PlanePlan::Tile{level, mfi.LocalIndex(), box, {}, {}});
-          auto const& entries = mask.Entries(level, mfi.index());
-          if (!entries.empty()) {
-            tile.kinds.resize(n);
-            tile.fractions.resize(n);
-            OutputMask::FillSlice(entries, mfi.validbox(), box, tile.kinds,
-                                  tile.fractions);
-          }
-          auto const solid =
-              std::size_t(std::count(tile.kinds.begin(), tile.kinds.end(), 1));
-          if (solid == n) {
-            plan.tiles.pop_back();
-            continue;
-          }
-          visible_cells += n - solid;
-        }
-      }
-    }
-    // Static rows follow the same visible tile order as the dynamic moments.
-    // Only tiles containing solid slots need a mask on subsequent gathers.
-    cells.reserve(visible_cells);
+    int fine_offset = index - fine.Domain().smallEnd(axis);
+    constexpr std::size_t batch_limit = 64 * 1024;
+    std::size_t capacity = 0, samples = 0, visible_cells = 0, cached = 0;
+    std::vector<std::uint16_t> offsets;
+    std::vector<double> fractions;
     int const u = (axis + 1) % 3, v = (axis + 2) % 3;
     grid::Hits hits;
     std::array<std::vector<unsigned char>, 4> splits;
     std::size_t masked = 0;
-    for (auto& tile : plan.tiles) {
-      auto& [level, local, box, kinds, fractions] = tile;
-      int const block = levels[level]->DistributionState().IndexArray()[local];
-      // Visible tiles have no finer coverage inside. Query only the four
-      // exterior strips, keeping opposite edges separate on one-cell tiles.
+    auto append = [&](int level, int local, int id, amrex::Box const& valid,
+                      amrex::Box const& box) {
+      auto const n = std::size_t(box.numPts());
+      auto& tile =
+          plan.tiles.emplace_back(PlanePlan::Tile{level, local, box, {}});
+      auto const& entries = mask.Entries(level, id);
+      if (!entries.empty()) {
+        tile.kinds.resize(n);
+        fractions.clear();
+        fractions.resize(n);
+        OutputMask::FillSlice(entries, valid, box, tile.kinds, fractions);
+      }
+      auto const solid =
+          std::size_t(std::count(tile.kinds.begin(), tile.kinds.end(), 1));
+      if (solid == n) {
+        plan.tiles.pop_back();
+        return;
+      }
+      visible_cells += n - solid;
+      // One batch of offsets at most per time series (128 KiB/rank).
+      // Larger or excess tiles keep the bounded upload path.
+      if (first_step >= 0 && solid &&
+          n <= 1u + std::numeric_limits<std::uint16_t>::max() &&
+          n - solid <= batch_limit - cached) {
+        tile.first_visible = static_cast<std::uint32_t>(cached);
+        tile.visible_count = static_cast<std::uint32_t>(n - solid);
+        cached += n - solid;
+        offsets.resize(cached);
+      }
+
+      auto& kinds = tile.kinds;
+      auto const first_visible = tile.first_visible;
+      auto const visible_count = tile.visible_count;
+      // The visible tile has no finer coverage inside. One tangential
+      // halo query serves all four strips. Clip out diagonal-only hits
+      // and keep opposite edges separate even on a one-cell tile.
       bool has_splits = false;
       if (level < int(covered.size())) {
+        auto halo = box;
+        halo.grow(u, 1);
+        halo.grow(v, 1);
+        grid::Intersections(covered[level], halo, hits);
         for (int edge = 0; edge < 4; ++edge) {
           int const d = edge % 2 ? u : v, along = edge % 2 ? v : u;
           bool const high = edge == 1 || edge == 2;
           auto const strip =
               high ? amrex::adjCellHi(box, d) : amrex::adjCellLo(box, d);
-          grid::Intersections(covered[level], strip, hits);
           auto& marks = splits[edge];
           marks.clear();
-          if (hits.empty())
-            continue;
-          has_splits = true;
-          marks.resize(box.length(along));
-          for (auto const& [id, part] : hits)
+          for (auto const& hit : hits) {
+            auto const part = hit.second & strip;
+            if (!part.ok())
+              continue;
+            has_splits = true;
+            if (marks.empty())
+              marks.resize(box.length(along));
             std::fill_n(marks.begin() +
                             (part.smallEnd(along) - box.smallEnd(along)),
                         part.length(along), 1u << edge);
+          }
         }
       }
       auto const begin = cells.size();
@@ -106,7 +105,7 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
         if (!kinds.empty() && kinds[q] == 1)
           return;
         auto& cell =
-            cells.emplace_back(PlaneCell{level, {iv[0], iv[1], iv[2]}, block});
+            cells.emplace_back(PlaneCell{level, {iv[0], iv[1], iv[2]}, id});
         // At the low corner, all four incident cells lie in this local
         // visible tile if both lower neighbours are inside it.
         cell.interior_low_corner =
@@ -123,21 +122,56 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
         if (!kinds.empty()) {
           cell.kind = kinds[q];
           cell.fraction = fractions[q];
-          if (byte_offsets)
-            kinds[cells.size() - begin - 1] = static_cast<std::uint8_t>(q);
+          auto const row = cells.size() - begin - 1;
+          if (visible_count)
+            offsets[first_visible + row] = static_cast<std::uint16_t>(q);
+          else if (byte_offsets)
+            kinds[row] = static_cast<std::uint8_t>(q);
         }
       });
-      std::vector<double>().swap(fractions);
-      if (cells.size() - begin == std::size_t(box.numPts()))
+      if (visible_count || cells.size() - begin == std::size_t(box.numPts()))
         std::vector<std::uint8_t>().swap(kinds);
       else if (byte_offsets)
         kinds.resize(cells.size() - begin);
       masked = std::max(masked, kinds.size());
       samples += tile.ReadCount();
       capacity = std::max(capacity, tile.ReadCount());
+    };
+    views.reserve(levels.size());
+    for (int level = 0; level < int(levels.size()); ++level) {
+      auto const& solver = *levels[level];
+      auto const& geom = solver.DomainGeometry();
+      auto const& state = solver.DistributionState();
+      views.push_back({geom, state.boxArray(), state.DistributionMap()});
+
+      // Slice the native index space once. Intersect only locally owned
+      // boxes, in FAB order, without materializing a 3-D moment MultiFab.
+      int const plane = geom.Domain().smallEnd(axis) +
+                        (fine_offset >> (levels.size() - 1 - level));
+      auto const slab = amrex::makeSlab(geom.Domain(), axis, plane);
+      auto const& ids = state.IndexArray();
+      for (int local = 0; local < ids.size(); ++local) {
+        int const id = ids[local];
+        auto const valid = state.boxArray()[id];
+        auto const slice = valid & slab;
+        if (!slice.ok())
+          continue;
+        amrex::BoxList visible;
+        if (level < int(covered.size()))
+          covered[level].complementIn(visible, slice);
+        else
+          visible.push_back(slice);
+        for (auto const& box : visible)
+          append(level, local, id, valid, box);
+      }
+    }
+    AMREX_ALWAYS_ASSERT(visible_cells == cells.size());
+    if (cached) {
+      plan.visible.resize(cached, amrex::GrowthStrategy::Exact);
+      amrex::Gpu::copy(amrex::Gpu::hostToDevice, offsets.begin(), offsets.end(),
+                       plan.visible.begin());
     }
     // At most 64K samples per batch unless a single tile is larger.
-    constexpr std::size_t batch_limit = 64 * 1024;
     plan.batch_size = std::max(capacity, std::min(samples, batch_limit));
     readback.Prepare(capacity, plan.batch_size, masked);
   }
@@ -152,9 +186,12 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
           break;
         auto const& solver = *levels[tile.level];
         auto const* kinds = readback.UploadAsync(tile.kinds);
+        auto const* visible = tile.visible_count
+                                  ? plan.visible.data() + tile.first_visible
+                                  : nullptr;
         readback.GatherAsync(solver.DistributionState(),
                              solver.MakePhysicalPopulationReader(), tile.local,
-                             tile.box, kinds, offset, count);
+                             tile.box, kinds, offset, count, visible);
         offset += count;
         ++end;
       }
@@ -183,7 +220,7 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
   };
   PlaneMeshView mesh{views,
                      covered,
-                     cells,
+                     rows,
                      axis,
                      index,
                      levels.front()->Time(),

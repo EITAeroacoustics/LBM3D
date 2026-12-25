@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import itertools
 import os
 import subprocess
 import sys
@@ -195,6 +196,106 @@ def main() -> None:
         (int(row["level"]), int(row["level_step"]), float(row["time"]))
         for row in read_csv(every_two_coarse_steps)
     ] == [(0, 2, 2.0), (1, 4, 2.0)]
+
+    # Eight independent cell samples span all blocks at x=8 and wrap at x=0.
+    # Both modes intentionally use the same CSV, including the two targets.
+    points = args.run_root / "mixed_points.csv"
+    targets = [(7.75, 8.0, 8.25), (0.25, 8.0, 8.25)]
+    centers = list(itertools.product((7.5, 8.5, 15.5, 0.5), (7.5, 8.5), (7.5, 8.5)))
+    points.write_text(
+        "x,y,z\n" + "".join(f"{x},{y},{z}\n" for x, y, z in targets + centers)
+    )
+    baseline = None
+    for ranks in sizes:
+        cell = args.run_root / f"cell_r{ranks}.csv"
+        subset = args.run_root / f"subset_r{ranks}.csv"
+        linear = args.run_root / f"linear_r{ranks}.csv"
+        reordered = args.run_root / f"reordered_r{ranks}.csv"
+        final = args.run_root / f"linear_final_r{ranks}.csv"
+        command = history(package, points, cell, 2, final=final)
+        # Three adjacent linear outputs share the widest frame, even
+        # when the first output requests only a subset of its columns.
+        command[command.index("lbm3d.probe_groups=history")] += (
+            " subset interpolated reordered"
+        )
+        command.extend(
+            [
+                "lbm3d.probe.history.interpolation=cell",
+                f"lbm3d.probe.subset.input={points}",
+                f"lbm3d.probe.subset.output={subset}",
+                "lbm3d.probe.subset.fields=uy rho",
+                f"lbm3d.probe.interpolated.input={points}",
+                f"lbm3d.probe.interpolated.output={linear}",
+                "lbm3d.probe.interpolated.fields=uz rho uy ux",
+                f"lbm3d.probe.reordered.input={points}",
+                f"lbm3d.probe.reordered.output={reordered}",
+                "lbm3d.probe.reordered.fields=ux uy rho uz",
+            ]
+        )
+        # Compare the default on one rank and four ranks against explicit
+        # trilinear sampling on two, with separate cell-mode references.
+        if ranks == 2:
+            command.extend(
+                [
+                    "lbm3d.sample_points_interpolation=linear",
+                    "lbm3d.probe.interpolated.interpolation=linear",
+                ]
+            )
+        solve(command, f"linear_r{ranks}.log", ranks)
+        raw, values, last = map(read_csv, (cell, linear, final))
+        fields = ["uz", "rho", "uy", "ux"]
+        assert list(values[0])[-4:] == fields
+        for path, columns in ((subset, ["uy", "rho"]), (reordered, fields[::-1])):
+            rows = read_csv(path)
+            assert list(rows[0]) == list(values[0])[:-4] + columns
+            for row, value in zip(rows, values, strict=True):
+                assert row == {key: value[key] for key in row}
+        count = len(targets) + len(centers)
+        assert len(raw) == len(values) == 2 * count and len(last) == count
+        for start in (0, count):
+            for i, wx in enumerate(((0.75, 0.25), (0.25, 0.75))):
+                first = start + len(targets) + 8 * i
+                weights = list(itertools.product(wx, (0.5, 0.5), (0.25, 0.75)))
+                for field in fields:
+                    reference = sum(
+                        a * b * c * float(row[field])
+                        for (a, b, c), row in zip(
+                            weights, raw[first : first + 8], strict=True
+                        )
+                    )
+                    actual = float(values[start + i][field])
+                    assert abs(actual - reference) < 2e-15, (
+                        ranks,
+                        start,
+                        i,
+                        field,
+                        actual,
+                        reference,
+                    )
+        for row, result in zip(values[-count:], last, strict=True):
+            for field in fields:
+                assert row[field] == result[field]
+        content = linear.read_bytes(), final.read_bytes()
+        if baseline is None:
+            baseline = content
+        assert content == baseline
+
+    edge = args.run_root / "level_edge.csv"
+    edge.write_text("x,y,z\n4.0,8.25,8.25\n")
+    rejected_edge = subprocess.run(
+        [
+            *history(refined_package, edge, args.run_root / "level_edge_out.csv", 1),
+            "lbm3d.probe.history.interpolation=linear",
+        ],
+        env=serial,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        check=False,
+    )
+    assert (
+        rejected_edge.returncode and "same-level fluid support" in rejected_edge.stdout
+    )
 
     fine_only_probes = args.run_root / "fine_only_probes.csv"
     fine_only_probes.write_text("x,y,z\n8.25,8.25,8.25\n")

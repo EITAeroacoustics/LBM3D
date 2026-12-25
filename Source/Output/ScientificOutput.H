@@ -3,6 +3,8 @@
 #include "MeshLayout.H"
 #include <Moments.H>
 #include <span>
+#include <deque>
+#include <optional>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -54,10 +56,12 @@ struct PlaneLevelView {
   amrex::DistributionMapping const& mapping;
 };
 // Levels and cell geometry are borrowed only on the first write.
+// An engaged but empty row set denotes a rank with no visible cells.
+using PlaneRows = std::optional<std::deque<PlaneCell>>;
 struct PlaneMeshView {
   std::span<PlaneLevelView const> levels;
   std::span<amrex::BoxArray const> covered;
-  std::span<PlaneCell const> cells;
+  PlaneRows const& rows;
   int axis, index;
   double time;
   int coarse_step;

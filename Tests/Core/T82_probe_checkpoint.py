@@ -27,10 +27,12 @@ run.max_steps = 5
 """
 GROUPS = """probe.groups = fast slow
 probe.fast.points_file = points.csv
+probe.fast.interpolation = cell
 probe.fast.output_file = {name}-fast.csv
 probe.fast.fields = density velocity_x
 probe.fast.interval_steps = 1
 probe.slow.points_file = points.csv
+probe.slow.interpolation = cell
 probe.slow.output_file = {name}-slow.csv
 probe.slow.fields = velocity_z
 probe.slow.interval_steps = 3
@@ -375,6 +377,16 @@ def main():
             "x,y,z\n"
             + ",".join(map(str, xyz))
             + "\n17.5625,16.0625,16.0625\n0.5,1.5,2.5\n"
+        )
+        # Default linear sampling must reject a cut support. Explicit cell
+        # mode below still returns its independently archived fluid state.
+        run(
+            BASE
+            + GROUPS.format(name="linear").replace(
+                "probe.fast.interpolation = cell\n", ""
+            ),
+            check=True,
+            error="requires full fluid support for linear interpolation",
         )
         run(BASE + GROUPS.format(name="continuous"))
         with (work / "continuous-fast.csv").open() as stream:

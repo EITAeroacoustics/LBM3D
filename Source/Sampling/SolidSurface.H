@@ -152,7 +152,7 @@ class SolidSurface {
   std::string name;
   std::vector<SurfelBoxData> local;
   std::vector<FacetProjection> projections;
-  SurfaceSamplingPlan plan;
+  std::shared_ptr<SurfaceSamplingPlan> plan;
   PeerExchange route;
   // Self spans in the original row permutations. Wire buffers omit both.
   std::size_t local_send = 0, local_recv = 0, local_count = 0;
@@ -189,13 +189,13 @@ public:
     constexpr auto words = [](size_t faces, size_t vertices) {
       return header * faces + 3 * vertices;
     };
-    size_t send_words = 0;
+    size_t vertices = 0;
     std::vector<Ref> refs;
     for (auto const& box : local)
       for (auto const& facet : box.facets) {
         refs.push_back({domain.index(amrex::IntVect(facet.surfel_cell)),
                         refs.size(), &facet});
-        send_words += words(1, facet.vertices.size());
+        vertices += facet.vertices.size();
       }
     static_assert(sizeof(amrex::Long) == sizeof(I));
     amrex::Long total = refs.size();
@@ -223,12 +223,22 @@ public:
     auto panels = std::make_shared<std::vector<ReferencePanel>>(rows.size());
     amrex::Long nodes = 0;
     double area_sum = 0;
+    auto append = [&](SurfelFacetData const& facet, auto& node) {
+      auto const& cell = facet.surfel_cell;
+      poly->cells.push_back({cell[0], cell[1], cell[2]});
+      poly->subcells.push_back(facet.subcell_id);
+      poly->connectivity.push_back(3);
+      poly->connectivity.push_back(facet.vertices.size());
+      for (auto const& v : facet.vertices) {
+        poly->connectivity.push_back(node++);
+        poly->points.push_back(v);
+      }
+    };
     if (ranks == 1) {
       // The sorted order already is the global archive order.
       poly->first_node = 0;
       poly->cells.reserve(rows.size());
       poly->subcells.reserve(rows.size());
-      auto const vertices = (send_words - header * refs.size()) / 3;
       poly->points.reserve(vertices);
       poly->connectivity.reserve(vertices + 2 * rows.size());
       for (auto ref : refs) {
@@ -240,15 +250,7 @@ public:
         panel.normal = facet.normal;
         area_sum += panel.area;
         send_order.push_back(ref.flat);
-        auto const& cell = facet.surfel_cell;
-        poly->cells.push_back({cell[0], cell[1], cell[2]});
-        poly->subcells.push_back(facet.subcell_id);
-        poly->connectivity.push_back(3);
-        poly->connectivity.push_back(facet.vertices.size());
-        for (auto const& v : facet.vertices) {
-          poly->connectivity.push_back(nodes++);
-          poly->points.push_back(v);
-        }
+        append(facet, nodes);
       }
     } else {
       std::vector<I> keys, counts;
@@ -261,42 +263,23 @@ public:
       }
       auto offsets = wall::CellBases(keys, counts);
       std::vector<int> sizes(ranks), values(ranks);
-      receive_order.reserve(rows.size());
-      std::vector<double> wire;
-      AMREX_ALWAYS_ASSERT(send_words <= INT_MAX);
-      wire.reserve(send_words);
+      int const self = pd::MyProc();
       size_t slot = 0;
-      for (auto ref : refs) {
+      for (auto& ref : refs) {
         if (keys[slot] != ref.key)
           ++slot;
-        I row = offsets[slot]++;
-        auto const& facet = *ref.facet;
-        send_order.push_back(ref.flat);
-        int owner = ((row + 1) * ranks - 1) / total;
-        auto const [c, area] = projection(ref);
-        area_sum += area;
-        sizes[owner] += words(1, facet.vertices.size());
+        // Replace the consumed cell key with the global archive row.
+        ref.key = offsets[slot]++;
+        int owner = ((ref.key + 1) * ranks - 1) / total;
         values[owner] += 4;
-        wire.push_back(double(row));
-        wire.push_back(double(facet.vertices.size()));
-        wire.push_back(area);
-        wire.insert(wire.end(), c.begin(), c.end());
-        wire.insert(wire.end(), facet.normal.begin(), facet.normal.end());
-        for (int x : facet.surfel_cell)
-          wire.push_back(x);
-        wire.push_back(double(facet.subcell_id >> 32));
-        wire.push_back(double(facet.subcell_id & 0xffffffffULL));
-        for (auto const& v : facet.vertices)
-          wire.insert(wire.end(), v.begin(), v.end());
+        if (owner != self)
+          sizes[owner] += words(1, ref.facet->vertices.size());
       }
-      std::vector<Ref>().swap(refs);
       std::vector<I>().swap(keys);
       std::vector<I>().swap(counts);
       std::vector<I>().swap(offsets);
-      auto input = std::move(wire);
       {
         wall::Exchange layout(std::move(values));
-        int const self = pd::MyProc();
         local_send = layout.from[self] / 4;
         local_recv = layout.to[self] / 4;
         local_count = layout.send[self] / 4;
@@ -312,24 +295,66 @@ public:
           in += layout.recv[r];
         }
         route.Reserve();
+      }
+      // Keep the original per-rank value order, including the self span.
+      // Only remote polygons need a packed geometry record.
+      receive_order.resize(rows.size());
+      std::vector<SurfelFacetData const*> direct;
+      direct.reserve(local_count);
+      I direct_nodes = 0;
+      std::vector<double> wire;
+      wire.reserve(std::accumulate(sizes.begin(), sizes.end(), size_t(0)));
+      for (auto const& ref : refs) {
+        auto const row = ref.key;
+        auto const& facet = *ref.facet;
+        send_order.push_back(ref.flat);
+        auto const [c, area] = projection(ref);
+        area_sum += area;
+        if (row >= first && row < first + I(rows.size())) {
+          receive_order.at(local_recv + direct.size()) = int(row - first);
+          (*panels)[row - first] = {c, facet.normal, area};
+          direct.push_back(&facet);
+          direct_nodes += facet.vertices.size();
+          continue;
+        }
+        wire.push_back(double(row));
+        wire.push_back(double(facet.vertices.size()));
+        wire.push_back(area);
+        wire.insert(wire.end(), c.begin(), c.end());
+        wire.insert(wire.end(), facet.normal.begin(), facet.normal.end());
+        for (int x : facet.surfel_cell)
+          wire.push_back(x);
+        wire.push_back(double(facet.subcell_id >> 32));
+        wire.push_back(double(facet.subcell_id & 0xffffffffULL));
+        for (auto const& v : facet.vertices)
+          wire.insert(wire.end(), v.begin(), v.end());
+      }
+      std::vector<Ref>().swap(refs);
+      AMREX_ALWAYS_ASSERT(direct.size() == local_count);
+      std::vector<double> input;
+      {
         wall::Exchange geometry(std::move(sizes));
-        std::vector<double> received(geometry.to.back() + geometry.recv.back());
-        geometry.Transfer(input.data(), received.data());
-        input.swap(received);
+        input.resize(geometry.to.back() + geometry.recv.back());
+        geometry.Transfer(wire.data(), input.data());
+        std::vector<double>().swap(wire);
       }
       std::vector<size_t> location(rows.size(), SIZE_MAX);
-      I local_nodes = 0;
+      I local_nodes = direct_nodes;
+      size_t remote = 0;
       for (size_t k = 0; k < input.size();) {
         auto slot = I(input[k]) - first;
         AMREX_ALWAYS_ASSERT(location.at(slot) == SIZE_MAX);
         location[slot] = k;
-        receive_order.push_back(slot);
+        receive_order.at(remote < local_recv ? remote : remote + local_count) =
+            int(slot);
+        ++remote;
         auto const count = size_t(input[k + 1]);
         local_nodes += count;
         k += words(1, count);
       }
-      AMREX_ALWAYS_ASSERT(receive_order.size() == rows.size() &&
-                          words(rows.size(), local_nodes) == input.size());
+      AMREX_ALWAYS_ASSERT(remote + local_count == rows.size() &&
+                          words(remote, local_nodes - direct_nodes) ==
+                              input.size());
       I begin = 0;
       BL_MPI_REQUIRE(
           MPI_Exscan(&local_nodes, &begin, 1, MPI_INT64_T, MPI_SUM, comm));
@@ -342,8 +367,16 @@ public:
       poly->subcells.reserve(rows.size());
       poly->points.reserve(local_nodes);
       poly->connectivity.reserve(local_nodes + 2 * rows.size());
+      // Local references have already been sorted into archive order.
+      size_t next = 0;
       for (size_t i = 0; i < location.size(); ++i) {
         auto k = location[i];
+        if (k == SIZE_MAX) {
+          AMREX_ALWAYS_ASSERT(next < local_count &&
+                              receive_order[local_recv + next] == int(i));
+          append(*direct[next++], begin);
+          continue;
+        }
         auto& p = (*panels)[i];
         p.area = input[k + 2];
         std::copy_n(input.data() + k + 3, 3, p.center.begin());
@@ -390,14 +423,19 @@ public:
                std::vector<SurfelBoxData> const* all,
                SupportSearch search = SupportSearch::Standard,
                std::vector<int>* selection = nullptr,
-               std::optional<std::vector<SurfaceStencil>> prepared = {}) {
-    plan = MakeSurfaceSamplingPlan(
+               std::optional<std::vector<SurfaceStencil>> prepared = {},
+               std::shared_ptr<SurfaceSamplingPlan>* native = nullptr) {
+    plan = std::make_shared<SurfaceSamplingPlan>(MakeSurfaceSamplingPlan(
         geom, boxes, mapping, mask, level, std::move(local),
         name + " body=" + body, all, search, std::move(prepared), selection,
-        projections.empty() ? nullptr : &projections);
+        projections.empty() ? nullptr : &projections));
     std::vector<FacetProjection>().swap(projections);
-    // Describe has already copied the archive geometry into PolygonRows.
-    plan.ReleaseVertices();
+    // FW-H already owns PolygonRows. A native writer still needs the
+    // original vertices through its first mesh, then both use only IDs.
+    if (native)
+      *native = plan;
+    else
+      plan->ReleaseVertices();
   }
   static void
   ShareFixedGrid(std::vector<std::unique_ptr<SolidSurface>> const& walls,
@@ -406,7 +444,7 @@ public:
                  std::vector<int> needed) {
     std::vector<SurfaceSamplingPlan*> plans;
     for (auto const& wall : walls)
-      plans.push_back(&wall->plan);
+      plans.push_back(wall->plan.get());
     ShareMomentGrid(plans, boxes, mapping, std::move(needed));
   }
   // Validate the actual selected cells before any device table upload.
@@ -414,8 +452,8 @@ public:
   CheckRegion(amrex::BoxArray const& boxes,
               std::function<bool(amrex::IntVect const&)> const& valid) const {
     std::string error;
-    for (size_t b = 0; b < plan.facets.size() && error.empty(); ++b) {
-      int const box = plan.facets[b].box_id;
+    for (size_t b = 0; b < plan->tables.size() && error.empty(); ++b) {
+      int const box = plan->tables[b].box_id;
       auto const patch = amrex::grow(boxes[box], surface_ghost_cells);
       std::visit(
           [&](auto const& offsets) {
@@ -430,13 +468,13 @@ public:
               } catch (...) {
                 error = "support validation threw an unknown exception";
               }
-              error = plan.label + " box=" + std::to_string(box) + " cell=(" +
+              error = plan->label + " box=" + std::to_string(box) + " cell=(" +
                       std::to_string(cell[0]) + "," + std::to_string(cell[1]) +
                       "," + std::to_string(cell[2]) + ") " + error;
               break;
             }
           },
-          plan.tables[b].offsets);
+          plan->tables[b].offsets);
     }
     support::CheckRanks(error);
   }
@@ -447,23 +485,25 @@ public:
              CentroidBudget& budget) {
     std::size_t used = 0;
     for (auto const& wall : walls)
-      used += budget.Cache(wall->plan);
+      used += budget.Cache(*wall->plan);
     return used;
   }
-  std::size_t Cache(std::size_t budget) { return CacheCentroids(plan, budget); }
+  std::size_t Cache(std::size_t budget) {
+    return CacheCentroids(*plan, budget);
+  }
   // The observer lends scratch to one wall at a time. Returned rows belong
   // to this surface and remain valid across samples of other surfaces.
   RowView Sample(LBM3D const& finest, OutputMask const& mask,
                  MomentFrame& frame, MomentCost& cost, WallTransfer& transfer,
                  Motion const* relative = nullptr, double phase = 0.) {
-    auto fields = SampleSurfaceMoments(finest, mask, level, plan, cost, frame);
+    auto fields = SampleSurfaceMoments(finest, mask, level, *plan, cost, frame);
     return Pack(fields, transfer, relative, phase);
   }
   RowView Sample(amrex::MultiFab const& moments, int step,
                  OutputMask const& mask, MomentFrame& frame, MomentCost& cost,
                  WallTransfer& transfer, Motion const* relative, double phase) {
     auto fields =
-        SampleRegionMoments(moments, step, mask, level, plan, cost, frame);
+        SampleRegionMoments(moments, step, mask, level, *plan, cost, frame);
     return Pack(fields, transfer, relative, phase);
   }
 

@@ -13,6 +13,7 @@
 #include <AMReX_ParallelDescriptor.H>
 
 #include <algorithm>
+#include <cstdint>
 #include <limits>
 #include <utility>
 
@@ -44,7 +45,9 @@ ReflectedPopulationGather::ReflectedPopulationGather(
     std::vector<DirectionRequest> requested_values, LocalValues local_values,
     Staging* workspace, std::vector<int>* cell_grids)
     : m_workspace(workspace) {
-  // Exchange the union and the even subset in the same setup message.
+  // Each record carries the global grid, low/high words of the valid-box
+  // offset, the union of directions, and the even subset.
+  static_assert(std::numeric_limits<unsigned int>::digits == 32);
   constexpr int width = 5;
   std::vector<std::array<int, 2>> masks;
   std::vector<int> remote_positions;
@@ -75,6 +78,11 @@ ReflectedPopulationGather::ReflectedPopulationGather(
           std::size_t(std::numeric_limits<int>::max() / components),
       "Too many reflected population samples for MPI_Alltoallv.");
 
+  // The transport plan already needs the routed grids. Standalone MPI
+  // callers only need them until the requests have been packed.
+  std::vector<int> scratch_grids;
+  if (!cell_grids && ranks > 1)
+    cell_grids = &scratch_grids;
   if (cell_grids) {
     cell_grids->clear();
     cell_grids->reserve(m_cells.size());
@@ -106,21 +114,24 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   std::vector<int> send_cells(width * remote_positions.size());
   for (std::size_t index = 0; index < remote_positions.size(); ++index) {
     std::size_t const position = remote_positions[index];
-    CellIndex const& cell = m_cells[position];
-    for (int axis = 0; axis < 3; ++axis) {
-      send_cells[width * index + axis] = cell[axis];
-    }
+    int const grid = (*cell_grids)[position];
+    std::uint64_t const offset =
+        boxes[grid].index(amrex::IntVect(m_cells[position]));
+    send_cells[width * index] = grid;
+    send_cells[width * index + 1] = static_cast<int>(offset & 0xffffffffULL);
+    send_cells[width * index + 2] = static_cast<int>(offset >> 32);
     send_cells[width * index + 3] = masks[position][0];
     send_cells[width * index + 4] = masks[position][1];
   }
   // Local requests are bound. The outgoing payload already contains both
   // masks in peer order, so release the full table before receiving cells.
   decltype(masks)().swap(masks);
+  std::vector<int>().swap(scratch_grids);
   static_assert(width <= components);
   auto const incoming_offsets = detail::ReceiveOffsets(
       outgoing_offsets, components,
       "Too many incoming reflected population samples for MPI_Alltoallv.");
-  auto const receive_cells = detail::ExchangePayload<width>(
+  auto receive_cells = detail::ExchangePayload<width>(
       send_cells, outgoing_offsets, incoming_offsets);
 
   std::vector<std::array<int, 2>> remote_masks(remote_positions.size());
@@ -129,17 +140,32 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   std::vector<int>().swap(send_cells);
   // One slot per sampled cell, even when several peers request the same
   // directions. Local and imported rows have disjoint writers.
-  std::vector<int> incoming_slots;
-  incoming_slots.reserve(incoming_offsets.back());
   int exports = 0;
   for (int i = 0; i < incoming_offsets.back(); ++i) {
-    CellIndex const cell{receive_cells[width * i], receive_cells[width * i + 1],
-                         receive_cells[width * i + 2]};
-    auto const [it, inserted] = indices.emplace(
-        cell, PostCollisionCellSampler::Destination{exports, 0});
-    it->second.directions |= receive_cells[width * i + 3];
+    auto* record = receive_cells.data() + width * i;
+    int const grid = record[0];
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        grid >= 0 && grid < boxes.size() && mapping[grid] == my_rank,
+        "Reflected population request routed to an invalid or nonlocal grid.");
+    auto const box = boxes[grid];
+    auto const offset = (static_cast<std::uint64_t>(record[2]) << 32) |
+                        static_cast<std::uint32_t>(record[1]);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        offset < static_cast<std::uint64_t>(box.numPts()),
+        "Reflected population request outside its valid box.");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        record[3] > 0 && record[3] < (1 << components) &&
+            (record[4] & ~record[3]) == 0,
+        "Invalid reflected population direction masks.");
+    auto const iv = box.atOffset(static_cast<amrex::Long>(offset));
+    CellIndex const cell{iv[0], iv[1], iv[2]};
+    auto const [it, inserted] = indices.try_emplace(
+        cell, PostCollisionCellSampler::Destination{exports, 0, grid});
+    AMREX_ALWAYS_ASSERT(it->second.grid == grid);
+    it->second.directions |= record[3];
     exports += inserted;
-    incoming_slots.push_back(it->second.slot);
+    // Reuse the consumed grid word for the signed slot of both phases.
+    record[0] = it->second.slot;
   }
   m_sampler = std::make_unique<PostCollisionCellSampler>(distribution, indices,
                                                          exports);
@@ -160,7 +186,7 @@ ReflectedPopulationGather::ReflectedPopulationGather(
     std::vector<int> send_offsets(ranks + 1), receive_offsets(ranks + 1);
     for (int rank = 0; rank < ranks; ++rank) {
       for (int i = incoming_offsets[rank]; i < incoming_offsets[rank + 1]; ++i)
-        AppendDirections(pack, incoming_slots[i],
+        AppendDirections(pack, receive_cells[width * i],
                          receive_cells[width * i + 3 + phase]);
       for (int i = outgoing_offsets[rank]; i < outgoing_offsets[rank + 1];
            ++i) {

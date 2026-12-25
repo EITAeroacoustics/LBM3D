@@ -50,7 +50,8 @@ struct FieldReadback {
   void GatherAsync(DistributionFab const& state,
                    PhysicalPopulationReader const& reader, int local,
                    amrex::Box const& box, std::uint8_t const* kinds,
-                   std::size_t offset, std::size_t count = 0) {
+                   std::size_t offset, std::size_t count = 0,
+                   std::uint16_t const* visible = nullptr) {
     auto const points = std::size_t(box.numPts());
     if (!count)
       count = points;
@@ -60,11 +61,11 @@ struct FieldReadback {
     double const nan = std::numeric_limits<double>::quiet_NaN();
     auto values = m_device.data();
     if (count < points) {
-      // A short plane mask holds valid offsets in static mesh order.
-      AMREX_ALWAYS_ASSERT(kinds);
+      // Both resident and uploaded plane offsets follow static mesh order.
+      AMREX_ALWAYS_ASSERT(visible || kinds);
       auto const indexer = amrex::BoxIndexer(box);
       amrex::ParallelFor(int(count), [=] AMREX_GPU_DEVICE(int q) noexcept {
-        auto const cell = indexer(kinds[q]);
+        auto const cell = indexer(visible ? visible[q] : kinds[q]);
         values[q] = reader.ReadMoments(field, local, cell.x, cell.y, cell.z);
       });
     } else {

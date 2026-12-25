@@ -8,6 +8,7 @@
 #include <FilePlan.H>
 #include <CompositeMetrics.H>
 #include <array>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <string>
@@ -38,6 +39,7 @@ struct DiagnosticsConfig {
     return !surface_path.empty() || HasGridFields();
   }
   bool HasProbes() const { return !probe_groups.empty(); }
+  bool NeedsPointPlan() const { return HasProbes() || sample_points_linear; }
   explicit DiagnosticsConfig(
       amrex::Geometry const& output_geometry,
       std::vector<input::OutputFile> const* user_outputs = nullptr);
@@ -53,6 +55,7 @@ struct DiagnosticsConfig {
     std::vector<std::string> fields;
     int interval_steps = 1;
     std::string name;
+    bool linear = true;
   };
 
   bool needs_mask = false;
@@ -70,6 +73,7 @@ struct DiagnosticsConfig {
   std::vector<input::OutputFile> outputs;
   std::string sample_points_input;
   std::string sample_points_output;
+  bool sample_points_linear = false;
   std::vector<ProbeGroupRequest> probe_groups;
 };
 
@@ -83,7 +87,11 @@ std::unique_ptr<StepObserver> MakePlanarProfile(int interval,
 struct PreparedDiagnostics {
   CentroidBudget centroid_budget;
   OutputMask mask;
-  std::vector<DistributedPoints> probes;
+  struct ProbePlans {
+    std::size_t location_bytes = 0;
+    std::vector<DistributedPoints> inputs;
+    std::vector<std::size_t> group_input;
+  } probes;
   std::vector<std::unique_ptr<StepObserver>> observers;
   void Prepare(DiagnosticsConfig const& config,
                std::vector<PointLevel> const& levels);
@@ -143,6 +151,7 @@ private:
   void FinishObservers();
   StepObserver::Levels const& m_levels;
   std::string m_probe_segments;
+  std::weak_ptr<sample_point_detail::PointPlan const> m_final_points;
   std::vector<std::unique_ptr<StepObserver>> m_observers;
   CompositeMoments const& CurrentMoments(FixedHierarchyDriver const& hierarchy);
   CompositeMoments m_moments{};

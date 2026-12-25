@@ -196,6 +196,8 @@ def main() -> None:
             point_output = invalid_points[mode][0] if mode == "same_points" else sampled
             command.extend(
                 (
+                    # The direct contract exercises the cell-mode CSV reader.
+                    "lbm3d.sample_points_interpolation=cell",
                     f"lbm3d.sample_points_input={invalid_points[mode][0]}",
                     f"lbm3d.sample_points_output={point_output}",
                 )

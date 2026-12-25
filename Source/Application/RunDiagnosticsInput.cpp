@@ -23,6 +23,17 @@
 namespace lbm3d {
 namespace {
 
+bool LinearInterpolation(amrex::ParmParse& pp, std::string const& key,
+                         std::string const& prefix) {
+  amrex::Vector<std::string> mode;
+  if (!pp.queryarr(key.c_str(), mode))
+    return true;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      mode.size() == 1 && ValidPointInterpolation(mode.front()),
+      prefix + "." + key + " expects cell or linear.");
+  return mode.front() == "linear";
+}
+
 int PlaneIndexAtPosition(amrex::Geometry const& geometry, int axis,
                          double position, std::string const& name) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(position),
@@ -113,6 +124,13 @@ DiagnosticsConfig::DiagnosticsConfig(
   lbm_pp.query("sample_points_input", sample_points_input);
   lbm_pp.query("sample_points_output", sample_points_output);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !lbm_pp.contains("sample_points_interpolation") ||
+          !sample_points_input.empty(),
+      "lbm3d.sample_points_interpolation requires sample_points_input.");
+  sample_points_linear =
+      !sample_points_input.empty() &&
+      LinearInterpolation(lbm_pp, "sample_points_interpolation", "lbm3d");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !lbm_pp.contains("probe_series_input") &&
           !lbm_pp.contains("probe_series_output") &&
           !lbm_pp.contains("probe_series_interval_steps"),
@@ -130,9 +148,11 @@ DiagnosticsConfig::DiagnosticsConfig(
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         ValidProbeName(name),
         "Probe group names must contain only letters, digits, or underscores.");
-    amrex::ParmParse group_pp("lbm3d.probe." + name);
+    auto const prefix = "lbm3d.probe." + name;
+    amrex::ParmParse group_pp(prefix);
     ProbeGroupRequest group;
     group.name = name;
+    group.linear = LinearInterpolation(group_pp, "interpolation", prefix);
     group_pp.query("input", group.input);
     group_pp.query("output", group.output);
     amrex::Vector<std::string> fields;
@@ -214,7 +234,8 @@ DiagnosticsConfig::DiagnosticsConfig(
       amrex::Abort(error.what());
     }
   }
-  if (!sample_points_input.empty()) {
+  // Linear support also needs the partition and EB mask in Prepare().
+  if (!sample_points_input.empty() && !sample_points_linear) {
     ValidateSamplePointsInput(sample_points_input, output_geometry);
   }
 }
