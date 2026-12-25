@@ -9,6 +9,9 @@
 #include <AMReX_Geometry.H>
 #include <AMReX_ParallelDescriptor.H>
 
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iomanip>
 #include <memory>
@@ -42,24 +45,23 @@ void ValidateSamplePointsInput(std::string const& input_path,
 namespace {
 
 void WriteSamplePointBatch(std::vector<LBM3D const*> const& levels,
-                           std::vector<PointLevel> const& grid,
                            PointBuffers& buffers,
-                           std::vector<PointLocation> root_points,
-                           std::ofstream& output, std::size_t point_offset,
-                           OutputMask& mask) {
-  auto distributed = DistributePoints(std::move(root_points), grid, mask,
-                                      "Sample", point_offset);
-  auto const& points = distributed.all;
-
-  PointGather gather;
-  gather.Bind(levels, distributed);
-  amrex::Gpu::DeviceVector<amrex::Real> device_values(4 * gather.LocalCount());
+                           amrex::Gpu::DeviceVector<amrex::Real>& device_values,
+                           std::vector<PointLocation> const& points,
+                           PointGather const& gather, std::ofstream& output,
+                           std::size_t point_offset) {
+  auto const size = 4 * std::size_t(gather.LocalCount());
+  if (size > device_values.size()) {
+    device_values.clear();
+    device_values.resize(size, amrex::GrowthStrategy::Exact);
+  }
   if (gather.LocalCount()) {
     amrex::Gpu::streamSynchronizeAll();
-    gather.Launch(levels, device_values, 0, 4, {0, 1, 2, 3});
+    gather.Launch(levels, {device_values.data(), 4, {0, 1, 2, 3}});
     amrex::Gpu::streamSynchronize();
   }
-  gather.Collect(buffers, device_values, 1, 4);
+  PointGather::Drain drain;
+  gather.Collect(drain, buffers, device_values, 1, 4);
   for (int position = 0; position < points.size(); ++position) {
     auto const& point = points[position];
     auto const& geometry = levels[point.level]->DomainGeometry();
@@ -75,7 +77,7 @@ void WriteSamplePointBatch(std::vector<LBM3D const*> const& levels,
       int const relative = point.cell[axis] - geometry.Domain().smallEnd(axis);
       output << ',' << geometry.CellCenter(relative, axis);
     }
-    for (auto value : gather.Values(buffers, position, 0))
+    for (auto value : gather.Values(drain, buffers, position, 0))
       output << ',' << value;
     output << '\n';
   }
@@ -83,9 +85,32 @@ void WriteSamplePointBatch(std::vector<LBM3D const*> const& levels,
 
 } // namespace
 
+void ValidateLinearSamplePoints(std::string const& path,
+                                std::vector<PointLevel> const& levels,
+                                OutputMask& mask) {
+  namespace pd = amrex::ParallelDescriptor;
+  std::unique_ptr<PointCsvReader> reader;
+  if (pd::IOProcessor())
+    reader = std::make_unique<PointCsvReader>(path);
+  std::size_t offset = 0;
+  while (true) {
+    std::vector<PointLocation> requested;
+    if (reader)
+      requested = ReadPointBatch(*reader);
+    int count = int(requested.size());
+    pd::Bcast(&count, 1, pd::IOProcessorNumber());
+    if (!count)
+      break;
+    DistributePoints(std::move(requested), levels, mask, "Sample", offset,
+                     PointMode::CheckLinear);
+    offset += count;
+  }
+}
+
 void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
                        std::string const& input_path,
-                       std::string const& output_path, OutputMask& mask) {
+                       std::string const& output_path, OutputMask& mask,
+                       PointPlan const* plan, bool linear) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!levels.empty(),
                                    "Sample points require a solver level.");
   int const rank = amrex::ParallelDescriptor::MyProc();
@@ -101,8 +126,9 @@ void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
     output << "point,x,y,z,level,i,j,k,cell_x,cell_y,cell_z,rho,ux,uy,uz\n"
            << std::setprecision(17);
   }
-  auto const grid = PointLevels(levels);
+  std::vector<PointLevel> grid;
   PointBuffers buffers;
+  amrex::Gpu::DeviceVector<amrex::Real> device_values;
   std::size_t point_offset = 0;
   while (true) {
     std::vector<PointLocation> requested;
@@ -110,13 +136,36 @@ void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
       requested = ReadPointBatch(*reader);
     }
     int batch_count = static_cast<int>(requested.size());
+    // A negative count tells all ranks to borrow the probe layout. Compare
+    // the current CSV in order, including signed zeros. Later batches always
+    // follow the streaming path, even when an exact first batch was reused.
+    if (rank == root && !point_offset && plan && plan->linear == linear &&
+        std::equal(requested.begin(), requested.end(),
+                   plan->all_points->begin(), plan->all_points->end(),
+                   [](PointLocation const& a, PointLocation const& b) {
+                     return std::memcmp(a.requested.data(), b.requested.data(),
+                                        3 * sizeof(amrex::Real)) == 0;
+                   }))
+      batch_count = -batch_count;
     amrex::ParallelDescriptor::Bcast(&batch_count, 1, root);
     if (batch_count == 0) {
       break;
     }
-    WriteSamplePointBatch(levels, grid, buffers, std::move(requested), output,
-                          point_offset, mask);
-    point_offset += batch_count;
+    if (batch_count < 0) {
+      WriteSamplePointBatch(levels, buffers, device_values, *plan->all_points,
+                            plan->gather, output, point_offset);
+    } else {
+      if (grid.empty())
+        grid = PointLevels(levels);
+      auto distributed = DistributePoints(
+          std::move(requested), grid, mask, "Sample", point_offset,
+          linear ? PointMode::Linear : PointMode::Cell);
+      PointGather gather;
+      gather.Bind(levels, distributed);
+      WriteSamplePointBatch(levels, buffers, device_values, *distributed.all,
+                            gather, output, point_offset);
+    }
+    point_offset += std::abs(batch_count);
   }
   if (rank == root) {
     output.close();

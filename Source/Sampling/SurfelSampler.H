@@ -9,6 +9,7 @@
 #include <AMReX_MultiFab.H>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <string>
@@ -22,8 +23,17 @@ class OutputMask;
 // grown, cell-centred moment shell including its MPI ghost region.
 struct DeviceCentroids;
 struct MomentGrid;
+struct MomentFrame;
 struct CentroidTable : SurfaceStencil {
   std::shared_ptr<DeviceCentroids const> resident;
+  // Box and row count survive CSR upload and geometry release.
+  int box_id;
+  std::size_t rows;
+  struct FacetId {
+    std::uint64_t subcell;
+    std::array<int, 3> cell;
+  };
+  std::vector<FacetId> diagnostics;
 };
 
 // Static local facet vertices and the boxes needed for their density stencil.
@@ -31,6 +41,8 @@ struct CentroidTable : SurfaceStencil {
 struct SurfaceSamplingPlan {
   std::vector<SurfelBoxData> facets;
   std::shared_ptr<MomentGrid const> grid;
+  // Only the fixed single-wall observer can lend this exact plan's results.
+  std::weak_ptr<MomentFrame> wall_frame;
   std::string label;
   std::vector<CentroidTable> tables;
   // One local FAB index per facet block. Rebind when walls join a grid.
@@ -46,9 +58,15 @@ struct SurfaceSamplingPlan {
   // Once geometry and stencils are materialized, sampling only needs
   // facet order and diagnostic IDs.
   void ReleaseVertices() {
-    for (auto& box : facets)
-      for (auto& facet : box.facets)
-        decltype(facet.vertices){}.swap(facet.vertices);
+    for (std::size_t i = 0; i < facets.size(); ++i) {
+      auto& block = facets[i].facets;
+      auto& ids = tables[i].diagnostics;
+      ids.reserve(block.size());
+      for (auto const& facet : block)
+        ids.push_back({facet.subcell_id, facet.surfel_cell});
+      std::vector<SurfelFacetData>{}.swap(block);
+    }
+    decltype(facets){}.swap(facets);
   }
 };
 

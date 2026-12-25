@@ -1,11 +1,11 @@
 #ifndef LBM3D_SURFACE_PLAN_H_
 #define LBM3D_SURFACE_PLAN_H_
 #include <vector>
-#include <optional>
-#include <SurfelData.H>
+#include <memory>
 #include <string>
 namespace lbm3d {
 struct PreparedDiagnostics;
+struct SurfaceSamplingPlan;
 struct LoadedCasePackage;
 struct PointLevel;
 class CheckpointPlan;
@@ -27,8 +27,9 @@ struct SurfaceRun {
   int stop = 0;
   bool report_storage = false;
   bool exclusive_archive = false;
-  // Only for the same partition's native frame at the initial step.
-  std::optional<std::vector<SurfelBoxData>>* initial_facets = nullptr;
+  // Same-partition native series receives the fixed single-wall plan,
+  // or only its original unfiltered facets when supports differ.
+  std::shared_ptr<SurfaceSamplingPlan>* native = nullptr;
 };
 void AttachSurfaces(PreparedDiagnostics&, std::string const&,
                     LoadedCasePackage const&, std::vector<PointLevel> const&,

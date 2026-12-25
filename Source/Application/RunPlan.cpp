@@ -496,7 +496,8 @@ void RunPackage(std::string const& directory, LoadedCasePackage const& package,
       (config.diagnostics.needs_mask || plan.sampling.enabled) ? &prepared.mask
                                                                : nullptr,
       plan.surface_options, config.resources);
-  bool const sampling = config.diagnostics.HasProbes() || plan.sampling.enabled;
+  bool const sampling =
+      config.diagnostics.NeedsPointPlan() || plan.sampling.enabled;
   auto const sampling_start = sampling ? config.resources.Start() : 0.;
   {
     // Both planners consume the same partition before AA allocation.
@@ -513,7 +514,7 @@ void RunPackage(std::string const& directory, LoadedCasePackage const& package,
     if (surface && !config.check_only &&
         config.diagnostics.series_interval > 0 &&
         !plan.surface_options.density_path.empty())
-      sampling_run.initial_facets = &surface->InitialFacets();
+      sampling_run.native = &surface->NativeSampling();
     AttachSurfaces(prepared, directory, package, grid, plan.checkpoint,
                    sampling_run);
   }

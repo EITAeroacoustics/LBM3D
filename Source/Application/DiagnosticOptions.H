@@ -14,6 +14,7 @@ class OptionReader;
 void ReadDiagnosticOptions(input::OptionReader& options);
 bool ValidProbeName(std::string const& name);
 bool ValidProbeField(std::string const& field);
+bool ValidPointInterpolation(std::string const& mode);
 void DeclareProbe(input::FilePlan& files, std::string const& key,
                   std::string const& points, std::string const& output);
 void DeclareField(input::FilePlan& files, std::string const& key,

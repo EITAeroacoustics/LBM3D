@@ -86,12 +86,12 @@ public:
     auto it = m_blocks.find({level, id});
     return it == m_blocks.end() ? empty : it->second;
   }
-  bool Solid(int level, int id, amrex::Long offset) const {
+  Entry const* Find(int level, int id, amrex::Long offset) const {
     auto const& entries = Entries(level, id);
     auto it = std::lower_bound(
         entries.begin(), entries.end(), offset,
         [](auto const& a, auto index) { return a.offset < index; });
-    return it != entries.end() && it->offset == offset && it->fraction == 0.;
+    return it != entries.end() && it->offset == offset ? &*it : nullptr;
   }
 
   // Write in AMReX box order directly into the caller's host storage.

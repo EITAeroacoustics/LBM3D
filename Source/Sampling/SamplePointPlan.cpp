@@ -3,9 +3,11 @@
 
 #include <LBM3D.H>
 #include <PeerLayout.H>
+#include <RefinementBoxLimits.H>
 #include <PhysicalPopulations.H>
 
 #include <AMReX.H>
+#include <AMReX_TracerParticle_mod_K.H>
 #include <AMReX_GpuLaunch.H>
 #include <AMReX_ParallelDescriptor.H>
 
@@ -19,9 +21,44 @@
 #include <iomanip>
 #include <limits>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 
 namespace lbm3d::sample_point_detail {
+
+// Use grid units so division and half-cell rounding agree with the case
+// geometry, including coordinates next to an exact cell center.
+amrex::Box CellSupport(amrex::Geometry const& g, std::array<double, 3> const& x,
+                       std::array<double, 8>* weights) {
+  struct Position {
+    amrex::GpuArray<double, 3> value;
+    AMREX_GPU_HOST_DEVICE double pos(int d) const noexcept { return value[d]; }
+  } p;
+  amrex::IntVect lo;
+  for (int d = 0; d < 3; ++d) {
+    p.value[d] = (x[d] - g.ProbLo(d)) / g.CellSize(d);
+    lo[d] = int(amrex::Math::floor(p.value[d] - .5));
+  }
+  if (weights) {
+    // Apply the AMReX cell-centered linear interpolator to the eight
+    // basis vectors once. Store the resulting operator in the sparse plan.
+    static constexpr auto basis = [] {
+      std::array<double, 64> a{};
+      for (int i = 0; i < 8; ++i)
+        a[9 * i] = 1.;
+      return a;
+    }();
+    auto const cube = amrex::Box(lo, lo + amrex::IntVect(1));
+    amrex::Array4<double const> const data(basis.data(), amrex::lbound(cube),
+                                           amrex::end(cube), 8);
+    amrex::IntVect const cell_centered(0);
+    amrex::linear_interpolate_to_particle(p, {0., 0., 0.}, {1., 1., 1.}, &data,
+                                          weights->data(), &cell_centered, 0, 8,
+                                          1);
+  }
+  lo += g.Domain().smallEnd();
+  return amrex::Box(lo, lo + amrex::IntVect(1));
+}
 
 PointCsvReader::PointCsvReader(std::string const& path,
                                std::string parameter_name)
@@ -91,14 +128,49 @@ std::vector<PointLevel> PointLevels(std::vector<LBM3D const*> const& levels) {
 }
 
 PointLookup::PointLookup(std::vector<PointLevel> const& layout)
-    : levels(layout) {
+    : levels(layout), footprints(layout.size()) {
   cells.reserve(levels.size());
   for (auto const& level : levels)
     cells.emplace_back(level.boxes);
 }
 
+int PointLookup::FindSupport(int level, amrex::IntVect const& cell,
+                             PointLocation const* center,
+                             amrex::Box const* stencil) {
+  auto& footprint = footprints[level];
+  if (!footprint.region.contains(cell)) {
+    if (!center || !stencil)
+      return cells[level].Find(cell);
+    int const source = center->level;
+    auto region = *stencil;
+    for (int l = source; l < level; ++l) {
+      if (!grid::CanRefineByTwo(region))
+        return cells[level].Find(cell);
+      region.refine(2);
+    }
+    // Periodic wrapping and roundoff can move a cell outside the
+    // projected stencil. Never extrapolate a hit across that boundary.
+    if (!region.contains(cell))
+      return cells[level].Find(cell);
+    if (level == source) {
+      grid::Intersections(levels[level].boxes, region, footprint.hits);
+    } else {
+      // Do not enumerate the descendants of a coarse stencil.
+      if (levels[level].boxes.intersects(region))
+        return cells[level].Find(cell);
+      footprint.hits.clear();
+    }
+    footprint.region = region;
+  }
+  for (auto const& [id, part] : footprint.hits)
+    if (part.contains(cell))
+      return id;
+  return -1;
+}
+
 PointLocation PointLookup::Locate(std::array<amrex::Real, 3> const& point,
-                                  Bounds bounds) {
+                                  Bounds bounds, PointLocation const* hint,
+                                  amrex::Box const* stencil) {
   PointLocation result{point};
   for (int l = int(levels.size()) - 1; l >= 0; --l) {
     auto const& g = levels[l].geometry;
@@ -119,26 +191,101 @@ PointLocation PointLookup::Locate(std::array<amrex::Real, 3> const& point,
     }
     if (!inside)
       continue;
-    result.box = cells[l].Find(result.cell);
+    // Probe finer levels first. A panel's valid box proves ownership only
+    // for this level and the cell obtained with the original rounding.
+    if (hint && hint->level == l &&
+        levels[l].boxes[hint->box].contains(amrex::IntVect(result.cell))) {
+      result.box = hint->box;
+      result.level = l;
+      break;
+    }
+    result.box = FindSupport(l, amrex::IntVect(result.cell), hint, stencil);
     if (result.box >= 0) {
       result.level = l;
       break;
     }
+    if (hint && l == hint->level)
+      break;
   }
   return result;
 }
 
 namespace {
 
-void LocatePoints(std::vector<PointLocation>& points,
-                  std::vector<PointLevel> const& levels) {
+// Keep the first CSV row in each support record until the scatter order
+// is known. The unique support vector itself becomes the MPI payload.
+std::vector<OwnedPoint> LocatePoints(DistributedPoints& points,
+                                     std::vector<PointLocation> root_points,
+                                     std::vector<PointLevel> const& levels,
+                                     PointMode mode, std::string const& label,
+                                     std::size_t point_offset) {
+  bool const linear = mode != PointMode::Cell;
   PointLookup lookup(levels);
-  for (auto& point : points) {
-    point = lookup.Locate(point.requested, PointLookup::Bounds::Probe);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        point.level >= 0,
-        "Sample point lies outside the case domain or valid level cells.");
+  auto const& all = points.all ? *points.all : root_points;
+  using Index = std::unordered_map<amrex::IntVect, int, amrex::IntVect::hasher>;
+  std::vector<Index> indices(linear ? levels.size() : 0);
+  std::vector<OwnedPoint> supports;
+  if (mode == PointMode::Linear)
+    points.stencils.resize(all.size());
+  if (!linear)
+    supports.reserve(all.size());
+  for (int row = 0; row < all.size(); ++row) {
+    if (!points.all) {
+      auto& location = root_points[row];
+      location = lookup.Locate(location.requested, PointLookup::Bounds::Probe);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          location.level >= 0,
+          "Sample point lies outside the case domain or valid level cells.");
+    }
+    auto const& point = all[row];
+    if (!linear) {
+      supports.push_back({point.cell, point.level, point.box, row});
+      continue;
+    }
+    auto const& g = levels[point.level].geometry;
+    auto const& domain = g.Domain();
+    // Preflight only needs this row to determine nonzero support.
+    LinearStencil scratch;
+    auto& stencil = points.stencils.empty() ? scratch : points.stencils[row];
+    auto const box = CellSupport(g, point.requested, &stencil.weights);
+    for (int k = 0; k < 8; ++k) {
+      auto iv = box.atOffset(k);
+      if (stencil.weights[k] == 0.) {
+        stencil.slots[k] = -1;
+        continue;
+      }
+      for (int d = 0; d < 3; ++d) {
+        if (!g.isPeriodic(d))
+          continue;
+        if (iv[d] < domain.smallEnd(d))
+          iv[d] = domain.bigEnd(d);
+        else if (iv[d] > domain.bigEnd(d))
+          iv[d] = domain.smallEnd(d);
+      }
+      auto [it, inserted] =
+          indices[point.level].try_emplace(iv, int(supports.size()));
+      stencil.slots[k] = it->second;
+      if (!inserted)
+        continue;
+      int const id =
+          domain.contains(iv)
+              ? lookup.SupportBox(point, iv, CellPosition(g, iv), box)
+              : -1;
+      if (id < 0) {
+        std::ostringstream message;
+        message << label << " point " << point_offset + row
+                << " requires same-level fluid support for linear "
+                   "interpolation, invalid L"
+                << point.level << " support " << iv;
+        amrex::Abort(message.str());
+      }
+      supports.push_back({{iv[0], iv[1], iv[2]}, point.level, id, row});
+    }
   }
+  if (!points.all)
+    points.all = std::make_shared<std::vector<PointLocation> const>(
+        std::move(root_points));
+  return supports;
 }
 
 } // namespace
@@ -146,76 +293,101 @@ void LocatePoints(std::vector<PointLocation>& points,
 DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
                                    std::vector<PointLevel> const& levels,
                                    OutputMask& mask, std::string const& label,
-                                   std::size_t point_offset) {
+                                   std::size_t point_offset, PointMode mode,
+                                   PointLocations located) {
+  bool const linear = mode != PointMode::Cell;
+  bool const bind = mode != PointMode::CheckLinear;
   static_assert(std::is_trivially_copyable_v<OwnedPoint>);
   constexpr int record_bytes = sizeof(OwnedPoint);
   int const rank = amrex::ParallelDescriptor::MyProc();
   int const ranks = amrex::ParallelDescriptor::NProcs();
   int const root = amrex::ParallelDescriptor::IOProcessorNumber();
   DistributedPoints points;
+  points.all = std::move(located);
   auto& counts = points.owner_counts;
   std::vector<OwnedPoint> outgoing;
   if (rank == root) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        root_points.size() <= std::numeric_limits<int>::max() / record_bytes,
+        (points.all ? points.all->size() : root_points.size()) <=
+            std::numeric_limits<int>::max() / record_bytes / (linear ? 8 : 1),
         "Sample point batch exceeds the MPI byte count range.");
     counts.resize(ranks);
-    points.all = std::move(root_points);
-    LocatePoints(points.all, levels);
-    for (auto const& point : points.all) {
-      int const owner = levels[point.level].mapping[point.box];
-      ++counts[owner];
+    outgoing = LocatePoints(points, std::move(root_points), levels, mode, label,
+                            point_offset);
+    auto const owner_of = [&](OwnedPoint const& p) {
+      return levels[p.level].mapping[p.box];
+    };
+    if (bind)
+      points.rows.resize(outgoing.size());
+    for (int i = 0; i < outgoing.size(); ++i) {
+      auto& p = outgoing[i];
+      ++counts[owner_of(p)];
+      if (linear && bind) {
+        // Temporarily use the unbound row to hold the diagnostic index.
+        points.rows[i].local = p.position;
+        p.position = i;
+      }
     }
-    // Keep owner counts in points for the CSV permutation. Only the
-    // Scatterv payload uses bytes.
+    // In-place bucket partition. Each swap fills one owner's next slot.
+    // The per-owner sort below restores canonical block and CSV order.
     std::vector<int> next;
     peer_layout::ScaleCounts(counts, next, 1);
-    outgoing.resize(points.all.size());
-    for (int position = 0; position < points.all.size(); ++position) {
-      auto const& point = points.all[position];
-      int const owner = levels[point.level].mapping[point.box];
-      outgoing[next[owner]++] = {point.cell, point.level, point.box, position};
-    }
-    // Assign the final CSV mapping while compacting each owner's range.
-    // The first CSV position survives for solid-cell diagnostics.
-    points.rows.resize(points.all.size());
-    int first = 0, written = 0;
+    int end_slot = 0;
     for (int owner = 0; owner < ranks; ++owner) {
-      auto& count = counts[owner];
-      int const end = first + count;
-      std::sort(outgoing.begin() + first, outgoing.begin() + end,
-                [](auto const& a, auto const& b) {
-                  return std::tie(a.level, a.box, a.cell, a.position) <
-                         std::tie(b.level, b.box, b.cell, b.position);
-                });
-      int const start = written;
-      for (int i = first; i < end; ++i) {
-        auto const& current = outgoing[i];
-        int const position = current.position;
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            position >= 0 && position < points.rows.size() &&
-                points.rows[position].owner < 0,
-            "Sample point has a duplicate or missing owner.");
-        if (written > start) {
-          auto const& prior = outgoing[written - 1];
-          if (prior.level == current.level && prior.box == current.box &&
-              prior.cell == current.cell) {
-            points.rows[position] = points.rows[prior.position];
-            continue;
-          }
-        }
-        points.rows[position] = {owner, written - start};
-        if (written != i)
-          outgoing[written] = current;
-        ++written;
+      end_slot += counts[owner];
+      while (next[owner] < end_slot) {
+        auto& p = outgoing[next[owner]];
+        int const target = owner_of(p);
+        if (target != owner)
+          std::swap(p, outgoing[next[target]]);
+        ++next[target];
       }
-      count = written - start;
-      first = end;
     }
-    outgoing.resize(written);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        first == points.rows.size(),
-        "Point owners must cover every requested coordinate.");
+    // The check-only scatter already carries the first invalid CSV row.
+    // It requires no sorted gather layout or inverse permutation.
+    if (bind) {
+      int first = 0, written = 0;
+      for (int owner = 0; owner < ranks; ++owner) {
+        auto& count = counts[owner];
+        int const end = first + count;
+        std::sort(outgoing.begin() + first, outgoing.begin() + end,
+                  [](auto const& a, auto const& b) {
+                    return std::tie(a.level, a.box, a.cell, a.position) <
+                           std::tie(b.level, b.box, b.cell, b.position);
+                  });
+        int const start = written;
+        for (int i = first; i < end; ++i) {
+          auto& current = outgoing[i];
+          int const position = current.position;
+          AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+              position >= 0 && position < points.rows.size() &&
+                  points.rows[position].owner < 0,
+              "Sample point has a duplicate or missing owner.");
+          if (linear)
+            current.position = points.rows[position].local;
+          else if (written > start) {
+            auto const& prior = outgoing[written - 1];
+            if (prior.level == current.level && prior.box == current.box &&
+                prior.cell == current.cell) {
+              points.rows[position] = points.rows[prior.position];
+              continue;
+            }
+          }
+          points.rows[position] = {owner, written - start};
+          if (written != i)
+            outgoing[written] = current;
+          ++written;
+        }
+        count = written - start;
+        first = end;
+      }
+      outgoing.resize(written);
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          first == points.rows.size(),
+          "Point owners must cover every requested coordinate.");
+    }
+  } else if (!points.all) {
+    points.all = std::make_shared<std::vector<PointLocation> const>();
   }
   if (ranks == 1) {
     points.local = std::move(outgoing);
@@ -239,19 +411,23 @@ DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
     int first_solid = std::numeric_limits<int>::max();
     for (auto const& point : points.local) {
       auto const& level = levels[point.level];
-      if (mask.Solid(point.level, point.box,
-                     level.boxes[point.box].index(amrex::IntVect(point.cell))))
+      auto const offset =
+          level.boxes[point.box].index(amrex::IntVect(point.cell));
+      auto const* entry = mask.Find(point.level, point.box, offset);
+      if (entry && (linear || entry->fraction == 0.))
         first_solid = std::min(first_solid, point.position);
     }
     amrex::ParallelDescriptor::ReduceIntMin(first_solid, root);
     if (rank == root && first_solid != std::numeric_limits<int>::max()) {
-      auto const& p = points.all[first_solid];
+      auto const& p = (*points.all)[first_solid];
       std::ostringstream message;
       message << std::setprecision(17) << label << " point "
               << point_offset + first_solid << " at (" << p.requested[0] << ", "
               << p.requested[1] << ", " << p.requested[2]
-              << ") lies in a fully solid cell on level " << p.level
-              << ". Move it into the fluid.";
+              << (linear ? ") requires full fluid support for linear "
+                           "interpolation on level "
+                         : ") lies in a fully solid cell on level ")
+              << p.level << ". Move it into the fluid.";
       amrex::Abort(message.str());
     }
   }
@@ -276,10 +452,11 @@ PointBuffers::PointBuffers()
 DistributedPoints ReadProbeGroup(std::string const& path,
                                  std::string const& name,
                                  std::vector<PointLevel> const& levels,
-                                 OutputMask& mask) {
+                                 OutputMask& mask, bool linear,
+                                 PointLocations located) {
   using namespace sample_point_detail;
   std::vector<PointLocation> points;
-  if (amrex::ParallelDescriptor::IOProcessor()) {
+  if (!located && amrex::ParallelDescriptor::IOProcessor()) {
     PointCsvReader reader(path, "probe group " + name);
     PointLocation point;
     while (reader.Next(point)) {
@@ -296,8 +473,9 @@ DistributedPoints ReadProbeGroup(std::string const& path,
                 std::to_string(reader.LineNumber()) + ": " + path);
     }
   }
-  return DistributePoints(std::move(points), levels, mask,
-                          "Probe group " + name);
+  return DistributePoints(
+      std::move(points), levels, mask, "Probe group " + name, 0,
+      linear ? PointMode::Linear : PointMode::Cell, std::move(located));
 }
 
 } // namespace lbm3d
@@ -305,31 +483,27 @@ DistributedPoints ReadProbeGroup(std::string const& path,
 namespace lbm3d::sample_point_detail {
 void PointGather::Bind(std::vector<LBM3D const*> const& levels,
                        DistributedPoints& points) {
-  m_width = m_extent = 0;
   m_batches = BuildPointBatches(levels, std::move(points.local), m_cells);
+  // Surface observers initialize before probe plans on this rank.
+  if (points.frame) {
+    auto& slots = points.frame->slots;
+    AMREX_ALWAYS_ASSERT(points.frame->values && slots.size() == m_cells.size());
+    m_slots.resize(slots.size());
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, slots.begin(), slots.end(),
+                     m_slots.begin());
+    std::vector<int>().swap(slots);
+    m_frame = points.frame;
+  }
   m_rows = std::move(points.rows);
+  m_stencils = std::move(points.stencils);
   m_points = std::move(points.owner_counts);
-  // Parallel drains compute scaled offsets in Collect. A serial drain
-  // always starts at zero and needs no MPI counts.
-  if (amrex::ParallelDescriptor::NProcs() == 1)
-    m_offsets.assign(1, 0);
 }
 
-void PointGather::Launch(std::vector<LBM3D const*> const& levels,
-                         amrex::Gpu::DeviceVector<amrex::Real>& device,
-                         int slot, int field_count,
-                         amrex::GpuArray<int, 4> fields) const {
-  AMREX_ASSERT(levels.size() == m_batches.size());
-  for (std::size_t level = 0; level < levels.size(); ++level)
-    LaunchPointSampling(*levels[level], m_batches[level], m_cells.data(),
-                        device.data(), slot, LocalCount(), field_count, fields);
-}
-
-void PointGather::Collect(PointBuffers& buffers,
+void PointGather::Collect(Drain& drain, PointBuffers& buffers,
                           amrex::Gpu::DeviceVector<amrex::Real> const& device,
-                          int slots, int fields) {
+                          int slots, int fields) const {
   namespace pd = amrex::ParallelDescriptor;
-  m_fields = fields;
+  drain.fields = fields;
   AMREX_ALWAYS_ASSERT(slots > 0 && peer_layout::Fits(0, slots, fields));
   int const width = slots * fields;
   AMREX_ALWAYS_ASSERT(peer_layout::Fits(0, LocalCount(), width));
@@ -345,70 +519,114 @@ void PointGather::Collect(PointBuffers& buffers,
   if (serial)
     return;
   // The last drain can have fewer time slots than earlier ones.
-  if (m_width != width) {
-    m_counts = m_points;
-    m_extent = peer_layout::ScaleCounts(m_counts, m_offsets, width);
-    m_width = width;
+  if (drain.width != width) {
+    drain.counts = m_points;
+    drain.extent = peer_layout::ScaleCounts(drain.counts, drain.offsets, width);
+    drain.width = width;
   }
-  if (m_extent > buffers.received.size())
-    buffers.received.resize(m_extent, amrex::GrowthStrategy::Exact);
-  pd::Gatherv(host.data(), local, buffers.received.data(), m_counts, m_offsets,
-              pd::IOProcessorNumber());
+  if (drain.extent > buffers.received.size())
+    buffers.received.resize(drain.extent, amrex::GrowthStrategy::Exact);
+  pd::Gatherv(host.data(), local, buffers.received.data(), drain.counts,
+              drain.offsets, pd::IOProcessorNumber());
 }
 
-std::span<amrex::Real const> PointGather::Values(PointBuffers const& buffers,
+std::span<amrex::Real const> PointGather::Values(Drain& drain,
+                                                 PointBuffers const& buffers,
                                                  int point, int slot) const {
-  auto const [owner, local] = m_rows[point];
-  int const offset =
-      m_offsets[owner] + m_fields * (slot * m_points[owner] + local);
-  return std::span<amrex::Real const>(buffers.received.data(),
-                                      buffers.received.size())
-      .subspan(offset, m_fields);
+  auto read = [&](int index) {
+    auto const [owner, local] = m_rows[index];
+    int const offset = (drain.offsets.empty() ? 0 : drain.offsets[owner]) +
+                       drain.fields * (slot * m_points[owner] + local);
+    return buffers.received.data() + offset;
+  };
+  if (m_stencils.empty())
+    return {read(point), std::size_t(drain.fields)};
+  drain.interpolated = Interpolate(m_stencils[point], drain.fields, read);
+  return {drain.interpolated.data(), std::size_t(drain.fields)};
 }
 
-std::vector<std::vector<BoxBatch>> BuildPointBatches(
-    std::vector<LBM3D const*> const& levels, std::vector<OwnedPoint> owned,
-    amrex::Gpu::DeviceVector<amrex::Long>& cells, std::vector<int>* inverse) {
-  if (inverse) {
-    inverse->resize(owned.size());
-    std::sort(owned.begin(), owned.end(), [](auto const& a, auto const& b) {
-      return std::tie(a.level, a.box, a.position) <
-             std::tie(b.level, b.box, b.position);
-    });
+// A sparse hierarchy may span a much wider range than its actual storage.
+// Split before the virtual box would overflow BoxND::length or ::index.
+static bool FitsPointBatch(amrex::BoxND<4> const& box) {
+  auto limit = std::numeric_limits<amrex::Long>::max();
+  for (int d = 0; d < 4; ++d) {
+    auto const n = amrex::Long(box.bigEnd(d)) - box.smallEnd(d) + 1;
+    if (n > std::numeric_limits<int>::max() || n > limit)
+      return false;
+    limit /= n;
   }
+  return true;
+}
+
+std::vector<std::vector<BoxBatch>>
+BuildPointBatches(std::vector<LBM3D const*> const& levels,
+                  std::vector<OwnedPoint> owned,
+                  amrex::Gpu::DeviceVector<amrex::Long>& cells) {
   std::vector<std::vector<BoxBatch>> batches(levels.size());
   using Allocator = amrex::PolymorphicArenaAllocator<amrex::Long>;
   amrex::PODVector<amrex::Long, Allocator> offsets{
       Allocator{amrex::The_Cpu_Arena()}};
   offsets.resize(owned.size(), amrex::GrowthStrategy::Exact);
   int position = 0;
-  amrex::Box box;
-  int previous_box = -1;
-  for (auto const& point : owned) {
-    auto& level = batches[point.level];
-    if (level.empty() || previous_box != point.box) {
-      previous_box = point.box;
-      auto const& state = levels[point.level]->DistributionState();
-      box = state.boxArray()[point.box];
-      int const local = state.localindex(point.box);
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          local >= 0, "Sample point owner must hold its grid block.");
-      level.push_back({local, position, 0, amrex::BoxIndexer(box)});
+  while (position < owned.size()) {
+    int const first = position, level = owned[first].level;
+    auto const& state = levels[level]->DistributionState();
+    amrex::BoxND<4> extent;
+    int previous_box = -1, local = -1;
+    for (; position < owned.size() && owned[position].level == level;
+         ++position) {
+      auto& point = owned[position];
+      if (point.box != previous_box) {
+        previous_box = point.box;
+        local = state.localindex(point.box);
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            local >= 0, "Sample point owner must hold its grid block.");
+        auto next = state.boxArray()[point.box].expand<4>();
+        next.setRange(3, local);
+        if (position != first) {
+          next.minBox(extent);
+          if (!FitsPointBatch(next))
+            break;
+        }
+        extent = next;
+      }
+      // Consume the global FAB id in place. Slot order stays unchanged.
+      point.box = local;
     }
-    ++level.back().count;
-    offsets[position] = box.index(amrex::IntVect(point.cell));
-    if (inverse) {
-      AMREX_ALWAYS_ASSERT(point.position >= 0 &&
-                          point.position < inverse->size());
-      (*inverse)[point.position] = position;
+    batches[level].push_back(
+        {first, position - first, amrex::BoxIndexerND<4>(extent)});
+    for (int i = first; i < position; ++i) {
+      auto const& p = owned[i];
+      offsets[i] = extent.index(amrex::IntVect(p.cell).expand<4>(p.box));
     }
-    ++position;
   }
   cells.resize(offsets.size());
   if (!offsets.empty())
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, offsets.begin(), offsets.end(),
                      cells.begin());
   return batches;
+}
+
+void LaunchPointTargets(LBM3D const& solver,
+                        std::vector<BoxBatch> const& batches,
+                        amrex::Long const* cells, PointTarget first,
+                        PointTarget second) {
+  if (batches.empty())
+    return;
+  auto const fields = solver.DistributionState().const_arrays();
+  auto const physical = solver.MakePhysicalPopulationReader();
+  for (auto const& batch : batches) {
+    amrex::ParallelFor(batch.count, [=] AMREX_GPU_DEVICE(int index) noexcept {
+      int const position = batch.first + index;
+      auto const cell = batch.indexer.intVect(cells[position]);
+      auto const macro = physical.ReadMoments(fields[cell[3]], cell[3], cell[0],
+                                              cell[1], cell[2]);
+      amrex::Real const moments[4]{macro.rho, macro.ux, macro.uy, macro.uz};
+      first.Store(position, moments);
+      if (second.values)
+        second.Store(position, moments);
+    });
+  }
 }
 
 void LaunchPointSampling(LBM3D const& solver,
@@ -418,23 +636,32 @@ void LaunchPointSampling(LBM3D const& solver,
                          amrex::GpuArray<int, 4> fields) {
   if (batches.empty())
     return;
-  auto const& distribution = solver.DistributionState();
-  auto const physical = solver.MakePhysicalPopulationReader();
-  for (auto const& batch : batches) {
-    int const local_box = batch.local_box;
-    auto const field = distribution.atLocalIdx(local_box).const_array();
+  LaunchPointTargets(
+      solver, batches, cells,
+      {values + slot * local_point_count * field_count, field_count, fields},
+      {});
+}
 
-    amrex::ParallelFor(batch.count, [=] AMREX_GPU_DEVICE(int index) noexcept {
-      int const position = batch.first + index;
-      auto const cell = batch.indexer(cells[position]);
-      auto const macro =
-          physical.ReadMoments(field, local_box, cell.x, cell.y, cell.z);
-      int const offset = field_count * (slot * local_point_count + position);
-      amrex::Real const moments[4]{macro.rho, macro.ux, macro.uy, macro.uz};
-      for (int component = 0; component < field_count; ++component) {
-        values[offset + component] = moments[fields[component]];
-      }
+void PointGather::Launch(std::vector<LBM3D const*> const& levels,
+                         PointTarget first, PointTarget second) const {
+  AMREX_ASSERT(levels.size() == m_batches.size());
+  // The surface may have a different cadence or end before the probes.
+  if (auto frame = m_frame.lock(); frame && frame->owner &&
+                                   levels[frame->level] == frame->owner &&
+                                   frame->step == frame->owner->Step()) {
+    auto const* values = frame->values;
+    auto const* slots = m_slots.data();
+    amrex::ParallelFor(LocalCount(), [=] AMREX_GPU_DEVICE(int i) noexcept {
+      auto const* moments = values + 4 * slots[i];
+      first.Store(i, moments);
+      if (second.values)
+        second.Store(i, moments);
     });
+    return;
+  }
+  for (std::size_t level = 0; level < levels.size(); ++level) {
+    LaunchPointTargets(*levels[level], m_batches[level], m_cells.data(), first,
+                       second);
   }
 }
 

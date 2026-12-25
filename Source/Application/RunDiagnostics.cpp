@@ -29,10 +29,12 @@
 #include <cmath>
 #include <cstdlib>
 #include <iomanip>
+#include <map>
 #include <memory>
 #include <ostream>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -244,23 +246,35 @@ private:
 class ProbeObserver final : public StepObserver {
 public:
   ProbeObserver(DiagnosticsConfig const& config, PreparedDiagnostics& prepared,
-                bool protect_files, std::string& segments)
-      : m_groups(config.probe_groups), m_plans(std::move(prepared.probes)),
-        m_protect_files(protect_files), m_segments(segments),
-        m_report_storage(config.report_storage) {}
+                bool protect_files, std::string& segments,
+                std::weak_ptr<ProbeSeries::Plan const>& final_points)
+      : m_config(config), m_final_points(final_points),
+        m_plans(std::move(prepared.probes)), m_protect_files(protect_files),
+        m_segments(segments), m_report_storage(config.report_storage) {}
 
   void Initialize(Levels const& levels) override {
-    AMREX_ALWAYS_ASSERT(m_groups.size() == m_plans.size());
-    m_series.reserve(m_groups.size());
-    for (std::size_t i = 0; i < m_groups.size(); ++i) {
-      auto const& group = m_groups[i];
+    AMREX_ALWAYS_ASSERT(m_config.probe_groups.size() ==
+                        m_plans.group_input.size());
+    SampleStorage bytes;
+    std::vector<std::shared_ptr<ProbeSeries::Plan const>> plans(
+        m_plans.inputs.size());
+    m_series.reserve(m_config.probe_groups.size());
+    for (std::size_t i = 0; i < m_config.probe_groups.size(); ++i) {
+      auto const& group = m_config.probe_groups[i];
+      auto const input = m_plans.group_input[i];
+      if (!plans[input])
+        plans[input] =
+            ProbeSeries::Bind(levels, std::move(m_plans.inputs[input]), bytes);
+      if (group.input == m_config.sample_points_input &&
+          group.linear == m_config.sample_points_linear)
+        m_final_points = plans[input];
       m_series.push_back(std::make_unique<ProbeSeries>(
-          levels, std::move(m_plans[i]), m_buffers, group.output,
-          group.interval_steps, group.fields, m_protect_files));
+          plans[input], m_buffers, group.output, group.interval_steps,
+          group.fields, m_protect_files));
     }
-    decltype(m_plans){}.swap(m_plans);
+    bytes.host += m_plans.location_bytes;
+    m_plans = {};
     if (m_report_storage) {
-      SampleStorage bytes;
       bytes.host += CapacityBytes(m_series);
       for (auto const& series : m_series)
         series->AddStorage(bytes);
@@ -285,7 +299,7 @@ public:
     index
         << "LBM3D_PROBES_V1 group interval_steps last_step bytes output_file\n";
     for (std::size_t i = 0; i < m_series.size(); ++i)
-      m_series[i]->FlushCheckpoint(index, m_groups[i].name);
+      m_series[i]->FlushCheckpoint(index, m_config.probe_groups[i].name);
     m_segments = index.str();
   }
 
@@ -295,8 +309,9 @@ public:
   }
 
 private:
-  std::vector<DiagnosticsConfig::ProbeGroupRequest> const& m_groups;
-  std::vector<DistributedPoints> m_plans;
+  DiagnosticsConfig const& m_config;
+  std::weak_ptr<ProbeSeries::Plan const>& m_final_points;
+  PreparedDiagnostics::ProbePlans m_plans;
   bool m_protect_files;
   std::string& m_segments;
   bool m_report_storage;
@@ -347,8 +362,9 @@ struct RunDiagnostics::FieldPlan {
     bytes.device = readback.DeviceCapacityBytes();
     for (auto const& plane : planes) {
       bytes.host += CapacityBytes(plane.workspace.tiles);
+      bytes.device += CapacityBytes(plane.workspace.visible);
       for (auto const& tile : plane.workspace.tiles)
-        bytes.host += CapacityBytes(tile.kinds, tile.fractions);
+        bytes.host += CapacityBytes(tile.kinds);
     }
     volume_plan.AddStorage(bytes);
     bytes.Report("grid");
@@ -370,7 +386,7 @@ RunDiagnostics::RunDiagnostics(DiagnosticsConfig const& config,
     m_fields = std::make_unique<FieldPlan>(config);
   if (config.HasProbes())
     m_observers.push_back(std::make_unique<ProbeObserver>(
-        config, prepared, protect_files, m_probe_segments));
+        config, prepared, protect_files, m_probe_segments, m_final_points));
 #if LBM_ENABLE_TEST_HOOKS
   if (m_config.timing)
     profile::ReportDevice();
@@ -381,8 +397,28 @@ RunDiagnostics::~RunDiagnostics() = default;
 
 void PreparedDiagnostics::Prepare(DiagnosticsConfig const& config,
                                   std::vector<PointLevel> const& levels) {
-  for (auto const& group : config.probe_groups)
-    probes.push_back(ReadProbeGroup(group.input, group.name, levels, mask));
+  // Each path and interpolation mode binds a distinct support plan.
+  // All ranks visit these in first-use order, including empty owners.
+  using Key = std::pair<std::string_view, bool>;
+  std::map<Key, std::size_t> inputs;
+  for (auto const& group : config.probe_groups) {
+    auto [it, inserted] = inputs.try_emplace(Key{group.input, group.linear},
+                                             probes.inputs.size());
+    if (inserted) {
+      auto const other = inputs.find(Key{group.input, !group.linear});
+      PointLocations located;
+      if (other != inputs.end())
+        located = probes.inputs[other->second].all;
+      probes.inputs.push_back(ReadProbeGroup(group.input, group.name, levels,
+                                             mask, group.linear, located));
+      if (!located)
+        probes.location_bytes += CapacityBytes(*probes.inputs.back().all);
+    }
+    probes.group_input.push_back(it->second);
+  }
+  if (config.sample_points_linear &&
+      !inputs.contains(Key{config.sample_points_input, true}))
+    ValidateLinearSamplePoints(config.sample_points_input, levels, mask);
 }
 
 void RunDiagnostics::InitializeObservers() {
@@ -507,8 +543,9 @@ void RunDiagnostics::FinishFields(std::vector<amrex::BoxArray> const& covered) {
     m_fields.reset();
   }
   if (!m_config.sample_points_input.empty())
-    WriteSamplePoints(m_levels, m_config.sample_points_input,
-                      m_config.sample_points_output, m_mask);
+    WriteSamplePoints(
+        m_levels, m_config.sample_points_input, m_config.sample_points_output,
+        m_mask, m_final_points.lock().get(), m_config.sample_points_linear);
 }
 
 int RunDiagnostics::WriteFrame(std::vector<amrex::BoxArray> const& covered) {

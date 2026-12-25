@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -39,10 +40,31 @@ struct OwnedPoint {
   int position;
 };
 
+// Slots refer to the caller's compact value layout in AMReX box order.
+struct LinearStencil {
+  std::array<int, 8> slots;
+  std::array<double, 8> weights;
+};
+
+// A surface owns the device values. Publish only after the level read
+// completes. Slots are consumed once, when the point plan binds.
+struct PointFrame {
+  std::vector<int> slots;
+  LBM3D const* owner = nullptr;
+  amrex::Real const* values = nullptr;
+  int level = -1;
+  int step = -1;
+};
+
+// Both modes borrow the same immutable, already located CSV on the root.
+using PointLocations = std::shared_ptr<std::vector<PointLocation> const>;
+
 struct DistributedPoints {
-  std::vector<PointLocation> all;
+  std::shared_ptr<PointFrame> frame;
+  PointLocations all;
   std::vector<OwnedPoint> local;
-  // Root maps each CSV row directly to its owner's unique sample.
+  std::vector<LinearStencil> stencils; // Root only, linear mode.
+  // Root maps each CSV row (cell) or support (linear) to a gathered sample.
   struct Row {
     int owner = -1;
     int local = 0;
@@ -56,7 +78,8 @@ struct DistributedPoints {
 DistributedPoints ReadProbeGroup(std::string const& path,
                                  std::string const& name,
                                  std::vector<PointLevel> const& levels,
-                                 OutputMask& mask);
+                                 OutputMask& mask, bool linear = true,
+                                 PointLocations located = {});
 // Host storage shared by sequential drains of one observer, never across
 // observers. Only the root needs the receive buffer in a multi-rank run.
 struct PointBuffers {
@@ -70,6 +93,7 @@ struct PointBuffers {
 };
 
 namespace sample_point_detail {
+struct PointPlan;
 std::vector<PointLevel> PointLevels(std::vector<LBM3D const*> const& levels);
 } // namespace sample_point_detail
 } // namespace lbm3d

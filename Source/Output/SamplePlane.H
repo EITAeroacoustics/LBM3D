@@ -18,18 +18,21 @@ struct PlanePlan {
   struct Tile {
     int level, local;
     amrex::Box box;
-    // After mesh setup: empty for dense tiles, one kind per cell for
-    // masked tiles, or a shorter list of visible Box offsets.
+    // Host fallback for mixed tiles without cached device offsets.
+    // One kind per cell, or a shorter list of visible Box offsets.
     std::vector<std::uint8_t> kinds;
-    std::vector<double> fractions;
+    std::uint32_t first_visible = 0, visible_count = 0;
 
     std::size_t ReadCount() const {
+      if (visible_count)
+        return visible_count;
       return kinds.empty() ? std::size_t(box.numPts()) : kinds.size();
     }
   };
   std::size_t batch_size = 0;
   MeshLayout layout;
   std::vector<Tile> tiles;
+  amrex::Gpu::DeviceVector<std::uint16_t> visible;
 };
 
 // Output visible cells at their native refinement level.

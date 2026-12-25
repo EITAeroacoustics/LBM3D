@@ -18,6 +18,7 @@
 #include <AMReX_MFIter.H>
 #include <AMReX_Math.H>
 #include <AMReX_MultiFab.H>
+#include <AMReX_iMultiFab.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Utility.H>
 
@@ -39,10 +40,26 @@
 
 namespace lbm3d {
 
+struct ShellBinding {
+  OutputMask const* mask = nullptr;
+  int level = -1;
+  bool direct = false;
+  std::vector<int> local_sources;
+  std::vector<std::size_t> starts;
+  amrex::Gpu::DeviceVector<amrex::Long> excluded;
+  amrex::Gpu::DeviceVector<int> cells;
+};
+
 struct MomentGrid {
   amrex::BoxArray patches;
   amrex::DistributionMapping mapping;
   std::vector<int> selected_to_original;
+  // Valid cell offsets in local FAB order, including requests from peers.
+  std::vector<std::size_t> first;
+  std::vector<int> cells;
+  // Only live workspaces retain the device mask. Rotating through disjoint
+  // grids with one workspace must not accumulate one buffer per wall.
+  mutable std::weak_ptr<ShellBinding const> binding;
 };
 
 struct DeviceCentroids {
@@ -70,15 +87,24 @@ struct MomentFrame::Storage {
   std::shared_ptr<MomentGrid const> grid;
   LBM3D const* owner = nullptr;
   int step = -1;
-  OutputMask const* mask = nullptr;
-  int level = -1;
-  std::vector<int> local_sources;
-  std::vector<std::size_t> starts;
-  amrex::Gpu::DeviceVector<amrex::Long> excluded;
+  std::shared_ptr<ShellBinding const> binding;
   DeviceCentroids staging;
   amrex::Gpu::DeviceVector<double> device;
   amrex::Gpu::PinnedVector<double> host;
   std::vector<double> samples;
+  bool multiple_batches = false;
+
+  std::span<double> Readback(std::size_t count) {
+    AMREX_ALWAYS_ASSERT(count <=
+                        (multiple_batches ? samples.size() : host.size()));
+    return {multiple_batches ? samples.data() : host.data(), count};
+  }
+
+  bool Matches(SurfaceSamplingPlan const& plan, OutputMask const& mask,
+               int level, bool direct = false) const {
+    return grid == plan.grid && binding && binding->mask == &mask &&
+           binding->level == level && binding->direct == direct;
+  }
 };
 MomentFrame::MomentFrame() : storage(std::make_unique<Storage>()) {}
 MomentFrame::~MomentFrame() = default;
@@ -91,15 +117,21 @@ void MomentFrame::AddStorage(SampleStorage& bytes,
     bytes.device += CapacityBytes(t.starts, t.offsets, t.narrow, t.weights);
   };
   add(work.staging);
-  bytes.device += CapacityBytes(work.device, work.excluded);
+  if (work.binding) {
+    bytes.device += CapacityBytes(work.binding->excluded, work.binding->cells);
+    bytes.host +=
+        CapacityBytes(work.binding->starts, work.binding->local_sources);
+  }
+  bytes.device += CapacityBytes(work.device);
   bytes.device += LocalFabBytes(work.field);
   bytes.pinned += CapacityBytes(work.host);
-  bytes.host += CapacityBytes(work.starts, work.samples, work.local_sources,
-                              plan.tables, plan.facets, plan.local_patches);
+  bytes.host +=
+      CapacityBytes(work.samples, plan.tables, plan.facets, plan.local_patches);
   if (plan.grid)
-    bytes.host += CapacityBytes(plan.grid->selected_to_original);
+    bytes.host += CapacityBytes(plan.grid->selected_to_original,
+                                plan.grid->first, plan.grid->cells);
   for (auto const& t : plan.tables) {
-    bytes.host += CapacityBytes(t.starts, t.weights);
+    bytes.host += CapacityBytes(t.starts, t.weights, t.diagnostics);
     bytes.host +=
         std::visit([](auto const& v) { return CapacityBytes(v); }, t.offsets);
     if (t.resident)
@@ -118,45 +150,69 @@ constexpr int density_ghost_cells = surface_ghost_cells;
 
 // Convert valid-box indices to offsets in the grown density component once.
 // The device list lives through all MFIter streams and the halo exchange.
-void BindShell(MomentFrame::Storage& work, amrex::FabArrayBase const& source,
-               std::shared_ptr<MomentGrid const> const& grid,
-               OutputMask const& mask, int level, int components) {
-  if (work.grid == grid && work.mask == &mask && work.level == level &&
-      work.field.nComp() == components)
-    return;
-  work.field.clear();
-  work.field.define(grid->patches, grid->mapping, components,
-                    density_ghost_cells);
+std::shared_ptr<ShellBinding const> BindShell(amrex::FabArrayBase const& source,
+                                              amrex::FabArrayBase const& field,
+                                              MomentGrid const& grid,
+                                              OutputMask const& mask, int level,
+                                              bool direct) {
+  if (auto cached = grid.binding.lock(); cached && cached->mask == &mask &&
+                                         cached->level == level &&
+                                         cached->direct == direct)
+    return cached;
+  auto binding = std::make_shared<ShellBinding>();
+  auto& work = *binding;
+  work.mask = &mask;
+  work.level = level;
+  work.direct = direct;
   std::vector<amrex::Long> offsets;
-  work.starts.assign(1, 0);
-  work.local_sources.clear();
-  work.local_sources.reserve(work.field.local_size());
-  for (int patch : work.field.IndexArray()) {
-    auto const id = grid->selected_to_original[patch];
+  auto const& patches = field.IndexArray();
+  work.starts.reserve(patches.size() + 1);
+  work.starts.push_back(0);
+  work.local_sources.reserve(patches.size());
+  for (std::size_t i = 0; i < patches.size(); ++i) {
+    int const patch = patches[i];
+    auto const id = grid.selected_to_original[patch];
     int const local = source.localindex(id);
     AMREX_ALWAYS_ASSERT(local >= 0);
     work.local_sources.push_back(local);
-    auto const& valid = grid->patches[patch];
+    auto const& valid = grid.patches[patch];
     auto const grown = amrex::grow(valid, density_ghost_cells);
-    for (auto const& entry : mask.Entries(level, id))
+    // The sparse fill can overwrite only requested supports. Intersect
+    // both sorted valid-box lists once, including remote ghost requests.
+    // Keep any invalid support for the original per-row NaN diagnostic.
+    auto next = grid.first[i];
+    auto const end = grid.first[i + 1];
+    for (auto const& entry : mask.Entries(level, id)) {
+      if (!direct) {
+        while (next < end && grid.cells[next] < entry.offset)
+          ++next;
+        if (next == end)
+          break;
+        if (grid.cells[next] != entry.offset)
+          continue;
+      }
       offsets.push_back(grown.index(valid.atOffset(entry.offset)));
+    }
     work.starts.push_back(offsets.size());
   }
-  work.excluded.resize(offsets.size(), amrex::GrowthStrategy::Exact);
-  amrex::Gpu::copy(amrex::Gpu::hostToDevice, offsets.begin(), offsets.end(),
-                   work.excluded.begin());
-  // Each fill overwrites every valid cell, reapplies the density mask and
-  // refreshes the same connected ghosts. Uncovered ghosts stay NaN.
-  work.field.setVal(std::numeric_limits<double>::quiet_NaN());
-  work.grid = grid;
-  work.mask = &mask;
-  work.level = level;
+  if (!offsets.empty()) {
+    work.excluded.resize(offsets.size(), amrex::GrowthStrategy::Exact);
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, offsets.begin(), offsets.end(),
+                     work.excluded.begin());
+  }
+  if (!direct && !grid.cells.empty()) {
+    work.cells.resize(grid.cells.size(), amrex::GrowthStrategy::Exact);
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, grid.cells.begin(),
+                     grid.cells.end(), work.cells.begin());
+  }
+  grid.binding = binding;
+  return binding;
 }
 
 template <int N, class Source>
 void FillMomentShell(Source const& solver, OutputMask const& mask,
                      int finest_level, SurfaceSamplingPlan const& plan,
-                     MomentCost& cost, MomentFrame::Storage& work) {
+                     MomentCost& cost, MomentFrame::Storage& frame) {
   double start = amrex::second();
   constexpr bool direct = std::is_same_v<Source, amrex::MultiFab>;
   auto const& distribution = [&]() -> auto const& {
@@ -165,8 +221,22 @@ void FillMomentShell(Source const& solver, OutputMask const& mask,
     else
       return solver.DistributionState();
   }();
-  BindShell(work, distribution, plan.grid, mask, finest_level, N);
-  auto& rho = work.field;
+  auto& rho = frame.field;
+  bool const rebind = !frame.Matches(plan, mask, finest_level, direct);
+  if (rebind || rho.nComp() != N) {
+    rho.clear();
+    rho.define(plan.grid->patches, plan.grid->mapping, N, density_ghost_cells);
+    if (rebind) {
+      frame.binding.reset();
+      frame.binding =
+          BindShell(distribution, rho, *plan.grid, mask, finest_level, direct);
+      frame.grid = plan.grid;
+    }
+    // A change of source kind also resets all slots. In sparse mode
+    // unrequested valid cells and uncovered ghosts stay invalid.
+    rho.setVal(std::numeric_limits<double>::quiet_NaN());
+  }
+  auto const& work = *frame.binding;
   auto const physical = [&]() {
     if constexpr (direct)
       return nullptr;
@@ -179,12 +249,21 @@ void FillMomentShell(Source const& solver, OutputMask const& mask,
     auto& shell = rho[mfi];
     auto const output = shell.array();
     if constexpr (direct) {
+      // Region owners already provide all moments, including neighboring
+      // valid cells required by the region view.
       auto const& valid = mfi.validbox();
       shell.copy<amrex::RunOn::Device>(source, valid, 0, valid, 0, N);
     } else {
+      auto const first = plan.grid->first[mfi.LocalIndex()];
+      int const size = int(plan.grid->first[mfi.LocalIndex() + 1] - first);
+      if (!size)
+        continue;
+      auto const* cells = work.cells.data() + first;
       auto const field = source.const_array();
-      amrex::ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE(int i, int j,
-                                                              int k) noexcept {
+      auto const indexer = amrex::BoxIndexer(mfi.validbox());
+      amrex::ParallelFor(size, [=] AMREX_GPU_DEVICE(int index) noexcept {
+        auto const cell = indexer(cells[index]);
+        int const i = cell.x, j = cell.y, k = cell.z;
         auto const m = physical.ReadMoments(field, original_local_box, i, j, k);
         output(i, j, k) = m.rho;
         if constexpr (N == 4) {
@@ -309,26 +388,70 @@ template <int N>
 std::string CheckCentroids(amrex::MultiFab const& field,
                            SurfaceSamplingPlan const& plan,
                            std::span<double const> values) {
-  for (std::size_t i = 0; i < plan.facets.size(); ++i) {
-    auto const& box = plan.facets[i];
-    for (auto const& facet : box.facets) {
+  for (std::size_t i = 0; i < plan.tables.size(); ++i) {
+    auto const& table = plan.tables[i];
+    auto location = [&](std::size_t row) {
+      if (!plan.facets.empty()) {
+        auto const& box = plan.facets[i];
+        return support::Location(plan.label, box, box.facets[row]);
+      }
+      auto const& id = table.diagnostics[row];
+      return support::Location(plan.label, table.box_id, id.subcell, id.cell);
+    };
+    for (std::size_t row = 0; row < table.rows; ++row) {
       if (values[0] < 0) {
         auto const& fab = field.atLocalIdx(plan.local_patches[i]);
         auto iv = fab.box().atOffset(int(-values[0]) - 1);
-        return support::Location(plan.label, box, facet) +
-               " invalid fluid support (" + std::to_string(iv[0]) + "," +
-               std::to_string(iv[1]) + "," + std::to_string(iv[2]) + ")";
+        return location(row) + " invalid fluid support (" +
+               std::to_string(iv[0]) + "," + std::to_string(iv[1]) + "," +
+               std::to_string(iv[2]) + ")";
       }
       for (int c = 0; c < N; ++c)
         if (!std::isfinite(values[c]) || (!c && values[0] <= 0))
-          return support::Location(plan.label, box, facet) +
-                 " invalid reconstructed field";
+          return location(row) + " invalid reconstructed field";
       values = values.subspan(N);
     }
   }
   return {};
 }
 } // namespace
+
+// Mark each referenced slot directly in its original three-ghost box.
+// SumBoundary reduces remote and local ghost demands to the owning valid
+// cell. The transient mark field never outlives this static binding.
+static void BindSupportCells(MomentGrid& grid, amrex::iMultiFab& marks,
+                             std::span<SurfaceSamplingPlan* const> plans) {
+  for (int id : marks.IndexArray()) {
+    auto& fab = marks[id];
+    std::fill_n(fab.dataPtr(), fab.box().numPts(), 0);
+  }
+  for (auto const* plan : plans)
+    for (std::size_t i = 0; i < plan->tables.size(); ++i) {
+      auto const& table = plan->tables[i];
+      if (!table.rows)
+        continue;
+      AMREX_ALWAYS_ASSERT(!table.resident);
+      auto* flags = marks.atLocalIdx(plan->local_patches[i]).dataPtr();
+      std::visit(
+          [&](auto const& offsets) {
+            for (auto offset : offsets)
+              flags[offset] = 1;
+          },
+          table.offsets);
+    }
+  marks.SumBoundary();
+  amrex::Gpu::streamSynchronize();
+  grid.first.reserve(marks.local_size() + 1);
+  grid.first.push_back(0);
+  for (int id : marks.IndexArray()) {
+    auto const& valid = grid.patches[id];
+    auto const& fab = marks[id];
+    for (amrex::BoxIterator it(valid); it.ok(); ++it)
+      if (fab(it()))
+        grid.cells.push_back(int(valid.index(it())));
+    grid.first.push_back(grid.cells.size());
+  }
+}
 
 static void BindGrid(std::span<SurfaceSamplingPlan* const> plans,
                      std::vector<int> needed, amrex::BoxArray const& boxes,
@@ -345,23 +468,29 @@ static void BindGrid(std::span<SurfaceSamplingPlan* const> plans,
   grid->patches = amrex::BoxArray(std::move(selected));
   grid->mapping = amrex::DistributionMapping(std::move(owners));
 
-  // Reuse the consumed selection for the reverse lookup during binding.
-  // The AMReX layout supplies the same local order as the moment MultiFab.
-  amrex::FabArrayBase const layout(grid->patches, grid->mapping, 1, 0);
+  // SumBoundary also uses AMReX internal temporaries in the default
+  // arena. Keep GPU execution enabled even with host-staged MPI.
+  amrex::Gpu::LaunchSafeGuard launch(true);
+  auto* arena = amrex::The_Pinned_Arena();
+  amrex::iMultiFab marks(grid->patches, grid->mapping, 1, density_ghost_cells,
+                         amrex::MFInfo().SetArena(arena));
+
+  // Reuse the mark field's local FAB order and the consumed selection.
   std::fill(needed.begin(), needed.end(), -1);
   int local = 0;
-  for (int patch : layout.IndexArray())
+  for (int patch : marks.IndexArray())
     needed[grid->selected_to_original[patch]] = local++;
   for (auto* plan : plans) {
     plan->grid = grid;
-    plan->local_patches.resize(plan->facets.size());
-    for (std::size_t i = 0; i < plan->facets.size(); ++i) {
-      auto const& box = plan->facets[i];
-      int const slot = box.facets.empty() ? -1 : needed[box.box_id];
-      AMREX_ALWAYS_ASSERT(box.facets.empty() || slot >= 0);
+    plan->local_patches.resize(plan->tables.size());
+    for (std::size_t i = 0; i < plan->tables.size(); ++i) {
+      auto const& table = plan->tables[i];
+      int const slot = table.rows ? needed[table.box_id] : -1;
+      AMREX_ALWAYS_ASSERT(!table.rows || slot >= 0);
       plan->local_patches[i] = slot;
     }
   }
+  BindSupportCells(*grid, marks, plans);
 }
 
 void ShareMomentGrid(std::vector<SurfaceSamplingPlan*> const& plans,
@@ -399,6 +528,17 @@ SurfaceSamplingPlan MakeSurfaceSamplingPlan(
                               plan.label, all_bodies, search, layout, error);
     support::CheckRanks(error);
   }
+  AMREX_ALWAYS_ASSERT(prepared->size() == plan.facets.size());
+  plan.tables.reserve(prepared->size());
+  for (auto& table : *prepared) {
+    auto const count = table.starts.size() - 1;
+    plan.local_facets += count;
+    plan.largest_block = std::max(plan.largest_block, count);
+    plan.staging.Include(table);
+    auto const& box = plan.facets[plan.tables.size()];
+    AMREX_ALWAYS_ASSERT(count == box.facets.size());
+    plan.tables.push_back({std::move(table), {}, box.box_id, count, {}});
+  }
   if (deferred_selection) {
     auto& selected = *deferred_selection;
     if (selected.empty())
@@ -410,15 +550,6 @@ SurfaceSamplingPlan MakeSurfaceSamplingPlan(
     }
   } else
     BindGrid(std::array{&plan}, std::move(layout.needed), boxes, mapping);
-  AMREX_ALWAYS_ASSERT(prepared->size() == plan.facets.size());
-  plan.tables.reserve(prepared->size());
-  for (auto& table : *prepared) {
-    auto const count = table.starts.size() - 1;
-    plan.local_facets += count;
-    plan.largest_block = std::max(plan.largest_block, count);
-    plan.staging.Include(table);
-    plan.tables.push_back({std::move(table), {}});
-  }
   return plan;
 }
 
@@ -427,7 +558,6 @@ static std::span<double const>
 SampleFields(int step, MomentFrame::Storage& work,
              SurfaceSamplingPlan const& plan, MomentCost& cost) {
   double start = amrex::second();
-  auto const& local = plan.facets;
   auto const total = N * plan.local_facets;
   // Keep whole boxes together. Bound the device batch by 32 KiB or
   // the largest single box, whichever is greater.
@@ -447,13 +577,12 @@ SampleFields(int step, MomentFrame::Storage& work,
   grow(work.device, capacity);
   // Borrow a single pinned batch or read each batch directly into its
   // final range in ordinary host memory. Never resize in flight.
-  bool const multiple_batches = total > capacity;
-  if (multiple_batches)
+  work.multiple_batches = total > capacity;
+  if (work.multiple_batches)
     work.samples.resize(total);
   else
     grow(work.host, capacity);
-  std::span<double> samples(
-      multiple_batches ? work.samples.data() : work.host.data(), total);
+  auto samples = work.Readback(total);
 
   std::size_t offset = 0, used = 0;
   auto flush = [&]() {
@@ -465,15 +594,16 @@ SampleFields(int step, MomentFrame::Storage& work,
     offset += used;
     used = 0;
   };
-  for (std::size_t i = 0; i < local.size(); ++i) {
-    auto const count = N * local[i].facets.size();
+  for (std::size_t i = 0; i < plan.tables.size(); ++i) {
+    auto const& table = plan.tables[i];
+    auto const count = N * table.rows;
     if (!count)
       continue;
     if (count > capacity - used)
       flush();
     auto const& fab = work.field.atLocalIdx(plan.local_patches[i]);
-    SubmitCentroids<N>(fab, int(local[i].facets.size()), plan.tables[i],
-                       work.staging, work.device.data() + used);
+    SubmitCentroids<N>(fab, int(table.rows), table, work.staging,
+                       work.device.data() + used);
     used += count;
   }
   flush();
@@ -492,6 +622,19 @@ std::span<double const> SampleSurfaceDensity(LBM3D const& finest,
   MomentCost cost;
   BL_PROFILE("LBM.SampleSurfaceDensity");
   frame.Begin();
+  // Only reuse a checked wall frame after native sampling has initialized
+  // its own output buffer. All ranks decide before inspecting local counts.
+  if (auto wall = plan.wall_frame.lock();
+      wall && frame.storage->Matches(plan, mask, level) &&
+      wall->storage->binding == frame.storage->binding &&
+      wall->storage->owner == &finest && wall->storage->step == finest.Step()) {
+    // Pack permutes the archive rows, never this local [rho,u,v,w] readback.
+    auto const fields = wall->storage->Readback(4 * plan.local_facets);
+    auto density = frame.storage->Readback(plan.local_facets);
+    for (std::size_t i = 0; i < density.size(); ++i)
+      density[i] = fields[4 * i];
+    return density;
+  }
   FillMomentShell<1>(finest, mask, level, plan, cost, *frame.storage);
   return SampleFields<1>(finest.Step(), *frame.storage, plan, cost);
 }
@@ -512,11 +655,12 @@ std::span<double const> SampleSurfaceMoments(LBM3D const& finest,
   // Equal global selections take the same branch on every rank, including
   // ranks with no local facets. Only the current frame may skip a fill.
   if (work.owner != &finest || work.step != finest.Step() ||
-      work.grid != plan.grid || work.mask != &mask || work.level != level) {
+      !work.Matches(plan, mask, level)) {
     FillMomentShell<4>(finest, mask, level, plan, cost, work);
-    work.owner = &finest;
-    work.step = finest.Step();
   }
-  return SampleFields<4>(finest.Step(), work, plan, cost);
+  auto fields = SampleFields<4>(finest.Step(), work, plan, cost);
+  work.owner = &finest;
+  work.step = finest.Step();
+  return fields;
 }
 } // namespace lbm3d

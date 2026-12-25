@@ -14,6 +14,9 @@ struct SampleStorage;
 class LBM3D;
 struct DistributedPoints;
 struct PointBuffers;
+namespace sample_point_detail {
+struct PointPlan;
+}
 
 // Fixed-cell samples at completed coarse steps. The grid/rank plan is built
 // once; only selected fields in bounded batches are gathered and written.
@@ -21,11 +24,16 @@ class ProbeSeries {
 public:
   static std::string PartialOutputPath(std::string const& output_path);
 
+  // Bind and account for each distinct input once after AA allocation.
+  using Plan = sample_point_detail::PointPlan;
+  static std::shared_ptr<Plan const> Bind(std::vector<LBM3D const*> levels,
+                                          DistributedPoints points,
+                                          SampleStorage& bytes);
+
   // The observer owns buffers for the lifetime of all groups.
-  ProbeSeries(std::vector<LBM3D const*> levels, DistributedPoints points,
-              PointBuffers& buffers, std::string const& output_path,
-              int interval_steps, std::vector<std::string> const& fields,
-              bool protect_files);
+  ProbeSeries(std::shared_ptr<Plan const> plan, PointBuffers& buffers,
+              std::string const& output_path, int interval_steps,
+              std::vector<std::string> const& fields, bool protect_files);
   ~ProbeSeries();
   void AddStorage(SampleStorage& bytes) const;
   static void

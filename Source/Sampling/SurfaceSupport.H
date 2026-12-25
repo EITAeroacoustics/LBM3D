@@ -3,6 +3,7 @@
 #include <GridQuery.H>
 #include <map>
 #include <array>
+#include <cstdint>
 #include <vector>
 #include <SurfaceStencil.H>
 #include <SurfelData.H>
@@ -35,6 +36,8 @@ struct SupportLayout {
 SupportLayout NeededBoxes(amrex::BoxArray const&,
                           std::vector<SurfelBoxData> const&, bool build_tables);
 void CheckRanks(std::string const&);
+std::string Location(std::string const&, int box_id, std::uint64_t subcell,
+                     std::array<int, 3> const& cell);
 std::string Location(std::string const&, SurfelBoxData const&,
                      SurfelFacetData const&);
 std::vector<SurfaceStencil>

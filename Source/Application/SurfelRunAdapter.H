@@ -20,6 +20,7 @@ struct DiagnosticsConfig;
 class LBM3D;
 class OutputMask;
 struct SurfaceOutputPlan;
+struct SurfaceSamplingPlan;
 class CentroidBudget;
 struct GridLayout;
 struct SurfaceOptions {
@@ -59,7 +60,7 @@ public:
                    std::vector<amrex::Geometry> const& geometries,
                    OutputMask* mask, SurfaceOptions const& options);
   ~SurfelRunAdapter();
-  auto& InitialFacets() { return m_initial_facets; }
+  auto& NativeSampling() { return m_sampling; }
 
   double FluidMass(std::vector<LBM3D const*> const& levels,
                    double composite_mass);
@@ -83,7 +84,7 @@ private:
   std::string m_surface_density_path;
   OutputMask const* m_mask;
   std::unique_ptr<SurfaceOutputPlan> m_surface;
-  std::optional<std::vector<SurfelBoxData>> m_initial_facets;
+  std::shared_ptr<SurfaceSamplingPlan> m_sampling;
   bool m_report_storage;
   int m_load_interval = 0;
   int m_mass_step = -1;

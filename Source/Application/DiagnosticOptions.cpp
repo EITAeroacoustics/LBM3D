@@ -29,6 +29,10 @@ bool ValidProbeName(std::string const& name) {
          });
 }
 
+bool ValidPointInterpolation(std::string const& mode) {
+  return mode == "cell" || mode == "linear";
+}
+
 bool ValidProbeField(std::string const& field) {
   auto const& fields = ProbeComponents();
   return std::any_of(fields.begin(), fields.end(),
@@ -188,6 +192,12 @@ void ReadProbes(input::OptionReader& options) {
     auto const key = "probe." + group + ".";
     auto const target = "lbm3d." + key;
     auto const& points = options.Read(key + "points_file", target + "input");
+    if (options.Has(key + "interpolation")) {
+      auto const& mode =
+          options.Read(key + "interpolation", target + "interpolation");
+      if (!ValidPointInterpolation(mode.words.front()))
+        mode.Fail("expected cell or linear");
+    }
     auto const output_key = key + "output_file";
     auto const& output = options.Read(output_key, target + "output");
     auto const& fields = options.Read(key + "fields", "", 0);
