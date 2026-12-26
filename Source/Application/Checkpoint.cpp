@@ -439,14 +439,9 @@ bool CheckpointWriter::Save(std::vector<LBM3D const*> const& levels,
   double start = amrex::second();
   diagnostics.ValidateCheckpoint(levels);
   auto path = m_plan.m_prefix + "_" + std::to_string(step);
-  int failed = 0;
-  if (mpi::IOProcessor()) {
-    std::error_code error;
-    failed = !fs::create_directory(path, error);
-  }
-  mpi::ReduceIntMax(failed);
+  bool const created = case_io::TryCreateArchiveDirectory(path);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !failed,
+      created,
       "Cannot create checkpoint (existing directories are protected): " + path);
   // Commit the diagnostic prefix before publishing the restart marker.
   // No extra communication when no groups are enabled.

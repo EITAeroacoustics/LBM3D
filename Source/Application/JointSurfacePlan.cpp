@@ -5,7 +5,6 @@
 #include <GridQuery.H>
 #include <StagedTextFile.H>
 #include <InitialStateWriter.H>
-#include <filesystem>
 #include <BlockArchive.H>
 #include <OutputMask.H>
 #include <PhysicalStateDiagnostics.H>
@@ -512,13 +511,7 @@ void JointSurfacePlan::Publish(MultiRegionDriver const& driver,
   saved.clear();
   if (path.empty())
     return;
-  int failed = 0;
-  if (pd::IOProcessor()) {
-    std::error_code ec;
-    failed = !std::filesystem::create_directory(path, ec);
-  }
-  pd::ReduceIntMax(failed);
-  if (failed)
+  if (!case_io::TryCreateArchiveDirectory(path))
     throw std::runtime_error("cannot reserve joint checkpoint " + path);
   amrex::Long extra = 0;
   std::vector<char> archive_buffer;
@@ -529,6 +522,7 @@ void JointSurfacePlan::Publish(MultiRegionDriver const& driver,
   current.manifest = Identity(meta);
   auto header = meta + Checkpoint();
   Agree(header, {});
+  int failed = 0;
   if (pd::IOProcessor()) {
     failed =
         !Commit(path + "/Header", header) ||

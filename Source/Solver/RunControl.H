@@ -3,14 +3,12 @@
 
 #include "SolverParameters.H"
 #include <CollectiveCallback.H>
+#include <LBM3D.H>
+#include <functional>
 #include <optional>
 #include <utility>
 
-namespace lbm3d {
-
-class LBM3D;
-
-namespace detail {
+namespace lbm3d::detail {
 
 // Package planning and execution share the same absolute coarse-step window.
 // Standalone drivers bind it after restoring their initial state.
@@ -49,33 +47,54 @@ public:
     driver.m_control->m_extra_interval = extra_interval;
     driver.m_control->m_every_step_from = every_step_from;
   }
-  void Prepare(int initial_step, int levels, amrex::Real dt);
-  void StartTimer();
-  char const* EndReason() const { return m_window->stop.reason; }
-  bool ShouldAdvance(LBM3D const& solver) const;
-  // FinishStep resolves the result before reporting progress or continuing.
-  template <class Callback> void ObserveStep(int step, Callback const& call) {
-    if (m_observer_interval != 1 &&
-        (!m_every_step_from || step < *m_every_step_from) &&
-        !FirstOrInterval(step, m_observer_interval) &&
-        !FirstOrInterval(step, m_extra_interval)) {
-      // Distributed() still describes the last capture. No vote this step.
-      m_observer_code.reset();
-      return;
+
+  // The driver supplies one complete coarse step, including any subcycling
+  // and restriction. Callbacks see its native state only at these boundaries.
+  template <class State, class Advance>
+  char const* Run(LBM3D const& coarse, int levels, State const& state,
+                  std::function<void(State const&)> const& after_init,
+                  std::function<void(State const&)> const& after_step,
+                  Advance const& advance) {
+    Prepare(coarse.Step(), levels, coarse.TimeStep());
+    if (after_init) {
+      CollectiveCallback(amrex::ParallelDescriptor::Communicator(),
+                         "after_init", coarse.Step(),
+                         [&] { after_init(state); });
     }
-    m_observer_code = m_observer.Capture(
-        amrex::ParallelDescriptor::Communicator(), "after_step", step, call);
+    StartTimer();
+    while (ShouldAdvance(coarse)) {
+      advance();
+      // A skipped callback has no vote. Zero is a successful local vote.
+      std::optional<int> observer_code;
+      if (after_step && ObserverDue(coarse.Step())) {
+        observer_code = m_observer.Capture(
+            amrex::ParallelDescriptor::Communicator(), "after_step",
+            coarse.Step(), [&] { after_step(state); });
+      }
+      if (FinishStep(coarse, observer_code))
+        return "wall_time";
+    }
+    return m_window->stop.reason;
   }
-  // Report progress and return true when the wall clock limit is reached.
-  bool FinishStep(LBM3D const& solver) const;
 
 private:
+  void Prepare(int initial_step, int levels, amrex::Real dt);
+  void StartTimer();
+  bool ShouldAdvance(LBM3D const& solver) const;
+  bool ObserverDue(int step) const {
+    return m_observer_interval == 1 ||
+           (m_every_step_from && step >= *m_every_step_from) ||
+           FirstOrInterval(step, m_observer_interval) ||
+           FirstOrInterval(step, m_extra_interval);
+  }
+  // Resolve any vote before reporting progress or continuing.
+  bool FinishStep(LBM3D const& solver, std::optional<int> observer_code) const;
+
   CallbackFailure m_observer;
   // Standalone drivers always invoke a registered callback on every step.
   int m_observer_interval = 1;
   int m_extra_interval = 0;
   std::optional<int> m_every_step_from;
-  std::optional<int> m_observer_code;
   // A wall limit is approximate; polling every four completed steps avoids
   // a collective on every step and can overshoot by at most three steps.
   SolverParameters m_parameters;
@@ -83,8 +102,6 @@ private:
   amrex::Real m_wall_start = 0.0;
 };
 
-} // namespace detail
-
-} // namespace lbm3d
+} // namespace lbm3d::detail
 
 #endif

@@ -21,6 +21,53 @@ struct Share {
   double weight;
 };
 namespace pd = amrex::ParallelDescriptor;
+using Candidate = WallReturn::Candidate;
+
+std::map<Cell, Candidate> SelectPatches(RankedRecords<Candidate> choices) {
+  std::vector<Candidate> sent;
+  auto const to = GroupByRank(std::move(choices), sent, sizeof(Candidate));
+  auto const from =
+      ReceiveOffsets(to, sizeof(Candidate), "Too many wall return candidates");
+  std::map<Cell, Candidate> selected;
+  auto const proposals = ExchangePayload(sent, to, from);
+  for (auto const& proposal : proposals) {
+    auto [it, added] = selected.try_emplace(proposal.source, proposal);
+    auto& best = it->second;
+    if (!added && std::tie(proposal.cost, proposal.patch) <
+                      std::tie(best.cost, best.patch))
+      best = proposal;
+  }
+  return selected;
+}
+
+std::map<Cell, double> DistributeArea(RankedRecords<Share> shares,
+                                      std::map<Cell, double> const& area_dt) {
+  std::vector<Share> work;
+  auto const to = GroupByRank(std::move(shares), work, sizeof(Share));
+  auto const from =
+      ReceiveOffsets(to, sizeof(Share), "Too many wall return weights");
+  auto const received = ExchangePayload(work, to, from);
+  std::map<Cell, double> total;
+  {
+    // Sum in global source order even when a patch straddles MPI ownership.
+    auto ordered = received;
+    std::sort(ordered.begin(), ordered.end(),
+              [](auto const& a, auto const& b) { return a.source < b.source; });
+    for (auto const& v : ordered)
+      total[v.patch] += v.weight;
+  }
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(total.size() == area_dt.size(),
+                                   "An EB2 patch has no incident support.");
+  std::vector<double> factors;
+  factors.reserve(received.size());
+  for (auto const& v : received)
+    factors.push_back(area_dt.at(v.patch) * (v.weight / total.at(v.patch)));
+  auto const weights = ExchangePayload(factors, from, to);
+  std::map<Cell, double> area;
+  for (std::size_t i = 0; i < work.size(); ++i)
+    area.emplace(work[i].source, weights[i]);
+  return area;
+}
 } // namespace
 
 WallReturn::WallReturn(EbWallParameters settings) : parameters(settings) {
@@ -35,88 +82,58 @@ void WallReturn::Define(RankedRecords<Candidate> choices,
                         amrex::DistributionMapping const& mapping, double h,
                         std::map<Cell, int>& slots,
                         std::vector<SurfelBoxData> const& fluid) {
-  std::vector<Candidate> sent;
-  auto to = GroupByRank(std::move(choices), sent, sizeof(Candidate));
-  auto from =
-      ReceiveOffsets(to, sizeof(Candidate), "Too many wall return candidates");
-  std::map<Cell, Candidate> selected;
-  auto const proposals = ExchangePayload(sent, to, from);
-  for (auto const& proposal : proposals) {
-    auto [it, added] = selected.try_emplace(proposal.source, proposal);
-    auto& best = it->second;
-    if (!added && std::tie(proposal.cost, proposal.patch) <
-                      std::tie(best.cost, best.patch))
-      best = proposal;
-  }
-
-  std::map<Cell, double> area_dt;
-  RankedRecords<Share> shares;
-  grid::CellLookup lookup(boxes);
-  for (auto const& box : blocks) {
-    for (auto const& p : box.boundaries)
-      area_dt.emplace(p.cell, p.area * h);
-    for (auto const& c : box.sources) {
-      // Weight by the incident quadrature volume. A column on a flat
-      // wall splits into alpha and 1-alpha. A zero-hit cell gets no force.
-      double weight = 0;
-      for (int q = 1; q < d3q19::ndir; ++q)
-        weight += d3q19::weight_numerators[q] *
-                  c.directions[q].impulse_support.volume;
-      if (weight == 0)
-        continue;
-      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          selected.contains(c.source),
-          "An incident source has no connected wall patch.");
-      auto const& patch = selected.at(c.source).patch;
-      shares.emplace_back(lookup.Owner(patch, mapping),
-                          Share{patch, c.source, weight});
+  double accounted = 0, reference = 0;
+  // Release the wall assignment tables before building the pressure halo.
+  {
+    auto const selected = SelectPatches(std::move(choices));
+    std::map<Cell, double> area_dt;
+    RankedRecords<Share> shares;
+    grid::CellLookup lookup(boxes);
+    for (auto const& box : blocks) {
+      for (auto const& p : box.boundaries)
+        area_dt.emplace(p.cell, p.area * h);
+      for (auto const& c : box.sources) {
+        // Weight by the incident quadrature volume. A column on a flat
+        // wall splits into alpha and 1-alpha. A zero-hit cell gets no force.
+        double weight = 0;
+        for (int q = 1; q < d3q19::ndir; ++q)
+          weight += d3q19::weight_numerators[q] *
+                    c.directions[q].impulse_support.volume;
+        if (weight == 0)
+          continue;
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            selected.contains(c.source),
+            "An incident source has no connected wall patch.");
+        auto const& patch = selected.at(c.source).patch;
+        shares.emplace_back(lookup.Owner(patch, mapping),
+                            Share{patch, c.source, weight});
+      }
     }
-  }
-  std::vector<Share> work;
-  to = GroupByRank(std::move(shares), work, sizeof(Share));
-  from = ReceiveOffsets(to, sizeof(Share), "Too many wall return weights");
-  auto received = ExchangePayload(work, to, from);
-  // Sum in global source order even when a patch straddles MPI ownership.
-  auto ordered = received;
-  std::sort(ordered.begin(), ordered.end(),
-            [](auto const& a, auto const& b) { return a.source < b.source; });
-  std::map<Cell, double> total;
-  for (auto const& v : ordered)
-    total[v.patch] += v.weight;
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(total.size() == area_dt.size(),
-                                   "An EB2 patch has no incident support.");
-  std::vector<double> factors;
-  for (auto const& v : received)
-    factors.push_back(area_dt.at(v.patch) * (v.weight / total.at(v.patch)));
-  auto weights = ExchangePayload(factors, from, to);
-  std::map<Cell, double> area;
-  for (std::size_t i = 0; i < work.size(); ++i)
-    area.emplace(work[i].source, weights[i]);
-  double accounted = 0;
-  for (auto const& [cell, value] : area) {
-    auto const& p = selected.at(cell);
-    Job job{};
-    job.cell = cell;
-    job.patch = p.patch;
-    job.normal = p.normal;
-    job.radius = p.center;
-    job.area_dt = value;
-    job.distance = p.distance;
-    AMREX_ALWAYS_ASSERT(value > 0 &&
-                        slots.size() <
-                            std::size_t(std::numeric_limits<int>::max() / 3));
-    job.donor = slots.try_emplace(p.donor, int(slots.size())).first->second;
-    pending.push_back(job);
-    patches.push_back(p.patch);
-    donors.push_back(p.donor);
-    accounted += value / h;
+    auto const area = DistributeArea(std::move(shares), area_dt);
+    for (auto const& [cell, value] : area) {
+      auto const& p = selected.at(cell);
+      Job job{};
+      job.cell = cell;
+      job.patch = p.patch;
+      job.normal = p.normal;
+      job.radius = p.center;
+      job.area_dt = value;
+      job.distance = p.distance;
+      AMREX_ALWAYS_ASSERT(value > 0 &&
+                          slots.size() <
+                              std::size_t(std::numeric_limits<int>::max() / 3));
+      job.donor = slots.try_emplace(p.donor, int(slots.size())).first->second;
+      pending.push_back(job);
+      patches.push_back(p.patch);
+      donors.push_back(p.donor);
+      accounted += value / h;
+    }
+    for (auto const& [c, ah] : area_dt)
+      reference += ah / h;
   }
   if (pressure)
     pressure->Define(pending, patches, blocks, fluid, boxes, mapping, h);
   int count = int(pending.size());
-  double reference = 0;
-  for (auto const& [c, ah] : area_dt)
-    reference += ah / h;
   pd::ReduceIntSum(count);
   pd::ReduceRealSum(accounted);
   pd::ReduceRealSum(reference);

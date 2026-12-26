@@ -16,6 +16,9 @@ std::uint64_t Digest(char const* data, std::size_t size,
 // The format determines the dataset type. Offsets in Index always count bytes.
 enum class StateStorage { Hdf5Float, Hdf5Double };
 void ValidateSubfiling();
+// Collective. Only the I/O rank creates the directory. An existing path
+// is a failure on every rank, with error handling left to the caller.
+[[nodiscard]] bool TryCreateArchiveDirectory(std::string const& path);
 // Collective metadata check. Payload digests remain the responsibility of
 // the owning ranks during restoration.
 void CheckStateArchive(StateStorage storage, std::string const& path,

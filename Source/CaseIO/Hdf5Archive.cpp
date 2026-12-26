@@ -217,6 +217,16 @@ Word Checksum(Entry const& row) {
 }
 } // namespace
 
+bool TryCreateArchiveDirectory(std::string const& path) {
+  int failed = 0;
+  if (mpi::IOProcessor()) {
+    std::error_code ec;
+    failed = !std::filesystem::create_directory(path, ec);
+  }
+  mpi::ReduceIntMax(failed);
+  return !failed;
+}
+
 void ValidateSubfiling() {
   int provided = MPI_THREAD_SINGLE;
   BL_MPI_REQUIRE(MPI_Query_thread(&provided));
@@ -622,13 +632,7 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
 }
 
 void CreateDirectory(std::string const& path) {
-  int failed = 0;
-  if (mpi::IOProcessor()) {
-    std::error_code ec;
-    failed = !std::filesystem::create_directory(path, ec);
-  }
-  mpi::ReduceIntMax(failed);
-  Require(!failed, path);
+  Require(TryCreateArchiveDirectory(path), path);
 }
 
 amrex::Vector<int> Owned(amrex::DistributionMapping const& mapping) {

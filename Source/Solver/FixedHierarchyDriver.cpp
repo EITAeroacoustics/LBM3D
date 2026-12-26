@@ -126,26 +126,9 @@ char const* FixedHierarchyDriver::Run(
                                 m_shell_layouts[level])));
   }
   std::vector<detail::ShellLayout>().swap(m_shell_layouts);
-  m_control->Prepare(m_levels.front()->Step(), LevelCount(),
-                     m_levels.front()->TimeStep());
-  if (after_init) {
-    detail::CollectiveCallback(ParallelDescriptor::Communicator(), "after_init",
-                               m_levels.front()->Step(),
-                               [&] { after_init(*this); });
-  }
-  m_control->StartTimer();
-
-  while (m_control->ShouldAdvance(*m_levels.front())) {
-    AdvanceLevel(0, finest_correction);
-    if (after_step) {
-      m_control->ObserveStep(m_levels.front()->Step(),
-                             [&] { after_step(*this); });
-    }
-    if (m_control->FinishStep(*m_levels.front())) {
-      return "wall_time";
-    }
-  }
-  return m_control->EndReason();
+  return m_control->Run(*m_levels.front(), LevelCount(), *this, after_init,
+                        after_step,
+                        [&] { AdvanceLevel(0, finest_correction); });
 }
 
 void FixedHierarchyDriver::AdvanceLevel(

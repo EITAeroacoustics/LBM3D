@@ -180,6 +180,30 @@ void CheckHierarchy() {
                       driver.Level(1).Step() == 2);
 }
 
+void CheckSparseHierarchy() {
+  CaseDefinition c;
+  c.initial_condition = [](InitialStateWriter& w) { Rest(w); };
+  SolverParameters p(.01);
+  p.max_step = 5;
+  p.wall_time_limit_s = 1000;
+  FixedHierarchyDriver driver(p, {}, {c, c}, {Domain(8), Domain(16)},
+                              {Layout(0, 7), Layout(4, 11)});
+  detail::RunWindow const window(p, 0, 2, driver.Level(0).TimeStep());
+  detail::RunControl::Bind(driver, window, 4);
+  // The wall poll must carry the idle rank's failure after both fine steps.
+  std::vector<int> steps;
+  Expect("after_step", 4, [&] {
+    driver.Run([&](auto const& hierarchy) {
+      steps.push_back(hierarchy.Level(0).Step());
+      if (steps.back() == 4)
+        FailLast();
+    });
+  });
+  AMREX_ALWAYS_ASSERT((steps == std::vector<int>{1, 4}));
+  AMREX_ALWAYS_ASSERT(driver.Level(0).Step() == 4 &&
+                      driver.Level(1).Step() == 8);
+}
+
 void CheckRegions(bool old) {
   CaseDefinition c;
   c.initial_condition = [](InitialStateWriter& w) { Rest(w); };
@@ -237,6 +261,7 @@ int main(int argc, char** argv) {
                      wall_limit ? 9 : 13, 5);
   }
   CheckHierarchy();
+  CheckSparseHierarchy();
   CheckRegions(true);
   CheckRegions(false);
   amrex::Print() << "MPI callback contract passed ranks=" << pd::NProcs()

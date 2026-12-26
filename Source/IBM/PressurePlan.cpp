@@ -3,7 +3,7 @@
 #include "IncidentReturn.H"
 #include <GridQuery.H>
 #include <AMReX_Print.H>
-#include <set>
+#include <map>
 
 namespace lbm3d::ibm::detail {
 namespace {
@@ -84,15 +84,13 @@ double Stencil(Cell const& c, std::map<Cell, Patch> const& geometry,
   return error;
 }
 
-} // namespace
-void PressurePlan::Define(std::vector<WallReturn::Job>& jobs,
-                          std::vector<Cell> const& patches,
-                          std::vector<case_io::EbBlock> const& blocks,
-                          std::vector<SurfelBoxData> const& fluid,
-                          amrex::BoxArray const& boxes,
-                          amrex::DistributionMapping const& mapping, double h) {
-  grid::CellLookup lookup(boxes);
-  std::map<Cell, Patch> local, geometry;
+std::vector<int> GatherGeometry(std::map<Cell, Patch>& geometry,
+                                std::vector<Cell>& asked,
+                                std::vector<case_io::EbBlock> const& blocks,
+                                std::vector<SurfelBoxData> const& fluid,
+                                grid::CellLookup& lookup,
+                                amrex::DistributionMapping const& mapping) {
+  std::map<Cell, Patch> local;
   for (auto const& box : fluid)
     for (auto const& c : box.fluid_cells)
       local.try_emplace(c.cell);
@@ -109,13 +107,6 @@ void PressurePlan::Define(std::vector<WallReturn::Job>& jobs,
     auto it = local.find(cell);
     return it == local.end() ? Patch{{}, {}, 127} : it->second;
   };
-  std::map<Cell, int> groups;
-  int owned = 0;
-  for (auto const& cell : patches)
-    if (groups.try_emplace(cell, int(groups.size())).second) {
-      owned += int(lookup.Owner(cell, mapping) == pd::MyProc());
-      Neighborhood(cell, [&](Cell const& q) { geometry.try_emplace(q); });
-    }
   RankedRecords<Cell> requests;
   for (auto& [cell, g] : geometry) {
     int const box = lookup.Find(cell);
@@ -126,17 +117,62 @@ void PressurePlan::Define(std::vector<WallReturn::Job>& jobs,
     else
       requests.emplace_back(mapping[box], cell);
   }
-  std::vector<Cell> asked;
   auto to = GroupByRank(std::move(requests), asked, sizeof(Patch));
-  auto from = ReceiveOffsets(to, sizeof(Patch), "PGE geometry halo overflow.");
+  auto const from =
+      ReceiveOffsets(to, sizeof(Patch), "PGE geometry halo overflow.");
   auto const queries = ExchangePayload(asked, to, from);
   std::vector<Patch> answers;
+  answers.reserve(queries.size());
   for (auto const& cell : queries)
     answers.push_back(describe(cell));
   auto const reply = ExchangePayload(answers, from, to);
   for (std::size_t k = 0; k < asked.size(); ++k)
     geometry.at(asked[k]) = reply[k];
+  return to;
+}
 
+// Geometry is already unique and ordered by cell within each AMReX rank.
+// Compact each segment in place, consuming its old end before replacing it.
+void SelectDensities(std::vector<Cell>& asked, std::vector<int>& offsets,
+                     std::vector<Cell> const& neighbors,
+                     std::vector<WallGradient>& terms) {
+  std::map<Cell, int> slots;
+  for (auto const& cell : neighbors)
+    slots.try_emplace(cell, 0);
+  int read = 0, kept = 0;
+  for (int& end : offsets) {
+    for (; read < end; ++read) {
+      auto it = slots.find(asked[read]);
+      if (it != slots.end()) {
+        it->second = -1 - kept;
+        asked[kept++] = asked[read];
+      }
+    }
+    end = kept;
+  }
+  asked.resize(kept);
+  // Bind resolves nonnegative entries against the local sample index.
+  for (std::size_t k = 0; k < neighbors.size(); ++k)
+    terms[k].slot = slots.at(neighbors[k]);
+}
+} // namespace
+void PressurePlan::Define(std::vector<WallReturn::Job>& jobs,
+                          std::vector<Cell> const& patches,
+                          std::vector<case_io::EbBlock> const& blocks,
+                          std::vector<SurfelBoxData> const& fluid,
+                          amrex::BoxArray const& boxes,
+                          amrex::DistributionMapping const& mapping, double h) {
+  grid::CellLookup lookup(boxes);
+  std::map<Cell, Patch> geometry;
+  std::map<Cell, int> groups;
+  int owned = 0;
+  for (auto const& cell : patches)
+    if (groups.try_emplace(cell, int(groups.size())).second) {
+      owned += int(lookup.Owner(cell, mapping) == pd::MyProc());
+      Neighborhood(cell, [&](Cell const& q) { geometry.try_emplace(q); });
+    }
+  std::vector<Cell> asked;
+  auto to = GatherGeometry(geometry, asked, blocks, fluid, lookup, mapping);
   FaceMasks masks;
   for (auto const& [cell, g] : geometry)
     masks.emplace(cell, g.mask);
@@ -154,27 +190,13 @@ void PressurePlan::Define(std::vector<WallReturn::Job>& jobs,
   }
   for (std::size_t k = 0; k < jobs.size(); ++k)
     jobs[k].patch_slot = groups.at(patches[k]);
-  // Request only remote patch densities, once per distinct cell. All ranks
-  // take part in the plan, including ranks with only exports or no cells.
-  std::set<Cell> unique(neighbors.begin(), neighbors.end());
-  RankedRecords<Cell> remote;
-  for (auto const& c : unique) {
-    int const peer = lookup.Owner(c, mapping);
-    if (peer != pd::MyProc())
-      remote.emplace_back(peer, c);
-  }
-  to = GroupByRank(std::move(remote), asked, sizeof(Cell));
-  from = ReceiveOffsets(to, sizeof(Cell), "PGE density halo overflow.");
+  // Density requests are a subset of the geometry halo. Empty peers and
+  // ranks with only exports still participate in the separate exchange.
+  SelectDensities(asked, to, neighbors, pending_terms);
+  auto const from =
+      ReceiveOffsets(to, sizeof(Cell), "PGE density halo overflow.");
   pending_send = ExchangePayload(asked, to, from);
   exchange.Define(from, to, staging);
-  std::map<Cell, int> slots;
-  for (int k = 0; k < int(asked.size()); ++k)
-    slots.emplace(asked[k], -1 - k);
-  for (std::size_t k = 0; k < neighbors.size(); ++k) {
-    auto const it = slots.find(neighbors[k]);
-    if (it != slots.end())
-      pending_terms[k].slot = it->second;
-  }
   pd::ReduceRealMax(error);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(error < 1.e-11,
                                    "Invalid affine PGE gradient.");
