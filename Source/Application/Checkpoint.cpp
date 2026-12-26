@@ -1,6 +1,5 @@
 #include <ArchiveCollectives.H>
 #include <FixedLevelClock.H>
-#include <ResourceLog.H>
 #include "CheckpointBlocks.H"
 #include <OddBoundaryLinks.H>
 #include "Checkpoint.H"
@@ -277,7 +276,7 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
                                CheckpointConfig const& config,
                                DiagnosticsConfig const& diagnostics)
     : m_prefix(config.prefix), m_restart(config.restart),
-      m_report_storage(input::ResourceLog{}.Enabled()),
+      m_report_storage(diagnostics.report_storage),
       m_has_probes(diagnostics.HasProbes()), m_interval(config.interval) {
   auto const& parameters = input_options.parameters;
   auto const& driver = config.driver;
@@ -315,10 +314,10 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
   for (int i = 0; i < levels; ++i)
     out << "dt " << i << " " << LevelGeometry(package, i).CellSize(0) << "\n";
   out << Text(directory + "/Header");
-  // Retain the package text beyond validation only for subsequent saves.
-  auto const metadata = out.view();
-  if (WritesState())
-    m_metadata = metadata;
+  // All ranks validate a restart. Only the I/O rank builds future headers.
+  std::string transient;
+  auto& metadata = WritesState() && mpi::IOProcessor() ? m_metadata : transient;
+  metadata = std::move(out).str();
   if (m_restart.empty())
     return;
   auto marker = Text(m_restart + "/Complete");

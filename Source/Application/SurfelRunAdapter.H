@@ -56,7 +56,6 @@ PrepareSurface(std::string const& directory, LoadedCasePackage const& package,
 namespace ibm {
 class CompositeFluidVolumeCorrection;
 class ReflectedTransportCorrection;
-struct WallObservation;
 } // namespace ibm
 
 // Own the Surfel correction and its application diagnostics for one run.
@@ -103,15 +102,6 @@ private:
   bool m_wall = false;
   int m_wall_interval = 0, m_first_wall = -1;
   std::string m_wall_path;
-  struct WallRoute {
-    struct Remote {
-      int source, slot;
-    };
-    int jobs = -1;
-    std::vector<Remote> remote;
-    std::vector<int> to, from;
-    void Exchange(std::vector<ibm::WallObservation>& rows, LBM3D const& finest);
-  } m_wall_route;
   MeshRows m_wall_rows;
   std::map<std::array<int, 3>, std::array<double, 3>> m_wall_centers;
   void PlanWallSample(std::vector<LBM3D const*> const& levels);

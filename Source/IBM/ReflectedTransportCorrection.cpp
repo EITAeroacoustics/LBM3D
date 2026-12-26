@@ -3,6 +3,7 @@
 #include <MpiProfile.H>
 
 #include "CurvedWall.H"
+#include "MpiOffsets.H"
 #include "ReflectedPopulationGather.H"
 #include "ReflectedPopulationGpu.H"
 #include "ReflectedSampleIndex.H"
@@ -124,6 +125,65 @@ void AppendEbSources(case_io::EbTransportCell const& cell,
     }
   }
 }
+
+struct WallObservationExchange {
+  using Row = WallObservation;
+  struct Remote {
+    int source, slot;
+  };
+  int jobs = -1;
+  std::vector<Remote> remote;
+  std::vector<int> to, from;
+
+  void Exchange(std::vector<Row>& rows, amrex::BoxArray const& boxes,
+                amrex::DistributionMapping const& mapping) {
+    namespace pd = amrex::ParallelDescriptor;
+    // The expanded jobs (including traction partners) are fixed for this run.
+    // Even ranks without jobs get offsets on the first distributed sample.
+    if (jobs < 0) {
+      AMREX_ALWAYS_ASSERT(rows.size() <=
+                          std::size_t(std::numeric_limits<int>::max()));
+      jobs = int(rows.size());
+      grid::CellLookup lookup(boxes);
+      detail::RankedRecords<int> destinations;
+      for (int i = 0; i < jobs; ++i) {
+        int const peer = lookup.Owner(rows[i].patch, mapping);
+        if (peer != pd::MyProc()) {
+          destinations.emplace_back(peer, int(remote.size()));
+          remote.push_back({i, 0});
+        }
+      }
+      if (pd::NProcs() > 1) {
+        std::vector<int> order;
+        to = detail::GroupByRank(std::move(destinations), order, sizeof(Row));
+        for (int slot = 0; slot < to.back(); ++slot)
+          remote[order[slot]].slot = slot;
+        from = detail::ReceiveOffsets(
+            to, sizeof(Row), "EB2 wall observation MPI count overflow.");
+      }
+    }
+    AMREX_ALWAYS_ASSERT(rows.size() == std::size_t(jobs));
+    if (to.empty()) // Single rank, already validated when binding the jobs.
+      return;
+    // Visit remote rows in source order while packing in stable peer order.
+    std::vector<Row> send(remote.size());
+    auto next = remote.begin();
+    int kept = 0;
+    for (int i = 0; i < jobs; ++i) {
+      if (next != remote.end() && next->source == i) {
+        send[next->slot] = rows[i];
+        ++next;
+      } else {
+        if (kept != i)
+          rows[kept] = rows[i];
+        ++kept;
+      }
+    }
+    rows.resize(kept);
+    auto incoming = detail::ExchangePayload(send, to, from);
+    rows.insert(rows.end(), incoming.begin(), incoming.end());
+  }
+};
 
 } // namespace
 
@@ -352,6 +412,7 @@ struct ReflectedTransportCorrection::Impl {
   std::array<double, 3> accumulated_body_impulse{};
   std::array<double, 3> accumulated_body_torque_impulse{};
   detail::WallReturn* response = nullptr;
+  WallObservationExchange wall_exchange;
   RoutedMassView returns;
   RoutedMassView prepared_masses;
   bool prepared_even = false;
@@ -392,7 +453,9 @@ ReflectedTransportCorrection::StorageBytes() const {
   auto const& state = *m_impl;
   AMREX_ALWAYS_ASSERT(state.odd_writer);
   detail::ReflectedStorage bytes;
-  bytes.host += detail::PayloadBytes(state.body_loads);
+  auto const& route = state.wall_exchange;
+  bytes.host += detail::PayloadBytes(state.body_loads, route.remote, route.to,
+                                     route.from);
   state.gather->AddStorage(bytes);
   if (state.wall)
     state.wall->AddStorage(bytes);
@@ -534,6 +597,13 @@ std::vector<WallObservation>
 ReflectedTransportCorrection::WallObservations() const {
   AMREX_ALWAYS_ASSERT(m_impl->response);
   return m_impl->response->Observations();
+}
+std::vector<WallObservation>
+ReflectedTransportCorrection::OwnedWallObservations() {
+  auto rows = WallObservations();
+  m_impl->wall_exchange.Exchange(rows, m_impl->route_boxes,
+                                 m_impl->route_mapping);
+  return rows;
 }
 void ReflectedTransportCorrection::ResetAccumulatedLoad() {
   std::fill(m_impl->body_loads.begin(), m_impl->body_loads.end(), 0.);

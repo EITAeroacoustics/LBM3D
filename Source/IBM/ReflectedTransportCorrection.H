@@ -75,7 +75,11 @@ public:
   void SetCollectLoads(bool collect_loads);
   void ResetAccumulatedLoad();
   void ObserveWallIn(int fine_steps);
+  // Both reads are collective, including ranks without local wall jobs.
+  // The first returns local contributions. The second routes them to patch
+  // owners before the caller merges contributions in source order.
   std::vector<WallObservation> WallObservations() const;
+  std::vector<WallObservation> OwnedWallObservations();
 
 private:
   struct Impl;

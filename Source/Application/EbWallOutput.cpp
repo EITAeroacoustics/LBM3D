@@ -1,7 +1,6 @@
 #include "SurfelRunAdapter.H"
 #include <ReflectedTransportCorrection.H>
-#include <GridQuery.H>
-#include <MpiOffsets.H>
+#include <AMReX_ParallelDescriptor.H>
 #include <LBM3D.H>
 #include <MeshFile.H>
 #include <AMReX_Print.H>
@@ -92,62 +91,11 @@ void Summary(int step, std::vector<Row> const& rows) {
 }
 } // namespace
 
-void SurfelRunAdapter::WallRoute::Exchange(std::vector<Row>& rows,
-                                           LBM3D const& finest) {
-  using namespace ibm::detail;
-  // The expanded jobs (including traction partners) are fixed for this run.
-  // Even ranks without jobs get offsets on the first distributed sample.
-  if (jobs < 0) {
-    AMREX_ALWAYS_ASSERT(rows.size() <=
-                        std::size_t(std::numeric_limits<int>::max()));
-    jobs = int(rows.size());
-    auto const& state = finest.DistributionState();
-    grid::CellLookup lookup(state.boxArray());
-    RankedRecords<int> destinations;
-    for (int i = 0; i < jobs; ++i) {
-      int const peer = lookup.Owner(rows[i].patch, state.DistributionMap());
-      if (peer != pd::MyProc()) {
-        destinations.emplace_back(peer, int(remote.size()));
-        remote.push_back({i, 0});
-      }
-    }
-    if (pd::NProcs() > 1) {
-      std::vector<int> order;
-      to = GroupByRank(std::move(destinations), order, sizeof(Row));
-      for (int slot = 0; slot < to.back(); ++slot)
-        remote[order[slot]].slot = slot;
-      from = ReceiveOffsets(to, sizeof(Row),
-                            "EB2 wall observation MPI count overflow.");
-    }
-  }
-  AMREX_ALWAYS_ASSERT(rows.size() == std::size_t(jobs));
-  if (to.empty()) // Single rank, already validated when binding the jobs.
-    return;
-  // Visit remote rows in source order while packing in stable peer order.
-  std::vector<Row> send(remote.size());
-  auto next = remote.begin();
-  int kept = 0;
-  for (int i = 0; i < jobs; ++i) {
-    if (next != remote.end() && next->source == i) {
-      send[next->slot] = rows[i];
-      ++next;
-    } else {
-      if (kept != i)
-        rows[kept] = rows[i];
-      ++kept;
-    }
-  }
-  rows.resize(kept);
-  auto incoming = ExchangePayload(send, to, from);
-  rows.insert(rows.end(), incoming.begin(), incoming.end());
-}
-
 void SurfelRunAdapter::WriteWallSample(
     std::vector<LBM3D const*> const& levels) {
   auto const& base = *levels.front();
   int const step = base.Step();
-  auto rows = m_reflected->WallObservations();
-  m_wall_route.Exchange(rows, *levels.back());
+  auto rows = m_reflected->OwnedWallObservations();
   Merge(rows);
   Summary(step, rows);
   if (m_wall_path.empty())
