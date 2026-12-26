@@ -110,31 +110,26 @@ bool RunControl::ShouldAdvance(LBM3D const& solver) const {
   return solver.Step() < plan.end;
 }
 
-bool RunControl::FinishStep(LBM3D const& solver) {
+bool RunControl::FinishStep(LBM3D const& solver) const {
   int const step = solver.Step();
   auto const& plan = m_window->stop;
   bool const reached_end = plan.KnownEnd() && step >= plan.end;
   Real elapsed = 0.0;
   bool reached_wall_limit = false;
-  bool const vote = m_observer_vote.has_value() && m_observer.Distributed();
-  int result = m_observer_vote.value_or(0);
+  bool const vote = m_observer_code.has_value() && m_observer.Distributed();
   bool const check_wall_time =
       SolverParameters::WallTimeCheckDue(m_window->start, step);
   if (!reached_end && m_parameters.wall_time_limit_s > 0.0 && check_wall_time) {
     // FP64 holds every MPI rank code exactly. Share the existing wall poll.
-    Real values[] = {amrex::second() - m_wall_start, Real(result)};
+    Real values[] = {amrex::second() - m_wall_start,
+                     Real(m_observer_code.value_or(0))};
     ParallelDescriptor::ReduceRealMax(values, vote ? 2 : 1);
-    result = int(values[1]);
+    m_observer.Rethrow(ParallelDescriptor::Communicator(), int(values[1]));
     elapsed = values[0];
     reached_wall_limit = elapsed >= m_parameters.wall_time_limit_s;
   } else if (vote) {
-    BL_MPI_REQUIRE(MPI_Allreduce(MPI_IN_PLACE, &result, 1, MPI_INT, MPI_MAX,
-                                 ParallelDescriptor::Communicator()));
+    m_observer.Resolve(ParallelDescriptor::Communicator(), *m_observer_code);
   }
-  if (result > 0)
-    m_observer.Rethrow(ParallelDescriptor::Communicator(), result);
-  if (result == idle_vote)
-    m_every_step_from = m_next_poll;
   bool const report_progress = step - m_window->start == 1 ||
                                step % m_parameters.progress_interval == 0 ||
                                reached_end || reached_wall_limit;

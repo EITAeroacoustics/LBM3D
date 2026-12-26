@@ -420,10 +420,10 @@ struct RunSession {
       Sample();
       advance_start = resources.Start();
     };
-    auto const next_checkpoint = [&](int step) {
-      return checkpoint.NextPeriodicStep(step, plan.window.stop.end);
-    };
-    auto const first_checkpoint = next_checkpoint(plan.window.start);
+    // All ranks start polling every step at the first scheduled write,
+    // regardless of when each rank finishes its own asynchronous work.
+    auto const first_checkpoint =
+        checkpoint.FirstPeriodicStep(plan.window.stop.end);
     int const interval = diagnostics.StepInterval();
     int const series_interval = diagnostics.SeriesInterval();
     bool const observe = interval > 0 || series_interval > 0 ||
@@ -431,24 +431,19 @@ struct RunSession {
                          checkpoint.Periodic();
     // FinishStep polls the wall clock independently of the callback.
     int const callback_interval = surface || balance ? 1 : interval;
+    auto after_step = [&](auto const&) { AfterStep(); };
     char const* reason;
     if (count == 1) {
       single.emplace(parameters, plan.physics, std::move(definitions.front()),
                      geometries.front(), std::move(layouts.front()));
-      auto& control =
-          detail::RunControl::Bind(*single, plan.window, callback_interval,
-                                   series_interval, first_checkpoint);
+      detail::RunControl::Bind(*single, plan.window, callback_interval,
+                               series_interval, first_checkpoint);
       levels.push_back(&single->Solver());
       ReportSingle(directory, package, parameters, diagnostics,
                    single->Solver());
       std::function<void(LBM3D const&)> callback;
       if (observe)
-        callback = [&](LBM3D const& state) {
-          AfterStep();
-          // A due write can replace the publication just completed by Poll.
-          if (control.Polling(state.Step()) && writer.AsyncComplete())
-            control.PollingComplete(next_checkpoint(state.Step()));
-        };
+        callback = after_step;
       reason = single->Run(callback, nullptr, initialize);
     } else {
       hierarchy.emplace(parameters, plan.physics, std::move(definitions),
@@ -460,7 +455,7 @@ struct RunSession {
       ReportRefined(directory, package, parameters);
       std::function<void(FixedHierarchyDriver const&)> callback;
       if (observe)
-        callback = [&](auto const&) { AfterStep(); };
+        callback = after_step;
       reason = hierarchy->Run(
           callback, surface ? surface->Correction() : nullptr, initialize);
     }

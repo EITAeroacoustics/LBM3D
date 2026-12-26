@@ -141,8 +141,7 @@ void CheckSingle() {
 
 void CheckSparseSteps(bool poll_wall, int metrics_interval, int series_interval,
                       std::vector<int> const& expected, int separate_votes,
-                      std::optional<int> every_step_from = std::nullopt,
-                      void (*poll)(detail::RunControl&, int) = nullptr) {
+                      std::optional<int> every_step_from = std::nullopt) {
   CaseDefinition c;
   c.initial_condition = [](InitialStateWriter& w) { Rest(w); };
   SolverParameters p(.01);
@@ -151,16 +150,14 @@ void CheckSparseSteps(bool poll_wall, int metrics_interval, int series_interval,
   p.wall_time_limit_s = poll_wall ? 1000 : 0;
   SingleLevelDriver driver(p, {}, c, Domain(8), Layout(0, 7));
   detail::RunWindow const window(p, 0, 1, driver.Solver().TimeStep());
-  auto& control = detail::RunControl::Bind(driver, window, metrics_interval,
-                                           series_interval, every_step_from);
+  detail::RunControl::Bind(driver, window, metrics_interval, series_interval,
+                           every_step_from);
   std::vector<int> steps;
   Expect("after_step", fail_step, [&] {
     driver.Run([&](LBM3D const& state) {
       if (steps.empty())
         step_votes = 0;
       steps.push_back(state.Step());
-      if (poll)
-        poll(control, state.Step());
       if (state.Step() == fail_step)
         FailLast();
     });
@@ -169,19 +166,6 @@ void CheckSparseSteps(bool poll_wall, int metrics_interval, int series_interval,
   AMREX_ALWAYS_ASSERT(steps == expected);
   AMREX_ALWAYS_ASSERT(votes == (pd::NProcs() == 1 ? 0 : separate_votes));
   AMREX_ALWAYS_ASSERT(driver.Solver().Step() == fail_step);
-}
-
-void PollCheckpoint(detail::RunControl& control, int step) {
-  // Only the last rank is still busy on steps 6 and 7. No rank can skip
-  // step 8, even when the wall poll carries the unanimous completion vote.
-  AMREX_ALWAYS_ASSERT(control.Polling(step) == (step != 1 && step != 13));
-  bool const early = pd::MyProc() != pd::NProcs() - 1;
-  if (step == 8 || (early && (step == 6 || step == 7)))
-    control.PollingComplete(10);
-  if (step == 11)
-    control.PollingComplete(15);
-  if (step == 15)
-    control.PollingComplete(std::nullopt); // FailLast must override this vote.
 }
 
 void CheckHierarchy() {
@@ -246,9 +230,11 @@ int main(int argc, char** argv) {
     // The first checkpoint starts polling at step 4. The idle rank's
     // failure on step 5 must propagate before the next frame at step 6.
     CheckSparseSteps(wall_limit, 0, 6, {1, 4, 5}, wall_limit ? 1 : 3, 4);
-    // Poll again at 10 and 15. Step 12 is wall-only and 13 is metrics-only.
-    CheckSparseSteps(wall_limit, 13, 0, {1, 5, 6, 7, 8, 10, 11, 13, 15},
-                     wall_limit ? 7 : 9, 5, PollCheckpoint);
+    // Keep polling after step 5, including the metrics step 13. At step 16
+    // the wall poll must carry the last rank's failure when enabled.
+    CheckSparseSteps(wall_limit, 13, 0,
+                     {1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
+                     wall_limit ? 9 : 13, 5);
   }
   CheckHierarchy();
   CheckRegions(true);
