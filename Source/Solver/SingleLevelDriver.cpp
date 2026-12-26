@@ -29,11 +29,12 @@ SingleLevelDriver::Run(std::function<void(LBM3D const&)> const& after_step,
                        PopulationStepCorrection* correction,
                        std::function<void(LBM3D const&)> const& after_init) {
   m_solver.InitData();
+  m_control->Prepare(m_solver.Step(), 1, m_solver.TimeStep());
   if (after_init) {
     detail::CollectiveCallback(ParallelDescriptor::Communicator(), "after_init",
                                m_solver.Step(), [&] { after_init(m_solver); });
   }
-  m_control->Start(m_solver.Step(), 1, m_solver.TimeStep());
+  m_control->StartTimer();
 
   while (m_control->ShouldAdvance(m_solver)) {
     m_solver.AdvanceOneStep(correction);

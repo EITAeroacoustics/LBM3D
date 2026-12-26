@@ -25,6 +25,7 @@ struct SurfaceRun {
   bool enabled = false;
   bool verify_only = false;
   int stop = 0;
+  bool known_end = false;
   bool report_storage = false;
   bool exclusive_archive = false;
   // Same-partition native series receives the fixed single-wall plan,

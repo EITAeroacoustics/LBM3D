@@ -14,6 +14,7 @@
 #include <set>
 #include <map>
 #include <cmath>
+#include <cstdint>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Utility.H>
 #include <IntegrationSurfaceObserver.H>
@@ -224,23 +225,32 @@ private:
   int last = -1;
   std::vector<surface::RowView> views;
 };
+
+long double PayloadBytes(std::int64_t frames, long double geometry,
+                         long double per_frame) {
+  return frames ? geometry + per_frame * frames : 0.L;
+}
+
 // A resumed series copies the authorized prefix into the new archive.
 // This lower bound excludes HDF5 metadata and XML, which vary by build.
 void ReportSampling(std::string const& path, surface::SamplingWindow window,
-                    int start, int stop,
+                    int start, int stop, bool bounded,
                     std::vector<surface::QuadSurface> const& surfaces) {
   auto prefix = window.Through(start), total = window.Through(stop);
-  long double bytes = 0;
+  long double geometry = 0, per_frame = 0;
   for (auto const& s : surfaces) {
     auto topology = s.polygons
                         ? 8.L * (s.nodes + 2.L * s.panels) + 32.L * s.panels
                         : 48.L * s.panels;
-    bytes += 24.L * s.nodes + topology +
-             (64.L + static_cast<long double>(surface::panel_bytes) * total) *
-                 s.panels;
+    geometry += 24.L * s.nodes + topology + 64.L * s.panels;
+    per_frame += static_cast<long double>(surface::panel_bytes) * s.panels;
   }
-  if (!total)
-    bytes = 0;
+  // With only a wall limit the clock ceiling is not a scheduled stop.
+  // A resumed run copies its prefix and advances once before the first poll.
+  auto const required =
+      bounded || start == stop ? total : window.Through(start + 1);
+  auto const bytes = PayloadBytes(total, geometry, per_frame);
+  auto const required_bytes = PayloadBytes(required, geometry, per_frame);
   namespace fs = std::filesystem;
   double available = -1;
   if (amrex::ParallelDescriptor::IOProcessor()) {
@@ -268,10 +278,12 @@ void ReportSampling(std::string const& path, surface::SamplingWindow window,
   out << std::fixed << std::setprecision(0)
       << " archive_payload_bytes=" << bytes << " available_bytes=" << available
       << " (excludes XML and metadata)";
+  if (!bounded)
+    out << " clock_upper_bound=1 required_payload_bytes=" << required_bytes;
   if (available < 0)
     out << " WARNING free space unknown";
   amrex::Print() << out.str() << "\n";
-  if (available >= 0 && bytes > available && stop > start)
+  if (available >= 0 && required_bytes > available && stop > start)
     throw std::runtime_error("surface_sampling.output " + path +
                              " insufficient disk space: " + out.str());
 }
@@ -419,7 +431,7 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
   pp.get("output", path);
   pp.get("interval_steps", window.interval);
   pp.get("start_step", window.begin);
-  pp.query("end_step", window.end);
+  bool const bounded = pp.query("end_step", window.end) || run.known_end;
   pp.getarr("names", names);
   bool const moving = !package.regions.empty();
   auto observer = std::make_unique<SurfaceObserver>(prepared.centroid_budget);
@@ -724,7 +736,8 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
   }
   std::sort(geometry.begin(), geometry.end(),
             [](auto const& a, auto const& b) { return a.name < b.name; });
-  ReportSampling(path, window, checkpoint.StartStep(), run.stop, geometry);
+  ReportSampling(path, window, checkpoint.StartStep(), run.stop, bounded,
+                 geometry);
   // Open history only after every surface has passed its local support checks.
   observer->sink = surface::MakeSeries(
       path, window, grid.front().geometry.CellSize(0), std::move(geometry),

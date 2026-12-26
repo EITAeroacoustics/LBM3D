@@ -1,4 +1,5 @@
 #include "RunControl.H"
+#include <FixedLevelClock.H>
 
 #include <LBM3D.H>
 
@@ -15,10 +16,9 @@ using namespace amrex;
 namespace lbm3d {
 
 StopPlan SolverParameters::PlanStop(int levels, Real dt, int start) const {
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(levels >= 1 && levels <= 31 &&
-                                       std::isfinite(dt) && dt > 0,
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(dt) && dt > 0,
                                    "Invalid fixed hierarchy clock.");
-  int const limit = std::numeric_limits<int>::max() >> (levels - 1);
+  int const limit = detail::MaxCoarseStep(levels);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !max_step || *max_step <= limit,
       "max_step would overflow the finest-level int step count.");
@@ -31,6 +31,8 @@ StopPlan SolverParameters::PlanStop(int levels, Real dt, int start) const {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(*stop_time) &&
                                          *stop_time > 0,
                                      "stop_time must be finite and positive.");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(start * dt <= *stop_time,
+                                     "stop_time precedes restart time.");
     if (end * dt >= *stop_time) {
       int lo = start;
       int hi = end;
@@ -50,6 +52,9 @@ StopPlan SolverParameters::PlanStop(int levels, Real dt, int start) const {
           "run.stop_simulation_time would overflow the finest-level int step "
           "count. Reduce the target or set a reachable run.max_steps.");
   }
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      reason || start < limit,
+      "Reached the finest-level int step-count limit before wall time.");
   return {limit, end, reason};
 }
 
@@ -84,26 +89,35 @@ RunControl::RunControl(SolverParameters const& parameters)
           << " progress_interval=" << parameters.progress_interval << '\n';
 }
 
-void RunControl::Start(int initial_step, int levels, Real dt) {
-  m_plan = m_parameters.PlanStop(levels, dt, initial_step);
-  m_initial_step = initial_step;
-  m_wall_start = amrex::second();
+void RunControl::Prepare(int initial_step, int levels, Real dt) {
+  if (!m_window) {
+    m_window.emplace(m_parameters, initial_step, levels, dt);
+    return;
+  }
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      m_window->start == initial_step && m_window->levels == levels &&
+          m_window->dt == dt,
+      "Restored hierarchy clock differs from the run plan.");
 }
 
+void RunControl::StartTimer() { m_wall_start = amrex::second(); }
+
 bool RunControl::ShouldAdvance(LBM3D const& solver) const {
+  auto const& plan = m_window->stop;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      m_plan.KnownEnd() || solver.Step() < m_plan.limit,
+      plan.KnownEnd() || solver.Step() < plan.limit,
       "Reached the finest-level int step-count limit before wall time.");
-  return solver.Step() < m_plan.end;
+  return solver.Step() < plan.end;
 }
 
 bool RunControl::FinishStep(LBM3D const& solver) const {
   int const step = solver.Step();
-  bool const reached_end = m_plan.KnownEnd() && step >= m_plan.end;
+  auto const& plan = m_window->stop;
+  bool const reached_end = plan.KnownEnd() && step >= plan.end;
   Real elapsed = 0.0;
   bool reached_wall_limit = false;
   bool const check_wall_time =
-      SolverParameters::WallTimeCheckDue(m_initial_step, step);
+      SolverParameters::WallTimeCheckDue(m_window->start, step);
   if (!reached_end && m_parameters.wall_time_limit_s > 0.0 && check_wall_time) {
     // FP64 holds every MPI rank code exactly. Share the existing wall poll.
     Real values[] = {amrex::second() - m_wall_start, Real(m_observer_code)};
@@ -114,7 +128,7 @@ bool RunControl::FinishStep(LBM3D const& solver) const {
   } else if (m_observer.Distributed()) {
     m_observer.Resolve(ParallelDescriptor::Communicator(), m_observer_code);
   }
-  bool const report_progress = step - m_initial_step == 1 ||
+  bool const report_progress = step - m_window->start == 1 ||
                                step % m_parameters.progress_interval == 0 ||
                                reached_end || reached_wall_limit;
   if (report_progress) {

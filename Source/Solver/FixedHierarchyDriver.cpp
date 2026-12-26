@@ -1,4 +1,5 @@
 #include "FixedHierarchyDriver.H"
+#include <FixedLevelClock.H>
 #include <MpiProfile.H>
 #include "RunControl.H"
 #include "HierarchyStepProbe.H"
@@ -116,7 +117,8 @@ char const* FixedHierarchyDriver::Run(
   m_interfaces.reserve(m_covered_regions.size());
   for (std::size_t level = 0; level < m_covered_regions.size(); ++level) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        m_levels[level + 1]->Step() == 2LL * m_levels[level]->Step(),
+        m_levels[level + 1]->Step() ==
+            detail::LevelStep(m_levels[level]->Step(), 1),
         "Restart level clocks are not synchronized.");
     m_interfaces.push_back(std::unique_ptr<CoarseFineInterface>(
         new CoarseFineInterface(*m_levels[level], *m_levels[level + 1],
@@ -124,13 +126,14 @@ char const* FixedHierarchyDriver::Run(
                                 m_shell_layouts[level])));
   }
   std::vector<detail::ShellLayout>().swap(m_shell_layouts);
+  m_control->Prepare(m_levels.front()->Step(), LevelCount(),
+                     m_levels.front()->TimeStep());
   if (after_init) {
     detail::CollectiveCallback(ParallelDescriptor::Communicator(), "after_init",
                                m_levels.front()->Step(),
                                [&] { after_init(*this); });
   }
-  m_control->Start(m_levels.front()->Step(), LevelCount(),
-                   m_levels.front()->TimeStep());
+  m_control->StartTimer();
 
   while (m_control->ShouldAdvance(*m_levels.front())) {
     AdvanceLevel(0, finest_correction);

@@ -10,6 +10,7 @@ namespace lbm3d {
 struct CaseDefinition;
 struct LoadedCasePackage;
 struct SolverInput;
+struct StopPlan;
 class LBM3D;
 struct DiagnosticsConfig;
 class RunDiagnostics;
@@ -24,6 +25,10 @@ public:
   CheckpointPlan(std::string const& directory, LoadedCasePackage const& package,
                  SolverInput const& input, CheckpointConfig const& config,
                  DiagnosticsConfig const& diagnostics);
+  void CheckRestartArchives(LoadedCasePackage const& package,
+                            DiagnosticsConfig const& diagnostics) const;
+  void CheckPlannedOutputs(StopPlan const& plan, bool wall_limit,
+                           DiagnosticsConfig const& diagnostics) const;
   int StartStep() const { return m_step; }
   // Required extensions are claimed once during assembly and updated before
   // Save.

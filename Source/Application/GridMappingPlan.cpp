@@ -1,4 +1,5 @@
 #include <GridQuery.H>
+#include <FixedLevelClock.H>
 #include "GridMappingPlan.H"
 #include "SurfacePlan.H"
 #include <array>
@@ -628,7 +629,7 @@ GridMappingPlan::SelectLevel(std::string const& directory,
               std::ldexp(static_cast<long double>(valid[rank]), level);
           amrex::Print() << "LBM_LAYOUT level=" << level << " rank=" << rank
                          << " valid_cells=" << valid[rank]
-                         << " substeps=" << (amrex::Long{1} << level)
+                         << " substeps=" << detail::Substeps(level)
                          << " cumulative_aa_bytes=" << m_rank_bytes[rank]
                          << " cumulative_cell_updates=" << std::setprecision(20)
                          << m_rank_updates[rank] << '\n';

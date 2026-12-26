@@ -1,4 +1,5 @@
 #include <AMReX_BLProfiler.H>
+#include <FixedLevelClock.H>
 #include "CoarseFineInterface.H"
 #include <MpiProfile.H>
 #include "CoarseFineStateAccess.H"
@@ -96,7 +97,7 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE Reconstruction Reconstruct(
 void CoarseFineInterface::BeginCoarseStep() {
   BL_PROFILE("LBM.CoarseFineInterface::BeginCoarseStep");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      m_fine.Step() == 2 * m_coarse.Step(),
+      m_fine.Step() == detail::LevelStep(m_coarse.Step(), 1),
       "Coarse and fine AA levels must start each coarse step synchronized.");
   m_coarse_step_before = m_coarse.Step();
   m_coarse_snapshot_saved = false;
@@ -214,7 +215,7 @@ void CoarseFineInterface::FillFineHalfStep() {
   profile::HostTimer const timer(&profile::Metrics::half_s);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       m_coarse_snapshot_saved && m_coarse.Step() == m_coarse_step_before + 1 &&
-          m_fine.Step() == 2 * m_coarse_step_before + 1,
+          m_fine.Step() == detail::LevelStep(m_coarse_step_before, 1) + 1,
       "FillFineHalfStep requires the current coarse snapshot and exactly "
       "one completed fine substep.");
   // After an even AA step, source opposite[q] is the first fine
@@ -240,7 +241,8 @@ void CoarseFineInterface::FillFineFullStep() {
   BL_PROFILE("LBM.CoarseFineInterface::FillFineFullStep");
   profile::HostTimer const timer(&profile::Metrics::full_s);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      m_half_step_saved && m_fine.Step() == 2 * m_coarse.Step(),
+      m_half_step_saved &&
+          m_fine.Step() == detail::LevelStep(m_coarse.Step(), 1),
       "FillFineFullStep requires the half-step transfer and exactly two "
       "completed fine substeps.");
   // Full incoming writes valid A slots, while second outgoing reads only
@@ -266,7 +268,7 @@ void CoarseFineInterface::RestrictFineToCoarse() {
   profile::HostTimer const timer(&profile::Metrics::restrict_s);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       m_half_step_saved && m_full_step_saved &&
-          m_fine.Step() == 2 * m_coarse.Step(),
+          m_fine.Step() == detail::LevelStep(m_coarse.Step(), 1),
       "RestrictFineToCoarse requires both fine transfers at the matching "
       "coarse and fine time.");
   bool const coarse_state_after_even_step = m_coarse_state_after_even_step;

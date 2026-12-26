@@ -266,6 +266,7 @@ SOURCE = {
         "InitialStateWriter InitializeState CaseDefinition": "08 10 11 15 17 27 layout-limits",
         "GridLayout": "15 18 27 33 34 74 T76 81 T16",
         "CheckedRefinement": f"{COARSE_FINE} layout-limits",
+        "FixedLevelClock": f"{COARSE_FINE} 10 75 82@restart 83@control {PROBE} eb-wmles",
         "PhysicalPopulationValidation": "08 11 14 17 22 27 34 78 82",
         "PhysicalPopulations": "aa 08 11 14 17 22 27 34 78 82",
         "Forcing": "aa 08 14 sponge_force_exclusion-1 24",

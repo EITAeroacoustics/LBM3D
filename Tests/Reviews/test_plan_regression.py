@@ -304,6 +304,15 @@ class SelectionTest(unittest.TestCase):
     def test_layout_callback_and_spatial_contracts(self):
         for path, tasks in {
             "Source/LBM3D/CheckedRefinement.H": {"layout-limits", "T76", "thin"},
+            "Source/LBM3D/FixedLevelClock.H": {
+                "10",
+                "75",
+                "82",
+                "83",
+                "T84",
+                "thin",
+                "eb-wmles",
+            },
             "Source/LBM3D/CollectiveCallback.H": {"callback-mpi", "T16", "fwh-p5"},
             "Source/LBM3D/MassReduction.H": {
                 "consumer",

@@ -62,6 +62,7 @@ public:
   }
 
 private:
+  friend class detail::RunControl;
   void AdvanceLevel(int level, PopulationStepCorrection* finest_correction);
 
   std::vector<std::unique_ptr<LBM3D>> m_levels;

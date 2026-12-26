@@ -12,6 +12,7 @@
 #endif
 
 #include <CasePackage.H>
+#include <RunControl.H>
 #include <SingleLevelDriver.H>
 #include <FixedHierarchyDriver.H>
 #include <InputSession.H>
@@ -41,8 +42,6 @@ namespace {
 void ValidateRun(LoadedCasePackage const& package, SolverInput const& input,
                  input::InputSession const& session, bool report) {
   auto const& parameters = input.parameters;
-  int const levels = LevelCount(package);
-  parameters.PlanStop(levels, LevelGeometry(package, 0).CellSize(0));
   std::ostringstream summary;
   input.Model().ValidatePackage(package, parameters.nu,
                                 report ? &summary : nullptr);
@@ -151,6 +150,7 @@ RunConfig ReadRunConfig(LoadedCasePackage const& package,
 // The plan is independent of the lifetime of device fields and callbacks.
 struct RunPlan {
   CheckpointPlan checkpoint;
+  detail::RunWindow const window;
   std::vector<amrex::Geometry> geometries;
   std::vector<GridLayout> layouts;
   PhysicsParameters physics;
@@ -163,11 +163,16 @@ struct RunPlan {
           RunConfig const& config)
       : checkpoint(directory, package, config.physics, config.checkpoint,
                    config.diagnostics),
+        window(config.physics.parameters, checkpoint.StartStep(),
+               LevelCount(package), LevelGeometry(package, 0).CellSize(0)),
         physics(config.physics.Model().Parameters()) {
     auto const& diagnostics = config.diagnostics;
     auto const& input = config.physics;
     auto const& resources = config.resources;
-    int const count = LevelCount(package);
+    int const count = window.levels;
+    checkpoint.CheckRestartArchives(package, diagnostics);
+    checkpoint.CheckPlannedOutputs(
+        window.stop, input.parameters.wall_time_limit_s > 0, diagnostics);
     if (count > 1)
       diagnostics.ValidateRefinedOptions();
     diagnostics.ValidateTimingRun(input.parameters);
@@ -224,14 +229,10 @@ struct RunPlan {
     sampling.enabled = amrex::ParmParse("surface_sampling").contains("output");
     bool const series = diagnostics.series_interval > 0 &&
                         !surface_options.density_path.empty();
-    int const start = checkpoint.StartStep();
-    if (sampling.enabled || series) {
-      sampling.stop =
-          input.parameters
-              .PlanStop(count, geometries.front().CellSize(0), start)
-              .end;
-      reuse_surface = series && sampling.stop > start;
-    }
+    int const start = window.start;
+    sampling.stop = window.stop.end;
+    sampling.known_end = window.stop.KnownEnd();
+    reuse_surface = series && sampling.stop > start;
     if (sampling.enabled) {
       sampling.report_storage = resources.Enabled();
 #if !LBM_ENABLE_TEST_HOOKS
@@ -427,6 +428,7 @@ struct RunSession {
     if (count == 1) {
       single.emplace(parameters, plan.physics, std::move(definitions.front()),
                      geometries.front(), std::move(layouts.front()));
+      detail::RunControl::Bind(*single, plan.window);
       levels.push_back(&single->Solver());
       ReportSingle(directory, package, parameters, diagnostics,
                    single->Solver());
@@ -437,6 +439,7 @@ struct RunSession {
     } else {
       hierarchy.emplace(parameters, plan.physics, std::move(definitions),
                         std::move(geometries), std::move(layouts));
+      detail::RunControl::Bind(*hierarchy, plan.window);
       for (int i = 0; i < count; ++i)
         levels.push_back(&hierarchy->Level(i));
       ReportRefined(directory, package, parameters);

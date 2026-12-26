@@ -1,4 +1,5 @@
 #include <ArchiveCollectives.H>
+#include <FixedLevelClock.H>
 #include <ResourceLog.H>
 #include "CheckpointBlocks.H"
 #include <OddBoundaryLinks.H>
@@ -24,7 +25,6 @@
 #include <sstream>
 #include <string_view>
 #include <algorithm>
-#include <limits>
 #include <cmath>
 #include <cstring>
 
@@ -99,7 +99,7 @@ std::string Header(std::string const& metadata, int step, int levels,
     text << digest << "\n";
 
   for (int i = 0; i < levels; ++i)
-    text << i << " " << (std::int64_t(step) << i) << "\n";
+    text << i << " " << detail::LevelStep(step, i) << "\n";
   text << metadata;
   return text.str();
 }
@@ -109,12 +109,15 @@ std::string Marker(std::string_view header) {
          "\n";
 }
 
+} // namespace
+
 // Probe at most two names on the I/O rank. Save still claims each directory
 // exclusively, including later intervals and unplanned wall-clock stops.
-void CheckPlannedOutputs(std::string const& prefix, int interval, int start,
-                         LoadedCasePackage const& package,
-                         SolverParameters const& parameters,
-                         DiagnosticsConfig const& diagnostics) {
+void CheckpointPlan::CheckPlannedOutputs(
+    StopPlan const& plan, bool wall_limit,
+    DiagnosticsConfig const& diagnostics) const {
+  auto const& prefix = m_prefix;
+  int const interval = m_interval, start = m_step;
   if (prefix.empty() || !mpi::IOProcessor())
     return;
   auto check = [&](int step) {
@@ -125,8 +128,6 @@ void CheckPlannedOutputs(std::string const& prefix, int interval, int start,
                                path + ". Choose a new checkpoint.prefix.");
   };
 
-  auto const plan = parameters.PlanStop(
-      LevelCount(package), LevelGeometry(package, 0).CellSize(0), start);
   int const end = plan.end;
   bool const known_end = plan.KnownEnd();
   // Compare only the finite set of diagnostic paths, not every step or
@@ -147,8 +148,7 @@ void CheckPlannedOutputs(std::string const& prefix, int interval, int start,
       continue;
     if ((known_end && step == end) ||
         (interval > 0 && step > start && step % interval == 0) ||
-        (parameters.wall_time_limit_s > 0 &&
-         SolverParameters::WallTimeCheckDue(start, step)))
+        (wall_limit && SolverParameters::WallTimeCheckDue(start, step)))
       throw std::runtime_error("checkpoint.prefix conflicts with " +
                                output.key + " " + output.path + " at step " +
                                std::to_string(step) +
@@ -162,11 +162,11 @@ void CheckPlannedOutputs(std::string const& prefix, int interval, int start,
       check(first);
     }
   }
-  if (known_end && first != end &&
-      (parameters.wall_time_limit_s == 0.0 || end == start))
+  // The first wall poll follows a complete step, even on restart.
+  if (known_end && first != end && (!wall_limit || end - start <= 1))
     check(end);
 }
-} // namespace
+
 namespace {
 bool ValidKey(std::string const& key) {
   return !key.empty() &&
@@ -258,7 +258,7 @@ void CheckpointPlan::CheckWorkingDirectory(std::string const& restart,
   // Before package loading, the finest possible 2:1 clock is bounded by
   // the value bits of the signed step counter (see PlanStop). Check only
   // named levels, even across gaps. Directory listing need not be allowed.
-  for (int level = 0; level < std::numeric_limits<int>::digits; ++level) {
+  for (int level = 0; level < detail::max_clock_levels; ++level) {
     auto const archive = LevelPath(restart, level);
     if (fs::is_symlink(archive))
       input::ProtectedInputs({}, archive)
@@ -314,11 +314,8 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
   auto const metadata = out.view();
   if (WritesState())
     m_metadata = metadata;
-  if (m_restart.empty()) {
-    CheckPlannedOutputs(m_prefix, m_interval, 0, package, parameters,
-                        diagnostics);
+  if (m_restart.empty())
     return;
-  }
   auto marker = Text(m_restart + "/Complete");
   std::istringstream input(Text(m_restart + "/Header"));
   auto const header = input.view();
@@ -351,23 +348,26 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
 
   // Compare the exact serialized prefix and package bytes without rebuilding
   // a second copy of the full grid description on every rank.
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      input && m_step >= 0 && m_step <= detail::MaxCoarseStep(levels),
+      "Incompatible or incomplete checkpoint: invalid level clocks.");
   auto const prefix = Header({}, m_step, levels, m_identities);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      input && m_step >= 0 &&
-          m_step <= (std::numeric_limits<int>::max() >> (levels - 1)) &&
-          marker == Marker(header) && header.starts_with(prefix) &&
+      marker == Marker(header) && header.starts_with(prefix) &&
           header.substr(prefix.size()).starts_with(metadata),
       "Incompatible or incomplete checkpoint: verify precision, nu, "
       "turbulence, wall.reflection, grid, "
       "boundary, package and level clocks.");
   ReadExtensions(std::string(header.substr(prefix.size() + metadata.size())));
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!parameters.max_step ||
-                                       m_step <= *parameters.max_step,
-                                   "max_step precedes restart step.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !parameters.stop_time || m_step * LevelGeometry(package, 0).CellSize(0) <=
-                                   *parameters.stop_time,
-      "stop_time precedes restart time.");
+}
+
+// Check the restored clock against the requested run before opening AA files.
+void CheckpointPlan::CheckRestartArchives(
+    LoadedCasePackage const& package,
+    DiagnosticsConfig const& diagnostics) const {
+  if (!Restarting())
+    return;
+  int const levels = LevelCount(package);
   for (int level = 0; level < levels; ++level) {
     auto const archive = LevelPath(m_restart, level);
     // A level moved to a different filesystem may be linked back into the
@@ -388,8 +388,6 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
     case_io::CheckStateArchive(Storage(), archive, boxes.size(),
                                std::uint64_t(boxes.numPts()) * d3q19::ndir);
   }
-  CheckPlannedOutputs(m_prefix, m_interval, m_step, package, parameters,
-                      diagnostics);
   amrex::Print() << "LBM_RESTART path=" << m_restart << " step=" << m_step
                  << " driver=subfiling" << '\n';
 }
@@ -408,7 +406,7 @@ void CheckpointPlan::Configure(CaseDefinition& definition, int level) const {
     return;
   definition.initial_condition =
       [identity = m_identities.empty() ? 0 : m_identities.at(level),
-       step = m_step << level,
+       step = static_cast<int>(detail::LevelStep(m_step, level)),
        report = m_report_storage ? std::optional{level} : std::nullopt,
        path = LevelPath(m_restart, level)](InitialStateWriter& writer) {
         writer.RestoreRaw(step, [&](DistributionFab& state) {
@@ -463,7 +461,7 @@ bool CheckpointWriter::Save(std::vector<LBM3D const*> const& levels,
   amrex::Long extra_bytes = 0;
   std::vector<std::uint64_t> identities(levels.size());
   for (int i = 0; i < levels.size(); ++i) {
-    AMREX_ALWAYS_ASSERT(levels[i]->Step() == (std::int64_t(step) << i));
+    AMREX_ALWAYS_ASSERT(levels[i]->Step() == detail::LevelStep(step, i));
     auto const& state = levels[i]->DistributionState();
     bytes += state.boxArray().numPts() * d3q19::ndir * sizeof(Population);
     identities[i] =

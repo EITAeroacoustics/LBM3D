@@ -43,6 +43,8 @@ CASES = {
     "nonfinite_velocity": "LBM3D initial state has nonfinite values, nonpositive density, or nonpositive populations.",
     "negative_population": "LBM3D initial state has nonfinite values, nonpositive density, or nonpositive populations.",
     "negative_max_step": "max_step must be nonnegative.",
+    "restart_time_before": "stop_time precedes restart time.",
+    "wall_restart_limit": "Reached the finest-level int step-count limit before wall time.",
     "invalid_stop_time": "stop_time must be finite and positive.",
     "negative_wall_limit": "lbm3d.wall_time_limit_s must be finite and nonnegative.",
     "missing_stop_limit": "Set max_step, stop_time, or a positive lbm3d.wall_time_limit_s.",
@@ -62,6 +64,8 @@ OVERRIDES = {
     "negative_wall_limit": ["lbm3d.wall_time_limit_s=-1"],
     "invalid_tau": ["physics.nu=1.e308"],
     "force_impulse_overflow": ["geometry.prob_hi=32 32 32"],
+    "restart_time_before": ["max_step=5", "stop_time=2.5"],
+    "restart_time_equal": ["max_step=5", "stop_time=3"],
     "stop_after_threshold": ["max_step=10", "stop_time=1.0000005"],
     "fractional_time": [
         "max_step=12",
@@ -110,6 +114,7 @@ def main() -> None:
     for mode in (
         *CASES,
         "stop_after_threshold",
+        "restart_time_equal",
         "fractional_time",
         "wall_limit_only",
         "wall_limit_at_max_step",

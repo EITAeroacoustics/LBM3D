@@ -34,6 +34,7 @@ public:
   LBM3D const& Solver() const { return m_solver; }
 
 private:
+  friend class detail::RunControl;
   LBM3D m_solver;
   std::unique_ptr<detail::RunControl> m_control;
 };

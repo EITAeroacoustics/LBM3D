@@ -533,6 +533,7 @@ boundary.z_max.type = periodic
             ("run.stop_simulation_time = 2.25", 3),
             ("run.max_steps = 5\nrun.stop_simulation_time = 1.0", 1),
             ("run.max_steps = 0", 0),
+            ("run.max_steps = 1\nrun.wall_time_limit_seconds = 1", 1),
             ("restart.path = state_1\nrun.max_steps = 4", 2),
         ]:
             path = work / f"busy_{occupied}"
@@ -541,13 +542,14 @@ boundary.z_max.type = periodic
                 minimal + stop + "\ncheckpoint.prefix = busy\ncheckpoint.interval = 2\n"
             )
             for check in (True, False):
-                launch(
+                rejected = launch(
                     solver,
                     control.name,
                     2,
                     check=check,
                     error=f"protected): {path.name}",
                 )
+                assert "LBM_RUN_CONTROL " not in rejected
             path.rmdir()
         assert not list(work.glob("busy_*"))
         # The restored checkpoint already exists. Do not check it as a new output.
@@ -558,6 +560,16 @@ boundary.z_max.type = periodic
         launch(solver, control.name, 2)
         launch(solver, control.name, 2, check=False)
         assert (work / "state_2/Complete").is_file()
+        # A wall poll cannot stop before the only remaining coarse step.
+        control.write_text(
+            minimal + "restart.path = state_1\nrun.stop_simulation_time = 1.5\n"
+            "run.wall_time_limit_seconds = 1\ncheckpoint.prefix = state\n"
+        )
+        for check in (True, False):
+            rejected = launch(
+                solver, control.name, 2, check=check, error="protected): state_2"
+            )
+            assert "LBM_RUN_CONTROL " not in rejected
         # A later interval beyond the time cap must not block this run.
         control.write_text(
             minimal + "run.max_steps = 4\nrun.stop_simulation_time = 0.5\n"

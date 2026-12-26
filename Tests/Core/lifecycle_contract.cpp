@@ -12,6 +12,7 @@
 
 #include <SingleLevelDriver.H>
 #include <GridLayout.H>
+#include <FixedLevelClock.H>
 #include <InitialStateWriter.H>
 #include <PopulationStepCorrection.H>
 #include <SolverInput.H>
@@ -136,12 +137,30 @@ public:
 
 } // namespace
 
+static_assert(lbm3d::detail::Substeps(0) == 1);
+static_assert(lbm3d::detail::Substeps(3) == 8);
+static_assert(lbm3d::detail::LevelStep(268435455, 3) == 2147483640);
+static_assert(lbm3d::detail::LevelStep(2, 30) == 2147483648LL);
+static_assert(lbm3d::detail::MaxCoarseStep(31) == 1);
+
 int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   {
     CheckAAStorageContract();
     std::string mode;
     amrex::ParmParse("test").get("mode", mode);
+    if (mode == "wall_restart_limit") {
+      lbm3d::SolverParameters wall(0.06);
+      wall.wall_time_limit_s = 1;
+      auto const almost = wall.PlanStop(4, 1., 268435454);
+      AMREX_ALWAYS_ASSERT(!almost.KnownEnd() && almost.limit == 268435455);
+      wall.max_step = 268435455;
+      auto const zero = wall.PlanStop(4, 1., 268435455);
+      AMREX_ALWAYS_ASSERT(zero.KnownEnd() && zero.end == 268435455);
+      wall.max_step.reset();
+      wall.PlanStop(4, 1., 268435455);
+      amrex::Abort("Wall-only restart accepted an exhausted clock.");
+    }
     auto mesh = ReadTestMesh();
     lbm3d::CaseDefinition case_definition;
     if (mode == "empty_rank_step_mismatch") {
@@ -186,6 +205,10 @@ int main(int argc, char* argv[]) {
               RestorePeriodicRest(
                   writer,
                   amrex::ParallelDescriptor::MyProc() == 0 ? 0 : other_step);
+              return;
+            }
+            if (mode == "restart_time_before" || mode == "restart_time_equal") {
+              RestorePeriodicRest(writer, 3);
               return;
             }
             if (mode == "step_limit") {
@@ -319,6 +342,14 @@ int main(int argc, char* argv[]) {
             retry_blocked,
             "A failed solver initialization must not restart in place.");
         amrex::Print() << "INITIAL_STATE_EXCEPTION_CAUGHT\n";
+      } else if (mode == "restart_time_before" ||
+                 mode == "restart_time_equal") {
+        auto const reason = driver.Run({}, nullptr, [&](auto const& solver) {
+          AMREX_ALWAYS_ASSERT(mode == "restart_time_equal" &&
+                              solver.Step() == 3);
+        });
+        AMREX_ALWAYS_ASSERT(driver.Solver().Step() == 3 &&
+                            std::string(reason) == "simulation_time");
       } else {
         driver.Run();
       }

@@ -1,4 +1,5 @@
 #include <SampleStorage.H>
+#include <FixedLevelClock.H>
 #include <AMReX_BLProfiler.H>
 #include "ProbeSeries.H"
 #include "PointGather.H"
@@ -153,8 +154,8 @@ struct ProbeSeries::Impl {
       for (int slot = 0; slot < slots; ++slot) {
         for (int point = 0; point < plan->point_count; ++point) {
           auto const& location = (*plan->all_points)[point];
-          std::int64_t const level_step =
-              std::int64_t{sample_events[slot].coarse_step} << location.level;
+          std::int64_t const level_step = detail::LevelStep(
+              sample_events[slot].coarse_step, location.level);
           auto const values = plan->gather.Values(drain, buffers, point, slot);
           for (auto const& group : outputs) {
             auto& sink = *group->m_impl;

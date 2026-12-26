@@ -22,9 +22,9 @@ def digest(path):
     return digest.hexdigest()
 
 
-def verify_pair(path, reference, starts):
+def verify_pair(path, reference, starts, steps=(2, 4, 6, 8)):
     frames = list(read_frames(path))
-    assert [f.step for f in frames] == [2, 4, 6, 8]
+    assert [f.step for f in frames] == list(steps)
     assert [f.row for f in frames if f.segment_start] == starts
     for f, ref in zip(frames, reference, strict=True):
         assert set(f.fields) == {"envelope", "outer"}
@@ -85,10 +85,15 @@ def check(args, root):
         w = root / name
         w.mkdir()
         (w / "package").symlink_to(root / "package")
+        limits = (
+            base.replace("run.max_steps = 8", "run.wall_time_limit_seconds = 1.e-9")
+            if stop is None
+            else CORE["BASE"].format(stop=stop)
+        )
         log = run(
             args.solver,
             w,
-            CORE["BASE"].format(stop=stop) + extra + control,
+            limits + extra + control,
             ranks,
             check=check,
             reject=reason,
@@ -114,6 +119,25 @@ def check(args, root):
     before = digest(parent)
     restart = f"restart.path = {root}/original/state_3\n"
     job("preflight", restart, 2, check=True)
+    # The first wall poll is after step 1 (no frame), or step 4 on resume
+    # (one copied frame and one new frame). No free-space assumptions.
+    wall = job("wall", check=True, stop=None)
+    assert "clock_upper_bound=1" in wall
+    assert wall.split("required_payload_bytes=")[1].split()[0] == "0"
+    bounded = job(
+        "bounded",
+        control=sample + "surface_sampling.end_step = 5\n",
+        check=True,
+        stop=None,
+    )
+    assert "new_frames=2 " in bounded and "clock_upper_bound" not in bounded
+    size = bounded.split("archive_payload_bytes=")[1].split()[0]
+    assert int(size) > 0
+    resumed = job("wall_resume", restart, 2, stop=None)
+    assert "clock_upper_bound=1" in resumed
+    assert resumed.split("required_payload_bytes=")[1].split()[0] == size
+    assert "step=4 time=4 stop=wall_time" in resumed
+    verify_pair(root / "wall_resume/fwh.xdmf", reference[:2], [0, 1], steps=(2, 4))
     log = job("resume", restart + save, 2, outer + inner)
     print(*[s for s in log.splitlines() if "FWH_RESTORE" in s], flush=True)
     assert "FWH_RESTORE frames=1 " in log

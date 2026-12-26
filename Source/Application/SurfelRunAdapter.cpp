@@ -1,4 +1,5 @@
 #include <SampleStorage.H>
+#include <FixedLevelClock.H>
 #include "SurfelRunAdapter.H"
 #include "OutputMask.H"
 #include "RunDiagnostics.H"
@@ -277,8 +278,8 @@ void SurfelRunAdapter::AfterStep(std::vector<LBM3D const*> const& levels,
 void SurfelRunAdapter::PlanWallSample(std::vector<LBM3D const*> const& levels) {
   if (m_wall_interval > 0 &&
       levels.front()->Step() % m_wall_interval == m_wall_interval - 1)
-    m_reflected->ObserveWallIn(int(
-        std::lround(levels.front()->TimeStep() / levels.back()->TimeStep())));
+    m_reflected->ObserveWallIn(
+        detail::Substeps(static_cast<int>(levels.size()) - 1));
 }
 
 void SurfelRunAdapter::WriteFrame(LBM3D const& finest, int first_step,

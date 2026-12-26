@@ -104,9 +104,20 @@ class UserConfigSelectionTest(unittest.TestCase):
     def test_restart_includes_continuation_once(self):
         calls = self.exercise("restart")
         self.assertEqual(self.exercise("restart", "continuation"), calls)
-        self.assertEqual(len(calls), 29)
+        # Preserve all original launches plus the two wall-limit collisions,
+        # each rejected both during preflight and on normal startup.
+        self.assertEqual(len(calls), 29 + 4)
         errors = [call[-1] for call in calls if call[-1]]
-        self.assertEqual(len(errors), 18)
+        self.assertEqual(len(errors), 18 + 4)
+        for target in ("busy_1", "state_2"):
+            matches = [
+                (ranks, check)
+                for _, _, ranks, check, error in calls
+                if error == f"protected): {target}"
+            ]
+            self.assertEqual(
+                matches, [(2, True), (2, False)] * (2 if target == "busy_1" else 1)
+            )
         # Both the retired driver and an unknown driver must be rejected.
         self.assertEqual(errors.count("select auto or subfiling"), 2)
         self.assertEqual(calls[-1], ("solve", "restart.inputs", 1, False, None))
