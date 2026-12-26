@@ -344,8 +344,9 @@ def main() -> None:
     parser.add_argument("run_root", type=Path)
     parser.add_argument("--mpirun", default="mpirun")
     parser.add_argument("--timeout", type=float, default=600.0)
-    parser.add_argument("--structural-only", action="store_true")
-    parser.add_argument("--thin-only", action="store_true")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--structural-only", action="store_true")
+    scope.add_argument("--thin-only", action="store_true")
     parser.add_argument("--population-bytes", type=int, choices=(4, 8), default=4)
     parser.add_argument("--git-commit", default=os.environ.get("LBM_SOURCE_COMMIT"))
     parser.add_argument(

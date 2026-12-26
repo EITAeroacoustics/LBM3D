@@ -73,6 +73,8 @@ class UserConfigSelectionTest(unittest.TestCase):
                 return "completed step=150"
             else:
                 self.assertEqual(name, "resume.inputs")
+                if "restart.path = state_1\nrun.stop_simulation_time = 1\n" in text:
+                    return "LBM_RESTART path=state_1 step=1\n# completed step=1 stop=stop_time"
                 if "checkpoint.prefix = state" in text:
                     end = text.split("run.max_steps = ")[1].splitlines()[0]
                     folder = work / f"state_{end}"
@@ -106,9 +108,12 @@ class UserConfigSelectionTest(unittest.TestCase):
         self.assertEqual(self.exercise("restart", "continuation"), calls)
         # Preserve all original launches plus the two wall-limit collisions,
         # each rejected both during preflight and on normal startup.
-        self.assertEqual(len(calls), 29 + 4)
+        self.assertEqual(len(calls), 29 + 4 + 4)
+        self.assertEqual(self.exercise("restart", "restart-time"), calls)
+        self.assertEqual(calls[:7], self.exercise("restart-time"))
         errors = [call[-1] for call in calls if call[-1]]
-        self.assertEqual(len(errors), 18 + 4)
+        self.assertEqual(len(errors), 18 + 4 + 2)
+        self.assertEqual(errors[:2], ["stop_time precedes restart time."] * 2)
         for target in ("busy_1", "state_2"):
             matches = [
                 (ranks, check)

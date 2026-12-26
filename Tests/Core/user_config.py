@@ -30,6 +30,7 @@ TARGETS = (
     "probe-fault",
     "fields",
     "restart",
+    "restart-time",
     "continuation",
     "walls",
 )
@@ -485,6 +486,45 @@ boundary.z_max.type = periodic
                 error="four finite nonnegative costs",
             )
 
+    if selected & {"restart", "restart-time"}:
+        control.write_text(
+            minimal + "run.max_steps = 1\nrun.mapping = automatic\n"
+            "checkpoint.prefix = state\ncheckpoint.interval = 1\n"
+            "checkpoint.hdf5_driver = auto\n"
+        )
+        launch(solver, control.name, 2)
+        assert not (work / "state_1").exists()
+        launch(solver, control.name, 2, check=False)
+        assert (work / "state_1/Complete").exists()
+        assert (work / "state_1/AA_0/State.h5").is_file()
+
+        # Reproduce the startup ordering defect using the very same valid
+        # checkpoint as the longer cross-partition and collision tests.
+        control.write_text(
+            minimal + "restart.path = state_1\nrun.stop_simulation_time = 0.5\n"
+        )
+        for check in (True, False):
+            rejected = launch(
+                solver,
+                control.name,
+                check=check,
+                error="stop_time precedes restart time.",
+            )
+            assert (
+                "LBM_RESTART path=" not in rejected
+                and "LBM_RUN_CONTROL " not in rejected
+            ), rejected
+        control.write_text(
+            minimal + "restart.path = state_1\nrun.stop_simulation_time = 1\n"
+        )
+        launch(solver, control.name)
+        equal = launch(solver, control.name, check=False)
+        assert (
+            "LBM_RESTART path=state_1 step=1" in equal
+            and "# completed step=1 " in equal
+        ), equal
+        assert "LBM STEP " not in equal, equal
+
     if "restart" in selected:
         invalid_settings(
             [
@@ -508,16 +548,6 @@ boundary.z_max.type = periodic
                 ("checkpoint.interval = 1", "requires a prefix"),
             ]
         )
-        control.write_text(
-            minimal + "run.max_steps = 1\nrun.mapping = automatic\n"
-            "checkpoint.prefix = state\ncheckpoint.interval = 1\n"
-            "checkpoint.hdf5_driver = auto\n"
-        )
-        launch(solver, control.name, 2)
-        assert not (work / "state_1").exists()
-        launch(solver, control.name, 2, check=False)
-        assert (work / "state_1/Complete").exists()
-        assert (work / "state_1/AA_0/State.h5").is_file()
         control.write_text(
             minimal + "run.max_steps = 3\nrestart.path = state_1\n"
             "run.mapping = weighted_sfc\nrun.mapping_weights = 1 1 1 1\n"
@@ -667,7 +697,7 @@ def main() -> None:
         action="append",
         help=(
             "Run one target. Repeat to share a package between targets. "
-            "The restart target includes continuation. Omit for full coverage."
+            "The restart target includes restart-time and continuation. Omit for full coverage."
         ),
     )
     args = parser.parse_args()

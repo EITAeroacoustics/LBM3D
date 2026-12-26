@@ -14,7 +14,10 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
 from block_archive import open_archive, archives, checked_records, digest  # noqa: E402
-from sphere_test_common import IBM_LOAD, RANK_WRAPPER, parse_vector, write_sphere_stl  # noqa: E402
+from sphere_test_common import IBM_LOAD, parse_vector, write_sphere_stl  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "Benchmarks/TGV3D"))
+from rank_gpu import launch_prefix  # noqa: E402
 from T58_fluid_routing import write_inputs, write_layout  # noqa: E402
 
 if not __debug__:
@@ -113,19 +116,42 @@ def loads(log):
     return result
 
 
-def check(root, writer, solver, refined, subfiling, core_only=False, two_gpu=False):
+def selected_sections(only, core_only, subfiling):
+    sections = set(only or ("restart", "integrity"))
+    if not only and not core_only:
+        sections.add("model")
+    if subfiling:
+        sections.add("subfiling")
+    if core_only and "model" in sections:
+        raise ValueError("--section model is incompatible with --core-only")
+    return sections
+
+
+def check(
+    root,
+    writer,
+    solver,
+    refined,
+    subfiling,
+    core_only=False,
+    two_gpu=False,
+    sections=None,
+):
+    selected = sections or selected_sections(None, core_only, subfiling)
     reader = 1 if two_gpu else 4
     env = dict(os.environ, OMP_NUM_THREADS="2")
     if "CUDA_VISIBLE_DEVICES" not in env:
         env.setdefault("LBM_GPU_MAP", ",".join(map(str, range(max(2, reader)))))
 
     def run(n, *args, cpu=False, reject=""):
-        command = ["mpirun", "--bind-to", "none", "-np", str(n)]
-        command += [str(writer)] if cpu else ["python3", str(RANK_WRAPPER), str(solver)]
+        command, child = launch_prefix(env, n, gpu=not cpu, unbound=True)
+        command.append(str(writer if cpu else solver))
+        if cpu:
+            child["CUDA_VISIBLE_DEVICES"] = ""
         result = subprocess.run(
             [*command, *args],
             cwd=root,
-            env=dict(env, CUDA_VISIBLE_DEVICES="") if cpu else env,
+            env=child,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -183,7 +209,7 @@ def check(root, writer, solver, refined, subfiling, core_only=False, two_gpu=Fal
     def compare(left, right):
         compare_checkpoints(root / left, root / right)
 
-    if not core_only:
+    if "model" in selected:
         # The model suite also verifies model identity across an odd-step restart.
         les = ("turbulence.model=smagorinsky", "turbulence.cs=0.1")
         solve(2, "les", 3, *les, "checkpoint.interval=1")
@@ -203,8 +229,11 @@ def check(root, writer, solver, refined, subfiling, core_only=False, two_gpu=Fal
             flush=True,
         )
 
+    if selected == {"model"}:
+        return
+
     extra = []
-    if refined:
+    if refined and "restart" in selected:
         extra = [
             "lbm3d.sample_plane_path=actual",
             "lbm3d.sample_plane_position=16",
@@ -213,7 +242,7 @@ def check(root, writer, solver, refined, subfiling, core_only=False, two_gpu=Fal
         ]
 
     reference = loads(solve(2, "base", 4, "checkpoint.interval=1", *extra))
-    if not refined:
+    if not refined and "restart" in selected:
         # The next due write consumes slot one. Run completion drains slot two.
         solve(2, "spaced", 4, "checkpoint.interval=2")
         for step in (2, 4):
@@ -232,18 +261,19 @@ def check(root, writer, solver, refined, subfiling, core_only=False, two_gpu=Fal
         assert ("CONFIG_OK solve" in log) == (not reject), log
         assert not list(root.glob("not_written_*"))
 
-    preflight("base_1")
-    level = "AA_2" if refined else "AA_0"
-    state = root / "base_1" / level / "State.h5"
-    held = state.rename(state.with_suffix(".held"))
-    try:
-        preflight("base_1", f"{level}/State.h5")
-        state.touch()
-        preflight("base_1", f"{level}/State.h5")
-    finally:
-        held.replace(state)
-    preflight("base_1")
-    if subfiling:
+    if "integrity" in selected:
+        preflight("base_1")
+        level = "AA_2" if refined else "AA_0"
+        state = root / "base_1" / level / "State.h5"
+        held = state.rename(state.with_suffix(".held"))
+        try:
+            preflight("base_1", f"{level}/State.h5")
+            state.touch()
+            preflight("base_1", f"{level}/State.h5")
+        finally:
+            held.replace(state)
+        preflight("base_1")
+    if "subfiling" in selected:
         log = solve(
             2,
             "striped",
@@ -287,11 +317,12 @@ def check(root, writer, solver, refined, subfiling, core_only=False, two_gpu=Fal
         shard.unlink()
         preflight("striped_1", "HDF5")
         solve(2, "bad", 4, "restart.path=striped_1", reject="HDF5")
+        assert not (root / "bad_4/Complete").exists(), "Incomplete restart published"
         print(
             f"refined={refined} subfiling 2->{reader}/1 exact, missing shard rejected",
             flush=True,
         )
-    if not refined:
+    if not refined and "integrity" in selected:
         for removed in ("mpi_io", "hdf5"):
             solve(
                 1,
@@ -318,36 +349,43 @@ def check(root, writer, solver, refined, subfiling, core_only=False, two_gpu=Fal
         )
         assert not list(root.glob("upgrade_*"))
         print("MPI-IO and HDF5 V1 checkpoints rejected", flush=True)
-    if refined:
-        assert sorted(reference) == [2, 4]
-        check_plane(root / "actual.h5", root / "volume.h5")
-    for step, ranks, mode in [
-        (1, reader, "weighted_sfc"),
-        (2, 1, "weighted_knapsack"),
-        (3, 2, "automatic"),
-    ]:
-        name = f"resume{step}"
-        resumed = solve(
-            ranks,
-            name,
-            4,
-            f"restart.path=base_{step}",
-            f"lbm3d.mapping={mode}",
-            "checkpoint.interval=1",
-        )
-        samples = loads(resumed)
-        assert sorted(samples) == [i for i in sorted(reference) if i > step]
-        for i, values in samples.items():
-            assert len(values) == len(reference[i]) == 6
-            for value, expected in zip(values, reference[i]):
-                assert math.isclose(value, expected, rel_tol=1e-10, abs_tol=1e-12), (
-                    i,
-                    value,
-                    expected,
-                )
-        for end in range(step + 1, 5):
-            compare(f"base_{end}", f"{name}_{end}")
-        print(f"refined={refined} step={step} 2->{ranks} {mode} exact", flush=True)
+    if "restart" in selected:
+        if refined:
+            assert sorted(reference) == [2, 4]
+            check_plane(root / "actual.h5", root / "volume.h5")
+        for step, ranks, mode in [
+            (1, reader, "weighted_sfc"),
+            (2, 1, "weighted_knapsack"),
+            (3, 2, "automatic"),
+        ]:
+            name = f"resume{step}"
+            resumed = solve(
+                ranks,
+                name,
+                4,
+                f"restart.path=base_{step}",
+                f"lbm3d.mapping={mode}",
+                "checkpoint.interval=1",
+            )
+            samples = loads(resumed)
+            assert sorted(samples) == [i for i in sorted(reference) if i > step]
+            for i, values in samples.items():
+                assert len(values) == len(reference[i]) == 6
+                for value, expected in zip(values, reference[i]):
+                    assert math.isclose(
+                        value, expected, rel_tol=1e-10, abs_tol=1e-12
+                    ), (
+                        i,
+                        value,
+                        expected,
+                    )
+            for end in range(step + 1, 5):
+                compare(f"base_{end}", f"{name}_{end}")
+            print(f"refined={refined} step={step} 2->{ranks} {mode} exact", flush=True)
+        solve(reader, "copy", 1, "restart.path=base_1")
+        compare("base_1", "copy_1")
+    if "integrity" not in selected:
+        return
     # Recompute a valid marker after changing only the numerical contract.
     # A generic checksum failure would not demonstrate version enforcement.
     checkpoint = root / "base_1"
@@ -374,8 +412,6 @@ def check(root, writer, solver, refined, subfiling, core_only=False, two_gpu=Fal
         finally:
             (checkpoint / "Header").write_bytes(header)
             (checkpoint / "Complete").write_bytes(marker)
-    solve(reader, "copy", 1, "restart.path=base_1")
-    compare("base_1", "copy_1")
     solve(2, "base", 4, reject="existing directories are protected")
     solve(
         2,
@@ -450,7 +486,16 @@ def main():
     parser.add_argument(
         "--two-gpu", action="store_true", help="Use 2->1 restart instead of 2->4"
     )
+    parser.add_argument(
+        "--section",
+        action="append",
+        choices=("restart", "model", "integrity", "subfiling"),
+    )
     args = parser.parse_args()
+    try:
+        selected = selected_sections(args.section, args.core_only, args.subfiling)
+    except ValueError as exc:
+        parser.error(str(exc))
     for refined in (False, True):
         target = "refined" if refined else "single"
         if args.only and target not in args.only:
@@ -464,7 +509,16 @@ def main():
                 args.subfiling,
                 core_only=args.core_only,
                 two_gpu=args.two_gpu,
+                sections=selected,
             )
+    if args.section:
+        print(
+            "CHECKPOINT_SECTIONS_PASS",
+            *sorted(selected),
+            "grids",
+            *sorted(set(args.only or ("single", "refined"))),
+        )
+        return
     if args.core_only:
         print("CHECKPOINT_CORE_PASS laminar resolved")
     if args.only:

@@ -163,3 +163,81 @@ fi
                 self.assertIn("libpair.a", output)
             self.assertEqual(other.stat().st_mtime_ns, stamp)
             self.assertIn("no work", invoke())
+
+    def test_preserved_mtime_and_separate_targets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            build = root / "build"
+            (root / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 3.25)\nproject(Clock LANGUAGES CXX)\n"
+                "add_executable(a a.cpp)\nadd_executable(b b.cpp)\n"
+                'add_custom_command(TARGET a POST_BUILD COMMAND "${CMAKE_COMMAND}" '
+                '-P "${CMAKE_SOURCE_DIR}/sync.cmake")\n'
+            )
+            sync = root / "sync.cmake"
+            sync.write_text("")
+            header = root / "value with spaces.h"
+            header.write_text("#define VALUE 1\n")
+            for name in ("a", "b"):
+                (root / f"{name}.cpp").write_text(
+                    '#include "value with spaces.h"\nint main() {return VALUE+0;}\n'
+                )
+            subprocess.run(
+                ["cmake", "-G", "Ninja", "-S", root, "-B", build],
+                check=True,
+                capture_output=True,
+            )
+
+            def check(name, expected):
+                subprocess.run(
+                    [sys.executable, TOOL, build, name], check=True, capture_output=True
+                )
+                self.assertEqual(subprocess.run([build / name]).returncode, expected)
+
+            check("a", 1)
+            check("b", 1)
+            old = header.stat().st_mtime_ns
+            header.write_text("#define VALUE 2\n")
+            check("a", 2)
+            os.utime(header, ns=(old, old))
+            check("b", 2)
+            header.write_text("#define VALUE 3\n")
+            os.utime(header, ns=(old, old))
+            obj = next(build.rglob("a.cpp.o"))
+            stamp = obj.stat().st_mtime_ns
+            preview = subprocess.run(
+                [sys.executable, TOOL, build, "a", "--preview"], capture_output=True
+            )
+            self.assertNotEqual(preview.returncode, 0)
+            self.assertEqual(obj.stat().st_mtime_ns, stamp)
+            check("a", 3)
+            check("b", 3)
+            src = root / "a.cpp"
+            old = src.stat().st_mtime_ns
+            src.write_text(src.read_text().replace("+0", "+1"))
+            os.utime(src, ns=(old, old))
+            check("a", 4)
+            # Existing build tree first seen by the wrapper.
+            from Tools.incremental_build import STATE
+
+            (build / STATE).unlink()
+            old = header.stat().st_mtime_ns
+            header.write_text("#define VALUE 4\n")
+            os.utime(header, ns=(old, old))
+            check("a", 5)
+            check("b", 4)
+            state = (build / STATE).stat().st_mtime_ns
+            check("a", 5)
+            self.assertEqual((build / STATE).stat().st_mtime_ns, state)
+
+            # A late synchronization must not certify an already compiled object.
+            sync.write_text(f'file(WRITE "{header}" "#define VALUE 5\\n")\n')
+            src.touch()
+            result = subprocess.run(
+                [sys.executable, TOOL, build, "a"], capture_output=True
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"Build rejected", result.stderr)
+            sync.write_text("")
+            os.utime(header, ns=(old, old))
+            check("a", 6)

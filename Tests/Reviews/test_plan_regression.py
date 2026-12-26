@@ -430,6 +430,70 @@ class SelectionTest(unittest.TestCase):
                 regression.build_batch(broad, ["channel"])["targets"]["GPU"],
             )
 
+    def test_focus_preserves_obligations_and_layout(self):
+        plan = regression.plan(["Source/Solver/FixedHierarchyDriver.cpp"])
+        initial = json.dumps(plan)
+        batch = regression.first_pass(plan, "restart")
+        self.assertEqual(json.dumps(plan), initial)
+        self.assertEqual(
+            set(batch["remaining"]), plan["jobs"].keys() | plan["additional"].keys()
+        )
+        self.assertEqual(
+            batch["targets"],
+            {"CPU": ["lbm3d_preprocess_contract"], "GPU": ["lbm3d_solver_contract"]},
+        )
+        self.assertIn(
+            "--only refined --section restart", batch["fixture_commands"]["75"]
+        )
+        self.assertNotIn(
+            "lbm3d_solver_contract",
+            regression.first_pass(plan, "segments")["targets"]["GPU"],
+        )
+        self.assertIn(
+            "lbm3d_solver_contract",
+            regression.first_pass(plan, "restart-paths")["targets"]["GPU"],
+        )
+
+    def test_startup_reproduction_and_driver_focus(self):
+        for paths in (
+            ["Source/Solver/RunControl.cpp"],
+            ["Source/Application/Checkpoint.cpp"],
+            ["Source/Solver/RunControl.H", "Source/Application/Checkpoint.cpp"],
+        ):
+            plan = regression.plan(paths)
+            self.assertTrue(
+                {"restart-time", "restart"}.intersection(plan["arguments"]["user"])
+            )
+            self.assertEqual(
+                regression.first_pass(plan, "restart-time")["jobs"], ["user"]
+            )
+        plan = regression.plan(
+            ["Tests/Core/T75_checkpoint.py", "Tests/Core/T10_lifecycle_contract.py"]
+        )
+        full = regression.build_batch(plan, [])["fixture_commands"]
+        self.assertIn("--subfiling", full["75"])
+        self.assertNotIn(
+            "--subfiling",
+            regression.first_pass(plan, "restart")["fixture_commands"]["75"],
+        )
+        self.assertIn(
+            '"$T10_RUN-control"',
+            regression.first_pass(plan, "control")["fixture_commands"]["10"],
+        )
+        self.assertIn('"$T10_RUN"', full["10"])
+
+    def test_focus_rejects_ineligible_jobs(self):
+        paths = ["Tests/Core/T75_checkpoint.py"]
+        for plan, focus in (
+            (regression.plan([], full=True), "model"),
+            (regression.plan(paths, core_only=True), "model"),
+            (regression.plan(paths, review={"pending": {"75": "blocked"}}), "restart"),
+            (regression.plan(["Source/Output/ProbeSeries.cpp"]), "restart-paths"),
+            (regression.plan([*paths, "unknown.cpp"]), "restart"),
+        ):
+            with self.assertRaises(ValueError):
+                regression.first_pass(plan, focus)
+
     def test_incremental_build_batches(self):
         plan = regression.plan(["Source/Output/ProbeSeries.cpp"])
         initial = json.dumps(plan)

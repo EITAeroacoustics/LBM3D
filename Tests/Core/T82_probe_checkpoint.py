@@ -201,7 +201,7 @@ def main():
         "--only",
         action="append",
         choices=("control", "paths", "probes", "restart", "segments", "restart-paths"),
-        help="restart includes segments and restart-paths. Both reuse the probe fixture.",
+        help="restart includes segments and restart-paths. Only segments requires the continuous probe comparison.",
     )
     parser.add_argument(
         "--two-gpu",
@@ -218,7 +218,7 @@ def main():
     targets = set(args.only or ("control", "paths", "probes", "restart"))
     compare_segments = bool(targets & {"restart", "segments"})
     protect_paths = bool(targets & {"restart", "restart-paths"})
-    if compare_segments or protect_paths:
+    if compare_segments:
         targets.add("probes")
     if "probes" in targets:
         import numpy as np
@@ -359,40 +359,41 @@ def main():
                 assert not list((work / "results").iterdir())
                 assert not list(work.glob("reserved*"))
                 assert not list(work.glob("save_5*"))
-        if "probes" not in targets:
-            print("T82_SELECTED_PASS", *sorted(targets))
-            return
-        # Derive a cut-cell center from the independently written field.
-        run(BASE + "volume.output = cells\n")
-        with open_archive(work / "cells.h5") as volume:
-            level = next(g for g in volume.values() if g.attrs["level"] == 3)
-            assert level["fluid_valid"][16, 16, 16] == 0
-            index = tuple(np.argwhere(level["cell_kind"][:] == 2)[0])
-            xyz = [
-                level.attrs[f"origin_{a}"] + (i + 0.5) * level.attrs[f"spacing_{a}"]
-                for a, i in enumerate(reversed(index))
-            ]
-            expected = (level["rho"][index], level["velocity"][index][0])
-        points.write_text(
-            "x,y,z\n"
-            + ",".join(map(str, xyz))
-            + "\n17.5625,16.0625,16.0625\n0.5,1.5,2.5\n"
-        )
-        # Default linear sampling must reject a cut support. Explicit cell
-        # mode below still returns its independently archived fluid state.
-        run(
-            BASE
-            + GROUPS.format(name="linear").replace(
-                "probe.fast.interpolation = cell\n", ""
-            ),
-            check=True,
-            error="requires full fluid support for linear interpolation",
-        )
-        run(BASE + GROUPS.format(name="continuous"))
-        with (work / "continuous-fast.csv").open() as stream:
-            rows = list(csv.DictReader(stream))
-        assert len(rows) == 15 and rows[-3]["point"] == "0"
-        assert (float(rows[-3]["rho"]), float(rows[-3]["ux"])) == expected
+        if "probes" in targets:
+            # Derive a cut-cell center from the independently written field.
+            run(BASE + "volume.output = cells\n")
+            with open_archive(work / "cells.h5") as volume:
+                level = next(g for g in volume.values() if g.attrs["level"] == 3)
+                assert level["fluid_valid"][16, 16, 16] == 0
+                index = tuple(np.argwhere(level["cell_kind"][:] == 2)[0])
+                xyz = [
+                    level.attrs[f"origin_{a}"] + (i + 0.5) * level.attrs[f"spacing_{a}"]
+                    for a, i in enumerate(reversed(index))
+                ]
+                expected = (level["rho"][index], level["velocity"][index][0])
+            points.write_text(
+                "x,y,z\n"
+                + ",".join(map(str, xyz))
+                + "\n17.5625,16.0625,16.0625\n0.5,1.5,2.5\n"
+            )
+            # Default linear sampling must reject a cut support. Explicit cell
+            # mode below still returns its independently archived fluid state.
+            run(
+                BASE
+                + GROUPS.format(name="linear").replace(
+                    "probe.fast.interpolation = cell\n", ""
+                ),
+                check=True,
+                error="requires full fluid support for linear interpolation",
+            )
+            run(BASE + GROUPS.format(name="continuous"))
+            with (work / "continuous-fast.csv").open() as stream:
+                rows = list(csv.DictReader(stream))
+            assert len(rows) == 15 and rows[-3]["point"] == "0"
+            assert (float(rows[-3]["rho"]), float(rows[-3]["ux"])) == expected
+        elif protect_paths:
+            # The path checks need a real probe checkpoint but no independent volume.
+            points.write_bytes((work / "valid.csv").read_bytes())
         if not (compare_segments or protect_paths):
             print("T82_SELECTED_PASS", *sorted(targets))
             return

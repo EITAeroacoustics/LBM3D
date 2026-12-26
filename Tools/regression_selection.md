@@ -79,6 +79,8 @@ FW-H 的 P3 几何检查、R2 故障夹具及 R3 与历史回放共用同一目�
 
 入口在预演时保留依赖文件。若现存 CMake 对象的 Ninja 记录为有效但零依赖，预演会拒绝，实际构建会删除这些可再生对象，由原构建图按需重编。构建后再发现零依赖则返回失败，禁止使用本次产物。排除并发或编译器依赖输出异常后重新构建。该检查无法识别非空但不完整的记录。其他生成器仅转交实际构建，不提供 Ninja 审计。专项复测用 `python3 -B -m unittest Tests.Reviews.test_incremental_build`。
 
+对单配置 Ninja 构建，入口在锁内按对象记录编译器列出的依赖路径、内容摘要和对象时间戳，保存在构建目录的 `.exaflow-deps-v1.json`。第一次接管已有目录会使未核实的受管对象失效。同步时即使保留原时间戳，所有受影响的消费者也会失效，由 Ninja 按本批目标重编。预演不会修复对象，遇到普通时间戳无法解释的变化时先实建。构建期间停止同步源码，若检出外部输入在构建期间变动，核对后重建。此检查不覆盖未列入依赖的输入、外部库和可执行文件身份，仍须核对候选清单与实际程序。
+
 配置或工具链未变时由生成器判断是否需重配。切换编译器、MPI、AMReX、HDF5 或 CUDA 架构时单独核对配置。仅有静态目标的 HDF5 安装可通过 `HDF5_DIR` 指定上游包目录，保留用户指定的库类型。遇到配置警告须验证实际并行库和读写结果，不能省去依赖探测。
 
 验证设备链接边界时，使用同一组目标对照编译、设备链接、归档和主机链接。配置入口变化应只重编该入口并重链使用它的程序。修改应用采样实现时，生产程序和契约入口共用一次设备链接，T17 独立链接。改上游 CUDA 静态库应使共享设备链接失效。独立验证后复查空构建零动作。按[实测记录](../Tests/Reviews/quality_b5bc54dd.md#e3-共享设备链接与并行-hdf5)区别并行墙钟时间和各项工作量。
@@ -118,11 +120,31 @@ T34 带入 T33 的输入、包与 STL。T33 同时列出两项可选包契约目
 - T83 input 的六个 CPU 拒绝用例最多同时运行两个进程，每个进程独占工作目录并核对自己的错误信息。包写入、跨卡和其他用例仍按原顺序执行。
 - 快速计划中，RefinedSphere3D 模板触发 smaginput 的 sponge，TGV3D 触发 models、invalid 和 eb。两组取并集。未知变更伴随该任务、共享脚本变化或发布盘点时保留全部模型输入检查。
 
+### 先复现，再核对完整计划
+
+明确修改行为后用 `--focus` 查看最先可运行的专项。它与 `--build-for` 分开使用。只接受已选、未阻塞的快速任务。JSON 的 `first_pass` 保留原计划，`remaining` 包含全部待核对任务。限于一次复验时按该命令运行。直接执行完整组时，已包含的前置用例只跑一次。
+
+```bash
+python3 -B Tools/plan_regression.py --paths Source/Solver/RunControl.cpp --focus restart-time
+python3 -B Tools/plan_regression.py --paths Source/Application/Checkpoint.cpp --focus restart
+python3 -B Tools/plan_regression.py --paths Source/Output/ProbeSeries.cpp --focus segments
+```
+
+运行控制和断点改动在提交前核对原始失败。用有效的 `state_1` 同时检查预检和实际运行。过早目标必须在读档和启动日志前拒绝，相等目标须恢复原步并零步结束。构建入口修改先运行 `Tests.Reviews.test_incremental_build`，在有 CMake、Ninja 和 CUDA 的工作站补齐本机跳过项。历史失败仍通过 `--review` 带入。
+
+用 [统一计时入口](time_regression.py) 包装命令。用同一候选清单摘要标记构建、选测和测试，复验加 `--retry` 并保留原失败行。每行 JSON 记录命令、退出码、墙钟秒、CPU 秒及子进程最大 RSS（KiB，非并行总峰值）。命令行须避开敏感参数。同等覆盖的前后对照与子项用时分开报告。
+
+```bash
+python3 -B Tools/time_regression.py --log "$LOG" --candidate "$ID" --stage select --label control -- python3 -B Tools/plan_regression.py --focus control
+```
+
+阶段取 `build`、`select` 或 `test`。T10 运行前指定尚不存在的 `T10_RUN` 目录，前置目录另带组名后缀。完整双卡和 MPI 用例还需设置已分配的 `FIRST_GPU`、`SECOND_GPU`。
+
 A5 的 `--build-for smaginput` 必须使用 CPU 的 exaflow_preprocess 和 GPU 的 lbm3d_solver_contract，旧式参数拒绝检查依赖契约入口。默认串行，显式分配设备后可给脚本追加 `--gpus 2` 至 `--gpus 4`。设备列表取父进程允许的 LBM_GPU_MAP 或 CUDA_VISIBLE_DEVICES 前若干项。每卡串行执行分配到的工况，预检与对应实跑绑定同卡，独立目录共用同一模板的只读包。每个检查仍启动独立进程。并发仅用于缩短等待，卡时敏感时保留单卡。
 
 ### 按案例合跑
 
-`--build-for` 为 aa、channel、user、82、83、smaginput 各生成一条包含本批全部子项的命令，JSON 对应 `build_batch.fixture_commands`。其余任务仍按计划执行。编号重复或多个文件触发同一脚本时只运行这条合并命令一次。保留独立的预检、实跑、失败注入和跨分区比较。默认只在脚本内共享输入。不同候选、不同批次不复用临时包。
+`--build-for` 为 aa、channel、user、10、75、82、83、smaginput 各生成一条包含本批全部子项的命令，JSON 对应 `build_batch.fixture_commands`。其余任务仍按计划执行。编号重复或多个文件触发同一脚本时只运行这条合并命令一次。保留独立的预检、实跑、失败注入和跨分区比较。默认只在脚本内共享输入。不同候选、不同批次不复用临时包。
 
 FW-H P3 快速计划的具体命令见 JSON 的 `additional_commands.fwh-p3`，原因仍在 `additional`。只改 R1 就单跑 R1。修改 R0 同时触发引用其校验函数的 R1 和历史迁移。变更共享入口或生产代码时保留受影响的整组检查。未知变更伴随 P3 或发布盘点时恢复六条独立命令。
 
@@ -323,7 +345,7 @@ python3 Tools/wmles_regression.py --paths "$@" --plan plan.json
 
 断点比较器的故障测试 `verify-state` 由开发环境单独执行 `python3 Tests/Core/verify_state_contract.py 解包目录/verification/bin/lbm3d_compare_state`，需要 h5py，无需 GPU。只改这份测试脚本时无需重跑模板。修改打包入口或安装构建规则时，同时检查模板、随包验证程序和比较器。
 
-T22 在同一次单进程推进中对照逐步与隔步数据，另保留多进程独立历史、仅细层、跨批及失败用例。T82 的 `--only segments` 覆盖切格参考、写入失败后的有效前缀、空组和跨分区续算。`--only restart-paths` 复用同一探针夹具，单独核对已存在断点的保护。原有 `--only restart` 仍覆盖两者。若同时改动探针和断点、路径或暂存文件处理，采用较完整的选择，保留预检和真实运行两类负例。
+T22 在同一次单进程推进中对照逐步与隔步数据，另保留多进程独立历史、仅细层、跨批及失败用例。T82 的 `--only segments` 覆盖切格参考、写入失败后的有效前缀、空组和跨分区续算。`--only restart-paths` 单选时使用有效探针生成真实断点，省去切格参考与独立体场。与 `probes` 或 `segments` 合用时保留这些对照。原有 `--only restart` 仍覆盖两者。若同时改动探针和断点、路径或暂存文件处理，采用较完整的选择，保留预检和真实运行两类负例。
 
 修改工作目录保护时，T82 必须包含 `--only restart` 或执行完整脚本。测试覆盖迁移层目录、子目录、可按名读取但不可列举的断点根和独立工作目录。只运行 `--only paths` 不覆盖迁移断点。
 
@@ -339,7 +361,7 @@ LBM_GPU_MAP=0 mpirun --bind-to none -np 1 python3 Benchmarks/TGV3D/rank_gpu.py \
   "$GPU/lbm3d_step_correction_contract" Tests/Core/inputs_contract_16
 ```
 
-修改 `CoarseFineInterface` 或 `CoarseFineExchange` 时，按层间传递依赖选择 T27～T31 和界面专项。运行 T28 的结构或极薄补丁检查都需要构建 `lbm3d_refinement_hierarchy_contract`。变更清单中的已删除路径按未登记文件处理，须人工核对影响范围。
+修改 `CoarseFineInterface` 或 `CoarseFineExchange` 时，按层间传递依赖选择 T27～T31 和界面专项。T28 的 `--structural-only` 与 `--thin-only` 互斥。完整 T28 包含结构检查，极薄补丁单独运行。T29 使用同一候选完整 T28 的时间序列。运行 T28 的结构或极薄补丁检查都需要构建 `lbm3d_refinement_hierarchy_contract`。变更清单中的已删除路径按未登记文件处理，须人工核对影响范围。
 
 修改前处理注册表后，先运行 `python3 -B -m unittest Tests.Reviews.test_user_input Tests.Reviews.test_plan_regression`，再核对默认和 `LBM_BUILD_BENCHMARK_CASES=OFF` 两种构建。精简版使用均匀流与固定 STL 输入做预检和写包，同时确认未编入的案例在预检时报出构建选项。只改某个案例的输入头文件时，按计划执行该案例涉及的安装模板和关联目标。
 
@@ -363,12 +385,13 @@ T69、T70 的 CPU 验证程序与生产前处理同样在 AMReX 初始化前申�
 
 | 入口 | 可选目标 | 保留的检查 |
 | --- | --- | --- |
-| [用户配置](../Tests/Core/user_config.py) | `input`、`boundary`、`control`、`probes`、`probe-fault`、`fields`、`continuation`、`restart`、`walls` | 共用基础包。探针续写用 `continuation`，断点参数和负例用含续写的 `restart` |
+| [用户配置](../Tests/Core/user_config.py) | `input`、`boundary`、`control`、`probes`、`probe-fault`、`fields`、`continuation`、`restart-time`、`restart`、`walls` | 共用基础包。`restart` 包含停时边界 `restart-time` 与探针续写 `continuation` |
+| [T10](../Tests/Core/T10_lifecycle_contract.py) | `control`、`init`、`callback`、`mpi` | 运行控制、初始化、回调、双卡冲突。局部通过记为 `selected_passed` |
 | [T17](../Tests/Core/T17_final_state.py) | `state`、`probes`、`plane` | 末态有效性、跨卡点采样与批次边界、截面及非法输入分别验证 |
 | [T19](../Tests/Core/T19_mixed_boundary_package.py) | `inlet`、`far-field`、`reflection`、`thin` | 每种交线组合保留 0／1／2／10 步 × 1／2／4 rank，薄域保留退化输入拒绝 |
 | [T23](../Tests/Core/T23_face_boundaries.py) | `input`、`inlet`、`far-field`、`reflection` | `input` 只预检，覆盖六面法向符号、继承和静止值。流场模式保留 1／2／10 步 × 1／2／4 rank |
-| [T75](../Tests/Core/T75_checkpoint.py) | `single`、`refined` | 单层或分层的跨分区续算、模型身份及损坏注入。驱动变更须覆盖两类和适用的 `--subfiling` |
-| [T82](../Tests/Core/T82_probe_checkpoint.py) | `control`、`paths`、`probes`、`segments`、`restart-paths`、`restart` | 控制、输出路径冲突、切格及固体探针、分段恢复。恢复自动包含连续采样对照 |
+| [T75](../Tests/Core/T75_checkpoint.py) | `single`、`refined` | 另用可重复的 `--section restart/model/integrity/subfiling` 选择逐位续算、模型身份、完整性或分片。每种网格仅建一份包。驱动变更须覆盖两类和适用的 `--subfiling` |
+| [T82](../Tests/Core/T82_probe_checkpoint.py) | `control`、`paths`、`probes`、`segments`、`restart-paths`、`restart` | 控制、输出路径冲突、切格及固体探针、分段恢复。分段恢复包含连续采样对照 |
 | [T83](../Tests/Core/T83_package_contract.py) | `single`、`manifest`、`control`、`input`、`inlet` | 单层旧包拒绝、分层清单、时钟、入口预检和斜入口跨卡探针。各分层目标共用一个包 |
 | [T84](../Tests/Core/T84_step_observer.py) | 附项，整项执行 | [只读观察接口](../Source/CoreExtensions.md)的单层、两层、零步、预检、禁用、逐步采样和续算。使用同一候选的前处理、生产版和验证版 |
 | [安装模板](../Tests/Core/installed_cases.py) | 对应模板目录名，具体见 `--help` | 仅运行指定模板。选 `FixedSTL` 同时检查外部输入和内置对照 |

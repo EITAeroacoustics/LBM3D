@@ -199,6 +199,58 @@ class TargetedCases(unittest.TestCase):
                 self.assertEqual(run.call_count, count * 9)
                 self.assertEqual(directions.called, preflight)
 
+    def test_lifecycle_subset_union_and_allocation(self):
+        def execute(command, stdout, **kwargs):
+            mode = command[2].split("=")[1]
+            message = lifecycle.CASES.get(mode, "")
+            print("LAST_AA_STEP_REACHED", "LBM STEP 1 ends.", message, file=stdout)
+            return subprocess.CompletedProcess(command, int(bool(message)))
+
+        self.launch.side_effect = execute
+        argv = ["T10", __file__, str(self.work / "run")]
+        with (
+            patch.object(sys, "argv", [*argv, "--only", "mpi"]),
+            self.assertRaises(SystemExit),
+        ):
+            lifecycle.main()
+        self.launch.assert_not_called()
+        with patch.object(
+            sys,
+            "argv",
+            [*argv, "--only", "control", "--only", "control", "--second-gpu", "3"],
+        ):
+            lifecycle.main()
+        report = json.loads((self.work / "run/result.json").read_text())
+        self.assertEqual(report["status"], "selected_passed")
+        cases = report["cases"]
+        self.assertEqual(len(cases), 13)
+        self.assertTrue(
+            {
+                "step_limit",
+                "restart_time_before",
+                "restart_time_equal",
+                "wall_restart_limit",
+            }
+            <= cases.keys()
+        )
+        self.assertEqual(self.launch.call_count, len(cases))
+
+    def test_checkpoint_sections(self):
+        self.assertEqual(
+            checkpoint.selected_sections(None, False, False),
+            {"model", "restart", "integrity"},
+        )
+        self.assertEqual(
+            checkpoint.selected_sections(None, True, True),
+            {"restart", "integrity", "subfiling"},
+        )
+        self.assertEqual(
+            checkpoint.selected_sections(["restart", "restart", "model"], False, True),
+            {"restart", "model", "subfiling"},
+        )
+        with self.assertRaises(ValueError):
+            checkpoint.selected_sections(["model"], True, False)
+
     def test_checkpoint_selects_layout_and_preserves_driver(self):
         for options, expected in (
             ([], [False, True]),

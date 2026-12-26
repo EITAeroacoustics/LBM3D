@@ -77,6 +77,38 @@ OVERRIDES = {
 }
 
 
+def group(mode):
+    if mode in {
+        "negative_max_step",
+        "step_limit",
+        "restart_time_before",
+        "restart_time_equal",
+        "wall_restart_limit",
+        "invalid_stop_time",
+        "negative_wall_limit",
+        "missing_stop_limit",
+        "zero_wall_only",
+        "stop_after_threshold",
+        "fractional_time",
+        "wall_limit_only",
+        "wall_limit_at_max_step",
+    }:
+        return "control"
+    if mode in {
+        "advance_before_init",
+        "failed_step_retry",
+        "reader_before_init",
+        "distribution_before_init",
+        "missing_initial_condition",
+        "run_twice",
+        "fill_missing",
+        "fill_twice",
+        "catch_invalid_initial_state",
+    }:
+        return "callback"
+    return "init"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -85,7 +117,12 @@ def main() -> None:
     parser.add_argument("--second-gpu", type=int)
     parser.add_argument("--mpirun", default="mpirun")
     parser.add_argument("--mpi-options", default="")
+    parser.add_argument(
+        "--only", action="append", choices=("control", "init", "callback", "mpi")
+    )
     args = parser.parse_args()
+    if args.only and "mpi" in args.only and args.second_gpu is None:
+        parser.error("--only mpi requires --second-gpu")
     if args.gpu is not None and args.gpu < 0:
         parser.error("--gpu must be nonnegative")
     first = (
@@ -120,6 +157,8 @@ def main() -> None:
         "wall_limit_at_max_step",
         "catch_invalid_initial_state",
     ):
+        if args.only and group(mode) not in args.only:
+            continue
         expected = CASES.get(mode)
         case_dir = args.run_root / mode
         case_dir.mkdir()
@@ -187,7 +226,7 @@ def main() -> None:
         }
         report_path.write_text(json.dumps(report, indent=2) + "\n")
         print(f"{mode}: {'passed' if passed else 'failed'}", flush=True)
-    if args.second_gpu is not None:
+    if args.second_gpu is not None and (not args.only or "mpi" in args.only):
         env = os.environ.copy()
         env["LBM_GPU_MAP"] = ",".join(devices)
 
@@ -310,13 +349,17 @@ def main() -> None:
         }
         report_path.write_text(json.dumps(report, indent=2) + "\n")
         print(f"{mode}: {'passed' if passed else 'failed'}", flush=True)
+    if not report["cases"]:
+        raise SystemExit("No lifecycle cases selected")
+    if args.only:
+        report["selected"] = sorted(set(args.only))
     report["status"] = (
-        "passed"
+        ("selected_passed" if args.only else "passed")
         if all(case["passed"] for case in report["cases"].values())
         else "failed"
     )
     report_path.write_text(json.dumps(report, indent=2) + "\n")
-    if report["status"] != "passed":
+    if report["status"] == "failed":
         raise SystemExit(1)
 
 

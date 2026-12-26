@@ -237,7 +237,7 @@ SOURCE = {
     },
     "Solver": {
         "MultiRegionDriver": "consumer callback-mpi T16",
-        "RunControl": "08 10 17@state 22 75 82@control,paths,restart 83@control user@control callback-mpi T16",
+        "RunControl": "08 10 17@state 22 75 82@control,paths,restart 83@control user@control,restart-time callback-mpi T16",
         "SingleLevelDriver": "08 10 17@state 22 75@single 82@control callback-mpi T16",
         "HierarchyStepProbe": "eb-wmles 34",
         "FixedHierarchyDriver": f"sponge-guard 10 17@state 22 {REFINEMENT} 34 75@refined 82@restart T76 callback-mpi T16",
@@ -731,6 +731,7 @@ LOCAL = {
     "ruff.toml",
     "Tools/check_module_boundaries.py",
     "Tools/check_style.py",
+    "Tools/time_regression.py",
     "Tools/plan_regression.py",
     "Tests/Reviews/test_incremental_build.py",
     "Tools/review_case_versions.py",
@@ -1232,9 +1233,29 @@ def selection(result: dict, review: dict, changes: list[str]) -> dict:
         required["local:python3 -B -m unittest Tests.Reviews.test_user_input"] = sorted(
             readers
         )
+    unit_sources = {
+        "incremental_build": ("Tools/incremental_build.py",),
+        "time_regression": ("Tools/time_regression.py",),
+        "targeted_cases": (
+            "Tests/Core/T10_lifecycle_contract.py",
+            "Tests/Core/T82_probe_checkpoint.py",
+            "Tests/Core/T75_checkpoint.py",
+            "Benchmarks/Refinement/T28_four_level.py",
+        ),
+        "user_config": ("Tests/Core/user_config.py",),
+    }
+    unit_paths = set()
+    for name, paths in unit_sources.items():
+        sources = {f"Tests/Reviews/test_{name}.py", *paths}.intersection(changes)
+        if sources:
+            required[f"local:python3 -B -m unittest Tests.Reviews.test_{name}"] = (
+                sorted(sources)
+            )
+            unit_paths.update(sources)
     for path in result["local_only"]:
         if (
             path in readers
+            or path in unit_paths
             or path in ASSET_CHECKS
             or path == "Tests/Reviews/test_regression_assets.py"
         ):
@@ -1396,8 +1417,10 @@ def plan(
     # The legacy restart target already covers both halves and their fixture.
     if "restart" in targets.get("82", ()):
         targets["82"].difference_update({"probes", "segments", "restart-paths"})
-    elif {"segments", "restart-paths"}.intersection(targets.get("82", ())):
+    elif "segments" in targets.get("82", ()):
         targets["82"].discard("probes")
+    if "restart" in targets.get("user", ()):
+        targets["user"].difference_update({"restart-time", "continuation"})
     covered = {}
     if "structure" in reasons and "28" in reasons and "structure" not in forced:
         covered["structure"] = "28"
@@ -1490,6 +1513,15 @@ def plan(
     if core_only and "aa" in reasons:
         arguments["aa"] = ["test.core_only=1"]
         excluded.append("aa@smagorinsky")
+    if "75" in reasons and set(changes).intersection(
+        {
+            "Source/CaseIO/Subfiling.H",
+            "Source/CaseIO/Subfiles.H",
+            "Source/CaseIO/Hdf5Archive.cpp",
+            "Tests/Core/T75_checkpoint.py",
+        }
+    ):
+        arguments.setdefault("75", []).append("--subfiling")
     if core_only and "75" in reasons:
         arguments.setdefault("75", []).append("--core-only")
         excluded.append("75@smagorinsky")
@@ -1675,6 +1707,13 @@ def build_batch(result: dict, requested: list[str]) -> dict:
         entries = _RUNTIME if job in runs else _BUILD_TARGETS[job]
         for backend, target in entries.items():
             targets.setdefault(backend, set()).update(target.split())
+    if "10" in batch:
+        args = result["arguments"].get("10", [])
+        folder = "$T10_RUN" if not args else "$T10_RUN-" + args[-1]
+        command = f'python3 -B Tests/Core/T10_lifecycle_contract.py "$GPU/lbm3d_lifecycle_contract" "{folder}"'
+        if not args or "mpi" in args:
+            command += ' --gpu "$FIRST_GPU" --second-gpu "$SECOND_GPU"'
+        runs["10"] = " ".join([command, *args])
     if "aa" in batch:
         target = _BUILD_TARGETS["aa"]["GPU"]
         runs["aa"] = " ".join([f'"$GPU/{target}"', *result["arguments"].get("aa", [])])
@@ -1683,6 +1722,7 @@ def build_batch(result: dict, requested: list[str]) -> dict:
     for job, script in (
         ("channel", "channel_wmles"),
         ("user", "user_config"),
+        ("75", "T75_checkpoint"),
         ("82", "T82_probe_checkpoint"),
         ("83", "T83_package_contract"),
         ("smaginput", "smagorinsky_inputs"),
@@ -1691,7 +1731,10 @@ def build_batch(result: dict, requested: list[str]) -> dict:
             continue
         args = result["arguments"].get(job, [])
         solver = _BUILD_TARGETS[job]["GPU"]
-        command = f'python3 -B Tests/Core/{script}.py "$CPU/exaflow_preprocess" "$GPU/{solver}"'
+        preprocess = _BUILD_TARGETS[job]["CPU"]
+        command = (
+            f'python3 -B Tests/Core/{script}.py "$CPU/{preprocess}" "$GPU/{solver}"'
+        )
         if job == "82" and (
             not args or {"restart", "restart-paths"}.intersection(args)
         ):
@@ -1712,6 +1755,55 @@ def build_batch(result: dict, requested: list[str]) -> dict:
             job: _EXTERNAL[job].split() for job in sorted(batch & _EXTERNAL.keys())
         },
     }
+
+
+# A focus is an execution order hint. It never reduces the acceptance matrix.
+FOCUS = {
+    "control": ("10", "82", "83", "user"),
+    "init": ("10",),
+    "callback": ("10",),
+    "mpi": ("10",),
+    "restart": ("75",),
+    "restart-time": ("user",),
+    "model": ("75",),
+    "integrity": ("75",),
+    "subfiling": ("75",),
+    "segments": ("82",),
+    "restart-paths": ("82",),
+}
+
+
+def first_pass(result: dict, focus: str) -> dict:
+    """Use only eligible, selected drivers and keep all main jobs outstanding."""
+    args = {}
+    for job in FOCUS[focus]:
+        if job not in result["selection"]["required"]:
+            continue
+        original = result["arguments"].get(job, [])
+        if job == "75":
+            if focus == "model" and result["core_only"]:
+                continue
+            args[job] = [arg for arg in original if arg != "--subfiling"] + [
+                "--section",
+                focus,
+            ]
+        elif (
+            not original
+            or focus in original
+            or (job == "user" and focus == "restart-time" and "restart" in original)
+            or (
+                job == "82"
+                and focus in {"segments", "restart-paths"}
+                and "restart" in original
+            )
+        ):
+            args[job] = ["--only", focus]
+    if not args:
+        raise ValueError(f"当前计划没有可执行的 {focus} 子项")
+    batch = build_batch({**result, "arguments": args}, list(args))
+    batch["remaining"] = sorted(set(result["jobs"]) | set(result["additional"]))
+    batch["focus"] = focus
+    return batch
 
 
 def show(result: dict, explain: bool) -> None:
@@ -1750,8 +1842,12 @@ def show(result: dict, explain: bool) -> None:
                 halves = ["、".join(names) for names in group["split"]]
                 print("  建议拆查  " + " / ".join(halves) + "，两侧均正常时检查组合")
             print("  修复或撤回后按最终完整差异重新选测")
-    if "build_batch" in result:
-        batch = result["build_batch"]
+    if "build_batch" in result or "first_pass" in result:
+        if "first_pass" in result:
+            batch = result["first_pass"]
+            print(f"  前置快测 {batch['focus']}，原计划仍须核对")
+        else:
+            batch = result["build_batch"]
         print("  本批构建对应任务  " + (" ".join(batch["jobs"]) or "无"))
         for backend, targets in batch["targets"].items():
             print(
@@ -1822,7 +1918,11 @@ def main() -> int:
         type=Path,
         help="快速回归选测记录 JSON，含补测、失败、待验证、复用及可选的批量验证与拆查",
     )
-    parser.add_argument(
+    execution = parser.add_mutually_exclusive_group()
+    execution.add_argument(
+        "--focus", choices=FOCUS, help="先复验指定行为，保留原计划全部义务"
+    )
+    execution.add_argument(
         "--build-for",
         nargs="*",
         metavar="JOB",
@@ -1842,6 +1942,8 @@ def main() -> int:
             paths = changed_paths(ROOT, args.base)
         review = read_review(args.review, args.manifest) if args.review else None
         result = plan(paths, args.full, core_only=args.core_only, review=review)
+        if args.focus:
+            result["first_pass"] = first_pass(result, args.focus)
         if args.build_for is not None:
             result["build_batch"] = build_batch(result, args.build_for)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
