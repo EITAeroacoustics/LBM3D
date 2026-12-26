@@ -135,22 +135,31 @@ void CheckFieldCapacity(input::InputSession const& session,
                         SpongeDefinition const& sponge,
                         std::string const& directory) {
   int const levels = mesh.finestLevel() + 1;
+  // Reuse each archive count in the preflight report. Ordinary writes
+  // need only the limit checks and allocate no reporting storage.
+  std::optional<LocalFields> report;
+  if (session.CheckOnly())
+    report.emplace(levels);
   // L0 was checked before splitting. Only retained boxes enter each
   // independent archive, including cells covered by the next level.
   for (int level = 1; level < levels; ++level) {
+    Long const cells = mesh.boxArray(level).numPts();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        MacroFieldFits(mesh.boxArray(level).numPts()),
+        MacroFieldFits(cells),
         "Refined InitialMacros exceeds MPI byte offset range.");
+    if (report)
+      report->Cells(level) = cells;
   }
   auto const strength_counts = CountSponge(mesh, sponge, session.CheckOnly());
-  if (!session.CheckOnly())
+  if (!report)
     return;
-  LocalFields global(levels), rank(levels);
+  auto& global = *report;
+  global.Cells(0) = mesh.boxArray(0).numPts();
+  LocalFields rank(levels);
   for (int l = 0; l < levels; ++l) {
     auto const& boxes = mesh.boxArray(l);
     auto const& mapping = mesh.DistributionMap(l);
     global.Boxes(l) = boxes.size();
-    global.Cells(l) = boxes.numPts();
     for (int id = 0; id < boxes.size(); ++id) {
       if (mapping[id] == pd::MyProc()) {
         ++rank.Boxes(l);

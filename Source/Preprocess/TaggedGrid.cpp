@@ -30,6 +30,8 @@ void InitialGrid::GenerateTagged(std::vector<amrex::BoxArray> regions) {
         "Tagged grid lacks two parent guard cells.");
   }
   m_regions.clear();
+  if (!amrex::ParallelDescriptor::IOProcessor())
+    return;
   for (int lev = 0; lev <= finestLevel(); ++lev) {
     auto const& ba = boxArray(lev);
     amrex::Print() << "TAGGED level=" << lev << " boxes=" << ba.size()
@@ -70,9 +72,10 @@ std::vector<amrex::BoxArray> ReadRegions(amrex::Box domain, int levels,
     amrex::BoxArray requested(std::move(boxes));
     if (requested.size() > 1)
       requested.removeOverlap();
+    auto const requested_cells = 8 * requested.numPts();
     if (!require_rectangle) {
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-          UnionVolumeFits(8 * requested.numPts(), max_size),
+          UnionVolumeFits(requested_cells, max_size),
           "Tagged union exceeds the per-level box index range.");
     }
     auto const parents =
@@ -83,7 +86,7 @@ std::vector<amrex::BoxArray> ReadRegions(amrex::Box domain, int levels,
          " needs two parent cells inside the previous region union.")
             .c_str());
     amrex::Print() << "REGIONS level=" << level
-                   << " requested_cells=" << 8 * requested.numPts() << "\n";
+                   << " requested_cells=" << requested_cells << "\n";
     regions.push_back(std::move(requested));
     domain.refine(2);
   }

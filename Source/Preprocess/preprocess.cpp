@@ -399,7 +399,8 @@ int main(int argc, char* argv[]) {
       lbm3d::preprocess::CheckFinestTransport(session, *surface, grid);
       resources.Report("transport_check", start);
     }
-    if (session.Enabled() && n_levels > 1) {
+    if (session.Enabled() && n_levels > 1 &&
+        amrex::ParallelDescriptor::IOProcessor()) {
       for (int level = 0; level < n_levels; ++level) {
         auto const& boxes = grid.boxArray(level);
         std::ostringstream line;

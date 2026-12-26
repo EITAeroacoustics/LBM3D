@@ -701,18 +701,27 @@ void EbShop::getIntercept(Array<Array4<double>, 3> const& intercept,
                           RunOn, Box const&) const {
   for (int axis = 0; axis < 3; ++axis) {
     auto const& data = intercept[axis];
-    for (BoxIterator it(Box{data}); it.ok(); ++it) {
-      auto const& node = it();
-      auto const high = node + IntVect::TheDimensionVector(axis);
-      if (types[axis](node) != EB2::Type::irregular)
-        data(node) = EB2::no_intercept;
-      else if (phi(node) == 0.)
-        data(node) = node[axis];
-      else if (phi(high) == 0.)
-        data(node) = high[axis];
-      else
-        data(node) = surface->Intercept(node, axis);
-    }
+    auto const& type = types[axis];
+    auto const step = IntVect::TheDimensionVector(axis);
+    Box const box{data};
+    auto const lo = lbound(box), end = amrex::end(box);
+    // Preserve the first missing-intercept exception in x-fast order.
+    for (int k = lo.z; k < end.z; ++k)
+      for (int j = lo.y; j < end.y; ++j)
+        for (int i = lo.x; i < end.x; ++i) {
+          if (type(i, j, k) != EB2::Type::irregular) {
+            data(i, j, k) = EB2::no_intercept;
+            continue;
+          }
+          IntVect const node(i, j, k);
+          auto const high = node + step;
+          if (phi(node) == 0.)
+            data(node) = node[axis];
+          else if (phi(high) == 0.)
+            data(node) = high[axis];
+          else
+            data(node) = surface->Intercept(node, axis);
+        }
   }
 }
 } // namespace lbm3d::preprocess
