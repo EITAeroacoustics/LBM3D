@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -22,7 +23,7 @@ namespace lbm3d::preprocess {
 namespace {
 
 // ValidateFacets limits the entire binary STL to UINT32_MAX faces. The
-// shard stays in place throughout the exchange, even for sparse 64-bit IDs.
+// shard stays in place throughout the exchange, even for sparse binary STL IDs.
 using FacetSlot = std::uint32_t;
 
 // Each shard sends its own edges directly. The sender identifies the facet
@@ -84,16 +85,19 @@ double Dot(Point3 const& a, Point3 const& b) {
   return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
+using NeighborReplies = OneToOneReplies<EdgeWire, NeighborRecord>;
+
 struct EdgeExchange {
   amrex::PODVector<EdgeRecord> edges;
   RecordCounts reply_send_records;
-  RecordCounts reply_receive_bytes;
+  NeighborReplies replies;
 };
 
-EdgeExchange ExchangeEdges(std::vector<SurfaceTriangle> const& local_triangles,
-                           RecordExchangeWorkspace& all_ranks) {
+EdgeExchange ExchangeEdges(std::span<SurfaceTriangle const> local_triangles,
+                           RecordExchangeWorkspace& all_ranks,
+                           RecordBuffers& outgoing) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
-  RecordBuffers outgoing(ranks);
+  outgoing.resize(ranks);
   auto visit_edges = [&](auto visit) {
     for (FacetSlot slot = 0; slot < local_triangles.size(); ++slot) {
       auto const& vertices = local_triangles[slot].geometry.vertices;
@@ -135,7 +139,7 @@ EdgeExchange ExchangeEdges(std::vector<SurfaceTriangle> const& local_triangles,
   }
   // CheckTopology rejects invalid edge pairs collectively before
   // RouteNeighbors returns exactly one neighbor per original edge record.
-  auto reply_bytes = OneToOneReplyBytes<EdgeWire, NeighborRecord>(outgoing);
+  NeighborReplies replies(all_ranks, outgoing);
   auto edges = all_ranks.ExchangeAndCollect<EdgeWire, EdgeRecord>(
       std::move(outgoing), "Incomplete distributed STL edge record.",
       [](EdgeWire const& edge, int sender) { return EdgeRecord{edge, sender}; },
@@ -144,20 +148,31 @@ EdgeExchange ExchangeEdges(std::vector<SurfaceTriangle> const& local_triangles,
             [](EdgeRecord const& a, EdgeRecord const& b) {
               return a.Endpoints() < b.Endpoints();
             });
-  return {std::move(edges), std::move(counts), std::move(reply_bytes)};
+  return {std::move(edges), std::move(counts), std::move(replies)};
+}
+
+// Both local and hash-owner passes only consume the sorted unique prefix.
+std::span<Point3 const> UniquePoints(amrex::PODVector<Point3>& points) {
+  if (points.empty())
+    return {};
+  std::sort(points.begin(), points.end());
+  return {points.begin(), std::unique(points.begin(), points.end())};
 }
 
 void CheckTopology(amrex::PODVector<EdgeRecord> const& edges,
-                   amrex::Long facets, RecordExchangeWorkspace& all_ranks) {
+                   amrex::Long facets, RecordExchangeWorkspace& all_ranks,
+                   RecordBuffers& outgoing) {
   amrex::Long local_edges = 0;
   amrex::Long invalid_edge = 0;
   int const ranks = amrex::ParallelDescriptor::NProcs();
   amrex::Long vertices = 0;
-  RecordBuffers outgoing(ranks > 1 ? ranks : 0);
+  if (ranks > 1)
+    outgoing.resize(ranks);
   {
-    std::vector<Point3> local_points;
-    // A closed manifold contributes two edge records per unique edge.
-    local_points.reserve(edges.size());
+    amrex::PODVector<Point3> local_points;
+    // A closed manifold contributes two records per edge. Allow growth
+    // for open inputs until the collective topology check rejects them.
+    local_points.reserve(edges.size(), amrex::GrowthStrategy::Exact);
     for (std::size_t first = 0; first < edges.size();) {
       std::size_t last = first + 1;
       while (last < edges.size() &&
@@ -172,14 +187,12 @@ void CheckTopology(amrex::PODVector<EdgeRecord> const& edges,
       local_points.push_back(edge.upper);
       first = last;
     }
-    std::sort(local_points.begin(), local_points.end());
-    local_points.erase(std::unique(local_points.begin(), local_points.end()),
-                       local_points.end());
+    auto const unique = UniquePoints(local_points);
     if (ranks == 1) {
       // The local set is already globally unique on a single rank.
-      vertices = static_cast<amrex::Long>(local_points.size());
+      vertices = static_cast<amrex::Long>(unique.size());
     } else {
-      for (Point3 const& point : local_points) {
+      for (Point3 const& point : unique) {
         constexpr std::uint64_t offset = 14695981039346656037ULL;
         int const owner = static_cast<int>(HashPoint(point, offset) % ranks);
         AppendRecord(outgoing[owner], point);
@@ -191,8 +204,7 @@ void CheckTopology(amrex::PODVector<EdgeRecord> const& edges,
     points = all_ranks.ExchangeAndCollect<Point3>(
         std::move(outgoing), "Incomplete distributed STL vertex record.",
         [](Point3 const& point, int) { return point; });
-    std::sort(points.begin(), points.end());
-    vertices = std::unique(points.begin(), points.end()) - points.begin();
+    vertices = static_cast<amrex::Long>(UniquePoints(points).size());
   }
   // Reduce the failure flag with the Euler counts so every rank rejects
   // malformed pairs before routing any neighbors.
@@ -209,21 +221,18 @@ void CheckTopology(amrex::PODVector<EdgeRecord> const& edges,
 }
 
 // Consume the sorted edge pairs before allocating the local adjacency table.
-RecordBuffers RouteNeighbors(amrex::PODVector<EdgeRecord> edges,
-                             RecordCounts send_records) {
-  RecordBuffers outgoing(send_records.size());
-  for (std::size_t rank = 0; rank < outgoing.size(); ++rank)
-    ReserveRecords<NeighborRecord>(outgoing[rank], send_records[rank]);
+void RouteNeighbors(amrex::PODVector<EdgeRecord> edges,
+                    RecordCounts send_records, RecordBuffers& outgoing) {
+  NeighborReplies::Reserve(outgoing, send_records);
   for (std::size_t first = 0; first < edges.size(); first += 2) {
     auto const& [a, rank_a] = edges[first];
     auto const& [b, rank_b] = edges[first + 1];
     AppendRecord(outgoing[rank_a], NeighborRecord{a.slot, {b.slot, rank_b}});
     AppendRecord(outgoing[rank_b], NeighborRecord{b.slot, {a.slot, rank_a}});
   }
-  return outgoing;
 }
 
-bool UniqueFacetIds(std::vector<SurfaceTriangle> const& faces) {
+bool UniqueFacetIds(std::span<SurfaceTriangle const> faces) {
   // File shards arrive in increasing order. Only reordered input needs
   // scratch to check the same local uniqueness invariant.
   auto const unordered = std::adjacent_find(
@@ -231,7 +240,7 @@ bool UniqueFacetIds(std::vector<SurfaceTriangle> const& faces) {
       [](auto const& a, auto const& b) { return a.id >= b.id; });
   if (unordered == faces.end())
     return true;
-  amrex::PODVector<std::uint64_t> ids;
+  amrex::PODVector<amrex::Long> ids;
   ids.resize(faces.size(), amrex::GrowthStrategy::Exact);
   std::transform(faces.begin(), faces.end(), ids.begin(),
                  [](auto const& face) { return face.id; });
@@ -239,8 +248,8 @@ bool UniqueFacetIds(std::vector<SurfaceTriangle> const& faces) {
   return std::adjacent_find(ids.begin(), ids.end()) == ids.end();
 }
 
-void CheckConnected(RecordBuffers outgoing, RecordCounts reply_bytes,
-                    StlShard const& shard, RecordExchangeWorkspace& all_ranks) {
+void CheckConnected(RecordBuffers outgoing, NeighborReplies replies,
+                    StlShard const& shard) {
   int const rank = amrex::ParallelDescriptor::MyProc();
   // Every valid facet receives exactly three neighbors. The collective
   // degree check below precedes any read of the uninitialized slots.
@@ -255,10 +264,10 @@ void CheckConnected(RecordBuffers outgoing, RecordCounts reply_bytes,
     amrex::PODVector<unsigned char> degree;
     degree.resize(local_facets, 0, exact);
     int local_error = !UniqueFacetIds(shard.triangles);
+    RecordCounts owners;
     try {
-      all_ranks.ExchangeAndVisit<NeighborRecord>(
-          std::move(outgoing),
-          [&](NeighborRecord const& record, int) {
+      owners = std::move(replies).Deliver(
+          std::move(outgoing), [&](NeighborRecord const& record, int) {
             auto const slot = record.slot;
             if (slot >= degree.size() || degree[slot] == 3 ||
                 record.neighbor.rank < 0 || record.neighbor.rank >= ranks) {
@@ -266,8 +275,7 @@ void CheckConnected(RecordBuffers outgoing, RecordCounts reply_bytes,
             } else {
               neighbors[slot][degree[slot]++] = record.neighbor;
             }
-          },
-          reply_bytes);
+          });
     } catch (std::runtime_error const&) {
       // Propagate a truncated adjacency stream to all ranks before traversal.
       local_error = 1;
@@ -282,7 +290,6 @@ void CheckConnected(RecordBuffers outgoing, RecordCounts reply_bytes,
     }
     // The completed reply counts indexed edge owners. Reuse their storage
     // for the symmetric facet graph, keeping self even on empty ranks.
-    auto owners = std::move(reply_bytes);
     std::fill(owners.begin(), owners.end(), 0);
     owners[rank] = 1;
     for (auto const& adjacent : neighbors)
@@ -333,7 +340,7 @@ void CheckConnected(RecordBuffers outgoing, RecordCounts reply_bytes,
     amrex::Long progress[]{static_cast<amrex::Long>(queue.size()),
                            static_cast<amrex::Long>(queue.size() - next)};
     amrex::ParallelDescriptor::ReduceLongSum(progress, 2);
-    if (static_cast<std::uint64_t>(progress[0]) == shard.triangle_count)
+    if (progress[0] == shard.triangle_count)
       return;
     if (progress[1] == 0)
       throw std::invalid_argument(
@@ -343,7 +350,8 @@ void CheckConnected(RecordBuffers outgoing, RecordCounts reply_bytes,
 
 // Collect bounds, maximum single-facet span and validity in one local pass.
 // Reduce the flag with the count before any rank uses the bounds.
-std::pair<SurfaceBounds, double> ValidateFacets(StlShard const& shard) {
+std::pair<amrex::RealBox, double> ValidateFacets(StlShard const& shard) {
+  constexpr amrex::Long limit = std::numeric_limits<std::uint32_t>::max();
   using amrex::ReduceOpMax;
   using amrex::ReduceOpMin;
   amrex::ReduceOps<ReduceOpMin, ReduceOpMin, ReduceOpMin, ReduceOpMax,
@@ -354,7 +362,10 @@ std::pair<SurfaceBounds, double> ValidateFacets(StlShard const& shard) {
   ops.eval(
       shard.triangles.size(), data,
       [&](std::size_t i) noexcept -> decltype(data)::Type {
-        auto const& face = shard.triangles[i].geometry;
+        auto const& triangle = shard.triangles[i];
+        if (triangle.id < 0 || triangle.id >= limit)
+          return {0., 0., 0., 0., 0., 0., 0., 2};
+        auto const& face = triangle.geometry;
         auto const& v = face.vertices;
         for (auto const& vertex : v)
           for (double value : vertex)
@@ -369,17 +380,20 @@ std::pair<SurfaceBounds, double> ValidateFacets(StlShard const& shard) {
   auto const result = data.value();
   // Binary STL uses a 32-bit count. Even a malformed shard contributes at
   // most one more, keeping the signed sum representable for INT_MAX ranks.
-  constexpr amrex::Long limit = std::numeric_limits<std::uint32_t>::max();
-  auto const local = std::min<std::uint64_t>(shard.triangles.size(), limit + 1);
-  amrex::Long summary[]{static_cast<amrex::Long>(local),
-                        local ? amrex::get<7>(result) : 0};
-  amrex::ParallelDescriptor::ReduceLongSum(summary, 2);
+  auto const local = std::min<amrex::ULong>(shard.triangles.size(), limit + 1);
+  int const invalid = local ? amrex::get<7>(result) : 0;
+  amrex::Long summary[]{static_cast<amrex::Long>(local), invalid == 1,
+                        invalid == 2};
+  amrex::ParallelDescriptor::ReduceLongSum(summary, 3);
+  if (summary[2])
+    throw std::invalid_argument(
+        "Distributed STL facet ID outside binary STL range.");
   if (summary[1]) {
     throw std::invalid_argument(
         "Distributed STL has nonfinite vertices or degenerate triangles.");
   }
   if (summary[0] == 0 || summary[0] > limit ||
-      static_cast<std::uint64_t>(summary[0]) != shard.triangle_count) {
+      summary[0] != shard.triangle_count) {
     throw std::invalid_argument(
         "Distributed STL facet count does not match its binary header.");
   }
@@ -389,24 +403,24 @@ std::pair<SurfaceBounds, double> ValidateFacets(StlShard const& shard) {
                   amrex::get<5>(result), std::max(0., amrex::get<6>(result))};
   amrex::ParallelDescriptor::ReduceRealMin(lower.data(), 3);
   amrex::ParallelDescriptor::ReduceRealMax(maxima, 4);
-  return {SurfaceBounds{lower, {maxima[0], maxima[1], maxima[2]}}, maxima[3]};
+  return {amrex::RealBox(lower.data(), maxima), maxima[3]};
 }
 
 } // namespace
 
-SurfaceBounds ValidateDistributedClosedSurface(StlShard const& shard) {
+amrex::RealBox ValidateDistributedClosedSurface(StlShard const& shard) {
   RecordExchangeWorkspace all_ranks;
   return ValidateDistributedClosedSurface(shard, all_ranks);
 }
 
-SurfaceBounds
+amrex::RealBox
 ValidateDistributedClosedSurface(StlShard const& shard,
                                  RecordExchangeWorkspace& all_ranks) {
   auto [bounds, maximum_span] = ValidateFacets(shard);
+  // Preserve the volume reference point even for translated shells.
   Point3 origin{};
   for (int axis = 0; axis < 3; ++axis) {
-    origin[axis] =
-        bounds.lower[axis] + 0.5 * (bounds.upper[axis] - bounds.lower[axis]);
+    origin[axis] = bounds.lo(axis) + 0.5 * bounds.length(axis);
   }
   double local_volume = 0.0;
   for (SurfaceTriangle const& triangle : shard.triangles) {
@@ -418,14 +432,15 @@ ValidateDistributedClosedSurface(StlShard const& shard,
   }
   double volume = local_volume;
   amrex::ParallelDescriptor::ReduceRealSum(volume);
-  auto [edges, send_records, receive_bytes] =
-      ExchangeEdges(shard.triangles, all_ranks);
-  CheckTopology(edges, static_cast<amrex::Long>(shard.triangle_count),
-                all_ranks);
+  // The edge, vertex and neighbor exchanges clear the same outer table.
+  RecordBuffers outgoing;
+  auto [edges, send_records, replies] =
+      ExchangeEdges(shard.triangles, all_ranks, outgoing);
+  CheckTopology(edges, shard.triangle_count, all_ranks, outgoing);
   if (!(volume > 0.0))
     throw std::invalid_argument("Distributed STL must face outward.");
-  CheckConnected(RouteNeighbors(std::move(edges), std::move(send_records)),
-                 std::move(receive_bytes), shard, all_ranks);
+  RouteNeighbors(std::move(edges), std::move(send_records), outgoing);
+  CheckConnected(std::move(outgoing), std::move(replies), shard);
   ValidateDistributedSurfaceIntersections(shard, bounds, maximum_span,
                                           all_ranks);
   return bounds;

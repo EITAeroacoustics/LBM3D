@@ -1,7 +1,9 @@
 #ifndef LBM3D_PREPROCESS_CAPACITY_LIMITS_H_
 #define LBM3D_PREPROCESS_CAPACITY_LIMITS_H_
 
+#include "EbSubdivisions.H"
 #include <RefinementBoxLimits.H>
+#include <AMReX_BLassert.H>
 #include <mpi.h>
 
 #include <cstdint>
@@ -53,7 +55,7 @@ inline bool UnionVolumeFits(amrex::Long cells, amrex::IntVect const& limit) {
 inline int CheckedEbScale(amrex::Box const& domain, int levels_to_finest,
                           int subdivisions) {
   if (levels_to_finest < 0 || levels_to_finest > 16 ||
-      (subdivisions != 2 && subdivisions != 4 && subdivisions != 8))
+      !ValidEbSubdivisions(subdivisions))
     throw std::invalid_argument("EB2 requires at most 16 refinements and "
                                 "surface.eb_subdivisions = 2, 4 or 8.");
   int const scale = subdivisions * (1 << levels_to_finest);
@@ -67,6 +69,41 @@ inline int CheckedEbScale(amrex::Box const& domain, int levels_to_finest,
                                   "coordinates and one L0 cell of clearance.");
   return scale;
 }
+
+// A level cell spans both a fixed number of finest transport cells and
+// a fixed number of EB subcells along each axis. Validate before refining
+// any coordinates. Moving down the 2:1 hierarchy needs only integer halves.
+class EbLevelScale {
+public:
+  EbLevelScale(amrex::Box const& domain, int levels_to_finest, int subdivisions)
+      : ratio_(CheckedEbScale(domain, levels_to_finest, subdivisions)),
+        finest_per_cell_(ratio_ / subdivisions) {}
+
+  int SubcellsPerCell() const noexcept { return ratio_; }
+
+  EbLevelScale Finer() const noexcept {
+    AMREX_ASSERT(finest_per_cell_ > 1);
+    auto next = *this;
+    next.ratio_ /= 2;
+    next.finest_per_cell_ /= 2;
+    return next;
+  }
+
+  amrex::Box FromFinest(amrex::Box const& cells) const {
+    return amrex::coarsen(cells, finest_per_cell_);
+  }
+
+  // Routing and solid classification must agree on the EB lattice center.
+  bool IsCenter(int coordinate) const noexcept {
+    return coordinate % ratio_ == ratio_ / 2;
+  }
+  amrex::IntVect Center(amrex::IntVect const& cell) const {
+    return cell * ratio_ + amrex::IntVect(ratio_ / 2);
+  }
+
+private:
+  int ratio_, finest_per_cell_;
+};
 
 } // namespace lbm3d::preprocess
 #endif

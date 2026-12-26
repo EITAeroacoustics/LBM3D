@@ -21,7 +21,7 @@ struct Manifest {
   Driver driver;
 };
 inline Manifest PackageManifest(std::string const& directory, int levels,
-                                bool eb, bool sponge,
+                                bool eb, bool sponge, bool reading,
                                 std::uint64_t* facets = nullptr,
                                 std::uint64_t* support = nullptr,
                                 std::uint64_t* native = nullptr) {
@@ -62,7 +62,7 @@ inline Manifest PackageManifest(std::string const& directory, int levels,
                           std::filesystem::file_size(path, error) > 0 && !error;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         readable, "Missing HDF5 case archive or empty file: " + path);
-    auto const driver = BlockArchiveDriver(path);
+    auto const driver = BlockArchiveDriver(path, reading);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!storage || *storage == driver,
                                      "Mixed HDF5 storage in case Manifest: " +
                                          path);

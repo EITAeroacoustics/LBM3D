@@ -1,7 +1,9 @@
 #ifndef LBM3D_SURFACE_SUPPORT_H_
 #define LBM3D_SURFACE_SUPPORT_H_
+#include <span>
 #include <GridQuery.H>
 #include <map>
+#include <optional>
 #include <array>
 #include <cstdint>
 #include <vector>
@@ -10,6 +12,7 @@
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Geometry.H>
+#include <AMReX_LayoutData.H>
 #include <string>
 
 namespace lbm3d {
@@ -51,8 +54,24 @@ Build(amrex::Geometry const&, amrex::BoxArray const&,
 // which never requests that diagnostic.
 bool Precompute(amrex::Geometry const&, amrex::BoxArray const&,
                 amrex::DistributionMapping const&, int level,
-                std::vector<SurfelBoxData> const&,
-                std::vector<SurfaceStencil>&);
+                std::span<SurfelBoxData const>, std::vector<SurfaceStencil>&);
+
+// Borrow the unchanged EB layout through the synchronous archive write.
+// Own one table per IndexArray slot, including blocks with no polygons.
+struct NativeSupport {
+  using Facets = amrex::LayoutData<SurfelBoxData>;
+  explicit NativeSupport(Facets const& layout) : facets(layout) {}
+  NativeSupport(Facets const&&) = delete;
+  NativeSupport(NativeSupport&&) = default;
+
+  Facets const& facets;
+  std::vector<SurfaceStencil> tables;
+};
+
+std::optional<NativeSupport> Precompute(amrex::Geometry const&, int level,
+                                        NativeSupport::Facets const&);
+std::optional<NativeSupport> Precompute(amrex::Geometry const&, int,
+                                        NativeSupport::Facets const&&) = delete;
 } // namespace support
 } // namespace lbm3d
 #endif

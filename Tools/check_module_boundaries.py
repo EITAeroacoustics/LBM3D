@@ -20,6 +20,26 @@ NON_CODE = re.compile(
     re.DOTALL,
 )
 ADVANCE = re.compile(r"(?:\.|->|::)\s*(?:AdvanceOneStep|AdvanceAA)\s*\(")
+MPI_CALL = re.compile(r"\b(P?MPI_\w+)\s*\(")
+# The process owns MPI startup and shutdown. Shared archives also support
+# standalone MPI tools and checkpoints. Allow each reviewed site once.
+DIRECT_MPI = {
+    "Source/Preprocess/preprocess.cpp": (
+        ("MPI_Init_thread", r"&argc,&argv,MPI_THREAD_MULTIPLE,&mpi_thread_level\)"),
+        ("MPI_Abort", r"MPI_COMM_WORLD,1\)"),
+        ("MPI_Finalize", r"\)"),
+    ),
+    "Source/CaseIO/Subfiling.H": (
+        ("MPI_Query_thread", r"&level\)"),
+        ("MPI_Allreduce", r"&local,&mask,1,MPI_INT,MPI_BOR,comm\)"),
+        ("MPI_Allreduce", r"MPI_IN_PLACE,&failed,1,MPI_INT,MPI_MAX,comm\)"),
+    ),
+    "Source/Case/ArchiveCollectives.H": (("MPI_Allreduce", r"&word\b"),),
+    "Source/CaseIO/Hdf5Archive.cpp": (
+        ("MPI_Exscan", r"&local\b"),  # GPU offsets
+        ("MPI_Reduce", r"stats\b"),  # checkpoint statistics
+    ),
+}
 HDF5_HEADERS = {"hdf5.h", "hdf5_hl.h", "h5cpp.h"}
 SOURCE_HEADER = re.compile(
     r"Source/[A-Za-z0-9_./-]+(?:"
@@ -107,6 +127,7 @@ SPLIT_COMPONENTS = {
     "Source/Solver/FixedHierarchyDriver": "lbm3d_hierarchy",
     "Source/Solver/CompositeMetrics": "lbm3d_hierarchy",
     "Source/Solver/CompositeMetricsPlan": "lbm3d_hierarchy",
+    "Source/CaseIO/GeneratedPackage": "lbm3d_caseio_writer",
     "Source/CaseIO/CasePackageWriter": "lbm3d_caseio_writer",
     "Source/CaseIO/EbPackageWriter": "lbm3d_caseio_writer",
     "Source/CaseIO/SpongePackageWriter": "lbm3d_caseio_writer",
@@ -325,6 +346,35 @@ def scan_source(path: Path, source: str) -> tuple[list[str], list[str]]:
 
     code = NON_CODE.sub(mask, source)
     findings = []
+    if path.parts[1] in {"Input", "Preprocess", "CaseIO"} or path.as_posix() in {
+        "Source/Sampling/SurfaceSupport.H",
+        "Source/Sampling/SurfaceSupport.cpp",
+        "Source/Sampling/OutputMask.H",
+        "Source/Case/GridQuery.H",
+        "Source/Case/BlockCellLookup.H",
+        "Source/Case/OwnedBoxes.H",
+        "Source/Case/PeerCounts.H",
+        "Source/Case/PeerPayload.H",
+        "Source/Case/ArchiveCollectives.H",
+    }:
+        allowed = list(DIRECT_MPI.get(path.as_posix(), ()))
+        for call in MPI_CALL.finditer(code):
+            end = code.find(")", call.end()) + 1
+            args = "".join(code[call.end() : end].split())
+            site = next(
+                (s for s in allowed if s[0] == call[1] and re.match(s[1], args)), None
+            )
+            gpu = path.name == "ArchiveCollectives.H" or call[1] == "MPI_Exscan"
+            if site and (
+                not gpu
+                or re.search(
+                    r"#\s*ifdef\s+AMREX_USE_GPU\b[^#]*\Z", code[: call.start()]
+                )
+            ):
+                allowed.remove(site)
+                continue
+            line = source.count("\n", 0, call.start()) + 1
+            findings.append(f"{path}:{line} route {call[1]} via AMReX")
     if path.parts[1] in {"Sampling", "Output"}:
         for call in ADVANCE.finditer(code):
             line = source.count("\n", 0, call.start()) + 1

@@ -4,6 +4,7 @@
 
 #include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>
+#include <AMReX_RealBox.H>
 
 #include <mpi.h>
 
@@ -11,6 +12,7 @@
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -57,8 +59,10 @@ std::vector<SurfaceTriangle> Torus() {
       Point3 const b = vertex(i + 1, j);
       Point3 const c = vertex(i + 1, j + 1);
       Point3 const d = vertex(i, j + 1);
-      surface.push_back({surface.size(), Triangle{{a, b, c}}});
-      surface.push_back({surface.size(), Triangle{{a, c, d}}});
+      surface.push_back(
+          {static_cast<amrex::Long>(surface.size()), Triangle{{a, b, c}}});
+      surface.push_back(
+          {static_cast<amrex::Long>(surface.size()), Triangle{{a, c, d}}});
     }
   }
   return surface;
@@ -81,13 +85,37 @@ std::vector<SurfaceTriangle> FoldedCube() {
           {10, Triangle{{b, c, g}}}, {11, Triangle{{b, g, f}}}};
 }
 
+// Every rank, including empty shards, must see the same physical endpoints.
+// Use unequal spans and a single sign for all occurrences of the zero bound.
+void CheckShellBounds() {
+  Point3 const lo{-0., -7., 17.125}, hi{2., -3., 17.625};
+  StlShard shard;
+  shard.triangle_count = 4;
+  if (amrex::ParallelDescriptor::MyProc() == 0) {
+    for (auto face : Tetrahedron()) {
+      for (auto& point : face.geometry.vertices)
+        for (int d = 0; d < 3; ++d)
+          point[d] = point[d] == 0. ? lo[d] : hi[d];
+      shard.triangles.push_back(face);
+    }
+  }
+  auto const bounds =
+      lbm3d::preprocess::ValidateDistributedClosedSurface(shard);
+  for (int d = 0; d < 3; ++d) {
+    LBM_TEST_CHECK(bounds.lo(d) == lo[d]);
+    LBM_TEST_CHECK(bounds.hi(d) == hi[d]);
+    LBM_TEST_CHECK(bounds.length(d) == hi[d] - lo[d]);
+  }
+  LBM_TEST_CHECK(std::signbit(bounds.lo(0)));
+}
+
 // The two crossing facets both span all eight bins. The other facets
 // increase bin resolution but do not touch either test triangle.
-void CheckSharedBins() {
+void CheckSharedBins(amrex::Long first = 0) {
   namespace pd = amrex::ParallelDescriptor;
   StlShard shard;
   shard.triangle_count = 128;
-  for (std::uint64_t i = pd::MyProc(); i < shard.triangle_count;
+  for (amrex::Long i = pd::MyProc(); i < shard.triangle_count;
        i += pd::NProcs()) {
     double const x = i / 1024.;
     Point3 a{x, .7, .9}, b{x, .71, .9}, c{x, .7, .91};
@@ -100,15 +128,16 @@ void CheckSharedBins() {
       b = {1, 0, 0};
       c = {1, 0, 1};
     }
-    shard.triangles.push_back({i, Triangle{{a, b, c}}});
+    shard.triangles.push_back({first + i, Triangle{{a, b, c}}});
   }
   bool matched = false;
   try {
     lbm3d::preprocess::ValidateDistributedSurfaceIntersections(
-        shard, {{0, 0, 0}, {1, 1, 1}});
+        shard, amrex::RealBox({0., 0., 0.}, {1., 1., 1.}));
   } catch (std::invalid_argument const& error) {
     matched = std::string_view(error.what())
-                  .find("STL facets 0 and 1 intersect near") !=
+                  .find("STL facets " + std::to_string(first) + " and " +
+                        std::to_string(first + 1) + " intersect near") !=
               std::string_view::npos;
   }
   LBM_TEST_CHECK(matched);
@@ -121,7 +150,7 @@ void Check(std::vector<SurfaceTriangle> const& all, bool should_pass,
   StlShard shard;
   shard.triangle_count = all.size();
   for (SurfaceTriangle const& triangle : all) {
-    if (triangle.id % ranks == static_cast<std::uint64_t>(rank)) {
+    if ((triangle.id < 0 ? 0 : triangle.id % ranks) == rank) {
       shard.triangles.push_back(triangle);
     }
   }
@@ -155,14 +184,20 @@ int main(int argc, char* argv[]) {
     }
     auto tetrahedron = Tetrahedron();
     Check(tetrahedron, true);
+    CheckShellBounds();
 
     // Local slots need not match the original IDs or start at the seed.
     auto sparse = tetrahedron;
     std::swap(sparse.front(), sparse.back());
     for (auto& face : sparse)
       if (face.id != 0)
-        face.id = std::numeric_limits<std::uint64_t>::max() - (face.id - 1);
+        face.id = std::numeric_limits<std::uint32_t>::max() - face.id;
     Check(sparse, true);
+    auto out_of_range = tetrahedron;
+    out_of_range.back().id = std::numeric_limits<std::uint32_t>::max();
+    Check(out_of_range, false, "facet ID outside binary STL range");
+    out_of_range.back().id = -1;
+    Check(out_of_range, false, "facet ID outside binary STL range");
     sparse.back().id = 1;
     Check(sparse, false, "one connected surface shell");
     sparse.back().id = sparse.front().id;
@@ -170,7 +205,11 @@ int main(int argc, char* argv[]) {
 
     auto open = tetrahedron;
     open.pop_back();
-    Check(open, false);
+    Check(open, false, "closed with consistent face orientation");
+    // Only rank zero has a triangle. On a single rank the six endpoints
+    // also exceed the initial reservation for three unpaired edges.
+    open.resize(1);
+    Check(open, false, "closed with consistent face orientation");
 
     auto inverted = tetrahedron;
     std::swap(inverted[0].geometry.vertices[1],
@@ -185,12 +224,12 @@ int main(int argc, char* argv[]) {
 
     auto degenerate = tetrahedron;
     degenerate[0].geometry.vertices[1] = degenerate[0].geometry.vertices[0];
-    Check(degenerate, false);
+    Check(degenerate, false, "nonfinite vertices or degenerate triangles");
 
     auto nonfinite = tetrahedron;
     nonfinite[0].geometry.vertices[0][0] =
         std::numeric_limits<double>::quiet_NaN();
-    Check(nonfinite, false);
+    Check(nonfinite, false, "nonfinite vertices or degenerate triangles");
 
     auto dented_tetrahedron = [&](Point3 const& dent) {
       auto surface = tetrahedron;
@@ -233,6 +272,7 @@ int main(int argc, char* argv[]) {
     // One top corner crosses the bottom face without changing facet topology.
     Check(FoldedCube(), false, "intersect near");
     CheckSharedBins();
+    CheckSharedBins(std::numeric_limits<std::uint32_t>::max() - 128);
   }
   amrex::Finalize();
 }

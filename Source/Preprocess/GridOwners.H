@@ -3,6 +3,7 @@
 
 #include "EbGuards.H"
 #include <GridQuery.H>
+#include <OwnedBoxes.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Vector.H>
@@ -36,7 +37,7 @@ public:
   }
 };
 
-enum class EbNeighborhood { Audit, Sample, Both };
+enum class EbNeighborhood { Audit, AuditAndSample };
 
 struct EbPeers {
   std::vector<int> audit, sample;
@@ -45,39 +46,36 @@ struct EbPeers {
 // Include all owned blocks, even those without sources, so the peer graph
 // is symmetric. Empty ranks keep their own slot. A single rank can use the
 // default all-ranks addressing without building a list.
-template <typename Blocks>
-EbPeers EbNeighborRanks(amrex::BoxArray const& boxes,
-                        amrex::DistributionMapping const& mapping,
-                        Blocks const& local_blocks,
-                        amrex::Geometry const& geometry,
-                        EbNeighborhood need = EbNeighborhood::Both) {
+inline EbPeers EbNeighborRanks(amrex::FabArrayBase const& layout,
+                               amrex::Geometry const& geometry,
+                               EbNeighborhood need) {
   if (amrex::ParallelDescriptor::NProcs() == 1)
     return {};
-  bool const audit = need != EbNeighborhood::Sample;
-  bool const sample = need != EbNeighborhood::Audit;
+  auto const& boxes = layout.boxArray();
+  auto const& mapping = layout.DistributionMap();
+  bool const sample = need == EbNeighborhood::AuditAndSample;
   int const self = amrex::ParallelDescriptor::MyProc();
   std::set<int> audit_peers, sample_peers;
-  if (audit)
-    audit_peers.insert(self);
+  audit_peers.insert(self);
   if (sample)
     sample_peers.insert(self);
   GridOwners owners;
   bool const periodic_sample = sample && geometry.isAnyPeriodic();
   amrex::Vector<amrex::IntVect> shifts;
-  for (auto const& block : local_blocks) {
+  grid::ForEachOwnedBox(layout, [&](int id) {
     // A generated flight reaches one cell. Its implicit predecessor can be
     // one cell farther. Clip each unshifted hit before merging by rank.
-    auto const inner = EbTransportRegion(boxes[block.box_id]);
+    auto const inner = EbTransportRegion(boxes[id]);
     auto const region = sample ? EbTransportRegion(inner) : inner;
     owners.ForEachOverlap(boxes, mapping, region,
                           [&](int rank, amrex::Box const& overlap) {
-                            if (audit && inner.intersects(overlap))
+                            if (inner.intersects(overlap))
                               audit_peers.insert(rank);
                             if (sample)
                               sample_peers.insert(rank);
                           });
     if (!periodic_sample || geometry.Domain().contains(region))
-      continue;
+      return;
     // Only sampling includes simultaneous wraps across periodic axes.
     geometry.periodicShift(geometry.Domain(), region, shifts);
     for (auto const& shift : shifts) {
@@ -86,7 +84,7 @@ EbPeers EbNeighborRanks(amrex::BoxArray const& boxes,
       owners.ForEach(boxes, mapping, image, 0,
                      [&](int rank) { sample_peers.insert(rank); });
     }
-  }
+  });
   return {{audit_peers.begin(), audit_peers.end()},
           {sample_peers.begin(), sample_peers.end()}};
 }

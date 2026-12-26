@@ -290,7 +290,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   if (ParallelDescriptor::IOProcessor()) {
     auto const [expected, storage] = PackageManifest(
         directory, LevelCount(package), package.has_surfels,
-        !package.sponge_layout.boxes.empty(), wall, wall + 1, wall + 2);
+        !package.sponge_layout.boxes.empty(), true, wall, wall + 1, wall + 2);
     std::ifstream manifest(directory + "/Manifest", std::ios::binary);
     std::string data(expected.size(), '\0');
     manifest.read(data.data(), data.size());

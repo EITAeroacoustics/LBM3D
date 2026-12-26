@@ -125,7 +125,7 @@ InitialGrid InitialGrid::Build(int levels, int eb_subdivisions,
   // Check all index ranges before AmrMesh constructs the refined geometries.
   auto inputs =
       layout_file.empty()
-          ? ReadRegions(domain, levels, require_rectangle,
+          ? ReadRegions(base.Geom(0), levels, require_rectangle,
                         base.effectiveMaxGridSize(0))
           : ReadSparseLayout(layout_file, levels, eb_subdivisions, domain);
   if (!layout_file.empty())
@@ -177,18 +177,6 @@ void InitialGrid::Install(int level, amrex::BoxArray const& boxes) {
   amrex::DistributionMapping const mapping(boxes);
   SetBoxArray(level, boxes);
   SetDistributionMap(level, mapping);
-}
-
-// Only package validation and writing need the projected bounds.
-std::vector<RefinedLevelInput> InitialGrid::FineLevels() const {
-  std::vector<RefinedLevelInput> result;
-  result.reserve(finestLevel());
-  for (int level = 1; level <= finestLevel(); ++level) {
-    auto const& boxes = boxArray(level);
-    result.push_back(
-        {amrex::coarsen(boxes, 2).minimalBox(), boxes, DistributionMap(level)});
-  }
-  return result;
 }
 
 bool InitialGrid::RetainBlocks(int index, std::span<unsigned char const> keep,

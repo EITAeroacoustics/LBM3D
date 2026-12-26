@@ -1,6 +1,7 @@
 #ifndef LBM3D_EB_SURFACE_H_
 #define LBM3D_EB_SURFACE_H_
 
+#include "CapacityLimits.H"
 #include "EbGuards.H"
 #include "StlSurface.H"
 #include <BodyRegion.H>
@@ -10,6 +11,7 @@
 #include <AMReX_AmrMesh.H>
 #include <AMReX_BaseFab.H>
 #include <AMReX_PODVector.H>
+#include <AMReX_RealBox.H>
 
 #include <array>
 #include <cstdint>
@@ -34,6 +36,17 @@ struct EbSurface {
   amrex::Box bounds;
   int subdivisions;
   std::uint64_t triangles = 0;
+  // The line index uses closed integer coordinates. EB2 nodal boxes
+  // include their high nodes even when the cache is clipped to bounds.
+  struct NodeRange {
+    amrex::Box inside;
+    bool outside;
+  };
+  NodeRange ClipNodes(amrex::Box const& nodes) const {
+    amrex::Box const coordinates(nodes.smallEnd(), nodes.bigEnd());
+    return {coordinates & bounds, !bounds.contains(coordinates)};
+  }
+
   int Sign(amrex::IntVect const& node) const;
   amrex::BaseFab<signed char> NodeSigns(amrex::Box const& domain) const;
   double Intercept(amrex::IntVect const& node, int axis) const;
@@ -55,14 +68,14 @@ private:
 
 class EbSolidCenters {
 public:
-  EbSolidCenters(EbSurface const& surface, int ratio)
-      : cursor_(surface), ratio_(ratio) {}
+  EbSolidCenters(EbSurface const& surface, EbLevelScale scale)
+      : cursor_(surface), scale_(scale) {}
   bool Contains(amrex::IntVect const& cell);
   std::optional<amrex::IntVect> FirstNonSolid(amrex::Box const& region);
 
 private:
   EbXLineCursor cursor_;
-  int ratio_;
+  EbLevelScale scale_;
 };
 
 struct EbSurfaceInput {
@@ -81,18 +94,18 @@ public:
 
   // Collective. Check the original binary STL vertices before translation.
   // A second visit consumes the snapshot, including on a collective miss.
-  SurfaceBounds TranslateAndValidate(std::size_t slot,
-                                     EbSurfaceInput const& input,
-                                     StlShard& shard,
-                                     RecordExchangeWorkspace& all_ranks);
+  amrex::RealBox TranslateAndValidate(std::size_t slot,
+                                      EbSurfaceInput const& input,
+                                      StlShard& shard,
+                                      RecordExchangeWorkspace& all_ranks);
 
 private:
   using Vertices = std::array<std::uint32_t, 9>;
   struct Snapshot {
     EbSurfaceInput input;
-    std::uint64_t total = 0, first = 0;
+    amrex::Long total = 0, first = 0;
     bool complete = false;
-    SurfaceBounds bounds{};
+    amrex::RealBox bounds{};
     amrex::PODVector<Vertices> vertices;
   };
   std::vector<Snapshot> files_;

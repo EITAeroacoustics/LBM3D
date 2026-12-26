@@ -6,6 +6,7 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Vector.H>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -27,11 +28,32 @@ using RecordOffsets = amrex::PODVector<std::size_t>;
 inline constexpr std::size_t MaxRecordBytes =
     std::numeric_limits<std::ptrdiff_t>::max();
 
+// The default addresses all ranks. Sparse peers must be symmetric, sorted
+// and unique, including self even on an empty rank. Count discovery needs
+// the same mode on all ranks. With known counts, a gather can use full
+// and sparse maps together. All ranks advance AMReX tags in lockstep.
+class RecordExchangePlan {
+public:
+  explicit RecordExchangePlan(std::vector<int> peers = {});
+
+  bool Sparse() const { return bool(peers_); }
+  int Slots() const { return slots_; }
+  int Self() const { return self_; }
+  int Rank(std::size_t slot) const {
+    return peers_ ? (*peers_)[slot] : static_cast<int>(slot);
+  }
+  int Slot(int peer) const;
+
+private:
+  std::shared_ptr<std::vector<int> const> peers_;
+  int slots_, self_;
+};
+
 struct ReceivedByteChunks {
   RecordBuffer bytes;
   RecordOffsets offsets;
-  // Sparse offsets index slots. ForEach translates them to MPI ranks.
-  std::shared_ptr<std::vector<int> const> senders = {};
+  // A plan copy keeps the sparse rank map alive after workspace destruction.
+  RecordExchangePlan senders{};
 
   // A record may span MPI chunks, never two senders. Replies on the same
   // plan can use the sender slot and its validated record count directly.
@@ -60,20 +82,24 @@ struct ReceivedByteChunks {
                    "Incomplete distributed transport record.") const {
     ForEachWithSlot<Record>(
         [&](Record& record, std::size_t slot, std::size_t) {
-          visit(record, senders ? (*senders)[slot] : static_cast<int>(slot));
+          visit(record, senders.Rank(slot));
         },
         incomplete);
   }
 };
 
-// The default addresses all ranks. Sparse peers must be symmetric, sorted
-// and unique, including self even on an empty rank. All ranks must agree on
-// the mode and sequence of exchanges so AMReX tags advance in lockstep.
 class RecordExchangeWorkspace {
 public:
-  explicit RecordExchangeWorkspace(std::vector<int> peers = {});
-  int Slots() const { return slots_; }
-  int Slot(int peer);
+  explicit RecordExchangeWorkspace(std::vector<int> peers = {})
+      : plan_(std::move(peers)), last_(plan_.Self()) {}
+  int Slots() const { return plan_.Slots(); }
+  int Slot(int peer) {
+    if (!plan_.Sparse())
+      return peer;
+    if (plan_.Rank(last_) != peer)
+      last_ = plan_.Slot(peer);
+    return last_;
+  }
 
   // Discover both byte counts together, then consume each payload separately.
   std::pair<RecordCounts, RecordCounts>
@@ -137,17 +163,21 @@ public:
   }
 
 private:
-  void DiscoverCounts(RecordBuffers const& first,
-                      RecordBuffers const* second = nullptr);
-  int Rank(int slot) const { return peers_ ? (*peers_)[slot] : slot; }
-  // Received data can outlive the workspace without copying the peer list.
-  std::shared_ptr<std::vector<int> const> peers_;
-  int slots_, self_, last_ = 0;
-  RecordCounts send_, receive_;
+  // Visit each sender synchronously while the AMReX count buffers are alive.
+  template <class Visit>
+  void DiscoverCounts(RecordBuffers const& first, RecordBuffers const* second,
+                      Visit visit);
+  RecordExchangePlan const plan_;
+  int last_;
+  RecordCounts send_, receive_; // Reusable sparse counts only.
   RecordOffsets offsets_;
   // Retain capacity only. Every message is complete before Exchange returns.
   amrex::Vector<amrex::ParallelDescriptor::Message> requests_;
 };
+
+// Gather in rank order on root. Leaves have only self and root slots,
+// receive no records and participate even with an empty contribution.
+ReceivedByteChunks GatherByteChunks(RecordBuffer&& payload, int root);
 
 // Consume rank-addressed byte streams and release send buffers before the
 // caller parses received records. No complete stream is limited by MPI int.
@@ -197,6 +227,60 @@ void AppendRecord(RecordBuffer& bytes, Record const& record) {
   auto const* data = reinterpret_cast<char const*>(&record);
   bytes.insert(bytes.end(), data, data + sizeof(Record));
 }
+
+// One reply per request from the same peer. Borrow the original workspace
+// across any intervening exchanges, but own the expected reply sizes.
+template <class Request, class Reply> class OneToOneReplies {
+public:
+  OneToOneReplies(RecordExchangeWorkspace& exchange,
+                  RecordBuffers const& requests)
+      : exchange_(exchange),
+        receive_bytes_(OneToOneReplyBytes<Request, Reply>(requests)) {}
+
+  // For requests that need sorting or collective validation, wait until
+  // the pairing is valid before reserving any response payload.
+  static void Reserve(RecordBuffers& replies, RecordCounts const& counts) {
+    AMREX_ALWAYS_ASSERT(replies.empty());
+    replies.resize(counts.size());
+    for (std::size_t slot = 0; slot < counts.size(); ++slot)
+      ReserveRecords<Reply>(replies[slot], counts[slot]);
+  }
+
+  // Return the consumed counts for callers that can reuse their storage.
+  template <class Visit>
+  RecordCounts Deliver(RecordBuffers&& replies, Visit visit) && {
+    AMREX_ALWAYS_ASSERT(receive_bytes_.size() == replies.size());
+    exchange_.ExchangeAndVisit<Reply>(std::move(replies), visit,
+                                      receive_bytes_);
+    return std::move(receive_bytes_);
+  }
+
+  // A direct answer needs no additional count array. Reserve each nonempty
+  // slot once, using the validated length of its incoming request stream.
+  template <class Answer, class Visit>
+  static void Exchange(RecordExchangeWorkspace& exchange,
+                       RecordBuffers&& requests, RecordBuffers& replies,
+                       Answer answer, Visit visit) {
+    AMREX_ALWAYS_ASSERT(replies.empty());
+    replies.resize(requests.size());
+    OneToOneReplies plan(exchange, requests);
+    exchange.ExchangeAndConsume(
+        std::move(requests), [&](ReceivedByteChunks const& incoming) {
+          incoming.ForEachWithSlot<Request>(
+              [&](Request const& request, std::size_t slot, std::size_t count) {
+                auto& buffer = replies[slot];
+                if (buffer.empty())
+                  ReserveRecords<Reply>(buffer, count);
+                AppendRecord<Reply>(buffer, answer(request));
+              });
+        });
+    std::move(plan).Deliver(std::move(replies), visit);
+  }
+
+private:
+  RecordExchangeWorkspace& exchange_;
+  RecordCounts receive_bytes_;
+};
 
 } // namespace lbm3d::preprocess
 

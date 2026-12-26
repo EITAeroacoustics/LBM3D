@@ -36,6 +36,7 @@ if (AMReX_EB)
 endif ()
 add_executable(lbm3d_distributed_records_contract EXCLUDE_FROM_ALL
     Tests/Preprocess/distributed_records.cpp)
+target_include_directories(lbm3d_distributed_records_contract PRIVATE Source/Case)
 target_link_libraries(lbm3d_distributed_records_contract PRIVATE lbm3d_distributed_records)
 
 add_executable(lbm3d_preprocess_capacity_contract EXCLUDE_FROM_ALL
@@ -146,6 +147,7 @@ add_executable(lbm3d_population_gradient_plan_contract EXCLUDE_FROM_ALL
 target_include_directories(lbm3d_population_gradient_plan_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Preprocess)
+target_link_libraries(lbm3d_population_gradient_plan_contract PRIVATE AMReX::amrex_3d)
 target_compile_options(lbm3d_population_gradient_plan_contract PRIVATE -UNDEBUG)
 
 foreach(contract IN ITEMS stl_shard surface_intersection distributed_surface_validation)
@@ -160,6 +162,16 @@ add_executable(lbm3d_eb_package_contract EXCLUDE_FROM_ALL
     Source/Preprocess/EbTransport.cpp)
 target_link_libraries(lbm3d_eb_package_contract PRIVATE lbm3d_caseio lbm3d_distributed_records)
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Only the T70 contract wraps driver setup, thread queries and dataset
+    # closes. Keep fault injection out of production and installed libraries.
+    add_executable(lbm3d_archive_contract EXCLUDE_FROM_ALL
+        Tests/Preprocess/archive_contract.cpp)
+    target_link_libraries(lbm3d_archive_contract PRIVATE lbm3d_caseio)
+    target_link_options(lbm3d_archive_contract PRIVATE
+        "LINKER:--wrap=MPI_Query_thread" "LINKER:--wrap=H5Pset_fapl_mpio"
+        "LINKER:--wrap=H5Dclose")
+    add_dependencies(lbm3d_eb_package_contract lbm3d_archive_contract)
+
     add_library(lbm3d_eb_profile MODULE EXCLUDE_FROM_ALL Tests/Preprocess/eb_rank_profile.cpp)
     target_link_libraries(lbm3d_eb_profile PRIVATE MPI::MPI_CXX)
     add_dependencies(lbm3d_eb_package_contract lbm3d_eb_profile)

@@ -1,8 +1,6 @@
 #ifndef LBM3D_PREPROCESS_GRID_H_
 #define LBM3D_PREPROCESS_GRID_H_
 
-#include <RefinedLevelInput.H>
-
 #include <AMReX_AmrMesh.H>
 
 #include <span>
@@ -18,7 +16,6 @@ public:
                            std::string const& layout_file);
   bool RetainBlocks(int level, std::span<unsigned char const> keep,
                     amrex::Long removed);
-  std::vector<RefinedLevelInput> FineLevels() const;
 
 private:
   void ErrorEst(int level, amrex::TagBoxArray& tags, amrex::Real, int) override;
@@ -29,8 +26,8 @@ private:
   std::vector<amrex::BoxArray> m_regions;
 };
 
-std::vector<amrex::BoxArray> ReadRegions(amrex::Box domain, int levels,
-                                         bool require_rectangle,
+std::vector<amrex::BoxArray> ReadRegions(amrex::Geometry const& base,
+                                         int levels, bool require_rectangle,
                                          amrex::IntVect const& max_size);
 void WriteLayout(std::string const& path, amrex::AmrMesh const& mesh);
 } // namespace lbm3d::preprocess

@@ -122,7 +122,7 @@ def archive(path, driver=None):
             if (
                 data.userblock_size != 512
                 or getattr(marker, "shape", None) != ()
-                or marker.dtype != "uint8"
+                or data.attrs.get_id("exaflow_mpio").get_type() != h5py.h5t.STD_U8LE
                 or marker != 1
             ):
                 raise ValueError(f"Invalid MPIO storage marker in {path}")

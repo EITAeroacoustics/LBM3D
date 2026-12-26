@@ -6,13 +6,13 @@
 #include <SurfaceStencil.H>
 #include <SurfelData.H>
 #include <AMReX_Geometry.H>
+#include <AMReX_LayoutData.H>
 
 namespace lbm3d::case_io {
 // The local order matches facets, including blocks with no polygons.
 void WriteSurfaceSupport(std::string const& directory, int level,
-                         amrex::Geometry const&, amrex::BoxArray const&,
-                         amrex::DistributionMapping const&,
-                         std::vector<SurfelBoxData> const&,
+                         amrex::Geometry const&,
+                         amrex::LayoutData<SurfelBoxData> const&,
                          std::vector<SurfaceStencil> const&);
 std::vector<SurfaceStencil>
 ReadSurfaceSupport(std::string const& directory, int level,

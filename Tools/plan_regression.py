@@ -308,6 +308,7 @@ SOURCE = {
         "RecordView": f"15 33 34 61-mixed-sponge 67 70 78 80 fwh-p4@native {RESTART}",
         "CasePackage CasePackagePrivate CasePackageWriter PackageManifest": f"bodies 15 19 23 24 {REFINEMENT} 33 34 62 70 83 user@boundary",
         "SpongePackage SpongePackageWriter": "15 24 62 61-sparse-sponge 61-mixed-sponge 83",
+        "GeneratedPackage": "preprocess-capacity regions bodies 23 33 34 58 67 69 70 71 78 80 83@manifest T76 fwh-p4@native",
         "OwnedRecordIndex": "33 34 58 67 70 71 78 80 83@manifest T76 fwh-p4@native",
         "EbPackage EbPackageWriter": "33 34 58 70 71 83@manifest T76",
         "EbBlockCodec SurfelBoxWriter SurfelPackage SurfelPackagePrivate": "33 34 58 70 71 83@manifest",
@@ -320,9 +321,9 @@ SOURCE = {
             f"{CHECKPOINT_IO} {FIELDS} {SURFACE_EXCHANGE} 15 33 34 62 70 83 "
             "82@probes user@fields fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4 fwh-p5"
         ),
-        "PeerExchange": f"{REFLECTED_EXCHANGE} {SURFACE_EXCHANGE} 78 80",
+        "PeerExchange": f"{REFLECTED_EXCHANGE} {SURFACE_EXCHANGE}",
         "PeerLayout": f"{REFLECTED_EXCHANGE} {SURFACE_EXCHANGE} layout-limits fwh-p5 17@probes 22 82@segments user@probes",
-        "PeerCounts": (
+        "PeerCounts PeerPayload": (
             "stl-contract 33 34 58 67 69 70 71 72 73 78 80 "
             "fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4 fwh-p5"
         ),
@@ -339,6 +340,7 @@ SOURCE = {
         "EbTransportData ReflectedTransportData SurfelData": f"58 69 70 67 {REFLECTION}",
     },
     "Preprocess": {
+        "EbSubdivisions": "preprocess-capacity regions bodies 23 58 69 70 83@input",
         "CapacityLimits PreprocessCapacity": "preprocess-capacity regions bodies 23 58 70 83@input",
         "PreprocessGrid SolidCoarsening TaggedGrid": "preprocess-capacity regions 15 27 31 33 34 58 70 T76",
         "GridOwners": "bodies 33 34 58 67 69 70 71 73 72 83@manifest T76 fwh-p4-r3",
@@ -552,7 +554,7 @@ SCRIPTS = {
     "Benchmarks/Sphere3D/SphereCase.H": "33 34 83 installed@RefinedSphere3D",
     "Benchmarks/Sphere3D/SphereInput.H": "83@inlet installed@RefinedSphere3D",
     "Tests/Core/aa_double_buffer_contract.cpp": "aa",
-    "Tests/Preprocess/TestCheck.H": "stl-contract 69",
+    "Tests/Preprocess/TestCheck.H": "stl-contract 69 70",
     # Both RunDiagnostics (FIFO) and the wall contract use this fixture.
     "Tests/Core/StateStream.cpp": "11 13 15 19 23 24 27 31 34 62",
     "Tests/Core/ArchiveDigest.H": "72 verify@sphere verify-state",
@@ -618,6 +620,7 @@ SCRIPTS = {
     "Tests/Preprocess/stl_shard.cpp": "stl-contract",
     "Tests/Preprocess/surface_intersection.cpp": "stl-contract",
     "Tests/Preprocess/T70_eb_package.py": "70",
+    "Tests/Preprocess/archive_contract.cpp": "70",
     "Tests/Preprocess/compare_spatial.py": "33 34 67 70 stl-contract",
     "Tests/Preprocess/T71_eb_gpu.py": "71 T71-les",
     "Tests/Preprocess/T73_eb_reversal.py": "73",
@@ -733,6 +736,7 @@ LOCAL = {
     ".pre-commit-config.yaml",
     "ruff.toml",
     "Tools/check_module_boundaries.py",
+    "Tests/Reviews/test_module_boundaries.py",
     "Tools/check_style.py",
     "Tools/time_regression.py",
     "Tools/plan_regression.py",

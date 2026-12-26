@@ -760,6 +760,26 @@ class SelectionTest(unittest.TestCase):
         sampler = regression.plan(["Source/Sampling/SurfelSampler.cpp"])
         self.assertLessEqual({"67", "73", "78", "80"}, sampler["jobs"].keys())
 
+    def test_preprocess_eb_dependencies(self):
+        for path in (
+            "Tests/Preprocess/archive_contract.cpp",
+            "Source/Case/ArchiveCollectives.H",
+            "Source/CaseIO/Subfiling.H",
+            "Source/CaseIO/Hdf5Archive.cpp",
+        ):
+            self.assertIn("70", regression.plan([path])["jobs"], path)
+        for path in ("Preprocess/EbSubdivisions.H", "CaseIO/GeneratedPackage.H"):
+            plan = regression.plan(["Source/" + path])
+            self.assertLessEqual(
+                {"regions", "58", "69", "70", "83"}, plan["jobs"].keys()
+            )
+            self.assertLessEqual(
+                {"preprocess-capacity", "bodies"}, plan["additional"].keys()
+            )
+        writer = regression.plan(["Source/CaseIO/GeneratedPackage.H"])
+        self.assertLessEqual({"33", "67", "78", "80"}, writer["jobs"].keys())
+        self.assertLessEqual({"T76", "fwh-p4"}, writer["additional"].keys())
+
     def test_owned_record_index(self):
         plan = regression.plan(["Source/CaseIO/OwnedRecordIndex.H"])
         self.assertLessEqual({"33", "58", "67", "70", "78", "80"}, plan["jobs"].keys())
@@ -819,6 +839,20 @@ class SelectionTest(unittest.TestCase):
             self.assertEqual(set(shared[group]), set(consumers[group]))
         self.assertEqual(shared["arguments"], consumers["arguments"])
 
+    def test_peer_payload_consumers(self):
+        plan = regression.plan(["Source/Case/PeerPayload.H"])
+        self.assertFalse(plan["unmapped"])
+        consumers = regression.plan(
+            [
+                "Source/Preprocess/DistributedRecords.cpp",
+                "Tests/Preprocess/distributed_records.cpp",
+                "Source/Sampling/SurfaceSupport.cpp",
+            ]
+        )
+        for group in ("jobs", "additional"):
+            self.assertEqual(set(plan[group]), set(consumers[group]))
+        self.assertEqual(plan["arguments"], consumers["arguments"])
+
     def test_peer_exchange_consumers(self):
         shared = regression.plan(["Source/Case/PeerExchange.H"])
         consumers = regression.plan(
@@ -826,7 +860,6 @@ class SelectionTest(unittest.TestCase):
                 "Source/IBM/ReflectedExchange.H",
                 "Source/Sampling/IntegrationSurfaceObserver.H",
                 "Source/Sampling/SolidSurface.H",
-                "Source/Sampling/SurfaceSupport.cpp",
             ]
         )
         self.assertFalse(shared["unmapped"] or consumers["unmapped"])
@@ -1295,7 +1328,7 @@ class SelectionTest(unittest.TestCase):
         self.assertIn("verify-state", core["additional"])
 
     def test_shared_fixture_consumers(self):
-        for header, count in (("Core/TestMesh.H", 11), ("Preprocess/TestCheck.H", 3)):
+        for header, count in (("Core/TestMesh.H", 11), ("Preprocess/TestCheck.H", 4)):
             includes = [
                 path.relative_to(regression.ROOT).as_posix()
                 for path in (regression.ROOT / "Tests").rglob("*.cpp")

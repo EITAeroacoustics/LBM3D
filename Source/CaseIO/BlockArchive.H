@@ -58,7 +58,7 @@ void ReadStateViews(StateStorage storage, std::uint64_t identity,
                     Driver driver);
 // Noncollective file-layout check for sealing a complete package on the I/O
 // rank.
-Driver BlockArchiveDriver(std::string const& name);
+Driver BlockArchiveDriver(std::string const& name, bool verify_marker = false);
 // Borrow a host-accessible field with no ghost cells. Keep every FAB alive
 // and immutable until this blocking call returns.
 void WriteField(std::string const& path, amrex::MultiFab const& field);

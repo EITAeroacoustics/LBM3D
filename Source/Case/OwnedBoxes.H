@@ -3,8 +3,18 @@
 
 #include <AMReX_FabArrayBase.H>
 #include <AMReX_ParallelDescriptor.H>
+#include <cstddef>
+#include <span>
 
 namespace lbm3d::grid {
+
+// Borrow contiguous LayoutData slots in IndexArray order. An lvalue
+// keeps the layout alive and determines whether its elements are writable.
+// This is the full local range, including team slots if present.
+template <class Layout> auto LocalSlots(Layout& layout) {
+  return std::span(layout.data(),
+                   static_cast<std::size_t>(layout.local_size()));
+}
 
 // IndexArray can include team peers. Visit only owned global box IDs in
 // local order, without holding an MFIter across the callback's EB2 work.

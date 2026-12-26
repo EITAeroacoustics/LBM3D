@@ -1,8 +1,9 @@
 #include "EbTransport.H"
 #include "EbGuards.H"
+#include "EbSubdivisions.H"
 #include "ParallelGeometry.H"
-#include <vector>
 
+#include <AMReX_Array.H>
 #include <AMReX_BoxIterator.H>
 #include <AMReX_EBData.H>
 #include <AMReX_LUSolver.H>
@@ -24,8 +25,6 @@ using case_io::TransportMoment;
 
 constexpr double epsilon = std::numeric_limits<double>::epsilon();
 constexpr double capacity = 0.125;
-constexpr int max_subdivisions = 8;
-constexpr int line_size = 2 * max_subdivisions + 1;
 
 [[noreturn]] void InvalidCell(IntVect const& cell, char const* reason) {
   std::ostringstream message;
@@ -65,7 +64,7 @@ struct DirectionSum {
   // Most directions reach a single (target, reflection count) pair. Keep its
   // compensated sums local to this trace and allocate only for other pairs.
   std::optional<RouteSum> first;
-  std::vector<RouteSum> routes;
+  amrex::PODVector<RouteSum> routes;
   MomentSum impulse;
   std::array<double, 6> second{}, correction{};
 
@@ -80,7 +79,10 @@ struct DirectionSum {
     auto const it = std::find_if(routes.begin(), routes.end(), matches);
     if (it != routes.end())
       return *it;
-    return routes.emplace_back(RouteSum{cell, reflections, {}, {}, {}});
+    // Initialize every sum and correction before publishing the new route.
+    // Record uses this reference only until the next lookup.
+    routes.push_back(RouteSum{cell, reflections, {}, {}, {}});
+    return routes.back();
   }
 };
 
@@ -235,8 +237,7 @@ EbTransportView::EbTransportView(amrex::EBFArrayBoxFactory const& factory,
   }
   for (double& width : m_width)
     width *= length_unit;
-  if (subdivisions < 1 || subdivisions > max_subdivisions ||
-      (subdivisions & (subdivisions - 1)) != 0 ||
+  if ((subdivisions != 1 && !ValidEbSubdivisions(subdivisions)) ||
       !m_valid.coarsenable(subdivisions) ||
       amrex::refine(amrex::coarsen(m_valid, subdivisions), subdivisions) !=
           m_valid ||
@@ -246,22 +247,22 @@ EbTransportView::EbTransportView(amrex::EBFArrayBoxFactory const& factory,
                                 "subdivisions and a full cell halo.");
   }
   m_data = factory.getEBData(tile);
-  auto const& flags = m_data.get<amrex::EBData_t::cellflag>();
-  auto const& fractions = m_data.get<amrex::EBData_t::volfrac>();
-  auto const& centroids = m_data.get<amrex::EBData_t::centroid>();
+  m_cells = {m_data.get<amrex::EBData_t::cellflag>(),
+             m_data.get<amrex::EBData_t::volfrac>(),
+             m_data.get<amrex::EBData_t::centroid>()};
   auto const halo = EbTransportRegion(m_valid, subdivisions);
   // Validate the entire halo. Only cut cells ever look up a weight slot.
   amrex::Box cut_bounds;
   amrex::PODVector<IntVect> cuts;
   for (amrex::BoxIterator it(halo); it.ok(); ++it) {
     auto const& cell = it();
-    auto const flag = flags(cell);
-    double const fraction = fractions(cell);
+    auto const flag = m_cells.flags(cell);
+    double const fraction = m_cells.fraction(cell);
     if ((flag.isCovered() && fraction == 0) ||
         (flag.isRegular() && fraction == 1)) {
       continue;
     }
-    if (!flag.isSingleValued() || !centroids ||
+    if (!flag.isSingleValued() || !m_cells.centroid ||
         !(fraction > 0 && fraction <= 1)) {
       InvalidCell(cell, "expected a single EB2 fluid region and valid volume");
     }
@@ -289,18 +290,17 @@ EbTransportView::EbTransportView(amrex::EBFArrayBoxFactory const& factory,
     indices(cell) = static_cast<int>(i);
     Point3 center{};
     for (int d = 0; d < 3; ++d) {
-      center[d] = centroids(cell, d);
+      center[d] = m_cells.centroid(cell, d);
       if (!std::isfinite(center[d]) || std::abs(center[d]) > 0.5) {
         InvalidCell(cell, "invalid EB2 centroid");
       }
     }
-    m_cut_weights[i] = FitWeights(cell, fractions(cell), center);
+    m_cut_weights[i] = FitWeights(cell, m_cells.fraction(cell), center);
   });
 }
 
 std::array<double, 8> EbTransportView::Weights(IntVect const& cell) const {
-  auto const& flags = m_data.get<amrex::EBData_t::cellflag>();
-  auto const flag = flags(cell);
+  auto const flag = m_cells.flags(cell);
   if (flag.isRegular()) {
     std::array<double, 8> full;
     full.fill(capacity);
@@ -321,11 +321,10 @@ EbTransportCell EbTransportView::Build(IntVect const& source, Halo halo) const {
                          steps * m_width[2]};
   auto const fine_box = amrex::refine(amrex::Box(source, source), steps);
   // A regular halo guarantees straight flight for every phase and velocity.
-  auto const& flags = m_data.get<amrex::EBData_t::cellflag>();
   bool regular = halo == Halo::Unchecked;
   auto const neighborhood = EbTransportRegion(fine_box, steps);
   for (amrex::BoxIterator it(neighborhood); regular && it.ok(); ++it)
-    regular = flags(it()).isRegular();
+    regular = m_cells.flags(it()).isRegular();
   if (!regular)
     return Trace(source, fine_box, cell_size);
   EbTransportCell result;
@@ -347,9 +346,7 @@ EbTransportCell EbTransportView::Build(IntVect const& source, Halo halo) const {
 EbTransportCell EbTransportView::Trace(IntVect const& source,
                                        amrex::Box const& fine_box,
                                        Point3 const& cell_size) const {
-  auto const& flags = m_data.get<amrex::EBData_t::cellflag>();
-  auto const& fractions = m_data.get<amrex::EBData_t::volfrac>();
-  auto const& centroids = m_data.get<amrex::EBData_t::centroid>();
+  auto const& flags = m_cells.flags;
   EbTransportCell result;
   result.source = {source[0], source[1], source[2]};
   int const steps = m_subdivisions;
@@ -362,13 +359,14 @@ EbTransportCell EbTransportView::Trace(IntVect const& source,
   for (amrex::BoxIterator it(fine_box); it.ok(); ++it) {
     IntVect const fine = it();
     auto const initial = Weights(fine);
-    double const fraction = fractions(fine);
+    double const fraction = m_cells.fraction(fine);
     if (fraction == 0) {
       continue;
     }
     Point3 center{};
     for (int d = 0; d < 3; ++d) {
-      double const offset = flags(fine).isRegular() ? 0. : centroids(fine, d);
+      double const offset =
+          flags(fine).isRegular() ? 0. : m_cells.centroid(fine, d);
       center[d] = fine[d] - lower[d] + 0.5 + offset;
     }
     fluid.Add(fraction, center);
@@ -398,14 +396,17 @@ EbTransportCell EbTransportView::Trace(IntVect const& source,
       // a link iff it exists at both ends and the EB2 connection is open
       // in both directions. Otherwise it reverses halfway through this
       // substep. Retain the label (including its lower bound) on return.
-      std::array<std::array<double, 8>, line_size> line;
-      std::array<bool, line_size> known{};
+      // Use signed offsets from the source. A weight is read only once
+      // its site is known, including after direction reversals.
+      constexpr int reach = eb_max_subdivisions;
+      amrex::Array1D<std::array<double, 8>, -reach, reach> line;
+      amrex::Array1D<bool, -reach, reach> known{};
       // All corners share this line. The lower endpoint identifies a link
       // in either direction because EB2 must admit it at both ends.
       enum class LinkState : unsigned char { Unknown, Open, Blocked };
-      std::array<LinkState, line_size - 1> links{};
-      line[steps] = initial;
-      known[steps] = true;
+      amrex::Array1D<LinkState, -reach, reach - 1> links{};
+      line(0) = initial;
+      known(0) = true;
       for (int corner = 0; corner < 8; ++corner) {
         if (initial[corner] == 0) {
           continue;
@@ -421,19 +422,19 @@ EbTransportCell EbTransportView::Trace(IntVect const& source,
           }
           int const sign = hits % 2 ? -1 : 1;
           int const next = offset + sign;
-          int const slot = next + steps;
+          AMREX_ASSERT(-steps <= next && next <= steps);
           auto const there = fine + velocity * next;
           double pass = begin;
-          auto& link = links[steps + std::min(offset, next)];
+          auto& link = links(std::min(offset, next));
           if (link == LinkState::Unknown)
             link = EbLinkConnected(flags, here, there) ? LinkState::Open
                                                        : LinkState::Blocked;
           if (link == LinkState::Open) {
-            if (!known[slot]) {
-              line[slot] = Weights(there);
-              known[slot] = true;
+            if (!known(next)) {
+              line(next) = Weights(there);
+              known(next) = true;
             }
-            pass = std::clamp(line[slot][corner], begin, end);
+            pass = std::clamp(line(next)[corner], begin, end);
           }
           if (pass > begin) {
             self(self, remaining - 1, next, hits, first_step, begin, pass);

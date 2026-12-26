@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <iomanip>
 #include <limits>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <tuple>
@@ -32,12 +33,12 @@ constexpr int maximum_bins_per_axis = 512;
 constexpr double maximum_facet_span_in_bins = 8.0;
 
 struct SpatialBins {
-  SurfaceBounds bounds;
+  amrex::RealBox bounds;
   amrex::Box layout;
   Point3 widths;
 
   int Index(double coordinate, int axis) const {
-    double const offset = (coordinate - bounds.lower[axis]) / widths[axis];
+    double const offset = (coordinate - bounds.lo(axis)) / widths[axis];
     return static_cast<int>(
         std::clamp(offset, 0.0, double(layout.bigEnd(axis))));
   }
@@ -54,12 +55,12 @@ struct Candidate {
   amrex::RealBox bounds;
 };
 
-SpatialBins MakeBins(StlShard const& shard, SurfaceBounds const& bounds,
+SpatialBins MakeBins(StlShard const& shard, amrex::RealBox const& bounds,
                      double maximum_span) {
   double extent[3]{};
   double volume = 1.0;
   for (int axis = 0; axis < 3; ++axis) {
-    extent[axis] = bounds.upper[axis] - bounds.lower[axis];
+    extent[axis] = bounds.length(axis);
     volume *= extent[axis];
   }
   double const desired_bins =
@@ -90,11 +91,11 @@ bool Before(Candidate const& a, Candidate const& b) {
 }
 
 amrex::PODVector<Candidate>
-RouteCandidates(StlShard const& shard, SpatialBins const& bins,
-                RecordExchangeWorkspace& all_ranks) {
+RouteCandidates(std::span<SurfaceTriangle const> triangles,
+                SpatialBins const& bins, RecordExchangeWorkspace& all_ranks) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
   RecordBuffers outgoing(ranks);
-  for (SurfaceTriangle const& triangle : shard.triangles) {
+  for (SurfaceTriangle const& triangle : triangles) {
     auto const bounds = FacetBounds(triangle.geometry);
     amrex::IntVect first, last;
     for (int axis = 0; axis < 3; ++axis) {
@@ -172,7 +173,7 @@ void SweepBins(amrex::PODVector<Candidate>& values, SpatialBins const& bins,
 } // namespace
 
 void ValidateDistributedSurfaceIntersections(StlShard const& shard,
-                                             SurfaceBounds const& bounds) {
+                                             amrex::RealBox const& bounds) {
   double maximum_span = 0.0;
   for (auto const& triangle : shard.triangles)
     maximum_span =
@@ -182,7 +183,7 @@ void ValidateDistributedSurfaceIntersections(StlShard const& shard,
 }
 
 void ValidateDistributedSurfaceIntersections(StlShard const& shard,
-                                             SurfaceBounds const& bounds,
+                                             amrex::RealBox const& bounds,
                                              double maximum_span) {
   RecordExchangeWorkspace all_ranks;
   ValidateDistributedSurfaceIntersections(shard, bounds, maximum_span,
@@ -190,14 +191,14 @@ void ValidateDistributedSurfaceIntersections(StlShard const& shard,
 }
 
 void ValidateDistributedSurfaceIntersections(
-    StlShard const& shard, SurfaceBounds const& bounds, double maximum_span,
+    StlShard const& shard, amrex::RealBox const& bounds, double maximum_span,
     RecordExchangeWorkspace& all_ranks) {
   BL_PROFILE("LBM.ValidateStlIntersections");
   MPI_Comm const comm = amrex::ParallelDescriptor::Communicator();
   auto const bins = MakeBins(shard, bounds, maximum_span);
-  auto candidates = RouteCandidates(shard, bins, all_ranks);
-  std::array<std::uint64_t, 2> best{std::numeric_limits<std::uint64_t>::max(),
-                                    std::numeric_limits<std::uint64_t>::max()};
+  auto candidates = RouteCandidates(shard.triangles, bins, all_ranks);
+  constexpr auto missing = std::numeric_limits<amrex::Long>::max();
+  std::array<amrex::Long, 2> best{missing, missing};
   Point3 location{};
   auto sweep = [&](std::size_t first, std::size_t last, auto const& at) {
     for (std::size_t i = first; i < last; ++i) {
@@ -218,7 +219,7 @@ void ValidateDistributedSurfaceIntersections(
                                     first_common(2));
         if (static_cast<std::uint64_t>(bins.layout.index(common)) != a.bin_id)
           continue;
-        std::array<std::uint64_t, 2> const pair{
+        std::array<amrex::Long, 2> const pair{
             std::min(a.triangle.id, b.triangle.id),
             std::max(a.triangle.id, b.triangle.id)};
         if (pair < best && FacetConflictInOverlappingBounds(
@@ -234,21 +235,15 @@ void ValidateDistributedSurfaceIntersections(
     }
   };
   SweepBins(candidates, bins, sweep);
-  std::uint64_t global_first = 0;
-  BL_MPI_REQUIRE(
-      MPI_Allreduce(&best[0], &global_first, 1, MPI_UINT64_T, MPI_MIN, comm));
-  if (global_first == std::numeric_limits<std::uint64_t>::max()) {
+  auto global_first = best[0];
+  amrex::ParallelDescriptor::ReduceLongMin(global_first);
+  if (global_first == missing)
     return;
-  }
-  std::uint64_t const local_second =
-      best[0] == global_first ? best[1]
-                              : std::numeric_limits<std::uint64_t>::max();
-  std::uint64_t global_second = 0;
-  BL_MPI_REQUIRE(MPI_Allreduce(&local_second, &global_second, 1, MPI_UINT64_T,
-                               MPI_MIN, comm));
+  auto global_second = best[0] == global_first ? best[1] : missing;
+  amrex::ParallelDescriptor::ReduceLongMin(global_second);
   int const rank = amrex::ParallelDescriptor::MyProc();
   int const local_owner =
-      best == std::array<std::uint64_t, 2>{global_first, global_second}
+      best == std::array<amrex::Long, 2>{global_first, global_second}
           ? rank
           : std::numeric_limits<int>::max();
   int owner = local_owner;

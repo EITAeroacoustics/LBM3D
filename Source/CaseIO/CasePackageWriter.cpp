@@ -1,6 +1,8 @@
 #include "BlockArchive.H"
 #include <AMReX_BLProfiler.H>
 #include "CasePackageWriter.H"
+#include "GeneratedPackage.H"
+#include "OwnedRecordIndex.H"
 #include "CasePackagePrivate.H"
 #include "PackageManifest.H"
 #include "SurfelBoxWriter.H"
@@ -8,6 +10,7 @@
 
 #include <BoundaryGridValidation.H>
 #include <FixedLevelGeometry.H>
+#include <AMReX_AmrMesh.H>
 #include <AMReX_Math.H>
 #include <AMReX_ParReduce.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -61,8 +64,10 @@ void WriteHeaderPrefix(std::ostream& header, BoundaryConditions const& boundary,
 }
 
 void WriteCompleteMarker(std::string const& directory, int levels, bool eb,
-                         bool sponge) {
-  auto const data = PackageManifest(directory, levels, eb, sponge);
+                         bool sponge, case_io::Driver expected) {
+  auto const data = PackageManifest(directory, levels, eb, sponge, false);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(data.driver == expected,
+                                   "Unexpected case package storage driver.");
   std::ofstream manifest(directory + "/Manifest", std::ios::binary);
   manifest << data.contents;
   manifest.close();
@@ -162,7 +167,8 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
   ValidateInitialMacros(macro_field);
   SpongeLayout const sponge_layout =
       sparse_sponge ? BuildSpongeLayout(base_boxes, sponge) : SpongeLayout{};
-  case_io::ValidateDriver(case_io::OutputDriver());
+  auto const output_driver = case_io::OutputDriver();
+  case_io::ValidateDriver(output_driver);
   if (ParallelDescriptor::IOProcessor()) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         std::filesystem::create_directories(directory),
@@ -194,7 +200,7 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
     header.close();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         header.good(), "Could not finish writing case package Header.");
-    WriteCompleteMarker(directory, 1, false, sparse_sponge);
+    WriteCompleteMarker(directory, 1, false, sparse_sponge, output_driver);
   }
   ParallelDescriptor::Barrier();
 }
@@ -281,16 +287,55 @@ void ValidateRefinedGrid(amrex::Geometry const& coarse_geometry,
   }
 }
 
-void WriteRefinedCasePackage(
-    std::string const& directory, Geometry const& coarse_geometry,
-    BoxArray const& coarse_boxes, DistributionMapping const& coarse_mapping,
-    std::vector<RefinedLevelInput> const& refined_levels,
-    InitialMacroFill const& fill_macros, BoundaryConditions const& boundary,
-    BodyForce const& uniform_body_force, IntVect const& blocking_factor,
-    IntVect const& max_grid_size, RefinedSurfelFill const& fill_surfels,
-    bool sparse_layout, RefinedTransportWrite const& write_transport,
-    unsigned surfel_write_threads, SpongeDefinition const& sponge,
-    int eb_subdivisions, std::vector<BodyRegion> const& bodies) {
+namespace {
+// V24 records one parent bound per child. Project just the current mesh
+// into the SDK's level descriptors. These handles never survive a call.
+std::vector<RefinedLevelInput> PackageLevels(AmrMesh const& mesh) {
+  int const finest = mesh.finestLevel();
+  AMREX_ALWAYS_ASSERT(finest >= 1 && finest <= 16);
+  std::vector<RefinedLevelInput> levels;
+  levels.reserve(finest);
+  for (int level = 1; level <= finest; ++level) {
+    auto const& parent = mesh.Geom(level - 1).Domain();
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        grid::CanRefineByTwo(parent) &&
+            amrex::refine(parent, 2) == mesh.Geom(level).Domain(),
+        "Fixed level geometry requires a representable 2:1 domain.");
+    auto const& boxes = mesh.boxArray(level);
+    levels.push_back({amrex::coarsen(boxes, 2).minimalBox(), boxes,
+                      mesh.DistributionMap(level)});
+  }
+  return levels;
+}
+
+void WriteLevel(std::string const& directory, BoxArray const& boxes,
+                DistributionMapping const& mapping,
+                std::vector<SurfelBoxData> const& records, unsigned threads) {
+  WriteSurfelBoxes(directory, boxes, mapping, records, threads);
+}
+
+void WriteLevel(std::string const& directory, BoxArray const& boxes,
+                DistributionMapping const& mapping,
+                case_io::SurfelLayout const& records, unsigned threads) {
+  AMREX_ALWAYS_ASSERT(records.boxArray() == boxes &&
+                      records.DistributionMap() == mapping);
+  case_io::WriteGeneratedSurfels(directory, records, threads);
+}
+
+template <class GeometryAt, class Fill>
+void WriteLevels(std::string const& directory, Geometry const& coarse_geometry,
+                 BoxArray const& coarse_boxes,
+                 DistributionMapping const& coarse_mapping,
+                 std::vector<RefinedLevelInput> const& refined_levels,
+                 GeometryAt const& geometry_at,
+                 InitialMacroFill const& fill_macros,
+                 BoundaryConditions const& boundary,
+                 BodyForce const& uniform_body_force,
+                 IntVect const& blocking_factor, IntVect const& max_grid_size,
+                 Fill const& fill_surfels, bool sparse_layout,
+                 RefinedTransportWrite const& write_transport,
+                 unsigned surfel_write_threads, SpongeDefinition const& sponge,
+                 int eb_subdivisions, std::vector<BodyRegion> const& bodies) {
   ValidateBodyRegions(bodies);
   if (!bodies.empty() && !eb_subdivisions)
     throw std::invalid_argument("Named bodies require EB2");
@@ -317,7 +362,8 @@ void WriteRefinedCasePackage(
   ValidateRefinedGrid(coarse_geometry, coarse_boxes, refined_levels, boundary,
                       uniform_body_force, sparse_layout, sponge);
 
-  case_io::ValidateDriver(case_io::OutputDriver());
+  auto const output_driver = case_io::OutputDriver();
+  case_io::ValidateDriver(output_driver);
   if (ParallelDescriptor::IOProcessor()) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         std::filesystem::create_directories(directory),
@@ -338,8 +384,7 @@ void WriteRefinedCasePackage(
         level == 0 ? coarse_boxes : refined_levels[level - 1].boxes;
     auto const& mapping =
         level == 0 ? coarse_mapping : refined_levels[level - 1].mapping;
-    Geometry const level_geometry =
-        grid::MakeFixedLevelGeometry(coarse_geometry, level);
+    auto const& level_geometry = geometry_at(level);
     double const macros_start = amrex::second();
     {
       MultiFab macros(boxes, mapping, 4, 0);
@@ -360,7 +405,8 @@ void WriteRefinedCasePackage(
       }
       auto local_surfels =
           fill_surfels(level, boxes, mapping, level_geometry, covered);
-      ValidateLevelFluidBoxes(boxes, covered, local_surfels);
+      ValidateLevelFluidBoxes(boxes, covered,
+                              case_io::LocalRecords(local_surfels));
       phase_seconds[1] += amrex::second() - surfels_start;
       double const surfel_write_start = amrex::second();
       std::string const level_directory =
@@ -371,8 +417,8 @@ void WriteRefinedCasePackage(
             "Could not create refined Surfel level directory.");
       }
       ParallelDescriptor::Barrier();
-      WriteSurfelBoxes(level_directory, boxes, mapping, local_surfels,
-                       surfel_write_threads);
+      WriteLevel(level_directory, boxes, mapping, local_surfels,
+                 surfel_write_threads);
       phase_seconds[2] += amrex::second() - surfel_write_start;
     }
     if (has_transport && level == static_cast<int>(refined_levels.size())) {
@@ -417,7 +463,7 @@ void WriteRefinedCasePackage(
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         header.good(), "Could not finish writing case package Header.");
     WriteCompleteMarker(directory, 1 + static_cast<int>(refined_levels.size()),
-                        has_surfels, sparse_sponge);
+                        has_surfels, sparse_sponge, output_driver);
   }
   ParallelDescriptor::Barrier();
   ParallelDescriptor::ReduceRealMax(phase_seconds, 4);
@@ -425,6 +471,55 @@ void WriteRefinedCasePackage(
                  << phase_seconds[0] << " surfel_geometry=" << phase_seconds[1]
                  << " surfel_write=" << phase_seconds[2]
                  << " transport=" << phase_seconds[3] << '\n';
+}
+
+} // namespace
+
+void WriteRefinedCasePackage(
+    std::string const& directory, Geometry const& coarse_geometry,
+    BoxArray const& coarse_boxes, DistributionMapping const& coarse_mapping,
+    std::vector<RefinedLevelInput> const& refined_levels,
+    InitialMacroFill const& fill_macros, BoundaryConditions const& boundary,
+    BodyForce const& uniform_body_force, IntVect const& blocking_factor,
+    IntVect const& max_grid_size, RefinedSurfelFill const& fill_surfels,
+    bool sparse_layout, RefinedTransportWrite const& write_transport,
+    unsigned surfel_write_threads, SpongeDefinition const& sponge,
+    int eb_subdivisions, std::vector<BodyRegion> const& bodies) {
+  auto geometry_at = [&](int level) {
+    return grid::MakeFixedLevelGeometry(coarse_geometry, level);
+  };
+  WriteLevels(directory, coarse_geometry, coarse_boxes, coarse_mapping,
+              refined_levels, geometry_at, fill_macros, boundary,
+              uniform_body_force, blocking_factor, max_grid_size, fill_surfels,
+              sparse_layout, write_transport, surfel_write_threads, sponge,
+              eb_subdivisions, bodies);
+}
+
+void case_io::ValidateGeneratedGrid(AmrMesh const& mesh,
+                                    BoundaryConditions const& boundary,
+                                    BodyForce const& uniform_body_force,
+                                    bool sparse_layout,
+                                    SpongeDefinition const& sponge) {
+  ValidateRefinedGrid(mesh.Geom(0), mesh.boxArray(0), PackageLevels(mesh),
+                      boundary, uniform_body_force, sparse_layout, sponge);
+}
+
+void case_io::WriteGeneratedCasePackage(
+    std::string const& directory, AmrMesh const& mesh,
+    InitialMacroFill const& fill_macros, BoundaryConditions const& boundary,
+    BodyForce const& uniform_body_force, case_io::FillLevel const& fill_surfels,
+    bool sparse_layout, RefinedTransportWrite const& write_transport,
+    unsigned surfel_write_threads, SpongeDefinition const& sponge,
+    int eb_subdivisions, std::vector<BodyRegion> const& bodies) {
+  auto geometry_at = [&](int level) -> Geometry const& {
+    return mesh.Geom(level);
+  };
+  WriteLevels(directory, mesh.Geom(0), mesh.boxArray(0),
+              mesh.DistributionMap(0), PackageLevels(mesh), geometry_at,
+              fill_macros, boundary, uniform_body_force, mesh.blockingFactor(0),
+              mesh.effectiveMaxGridSize(0), fill_surfels, sparse_layout,
+              write_transport, surfel_write_threads, sponge, eb_subdivisions,
+              bodies);
 }
 
 } // namespace lbm3d

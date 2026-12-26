@@ -1,10 +1,12 @@
 #include <DistributedRecords.H>
+#include <PeerPayload.H>
 
 #include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>
 
 #include <mpi.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
@@ -12,6 +14,54 @@
 #include <vector>
 
 namespace {
+
+// Exercise host-sized messages without allocating the represented payload.
+void CheckChunkRanges() {
+  using RecordChunks = lbm3d::PeerChunks<char>;
+  constexpr std::size_t width = 16 * 1024 * 1024;
+  constexpr std::size_t high = std::size_t{1} << 31;
+  using DoubleChunks = lbm3d::PeerChunks<double>;
+  static_assert(DoubleChunks::Width == width / sizeof(double));
+  static_assert(DoubleChunks{high + 1}.Count() ==
+                high / DoubleChunks::Width + 1);
+  constexpr auto limit = lbm3d::preprocess::MaxRecordBytes;
+  static_assert(RecordChunks{limit}.Count() ==
+                limit / width + (limit % width != 0));
+  for (auto bytes :
+       std::array<std::size_t, 10>{0, 1, width - 1, width, width + 1, 2 * width,
+                                   high - 1, high, high + 19, 2 * high + 19}) {
+    RecordChunks const chunks{bytes};
+    std::size_t next = 0, requests = 0;
+    chunks.ForEach([&](std::size_t offset, int count) {
+      AMREX_ALWAYS_ASSERT(offset == next && count > 0);
+      next += static_cast<std::size_t>(count);
+      AMREX_ALWAYS_ASSERT(next <= bytes &&
+                          (next == bytes || count == int(width)));
+      ++requests;
+    });
+    AMREX_ALWAYS_ASSERT(next == bytes && requests == chunks.Count() &&
+                        requests == bytes / width + (bytes % width != 0));
+  }
+}
+
+// Cross a typed chunk boundary with an empty reverse stream and idle ranks.
+void CheckTypedPayload(int rank, int ranks) {
+  if (ranks < 2)
+    return;
+  constexpr auto n = lbm3d::PeerChunks<double>::Width + 3;
+  amrex::PODVector<double> source(rank == 0 ? n : 0);
+  amrex::PODVector<double> target(rank == ranks - 1 ? n : 0);
+  for (std::size_t i = 0; i < source.size(); ++i)
+    source[i] = static_cast<double>(i) + 0.5;
+  amrex::Vector<amrex::ParallelDescriptor::Message> requests;
+  lbm3d::ExchangePeerPayloads(target.data(), requests, [&](auto visit) {
+    if (rank == 0 || rank == ranks - 1)
+      visit(ranks - 1 - rank, source.data(), source.size(), 0, target.size());
+  });
+  AMREX_ALWAYS_ASSERT(requests.empty());
+  for (std::size_t i = 0; i < target.size(); ++i)
+    AMREX_ALWAYS_ASSERT(target[i] == static_cast<double>(i) + 0.5);
+}
 
 std::size_t PayloadBytes(int source, int destination, int phase, int ranks) {
   if (source == destination) {
@@ -24,19 +74,66 @@ std::size_t PayloadBytes(int source, int destination, int phase, int ranks) {
   return destination == (source + 1) % ranks ? 16 * 1024 * 1024 + 19 : 19;
 }
 
-// At eight ranks 0 talks to 2 and 7, while all other ranks have only a
-// self slot. The two streams run in opposite directions with unequal sizes.
-void CheckNeighbors(int rank, int ranks) {
+// Send two requests to rank zero from each participating rank. Reuse the
+// cleared reply table for an empty round, including on isolated ranks.
+void CheckDirectReplies(lbm3d::preprocess::RecordExchangeWorkspace& exchange,
+                        int rank, bool participates) {
+  using namespace lbm3d::preprocess;
+  RecordBuffers requests, replies;
+  for (bool active : {true, false}) {
+    requests.resize(exchange.Slots());
+    int const expected = active && participates ? 2 : 0;
+    for (int i = 0; i < expected; ++i)
+      AppendRecord(requests[exchange.Slot(0)], rank + i);
+    int seen = 0;
+    OneToOneReplies<int, std::uint64_t>::Exchange(
+        exchange, std::move(requests), replies,
+        [&](int value) {
+          AMREX_ALWAYS_ASSERT(rank == 0 && active);
+          return std::uint64_t{100} + value;
+        },
+        [&](std::uint64_t value, int sender) {
+          AMREX_ALWAYS_ASSERT(sender == 0 &&
+                              value == std::uint64_t{100} + rank + seen);
+          ++seen;
+        });
+    AMREX_ALWAYS_ASSERT(seen == expected && requests.empty() &&
+                        replies.empty());
+  }
+}
+
+// Exercise single, paired and known counts on the same workspace. In the
+// sparse case at eight ranks, 0 talks to 2 and 7 while others have only self.
+// The two streams run in opposite directions with unequal sizes.
+void CheckNeighbors(int rank, int ranks, bool all_ranks) {
   using namespace lbm3d::preprocess;
   std::vector<int> peers;
   for (int peer = 0; peer < ranks; ++peer) {
     int const leaf = rank == 0 ? peer : rank;
-    if (peer == rank ||
+    if (all_ranks || peer == rank ||
         ((rank == 0 || peer == 0) && (leaf == 2 || leaf == ranks - 1)))
       peers.push_back(peer);
   }
-  RecordExchangeWorkspace exchange(peers);
+  // Receive one record per sparse slot and decode it after the plan's
+  // original owner is gone. A slot need not equal its sender's rank.
+  auto const map = all_ranks ? std::vector<int>{} : peers;
+  auto const detached = [&] {
+    RecordExchangeWorkspace temporary(map);
+    RecordBuffers sends(peers.size());
+    for (int peer : peers)
+      AppendRecord(sends[temporary.Slot(peer)], rank);
+    return temporary.Exchange(std::move(sends));
+  }();
+  std::vector<int> decoded;
+  detached.ForEach<int>([&](int value, int sender) {
+    AMREX_ALWAYS_ASSERT(value == sender);
+    decoded.push_back(sender);
+  });
+  AMREX_ALWAYS_ASSERT(decoded == peers);
+
+  RecordExchangeWorkspace exchange(map);
   AMREX_ALWAYS_ASSERT(exchange.Slots() == static_cast<int>(peers.size()));
+  CheckDirectReplies(exchange, rank, peers.front() == 0);
   RecordBuffers first(peers.size()), second(peers.size());
   for (int peer : peers) {
     if (peer == 0)
@@ -45,6 +142,13 @@ void CheckNeighbors(int rank, int ranks) {
       AppendRecord(second[exchange.Slot(peer)], std::uint64_t(100 + peer));
   }
   auto const [a, b] = exchange.PairedReceiveCounts(first, second);
+  if (ranks > 1) {
+    AMREX_ALWAYS_ASSERT(a.size() == peers.size() && b.size() == peers.size());
+    for (std::size_t i = 0; i < peers.size(); ++i) {
+      AMREX_ALWAYS_ASSERT(a[i] == (rank == 0 ? sizeof(int) : 0));
+      AMREX_ALWAYS_ASSERT(b[i] == (peers[i] == 0 ? sizeof(std::uint64_t) : 0));
+    }
+  }
   // The reverse stream has one wider record per request, even for self.
   auto const expected = OneToOneReplyBytes<int, std::uint64_t>(first);
   if (ranks == 1) {
@@ -103,15 +207,19 @@ void CheckNeighbors(int rank, int ranks) {
     AppendRecord(outgoing[exchange.Slot(0)], 100 + rank);
   if (rank == 0)
     AppendRecord(outgoing[exchange.Slot(0)], 101);
+  using Replies = OneToOneReplies<int, std::uint64_t>;
+  Replies delayed(exchange, outgoing);
   RecordCounts counts;
   auto const tagged = exchange.ExchangeAndCollect<int, Tagged>(
       std::move(outgoing), "Incomplete tagged record.",
       [](int value, int sender) { return Tagged{value, sender}; }, &counts);
   // A different exchange overwrites the workspace offsets before reply use.
-  exchange.ExchangeAndVisit<int>(RecordBuffers(peers.size()),
+  outgoing.resize(peers.size());
+  exchange.ExchangeAndVisit<int>(std::move(outgoing),
                                  [](int, int) { AMREX_ALWAYS_ASSERT(false); });
   AMREX_ALWAYS_ASSERT(counts.size() == peers.size());
   AMREX_ALWAYS_ASSERT(tagged.size() == (rank == 0 ? peers.size() + 1 : 0));
+  Replies::Reserve(outgoing, counts);
   std::size_t cursor = 0;
   for (std::size_t i = 0; i < peers.size(); ++i) {
     auto const expected_count = rank == 0 ? (i == 0 ? 2u : 1u) : 0u;
@@ -119,8 +227,53 @@ void CheckNeighbors(int rank, int ranks) {
     for (int j = 0; j < static_cast<int>(expected_count); ++j) {
       AMREX_ALWAYS_ASSERT(tagged[cursor].sender == peers[i]);
       AMREX_ALWAYS_ASSERT(tagged[cursor].value == 100 + peers[i] + j);
+      AppendRecord(outgoing[i], std::uint64_t(tagged[cursor].value));
       ++cursor;
     }
+  }
+  int seen = 0;
+  auto const sizes_used = std::move(delayed).Deliver(
+      std::move(outgoing), [&](std::uint64_t value, int sender) {
+        AMREX_ALWAYS_ASSERT(sender == 0 &&
+                            value == std::uint64_t{100} + rank + seen);
+        ++seen;
+      });
+  AMREX_ALWAYS_ASSERT(seen == (rank == 0 ? 2 : int(peers.front() == 0)));
+  AMREX_ALWAYS_ASSERT(sizes_used.size() == peers.size());
+  for (std::size_t i = 0; i < peers.size(); ++i)
+    AMREX_ALWAYS_ASSERT(sizes_used[i] ==
+                        (i == 0 ? seen : 0) * sizeof(std::uint64_t));
+}
+
+// Zero-length contributions must not change rank numbering. Use a nonzero
+// root as well as the I/O rank, then check tag agreement in CheckNeighbors.
+void CheckGather(int rank, int ranks) {
+  using namespace lbm3d::preprocess;
+  for (int phase = 0; phase < 3; ++phase) {
+    int const root = phase == 0 ? 0 : ranks - 1;
+    auto length = [&](int peer) {
+      if (phase == 2 || (phase == 0 && peer == root))
+        return 0;
+      return 1 + peer % 2;
+    };
+    RecordBuffer payload;
+    for (int i = 0; i < length(rank); ++i)
+      AppendRecord(payload, 2 * rank + i);
+    auto const incoming = GatherByteChunks(std::move(payload), root);
+    AMREX_ALWAYS_ASSERT(incoming.offsets.size() ==
+                        static_cast<std::size_t>(rank == root ? ranks : 2) + 1);
+    if (rank != root)
+      AMREX_ALWAYS_ASSERT(incoming.bytes.empty());
+    std::vector<int> received, expected;
+    incoming.ForEach<int>([&](int value, int sender) {
+      AMREX_ALWAYS_ASSERT(sender == value / 2);
+      received.push_back(value);
+    });
+    if (rank == root)
+      for (int peer = 0; peer < ranks; ++peer)
+        for (int i = 0; i < length(peer); ++i)
+          expected.push_back(2 * peer + i);
+    AMREX_ALWAYS_ASSERT(received == expected);
   }
 }
 
@@ -168,7 +321,11 @@ int main(int argc, char* argv[]) {
   int const rank = amrex::ParallelDescriptor::MyProc();
   int const ranks = amrex::ParallelDescriptor::NProcs();
 
-  CheckNeighbors(rank, ranks);
+  CheckChunkRanges();
+  CheckTypedPayload(rank, ranks);
+  CheckGather(rank, ranks);
+  CheckNeighbors(rank, ranks, false);
+  CheckNeighbors(rank, ranks, true);
   if (ranks > 1)
     CheckSelfTransfer(rank, ranks);
 
@@ -197,6 +354,7 @@ int main(int argc, char* argv[]) {
   // describe the current round even on ranks with neither sends nor receives.
   {
     lbm3d::preprocess::RecordExchangeWorkspace exchange;
+    CheckDirectReplies(exchange, rank, true);
     lbm3d::preprocess::RecordBuffers sparse;
     for (int phase = 0; phase < 3; ++phase) {
       sparse.resize(ranks);

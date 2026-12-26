@@ -371,6 +371,8 @@ LBM_GPU_MAP=0 mpirun --bind-to none -np 1 python3 Benchmarks/TGV3D/rank_gpu.py \
 
 运行 T71 需提前构建 CPU 端的 `lbm3d_preprocess_contract`、`lbm3d_eb_package_contract` 和 CUDA 验证端的 `lbm3d_solver_contract`、`lbm3d_refined_surfel_contract`。CPU 检查程序会在 GPU 推进前读取生成的非凸案例包。`T71-les` 单列正系数反射测试，使用同一份验证构建，核心专项排除该变体。
 
+Linux 下，构建 `lbm3d_eb_package_contract` 会同时构建 [归档契约](../Tests/Preprocess/archive_contract.cpp)。T70 用三个 CPU 进程验证 64 位异或、空进程、变长记录偏移、跨分区回读，单秩读块、非根进程 MPIO 配置失败后的一致拒绝和恢复。启用分片驱动时还要验证驱动预热后的低线程等级拒绝。另在空进程上模拟数据集关闭失败并保留活动对象，要求及时退出且不发布失败归档的 `Identity`。配置、查询和关闭拦截仅链接到测试程序。模块边界检查按源文件核对前处理直接 MPI 调用及共享归档中保留的调用点，不展开宏。共享归档的读写分支和后端范围仍需按实际构建复核。
+
 T69、T70 的 CPU 验证程序和生产前处理均在 AMReX 初始化前申请 `MPI_THREAD_MULTIPLE`。验证程序要求实际提供该级别。生产前处理使用 MPIO 时最低为 `MPI_THREAD_FUNNELED`，使用 Subfiling 时仍需 `MPI_THREAD_MULTIPLE`。修改 [EbTestRuntime.H](../Tests/Preprocess/EbTestRuntime.H) 后须重建两个程序。检查启动器返回码、计算结果和退出标记。单个进程的完成标记不能覆盖启动器失败。若只修改审计程序，T72 可在逐项确认输入、写包程序与静态包校验和后，单独复测 1／2／4 进程写包对应的 4／1／2 进程读取，保留新旧两套日志。
 
 任一 CPU 或 CUDA 公开头文件变更会自动选择 `consumer`，同时保留功能回归。安装清单由[模块检查](check_module_boundaries.py)和选测工具共享。新增公开头若没有功能映射，仍会列入 `unmapped`。只改私有实现不因同名头已安装而追加 `consumer`。

@@ -89,13 +89,15 @@ inline hid_t Create(char const* path, unsigned mode, hid_t access,
     return -1;
   return file;
 }
-inline bool Identify(hid_t file, Driver driver, bool creating, MPI_Comm comm) {
+template <class Agree>
+inline bool IdentifyWith(hid_t file, Driver driver, bool creating,
+                         Agree agree) {
   if (driver == Driver::Subfiling)
     return true;
   constexpr auto name = "exaflow_mpio";
   unsigned char value = creating ? 1 : 0;
   auto space = creating ? H5Screate(H5S_SCALAR) : hid_t(-1);
-  if (creating && !AllReady(space >= 0, comm)) {
+  if (creating && !agree(space >= 0)) {
     if (space >= 0)
       H5Sclose(space);
     return false;
@@ -114,7 +116,7 @@ inline bool Identify(hid_t file, Driver driver, bool creating, MPI_Comm comm) {
       ok = H5Tclose(type) >= 0 && ok;
   }
   if (creating)
-    ok = AllReady(ok, comm);
+    ok = agree(ok);
   if (ok)
     ok = (creating ? H5Awrite(attr, H5T_NATIVE_UCHAR, &value)
                    : H5Aread(attr, H5T_NATIVE_UCHAR, &value)) >= 0 &&
@@ -124,6 +126,10 @@ inline bool Identify(hid_t file, Driver driver, bool creating, MPI_Comm comm) {
   if (space >= 0)
     ok = H5Sclose(space) >= 0 && ok;
   return ok;
+}
+inline bool Identify(hid_t file, Driver driver, bool creating, MPI_Comm comm) {
+  return IdentifyWith(file, driver, creating,
+                      [comm](bool ok) { return AllReady(ok, comm); });
 }
 inline bool FitsLimit(std::filesystem::path const& path, std::uint64_t bytes,
                       Driver driver) {

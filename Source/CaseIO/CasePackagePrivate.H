@@ -11,6 +11,7 @@
 #include <AMReX_IntVect.H>
 
 #include <array>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -52,7 +53,7 @@ inline void ValidateRefinedChildGeometry(amrex::Box const& coarse_region,
 inline void
 ValidateLevelFluidBoxes(amrex::BoxArray const& boxes,
                         amrex::BoxArray const* covered_by_child,
-                        std::vector<SurfelBoxData> const& local_boxes) {
+                        std::span<SurfelBoxData const> local_boxes) {
   for (SurfelBoxData const& box : local_boxes) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         box.box_id >= 0 && box.box_id < boxes.size(),

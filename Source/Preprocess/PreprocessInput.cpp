@@ -1,4 +1,5 @@
 #include "CaseRegistry.H"
+#include "EbSubdivisions.H"
 
 #include <algorithm>
 #include <cmath>
@@ -59,19 +60,22 @@ void ReadRefinement(OptionReader& options, bool surface, Entry const& lower,
   }
   if (names.empty())
     mode.Fail("define at least one refinement region");
-  std::map<int, Values> boxes;
+  // Keep the original number tokens. Projection into integer boxes needs
+  // the actual AMReX domain, and rounding through text could change a face.
+  std::map<int, Values> by_level;
   for (auto const& name : names) {
     auto const prefix = "refinement." + name + ".";
     auto const& number = options.Read(prefix + "level");
     int const level = number.Integer(1);
     if (level > 16)
       number.Fail("expected level 1..16");
-    auto const& lo = options.Read(prefix + "lower_corner", "", 3);
-    auto const& hi = options.Read(prefix + "upper_corner", "", 3);
-    auto& bounds = boxes[level];
-    if (!surface && !bounds.empty())
+    auto const& lo =
+        options.Read(prefix + "lower_corner", prefix + "lower_corner", 3);
+    auto const& hi =
+        options.Read(prefix + "upper_corner", prefix + "upper_corner", 3);
+    auto& regions = by_level[level];
+    if (!surface && !regions.empty())
       number.Fail("without STL only one region per level is supported");
-    Values box(6);
     for (int d = 0; d < 3; ++d) {
       double const a = lower.NumberAt<double>(d), b = upper.NumberAt<double>(d);
       double const left = lo.NumberAt<double>(d),
@@ -82,35 +86,17 @@ void ReadRefinement(OptionReader& options, bool surface, Entry const& lower,
                          << (level - 1);
       if (count > std::numeric_limits<int>::max() / 2)
         number.Fail("level exceeds grid index range");
-      auto index = [&](double x) {
-        double const t = ((x - a) / (b - a)) * count;
-        double const nearest = std::round(t);
-        return std::abs(t - nearest) <=
-                       16 * std::numeric_limits<double>::epsilon() *
-                           std::max(1., std::abs(t))
-                   ? nearest
-                   : t;
-      };
-      int const first = static_cast<int>(std::floor(index(left)));
-      int const end = static_cast<int>(std::ceil(index(right)));
-      if (end <= first)
-        hi.Fail("region is below coordinate resolution");
-      if (first < 2 || end > count - 2)
-        number.Fail("need two parent cells inside domain on " +
-                    std::string(1, "xyz"[d]));
-      box[d] = std::to_string(first);
-      box[d + 3] = std::to_string(end - 1);
     }
-    bounds.insert(bounds.end(), box.begin(), box.end());
+    regions.push_back(name);
   }
-  int const finest = boxes.rbegin()->first;
+  int const finest = by_level.rbegin()->first;
   options.Set("refinement.mode", {"regions"});
   options.Set("refinement.n_levels", {std::to_string(finest + 1)});
   for (int level = 1; level <= finest; ++level) {
-    if (!boxes.contains(level))
+    if (!by_level.contains(level))
       mode.Fail("missing region for level " + std::to_string(level));
     auto const prefix = "refinement.level" + std::to_string(level) + ".";
-    options.Set(prefix + "parent_boxes", std::move(boxes.at(level)));
+    options.Set(prefix + "region_names", std::move(by_level.at(level)));
   }
 }
 
@@ -250,8 +236,9 @@ void ReadPreprocessOptions(OptionReader& options) {
     } else {
       options.Read("surface.stl_file", "surface.stl_file");
     }
-    auto const& sub = options.Read("surface.eb_subdivisions",
-                                   "surface.eb_subdivisions", 1, {"4"});
+    auto const& sub =
+        options.Read("surface.eb_subdivisions", "surface.eb_subdivisions", 1,
+                     {std::to_string(eb_default_subdivisions)});
     for (auto key : {"surface.eb_wall_sampling", "surface.eb_wall_guard"}) {
       if (options.Has(key)) {
         auto const& entry = options.Read(key, key);
@@ -259,8 +246,7 @@ void ReadPreprocessOptions(OptionReader& options) {
           entry.Fail("curved WMLES is excluded from the LES baseline");
       }
     }
-    int n = sub.Integer(2);
-    if (n != 2 && n != 4 && n != 8)
+    if (!ValidEbSubdivisions(sub.Integer(2)))
       sub.Fail("expected 2, 4 or 8");
   }
   auto const initial = selected.read(options, type, refined);

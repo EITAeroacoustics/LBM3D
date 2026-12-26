@@ -1,7 +1,6 @@
 #include "EbAudit.H"
 #include "EbTransport.H"
 #include "DistributedRecords.H"
-#include "GridOwners.H"
 #include <BlockCellLookup.H>
 #include <GridQuery.H>
 
@@ -48,20 +47,6 @@ CellIndex Move(CellIndex const& cell, int q) {
 }
 
 } // namespace
-
-void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
-                      Geometry const& geometry,
-                      std::span<SurfelBoxData const> fluid,
-                      std::span<EbBlock const> plans, EbAuditRouting routing) {
-  // Generated flights, face checks, gradients and target predecessors
-  // reach at most one cell. A package readback has no such guarantee.
-  std::vector<int> peers;
-  if (routing == EbAuditRouting::GeneratedNeighbors)
-    peers =
-        EbNeighborRanks(boxes, mapping, plans, geometry, EbNeighborhood::Audit)
-            .audit;
-  AuditEbTransport(boxes, mapping, geometry, fluid, plans, std::move(peers));
-}
 
 void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
                       Geometry const& geometry,
@@ -135,15 +120,19 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
       if (fluid_cell == moments.end() || fluid_cell->second.volume <= 0.)
         throw std::invalid_argument(
             "EB2 boundary has no corresponding fluid record.");
-      for (int f = 0; f < 6; ++f) {
+      for (std::size_t f = 0; f < eb_faces.size(); ++f) {
         double const fraction = boundary.aperture[f];
         if (fraction == 0. || fraction == 1.)
           continue;
+        auto const orientation = eb_faces[f];
+        int const axis = orientation.coordDir();
         auto lower = boundary.cell;
-        if (f % 2 == 0)
-          --lower[f / 2];
-        Face const face{
-            {lower, f / 2}, fraction, boundary.face_centroid[f], f % 2};
+        if (orientation.isLow())
+          --lower[axis];
+        Face const face{{lower, axis},
+                        fraction,
+                        boundary.face_centroid[f],
+                        orientation.faceDir()};
         int const peer = owner(cells, lower);
         if (peer == rank)
           verify_face(face);
@@ -250,7 +239,6 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
   // A missing replacement marker means the untouched predecessor streams
   // its entire volume. A straight flight preserves the cell-local moment.
   sends.resize(slots);
-  paired.resize(slots);
   for (auto& [key, row] : rows) {
     if (row.explicit_predecessor)
       continue;
@@ -261,21 +249,13 @@ void AuditEbTransport(BoxArray const& boxes, DistributionMapping const& mapping,
     else
       AppendRecord(sends[exchange.Slot(peer)], key);
   }
-  auto const reply_bytes = OneToOneReplyBytes<Key, Arrival>(sends);
-  exchange.ExchangeAndConsume(
-      std::move(sends), [&](ReceivedByteChunks const& incoming) {
-        incoming.ForEachWithSlot<Key>([&](Key const& key, std::size_t slot,
-                                          std::size_t count) {
-          auto& reply = paired[slot];
-          if (reply.empty())
-            ReserveRecords<Arrival>(reply, count);
-          auto const previous = Move(key.cell, d3q19::opposite[key.direction]);
-          AppendRecord(reply, Arrival{key, moment(previous), false});
-        });
-      });
-  exchange.ExchangeAndVisit<Arrival>(
-      std::move(paired), [&](auto const& entry, int) { deliver(entry); },
-      reply_bytes);
+  OneToOneReplies<Key, Arrival>::Exchange(
+      exchange, std::move(sends), paired,
+      [&](Key const& key) {
+        auto const previous = Move(key.cell, d3q19::opposite[key.direction]);
+        return Arrival{key, moment(previous), false};
+      },
+      [&](Arrival const& entry, int) { deliver(entry); });
   for (auto const& [key, row] : rows) {
     try {
       CheckEbRow(row.total, moment(key.cell), width, row.count);

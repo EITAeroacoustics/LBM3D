@@ -1,23 +1,17 @@
 #ifndef LBM3D_EB_SAMPLE_PLAN_H_
 #define LBM3D_EB_SAMPLE_PLAN_H_
-#include <EbTransportData.H>
-#include <SurfelData.H>
-#include <AMReX_BoxArray.H>
-#include <AMReX_DistributionMapping.H>
-#include <AMReX_Geometry.H>
-#include <span>
+
+#include "GridOwners.H"
 #include <string>
-#include <vector>
 
 namespace lbm3d::preprocess {
-// Collective CPU preflight, before fluid records are released. Return compact
-// AA counts only on the I/O rank. Invalid source stencils fail the build.
-// Consume the layout's two-cell periodic peers or build them on demand.
-std::string BuildEbSamplePlan(amrex::BoxArray const&,
-                              amrex::DistributionMapping const&,
-                              amrex::Geometry const&,
-                              std::span<SurfelBoxData const>,
-                              std::span<case_io::EbBlock const>,
-                              std::vector<int> peers = {});
+struct EbLevelData;
+
+// Collective on the generated finest layout, before either field is moved.
+// Preflight stops after the audit. Only the writer needs the two-cell
+// periodic sample graph and its compact AA counts on the I/O rank.
+std::string AuditGeneratedTransport(EbLevelData const& data,
+                                    amrex::Geometry const& geometry,
+                                    EbNeighborhood need);
 } // namespace lbm3d::preprocess
 #endif

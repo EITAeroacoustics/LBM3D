@@ -10,7 +10,21 @@ Driver OutputDriver() {
   return ResolveDriver(request);
 }
 void ValidateDriver(Driver driver) {
+#ifndef AMREX_USE_GPU
+  // Probe only SELF before agreeing on the application communicator.
+  auto access = H5Pcreate(H5P_FILE_ACCESS);
+  bool ok = access >= 0 && archive_io::Configure(access, MPI_COMM_SELF, driver);
+  if (access >= 0)
+    ok &= H5Pclose(access) >= 0;
+  int flags[]{int(!ok), int(driver == Driver::Mpio),
+              int(driver == Driver::Subfiling)};
+  amrex::ParallelDescriptor::ReduceIntMax(flags, 3);
+  if (flags[0] && !flags[2])
+    throw std::runtime_error("Cannot configure parallel HDF5 MPIO");
+  if (flags[0] || (flags[1] && flags[2]))
+#else
   if (!archive_io::Agreed(amrex::ParallelDescriptor::Communicator(), driver))
+#endif
     throw std::runtime_error(
         "Inconsistent HDF5 driver or unavailable Subfiling (requires Subfiling "
         "VFD and MPI_THREAD_MULTIPLE)");

@@ -163,15 +163,16 @@ SurfaceStencil Decode(std::string_view data, Word identity,
 
 void WriteSurfaceSupport(std::string const& directory, int level,
                          amrex::Geometry const& geom,
-                         amrex::BoxArray const& boxes,
-                         amrex::DistributionMapping const& mapping,
-                         std::vector<SurfelBoxData> const& facets,
+                         amrex::LayoutData<SurfelBoxData> const& facets,
                          std::vector<SurfaceStencil> const& tables) {
-  auto const slots =
-      OwnedRecordIndex(boxes, mapping, facets, InvalidRecord::Throw);
-  WriteArchive(directory + name, mapping, [&](int id) {
-    auto const i = slots.at(id);
-    auto const& block = facets.at(i);
+  auto const& boxes = facets.boxArray();
+  auto const local = LocalRecords(facets);
+  Check(local.size() == tables.size());
+  auto const slots = OwnedRecordIndex(boxes, facets.DistributionMap(), facets,
+                                      InvalidRecord::Throw);
+  WriteArchive(directory + name, slots.layout, [&](int id) {
+    auto const i = slots[id];
+    auto const& block = local[i];
     auto const& table = tables.at(i);
     Check(table.starts.size() == block.facets.size() + 1);
     auto key = Identity(level, geom, boxes[id], block);

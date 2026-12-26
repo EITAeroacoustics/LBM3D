@@ -1,4 +1,5 @@
 #include "CapacityLimits.H"
+#include "EbSubdivisions.H"
 
 #include <iostream>
 #include <limits>
@@ -50,6 +51,26 @@ int main() {
               !EbFits(Domain(axis + 1, 8, 8), 1, 2) &&
               !EbFits(Domain(3, 3, 3), 17, 8) && !EbFits(large, 1, 3),
           "EB2 coordinate reserve, depth and subdivisions");
+  static_assert(eb_default_subdivisions == 4 && eb_max_subdivisions == 8 &&
+                eb_max_subcells == 512);
+  for (int n : {-1, 0, 1, 3, 5, 6, 7, 9, 16, last})
+    Require(!ValidEbSubdivisions(n) && !EbFits(Domain(8, 8, 8), 0, n),
+            "reject invalid surface subdivisions");
+  for (int n : {2, 4, 8}) {
+    auto scale = EbLevelScale(Domain(8, 8, 8), 3, n);
+    Box const fine(IntVect(7, 8, 9), IntVect(15, 23, 24));
+    for (int stride : {8, 4, 2, 1}) {
+      auto const center = scale.Center(IntVect(1, 2, 3));
+      int const width = n * stride;
+      Require(scale.SubcellsPerCell() == width &&
+                  center == IntVect(3, 5, 7) * (width / 2) &&
+                  scale.IsCenter(center[1]) && !scale.IsCenter(center[1] - 1) &&
+                  scale.FromFinest(fine) == amrex::coarsen(fine, stride),
+              "EB2 level center and projection from finest cells");
+      if (stride > 1)
+        scale = scale.Finer();
+    }
+  }
   IntVect const limit(32);
   Require(
       MinimumBoxesFit(large, limit) &&

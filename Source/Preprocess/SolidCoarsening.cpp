@@ -71,6 +71,8 @@ amrex::Long MarkSolidGuards(EbSurface const& surface,
                             EbGuardFlags& guards) {
   int const finest = mesh.finestLevel();
   auto const& boxes = mesh.boxArray(level);
+  EbLevelScale const parent_scale(mesh.Geom(level - 1).Domain(),
+                                  finest - level + 1, surface.subdivisions);
   if (level == finest) {
     // The surface bounds can rule out removals, never authorize them.
     // Avoid a second EB2 build for small solids spanning only mixed blocks.
@@ -91,8 +93,7 @@ amrex::Long MarkSolidGuards(EbSurface const& surface,
     auto const child = coarsen(mesh.boxArray(level + 1), 2);
     // Every boundary and its ancestors are already protected. Uncovered
     // parents use exactly the EB2 sign test used by BuildEbGeometry.
-    EbSolidCenters centers(surface,
-                           surface.subdivisions * (1 << (finest - level)));
+    EbSolidCenters centers(surface, parent_scale.Finer());
     for (MFIter mfi(boxes, mesh.DistributionMap(level), false); mfi.isValid();
          ++mfi) {
       int const i = mfi.index();
@@ -112,9 +113,8 @@ amrex::Long MarkSolidGuards(EbSurface const& surface,
     return 0;
   auto const& parent_boxes = mesh.boxArray(level - 1);
   auto const& parent_owners = mesh.DistributionMap(level - 1);
-  int const parent_ratio = surface.subdivisions * (1 << (finest - level + 1));
   // Only the parent owner has the EB2 lines for these centers.
-  EbSolidCenters parents(surface, parent_ratio);
+  EbSolidCenters parents(surface, parent_scale);
   grid::Hits hits;
   Long first = 0;
   FabArrayBase const local(parent_boxes, parent_owners, 1, 0);

@@ -3,6 +3,7 @@
 #include "EbGeometry.H"
 #include "CapacityLimits.H"
 #include "EbGuards.H"
+#include "EbSubdivisions.H"
 #include "EbTransport.H"
 #include <OwnedBoxes.H>
 #include "PopulationGradientPlan.H"
@@ -24,8 +25,10 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace lbm3d::preprocess {
 namespace {
@@ -36,8 +39,6 @@ struct LocalContext {
   ~LocalContext() { ParallelContext::pop(); }
 };
 
-CellIndex Index(IntVect const& cell) { return {cell[0], cell[1], cell[2]}; }
-
 [[noreturn]] void Reject(IntVect const& cell, char const* reason) {
   std::ostringstream out;
   out << "EB2 at finest cell " << cell << ": " << reason
@@ -47,8 +48,9 @@ CellIndex Index(IntVect const& cell) { return {cell[0], cell[1], cell[2]}; }
 
 void CheckConnectivity(Box const& fine, Array4<EBCellFlag const> const& flags,
                        int fluid_subcells) {
-  std::array<bool, 512> seen{};
-  std::array<IntVect, 512> queue;
+  AMREX_ASSERT(fine.numPts() <= eb_max_subcells);
+  std::array<bool, eb_max_subcells> seen{};
+  std::array<IntVect, eb_max_subcells> queue;
   int count = 0;
   for (BoxIterator it(fine); it.ok(); ++it) {
     if (!flags(it()).isCovered()) {
@@ -59,9 +61,9 @@ void CheckConnectivity(Box const& fine, Array4<EBCellFlag const> const& flags,
   }
 
   for (int i = 0; i < count; ++i) {
-    for (int q = 1; q <= 6; ++q) {
-      IntVect const step(d3q19::cx[q], d3q19::cy[q], d3q19::cz[q]);
-      auto const next = queue[i] + step;
+    for (auto const face : eb_faces) {
+      auto const unit = IntVect::TheDimensionVector(face.coordDir());
+      auto const next = face.isLow() ? queue[i] - unit : queue[i] + unit;
       if (fine.contains(next) && !seen[fine.index(next)] &&
           !flags(next).isCovered() && EbLinkConnected(flags, queue[i], next)) {
         seen[fine.index(next)] = true;
@@ -80,6 +82,7 @@ struct CellMeasure {
   case_io::TransportMoment fluid;
   bool regular = true;
   bool candidate = false;
+  static_assert(eb_max_subcells <= std::numeric_limits<std::uint16_t>::max());
   std::uint16_t fluid_subcells = 0;
   int gradient_slot = -1;
 };
@@ -90,17 +93,18 @@ struct EbTileGeometry {
   using Tag = EBData_t;
   using Field = Array4<double const>;
   Box domain;
-  Array4<EBCellFlag const> flags;
-  Field alpha, centroid, area, boundary_center, normal, phi;
+  EbCellFields const& cells;
+  Field area, boundary_center, normal, phi;
   std::array<Field, 3> edge, aperture, face_center;
 
-  EbTileGeometry(EBData const& data, Geometry const& geometry, int n)
-      : domain(refine(geometry.Domain(), n)), flags(data.get<Tag::cellflag>()),
-        alpha(data.get<Tag::volfrac>()), centroid(data.get<Tag::centroid>()) {
+  EbTileGeometry(EbTransportView const& view, Geometry const& geometry)
+      : domain(refine(geometry.Domain(), view.Subdivisions())),
+        cells(view.Cells()) {
     // EbTransportView has already required a centroid for every cut cell
     // in the tile and its halo.
-    if (!centroid)
+    if (!cells.centroid)
       return;
+    auto const& data = view.Data();
     area = data.get<Tag::bndryarea>();
     boundary_center = data.get<Tag::bndrycent>();
     normal = data.get<Tag::bndrynorm>();
@@ -177,12 +181,12 @@ case_io::EbBoundary Boundary(EbTileGeometry const& eb, IntVect const& cell,
                              Box const& children, double h,
                              Geometry const& geometry, SurfelBoxData& block) {
   case_io::EbBoundary data;
-  data.cell = Index(cell);
+  data.cell = cell.toArray();
   auto const& origin = children.smallEnd();
   int const n = children.length(0);
   for (BoxIterator sub(children); sub.ok(); ++sub) {
     auto const& node = sub();
-    if (!eb.flags(node).isSingleValued())
+    if (!eb.cells.flags(node).isSingleValued())
       continue;
     if (!eb.area || !eb.boundary_center || !eb.normal)
       Reject(cell, "missing EB2 boundary data");
@@ -205,34 +209,32 @@ case_io::EbBoundary Boundary(EbTileGeometry const& eb, IntVect const& cell,
     data.centroid[d] /= data.area;
     data.normal[d] /= norm;
   }
-  for (int axis = 0; axis < 3; ++axis) {
+  for (std::size_t face = 0; face < eb_faces.size(); ++face) {
+    auto const orientation = eb_faces[face];
+    int const axis = orientation.coordDir();
     if (!eb.aperture[axis])
       Reject(cell, "missing EB2 face area fraction");
-    for (int side = 0; side < 2; ++side) {
-      int const face = 2 * axis + side;
-      auto const plane =
-          side == 0 ? bdryLo(children, axis) : bdryHi(children, axis);
-      double weight = 0.;
-      for (BoxIterator sub(plane); sub.ok(); ++sub) {
-        double const fraction = eb.aperture[axis](sub(), 0);
-        if (fraction == 0.)
-          continue;
-        weight += fraction;
-        if (fraction != 1. && !eb.face_center[axis])
-          Reject(cell, "missing EB2 face centroid");
-        for (int d = 0; d < 2; ++d) {
-          int const tangent = d + (d >= axis);
-          double const shift =
-              fraction == 1. ? 0. : eb.face_center[axis](sub(), d);
-          data.face_centroid[face][d] +=
-              fraction * (sub()[tangent] - origin[tangent] + 0.5 + shift) * h;
-        }
+    auto const plane = bdryNode(children, orientation);
+    double weight = 0.;
+    for (BoxIterator sub(plane); sub.ok(); ++sub) {
+      double const fraction = eb.aperture[axis](sub(), 0);
+      if (fraction == 0.)
+        continue;
+      weight += fraction;
+      if (fraction != 1. && !eb.face_center[axis])
+        Reject(cell, "missing EB2 face centroid");
+      for (int d = 0; d < 2; ++d) {
+        int const tangent = d + (d >= axis);
+        double const shift =
+            fraction == 1. ? 0. : eb.face_center[axis](sub(), d);
+        data.face_centroid[face][d] +=
+            fraction * (sub()[tangent] - origin[tangent] + 0.5 + shift) * h;
       }
-      data.aperture[face] = weight / (n * n);
-      if (weight > 0.)
-        for (double& value : data.face_centroid[face])
-          value /= weight;
     }
+    data.aperture[face] = weight / (n * n);
+    if (weight > 0.)
+      for (double& value : data.face_centroid[face])
+        value /= weight;
   }
   return data;
 }
@@ -251,17 +253,17 @@ VolumeMoment CellMoment(case_io::TransportMoment const& data,
 
 // Only the measures and accepted source indices are needed for gradients.
 // Keep the transport view and its per-candidate scratch local to this pass.
-std::vector<CellIndex>
+PODVector<CellIndex>
 BuildTileSources(EBFArrayBoxFactory const& factory, MFIter const& it, int n,
                  Geometry const& geometry, BoxArray const& boxes,
                  SurfelBoxData& fluid, case_io::EbBlock& plan,
                  BaseFab<CellMeasure>& measures) {
-  Box const tile = coarsen(it.validbox(), n);
   double const dx = geometry.CellSize(0);
   double const volume = dx * dx * dx;
   double const h = dx / n;
-  EbTransportView view(factory, it, n, h);
-  EbTileGeometry const eb(view.Data(), geometry, n);
+  EbTransportView const view(factory, it, n, h);
+  auto const& tile = view.ValidBox();
+  EbTileGeometry const eb(view, geometry);
   auto const& region = measures.box();
   auto const cells = measures.array();
   LoopConcurrentOnCpu(region, [&](IntVect const& cell) noexcept {
@@ -269,16 +271,16 @@ BuildTileSources(EBFArrayBoxFactory const& factory, MFIter const& it, int n,
     Box const children = refine(Box(cell, cell), n);
     // Preserve the x-fastest order of the volume and moment sums.
     LoopOnCpu(children, [&](IntVect const& node) noexcept {
-      auto const flag = eb.flags(node);
+      auto const flag = eb.cells.flags(node);
       data.regular &= flag.isRegular();
       if (flag.isCovered())
         return;
       // Connectivity counts noncovered flags, regardless of volume fraction.
       ++data.fluid_subcells;
-      double const fraction = eb.alpha(node);
+      double const fraction = eb.cells.fraction(node);
       data.fluid.volume += fraction;
       for (int d = 0; d < 3; ++d) {
-        double const shift = flag.isRegular() ? 0. : eb.centroid(node, d);
+        double const shift = flag.isRegular() ? 0. : eb.cells.centroid(node, d);
         data.fluid.first_moment[d] +=
             fraction * (node[d] - children.smallEnd(d) + 0.5 + shift);
       }
@@ -303,27 +305,27 @@ BuildTileSources(EBFArrayBoxFactory const& factory, MFIter const& it, int n,
     });
     center.candidate = near_cut;
   });
-  PODVector<IntVect> candidates;
+  PODVector<CellIndex> candidates;
   for (BoxIterator cell_it(tile); cell_it.ok(); ++cell_it) {
     auto const cell = cell_it();
     if (!measure(cell).regular) {
       auto const m = CellMoment(measure(cell).fluid, cell, geometry);
-      fluid.fluid_cells.push_back({Index(cell), m.volume, m.centroid});
+      fluid.fluid_cells.push_back({cell.toArray(), m.volume, m.centroid});
       if (m.volume == 0.)
         continue;
       if (!guards.Covers(cell))
         Reject(cell, "boundary outside finest support");
       Box const children = refine(Box(cell, cell), n);
-      CheckConnectivity(children, eb.flags, measure(cell).fluid_subcells);
+      CheckConnectivity(children, eb.cells.flags, measure(cell).fluid_subcells);
       plan.boundaries.push_back(
           Boundary(eb, cell, children, h, geometry, fluid));
     }
     if (measure(cell).candidate)
-      candidates.push_back(cell);
+      candidates.push_back(cell.toArray());
   }
   std::vector<EbTransportCell> results(candidates.size());
   auto trace = [&](std::size_t position) {
-    auto const& cell = candidates[position];
+    IntVect const cell(candidates[position]);
     // Every candidate has a nonregular source or neighbor in this halo.
     auto data = view.Build(cell, EbTransportView::Halo::Nonregular);
     auto const& expected = measure(cell).fluid;
@@ -340,8 +342,9 @@ BuildTileSources(EBFArrayBoxFactory const& factory, MFIter const& it, int n,
       results[position] = std::move(data);
   };
   ParallelGeometry(candidates.size(), GeometryWorkerCount(), trace);
-  std::vector<CellIndex> sources;
-  sources.reserve(candidates.size());
+  // All traces have joined. Reuse the index buffer in tile order, writing
+  // at most one accepted source for each candidate.
+  std::size_t source_count = 0;
   auto const accepted = [](EbTransportCell const& source) {
     return source.fluid.volume != 0.;
   };
@@ -353,7 +356,7 @@ BuildTileSources(EBFArrayBoxFactory const& factory, MFIter const& it, int n,
     // Nonregular candidates with fluid passed the boundary check above.
     if (measure(cell).regular && !guards.Covers(cell))
       Reject(cell, "source outside finest support");
-    sources.push_back(source.source);
+    candidates[source_count++] = source.source;
     auto const size = plan.sources.size();
     if (size == plan.sources.capacity()) {
       // Count only the accepted suffix, at most once per tile. Leave room
@@ -365,8 +368,42 @@ BuildTileSources(EBFArrayBoxFactory const& factory, MFIter const& it, int n,
     }
     plan.sources.push_back(std::move(source));
   }
-  return sources;
+  candidates.resize(source_count);
+  return candidates;
 }
+
+// Borrow this tile's completed measures for one gradient plan. The transport
+// halo covers the one-cell stencil. Only the cache slots may still change.
+class EbGradientView {
+  Array4<CellMeasure> measures;
+  Geometry const& geometry;
+
+public:
+  EbGradientView(BaseFab<CellMeasure>& data, Geometry const& grid)
+      : measures(data.array()), geometry(grid) {}
+
+  bool Contains(CellIndex const& key) const {
+    return measures.contains(IntVect(key));
+  }
+
+  VolumeMoment Moment(CellIndex const& key) const {
+    IntVect const cell(key);
+    return CellMoment(measures(cell).fluid, cell, geometry);
+  }
+
+  int& Slot(CellIndex const& key) const {
+    return measures(IntVect(key)).gradient_slot;
+  }
+
+  auto Build(PODVector<CellIndex>& sources) const {
+    return preprocess::detail::BuildIndexedGradientPlan<
+        PODVector<VolumeMoment>>(
+        sources.data(), sources.size(),
+        [this](CellIndex const& cell) { return Moment(cell); },
+        [this](CellIndex const& cell) { return Contains(cell); },
+        [this](CellIndex const& cell) -> int& { return Slot(cell); });
+  }
+};
 
 // Tile-local EB2 extents. Only the transport region is in parent cells.
 // The reconstruction buffer isolates transport from artificial domain edges.
@@ -396,7 +433,7 @@ void BuildTile(Box const& tile, EbSurface const& surface,
   EbTileLayout const layout(tile, n);
   auto const& nodes = layout.nodes;
   auto const& domain = layout.domain;
-  if (!Box(nodes.smallEnd(), nodes.bigEnd()).intersects(surface.bounds))
+  if (!surface.ClipNodes(nodes).inside.ok())
     return;
   RealBox const physical({0., 0., 0.},
                          {double(domain.length(0)), double(domain.length(1)),
@@ -411,7 +448,7 @@ void BuildTile(Box const& tile, EbSurface const& surface,
     return;
   if (type == EbShop::allcovered) {
     for (BoxIterator it(tile); it.ok(); ++it)
-      fluid.fluid_cells.push_back({Index(it()), 0., {}});
+      fluid.fluid_cells.push_back({it().toArray(), 0., {}});
     return;
   }
   EB2::IndexSpaceImp<EbShop> index(shop, geom, 0, 0, 0, true, true, 0);
@@ -423,21 +460,8 @@ void BuildTile(Box const& tile, EbSurface const& surface,
     BaseFab<CellMeasure> measures(layout.region, 1);
     auto sources = BuildTileSources(*fine_data, it, n, geometry, boxes, fluid,
                                     plan, measures);
-    auto const measure = measures.array();
-    auto moment = [&](CellIndex const& key) {
-      IntVect const cell(key);
-      return CellMoment(measure(cell).fluid, cell, geometry);
-    };
-    // Each accepted source has complete two-cell support. Its one-cell
-    // gradient stencil only needs to stay inside the local measure array.
-    auto gradients = BuildPopulationGradientPlan(
-        std::move(sources), moment,
-        [&](CellIndex const& cell) {
-          return layout.region.contains(IntVect(cell));
-        },
-        [&](CellIndex const& cell) -> int& {
-          return measure(IntVect(cell)).gradient_slot;
-        });
+    EbGradientView const view(measures, geometry);
+    auto gradients = view.Build(sources);
     for (auto& gradient : gradients)
       plan.gradients.push_back(std::move(gradient));
   }
@@ -447,14 +471,15 @@ struct EbBlockBuilder {
   EbSurface const& surface;
   BoxArray const& boxes;
   Geometry const& geometry;
-  int ratio;
+  EbLevelScale scale;
   Box active;
 
   EbBlockBuilder(EbSurface const& eb, BoxArray const& layout,
                  Geometry const& geom, int levels_to_finest)
       : surface(eb), boxes(layout), geometry(geom),
-        ratio(CheckedEbScale(geom.Domain(), levels_to_finest, eb.subdivisions)),
-        active(EbTransportRegion(amrex::coarsen(eb.bounds, ratio))) {}
+        scale(geom.Domain(), levels_to_finest, eb.subdivisions),
+        active(EbTransportRegion(
+            amrex::coarsen(eb.bounds, scale.SubcellsPerCell()))) {}
 
   void BuildFinest(int id, SurfelBoxData& block, case_io::EbBlock& plan) const {
     // Empty boxes still participate in ownership, guard checks and writing.
@@ -465,7 +490,7 @@ struct EbBlockBuilder {
       return;
     LocalContext context;
     BoxList tiles(region);
-    tiles.maxSize(64 / ratio);
+    tiles.maxSize(64 / scale.SubcellsPerCell());
     for (auto const& tile : tiles.data())
       BuildTile(tile, surface, geometry, boxes, block, plan);
   }
@@ -492,25 +517,25 @@ void VisitFinestEbBlocks(
   });
 }
 
-amrex::LayoutData<SurfelBoxData>
-BuildEbGeometry(EbSurface const& surface, int levels_to_finest,
-                BoxArray const& boxes, DistributionMapping const& mapping,
-                Geometry const& geometry, BoxArray const* covered,
-                LayoutData<case_io::EbBlock>& plans) {
+EbLevelData BuildEbGeometry(EbSurface const& surface, int levels_to_finest,
+                            BoxArray const& boxes,
+                            DistributionMapping const& mapping,
+                            Geometry const& geometry, BoxArray const* covered) {
   BL_PROFILE("LBM.BuildEbGeometry");
   EbBlockBuilder const builder(surface, boxes, geometry, levels_to_finest);
   // BuildTile uses its own MFIter inside MPI_COMM_SELF. Traverse local
   // slots directly so the outer layout needs no nested iterator.
-  LayoutData<SurfelBoxData> output(boxes, mapping);
-  auto const& ids = output.IndexArray();
-  auto const fluid = detail::EbBlockSlots(output);
+  EbLevelData output(boxes, mapping);
+  auto const& ids = output.fluid.IndexArray();
+  auto const fluid = grid::LocalSlots(output.fluid);
   std::span<case_io::EbBlock> transport;
   if (!covered) {
-    plans.define(boxes, mapping);
-    AMREX_ASSERT(plans.IndexArray() == ids);
-    transport = detail::EbBlockSlots(plans);
+    output.plans.define(output.fluid.boxArray(),
+                        output.fluid.DistributionMap());
+    AMREX_ASSERT(output.plans.IndexArray() == ids);
+    transport = grid::LocalSlots(output.plans);
   }
-  EbSolidCenters centers(surface, builder.ratio);
+  EbSolidCenters centers(surface, builder.scale);
   for (std::size_t slot = 0; slot < fluid.size(); ++slot) {
     int const id = ids[slot];
     auto& block = fluid[slot];
@@ -528,7 +553,7 @@ BuildEbGeometry(EbSurface const& surface, int levels_to_finest,
     for (auto const& part : visible.data()) {
       for (BoxIterator it(part); it.ok(); ++it) {
         if (centers.Contains(it()))
-          block.fluid_cells.push_back({Index(it()), 0., {}});
+          block.fluid_cells.push_back({it().toArray(), 0., {}});
       }
     }
     // A fragmented complement need not follow the original x-fastest order.

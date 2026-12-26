@@ -123,7 +123,9 @@ case.kind = uniform
     writer = "lbm3d_preprocess_contract"
     reader = "lbm3d_eb_package_contract"
 
-    def run(ranks: int, name: str, *args: str, failure: str = "") -> str:
+    def run(
+        ranks: int, name: str, *args: str, failure: str = "", cwd: Path = root
+    ) -> str:
         result = subprocess.run(
             [
                 launcher,
@@ -134,7 +136,7 @@ case.kind = uniform
                 str(build / name),
                 *args,
             ],
-            cwd=root,
+            cwd=cwd,
             env=dict(os.environ, OMP_NUM_THREADS="2"),
             text=True,
             stdout=subprocess.PIPE,
@@ -157,8 +159,24 @@ case.kind = uniform
             )
         return result.stdout
 
+    if sys.platform.startswith("linux"):
+        with tempfile.TemporaryDirectory(dir=root) as tmp:
+            output = run(3, "lbm3d_archive_contract", cwd=Path(tmp))
+            if output.splitlines().count("ARCHIVE_CONTRACT_OK") != 1:
+                raise RuntimeError(f"missing archive test completion\n{output}")
+            run(
+                3,
+                "lbm3d_archive_contract",
+                "--fail-close",
+                failure="HDF5 dataset close failed for incomplete/Blocks.h5/Index",
+                cwd=Path(tmp),
+            )
+            if (Path(tmp) / "incomplete/Identity").exists():
+                raise RuntimeError("Published an incomplete archive")
+            print("ARCHIVE_CONTRACT_OK")
+
     def check_corruption(case: Path) -> None:
-        # The local one-IOC fixture stores all logical bytes in one shard.
+        # Preserve the single-IOC fixture for historical archives.
         def payload(stub):
             if subfiles()["storage_driver"](stub) == "mpio":
                 return stub
@@ -359,8 +377,8 @@ exec "$@"
         "package.path=failed",
         failure="HDF5",
     )
-    if (root / "failed/Complete").exists():
-        raise AssertionError("Failed shard was published")
+    if any((root / "failed" / key).exists() for key in ("Complete", "Complete.tmp")):
+        raise AssertionError("Failed archive was published")
     print("V24 rejection checks passed")
 
 

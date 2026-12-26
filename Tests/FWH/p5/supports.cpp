@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <limits>
 #include <random>
 
 // Freeze the 13ca4906 floating-point decisions independently of the search.
@@ -193,6 +194,109 @@ void CheckSelection() {
   assert(error == "oversized surface patch box=0" && invalid.needed.empty());
 }
 
+// Compare every sender strip, including suppliers with no facets. The
+// old selection marks all suppliers. Native slots only mark remote ones.
+void CheckNativeRoutes() {
+  using namespace lbm3d;
+  namespace pd = amrex::ParallelDescriptor;
+  amrex::BoxArray boxes(
+      amrex::Box(amrex::IntVect(0), amrex::IntVect(35, 17, 8)));
+  boxes.maxSize(9);
+  amrex::Vector<int> owners(boxes.size());
+  for (int i = 0; i < boxes.size(); ++i)
+    owners[i] = boxes[i].smallEnd(0) < 18 ? 0 : pd::NProcs() - 1;
+  amrex::DistributionMapping mapping(owners);
+  amrex::LayoutData<SurfelBoxData> facets(boxes, mapping);
+  for (int i : facets.IndexArray()) {
+    facets[i].box_id = i;
+    if (boxes[i].smallEnd(1) == 0 && boxes[i].smallEnd(0) <= 9)
+      facets[i].facets.emplace_back();
+  }
+  auto local = grid::LocalSlots(facets);
+  std::string error;
+  auto old = support::SelectBoxes(boxes, local, true, error);
+  auto native = support::SelectBoxes(boxes, local, true, error, &facets);
+  assert(error.empty() &&
+         std::count(native.needed.begin(), native.needed.end(), 1) <
+             std::count(old.needed.begin(), old.needed.end(), 1));
+  support::GeometryPeers a, b;
+  auto reference = support::BuildGeometryRoutes(boxes, mapping, old, a);
+  auto trial = support::BuildGeometryRoutes(boxes, mapping, native, b);
+  assert(a.size() == b.size() && reference.size() == trial.size());
+  for (auto const& [peer, packet] : a)
+    assert(b.count(peer));
+  for (auto const& [id, routes] : reference) {
+    assert(trial.at(id).size() == routes.size());
+    for (auto const& [peer, strips] : routes) {
+      auto const& result = trial.at(id).at(peer);
+      assert(std::is_permutation(result.begin(), result.end(), strips.begin(),
+                                 strips.end()));
+    }
+  }
+}
+
+// Native EB tiles can arrive out of linear order. Check the exact offsets
+// and normalized fractions, including a positive volume that rounds to zero.
+void CheckLocalMasks() {
+  using namespace lbm3d;
+  using Entry = OutputMask::Entry;
+  amrex::Box domain(amrex::IntVect(0), amrex::IntVect(11, 3, 3));
+  amrex::Geometry geom(domain, amrex::RealBox({0., 0., 0.}, {24., 8., 8.}), 0,
+                       {0, 0, 0});
+  amrex::BoxArray boxes(domain);
+  boxes.maxSize(4);
+  amrex::LayoutData<SurfelBoxData> data(
+      boxes, amrex::DistributionMapping(amrex::Vector<int>(boxes.size(), 0)));
+  for (int id : data.IndexArray()) {
+    auto& block = data[id];
+    block.box_id = id;
+    if (id == 1)
+      continue;
+    auto cell = [&](int offset) {
+      return boxes[id].atOffset(offset).toArray();
+    };
+    block.fluid_cells = {
+        {cell(5), .25, {}},
+        {cell(2), -0., {}},
+        {cell(0), std::numeric_limits<double>::denorm_min(), {}}};
+  }
+  auto const local = grid::LocalSlots(data);
+  OutputMask stored;
+  stored.AddLevel(0, geom, boxes, local);
+  int visited = 0;
+  auto verify = [&](int id, std::span<Entry const> entries) {
+    assert(id == 2 * visited);
+    ++visited;
+    auto const& saved = stored.Entries(0, id);
+    assert(entries.size() == 3 && entries.size() == saved.size());
+    assert(entries[0].offset == 0 && entries[0].fraction == 0.);
+    assert(entries[1].offset == 2 && entries[1].fraction == 0.);
+    assert(entries[2].offset == 5 && entries[2].fraction == .03125);
+    for (std::size_t i = 0; i < entries.size(); ++i)
+      assert(entries[i].offset == saved[i].offset &&
+             std::memcmp(&entries[i].fraction, &saved[i].fraction,
+                         sizeof(double)) == 0);
+  };
+  auto const error =
+      OutputMask::VisitLocalBlocks(0, geom, boxes, local, verify);
+  assert(error.empty() && visited == (local.empty() ? 0 : 2));
+  if (local.empty())
+    return;
+  // Even the last, facet-free block must report a malformed cell.
+  auto check = [&](char const* expected) {
+    OutputMask mask;
+    auto const fail =
+        OutputMask::VisitLocalBlocks(0, geom, boxes, local, [](int, auto) {});
+    assert(fail == expected && fail == mask.TryAddLevel(0, geom, boxes, local));
+  };
+  auto& cells = data[2].fluid_cells;
+  cells.push_back(cells.front());
+  check("Duplicate EB2 output cell. level=0 box=2");
+  cells.pop_back();
+  cells.front().volume = std::numeric_limits<double>::infinity();
+  check("Invalid EB2 output volume or cell. level=0 box=2");
+}
+
 // A corner reaches two blocks on the same remote rank. Send each facet
 // only once, include the third layer, and exclude the fourth. The left
 // owner has no geometry to return during the count handshake.
@@ -282,6 +386,21 @@ void CheckStencilWidth(int depth, lbm3d::SurfelBoxData box) {
   }
   std::vector<SurfaceStencil> native;
   bool const ok = support::Precompute(geom, boxes, mapping, 0, local, native);
+  amrex::LayoutData<SurfelBoxData> owned(boxes, mapping);
+  if (!local.empty())
+    owned[0] = local[0];
+  auto bound = support::Precompute(geom, 0, owned);
+  assert(ok && bound && &bound->facets == &owned &&
+         bound->tables.size() == native.size());
+  for (std::size_t i = 0; i < native.size(); ++i) {
+    auto const& a = native[i];
+    auto const& b = bound->tables[i];
+    assert(a.starts == b.starts && a.offsets == b.offsets &&
+           a.weights.size() == b.weights.size());
+    if (!a.weights.empty())
+      assert(!std::memcmp(a.weights.data(), b.weights.data(),
+                          a.weights.size() * sizeof(double)));
+  }
   OutputMask mask;
   mask.AddLevel(0, geom, boxes, local);
   auto layout = support::NeededBoxes(boxes, local, true);
@@ -484,6 +603,8 @@ int main(int argc, char** argv) {
   amrex::Initialize(argc, argv);
   reference::CheckVisibility();
   CheckSelection();
+  CheckNativeRoutes();
+  CheckLocalMasks();
   CheckGeometryPeers();
   CheckReadback({1, 2, 1025, 0, 5, 6}, true);   // Three batches then one.
   CheckReadback({0, 0, 0, 0, 512, 512}, false); // Exactly 4096 values.
@@ -506,6 +627,9 @@ int main(int argc, char** argv) {
           {{4.75, 4., 4.}, {4.75, 5., 4.}, {4.75, 5., 5.}, {4.75, 4., 5.}}}}};
     CheckStencilWidth(58, box);
     CheckStencilWidth(64, box);
+    auto masked = box;
+    masked.fluid_cells = {{{6, 5, 60}, .5, {}}, {{6, 4, 60}, 0., {}}};
+    CheckStencilWidth(64, masked);
     // One local box on rank zero. With two ranks the sole archive row
     // belongs to rank one, so both empty send and empty receive are tested.
     amrex::DistributionMapping mapping(amrex::Vector<int>{0});

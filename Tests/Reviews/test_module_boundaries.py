@@ -47,6 +47,63 @@ class ModuleBoundariesTest(unittest.TestCase):
             any("SurfelSampler.H" in s for s in check_repository(self.root))
         )
 
+    def test_mpi_lifecycle_and_shared_driver_exceptions(self):
+        entry = self.write(
+            "Preprocess/preprocess.cpp",
+            "MPI_Init_thread(&argc, &argv, MPI_THREAD_MULTIPLE, &mpi_thread_level);\n"
+            "MPI_Abort(MPI_COMM_WORLD, 1);\nMPI_Finalize();",
+        )
+        driver = self.write(
+            "CaseIO/Subfiling.H",
+            "MPI_Allreduce(&local, &mask, 1, MPI_INT, MPI_BOR, comm);\n"
+            "MPI_Allreduce(MPI_IN_PLACE, &failed, 1, MPI_INT, MPI_MAX, comm);",
+        )
+        self.assertFalse(check_repository(self.root))
+        entry.write_text(entry.read_text() + "\nMPI_Finalize();")
+        driver.write_text(
+            driver.read_text() + "\n" + driver.read_text().splitlines()[0]
+        )
+        findings = check_repository(self.root)
+        for site in (
+            "preprocess.cpp:4 route MPI_Finalize",
+            "Subfiling.H:3 route MPI_Allreduce",
+        ):
+            self.assertTrue(any(site in f for f in findings), findings)
+
+    def test_preprocess_mpi_boundaries(self):
+        self.writer.write_text(
+            "MPI_Comm comm; // MPI_Barrier(comm);\n"
+            'auto text = "MPI_Send()"; pd::ReduceLongSum(n);'
+        )
+        driver = self.write("CaseIO/Subfiling.H", "MPI_Query_thread(&level);")
+        archive = self.write("CaseIO/Hdf5Archive.cpp", "MPI_Reduce(stats);")
+        checksum = self.write(
+            "Case/ArchiveCollectives.H",
+            "#ifdef AMREX_USE_GPU\nMPI_Allreduce(&word);\n#endif",
+        )
+        self.assertFalse(check_repository(self.root))
+        checksum.write_text("MPI_Allreduce(&word);")
+        driver.write_text(driver.read_text() + "\nMPI_Query_thread(&level);")
+        archive.write_text(
+            archive.read_text() + "\nMPI_Bcast(info.data());\nMPI_Allreduce(&local);"
+        )
+        self.writer.write_text("BL_MPI_REQUIRE(MPI_Reduce /* test */\n(data));")
+        self.write("Sampling/SurfaceSupport.cpp", "::MPI_Send(data);")
+        self.write("Case/PeerPayload.H", "PMPI_Recv(data);")
+        self.write("Input/Session.cpp", "MPI_Init_thread();")
+        findings = check_repository(self.root)
+        for site in (
+            "Subfiling.H:2 route MPI_Query_thread",
+            "Hdf5Archive.cpp:2 route MPI_Bcast",
+            "Hdf5Archive.cpp:3 route MPI_Allreduce",
+            "Writer.H:1 route MPI_Reduce",
+            "SurfaceSupport.cpp:1 route MPI_Send",
+            "PeerPayload.H:1 route PMPI_Recv",
+            "Session.cpp:1 route MPI_Init_thread",
+            "ArchiveCollectives.H:1 route MPI_Allreduce",
+        ):
+            self.assertTrue(any(site in f for f in findings), findings)
+
     def test_direct_advance_and_hdf5_bypass(self):
         for name, text, reason in (
             ("Sampling/Read.cpp", "level -> AdvanceOneStep (p);", "cannot advance AA"),

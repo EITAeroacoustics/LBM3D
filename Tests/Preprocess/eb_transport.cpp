@@ -177,7 +177,21 @@ void CheckRejection() {
   LBM_TEST_CHECK(rejected(invalid));
 }
 
+// Check against the established on-disk order and an asymmetric box.
+// Compare both endpoints and centering, not just the number of subfaces.
+void CheckFaceSlots() {
+  Box const cells(IntVect(-3, 5, -2), IntVect(0, 10, 4));
+  for (int i = 0; i < 6; ++i) {
+    auto const face = eb_faces[i];
+    LBM_TEST_CHECK(face.coordDir() == i / 2);
+    LBM_TEST_CHECK(face.isHigh() == (i % 2 == 1));
+    auto const expected = i % 2 ? bdryHi(cells, i / 2) : bdryLo(cells, i / 2);
+    LBM_TEST_CHECK(bdryNode(cells, face) == expected);
+  }
+}
+
 void Run(std::string const& shape, int subdivisions, int block, double wall) {
+  CheckFaceSlots();
   int const levels = subdivisions == 1   ? 0
                      : subdivisions == 2 ? 1
                      : subdivisions == 4 ? 2
@@ -283,6 +297,15 @@ void Run(std::string const& shape, int subdivisions, int block, double wall) {
   std::array<double, 6> load{};
   for (MFIter tile(factory->getVolFrac()); tile.isValid(); ++tile) {
     EbTransportView const view(*factory, tile, subdivisions);
+    LBM_TEST_CHECK(view.ValidBox() == boxes[tile.index()]);
+    auto const& fields = view.Cells();
+    auto const halo = amrex::grow(tile.validbox(), subdivisions);
+    for (auto const& end : {halo.smallEnd(), halo.bigEnd()}) {
+      LBM_TEST_CHECK(fields.flags.contains(end) &&
+                     fields.fraction.contains(end));
+      LBM_TEST_CHECK(fields.fraction(end) ==
+                     factory->getVolFrac()[tile](end, 0));
+    }
     for (BoxIterator it(boxes[tile.index()]); it.ok(); ++it) {
       auto cell = view.Build(it());
       double const volume = reference->getVolFrac()[tile](it(), 0);

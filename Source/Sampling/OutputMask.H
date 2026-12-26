@@ -13,6 +13,7 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace lbm3d {
 // Local fixed-grid geometry. Keep only non-regular offsets and fractions,
@@ -29,7 +30,7 @@ public:
   // A rank may have no cut cells but must still enter probe validation.
   void AddLevel(int level, amrex::Geometry const& geometry,
                 amrex::BoxArray const& boxes,
-                std::vector<SurfelBoxData> const& local) {
+                std::span<SurfelBoxData const> local) {
     auto const error = TryAddLevel(level, geometry, boxes, local);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(error.empty(), error);
   }
@@ -38,8 +39,35 @@ public:
   // Discard the partially built mask on failure.
   std::string TryAddLevel(int level, amrex::Geometry const& geometry,
                           amrex::BoxArray const& boxes,
-                          std::vector<SurfelBoxData> const& local) {
+                          std::span<SurfelBoxData const> local) {
     m_enabled = true;
+    return BuildLevel(
+        level, geometry, boxes, local,
+        [&](int id) -> auto& { return m_blocks[{level, id}]; },
+        [](int, std::span<Entry const>) {});
+  }
+
+  // One record per LayoutData slot. Visit every nonempty block in slot order.
+  // Entries are sorted by AMReX offset and valid only during the callback.
+  template <class Visit>
+  static std::string
+  VisitLocalBlocks(int level, amrex::Geometry const& geometry,
+                   amrex::BoxArray const& boxes,
+                   std::span<SurfelBoxData const> local, Visit visit) {
+    std::vector<Entry> scratch;
+    auto storage = [&](int) -> auto& {
+      scratch.clear();
+      return scratch;
+    };
+    return BuildLevel(level, geometry, boxes, local, storage, visit);
+  }
+
+private:
+  template <class Storage, class Visit>
+  static std::string BuildLevel(int level, amrex::Geometry const& geometry,
+                                amrex::BoxArray const& boxes,
+                                std::span<SurfelBoxData const> local,
+                                Storage storage, Visit visit) {
     auto const dx = geometry.CellSizeArray();
     double const volume = dx[0] * dx[1] * dx[2];
     if (!(volume > 0 && std::isfinite(volume)))
@@ -48,22 +76,22 @@ public:
       int const id = block.box_id;
       if (id < 0 || id >= boxes.size())
         return "Invalid EB2 output box " + std::to_string(id);
+      if (block.fluid_cells.empty())
+        continue;
+      auto& entries = storage(id);
       auto const error =
-          AddBlock(level, id, boxes[id], volume, block.fluid_cells);
+          AddBlock(entries, boxes[id], volume, block.fluid_cells);
       if (error)
         return std::string(error) + " level=" + std::to_string(level) +
                " box=" + std::to_string(id);
+      visit(id, std::span<Entry const>(entries));
     }
     return {};
   }
 
-private:
-  char const* AddBlock(int level, int id, amrex::Box const& valid,
-                       double volume,
-                       std::vector<SurfelFluidCellData> const& cells) {
-    if (cells.empty())
-      return nullptr;
-    auto& entries = m_blocks[{level, id}];
+  static char const* AddBlock(std::vector<Entry>& entries,
+                              amrex::Box const& valid, double volume,
+                              std::vector<SurfelFluidCellData> const& cells) {
     entries.reserve(cells.size());
     for (auto const& fluid : cells) {
       amrex::IntVect iv(fluid.cell);

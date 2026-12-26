@@ -114,20 +114,30 @@ inline amrex::Real SpongeStrengthAt(SpongeDefinition const& definition, int i,
   return std::min(local_maximum, std::sqrt(squared_strength));
 }
 
+namespace sponge_detail {
+// A patch belongs to exactly one parent. Preflight counts these same
+// disjoint pieces without building a second layout. Keep AMReX patch order.
+template <class Visit>
+void ForEachSpongePatch(amrex::Box const& parent,
+                        SpongeDefinition const& definition, Visit&& visit) {
+  amrex::BoxList candidates;
+  for (SpongeRegion const& region : definition.regions) {
+    amrex::Box const overlap = parent & region.cells;
+    if (overlap.ok())
+      candidates.push_back(overlap);
+  }
+  for (amrex::Box const& patch : amrex::removeOverlap(candidates))
+    visit(patch);
+}
+} // namespace sponge_detail
+
 inline SpongeLayout BuildSpongeLayout(amrex::BoxArray const& base_boxes,
                                       SpongeDefinition const& definition) {
   amrex::BoxList patches;
   for (int base = 0; base < base_boxes.size(); ++base) {
-    amrex::BoxList candidates;
-    for (SpongeRegion const& region : definition.regions) {
-      amrex::Box const overlap = base_boxes[base] & region.cells;
-      if (overlap.ok()) {
-        candidates.push_back(overlap);
-      }
-    }
-    for (amrex::Box const& patch : amrex::removeOverlap(candidates)) {
-      patches.push_back(patch);
-    }
+    sponge_detail::ForEachSpongePatch(
+        base_boxes[base], definition,
+        [&](amrex::Box const& patch) { patches.push_back(patch); });
   }
   return {amrex::BoxArray(std::move(patches)), base_boxes};
 }

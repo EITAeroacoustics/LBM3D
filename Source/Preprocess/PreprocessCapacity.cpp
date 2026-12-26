@@ -1,14 +1,14 @@
 #include "PreprocessCapacity.H"
 #include "CapacityLimits.H"
-#include "EbAudit.H"
 #include "EbGeometry.H"
+#include "EbSamplePlan.H"
 #include <InputSession.H>
+#include <OwnedBoxes.H>
 #include <SpongeData.H>
 
 #include <AMReX_AmrMesh.H>
-#include <AMReX_BoxList.H>
+#include <AMReX_FabArrayBase.H>
 #include <AMReX_ParallelDescriptor.H>
-#include <AMReX_ParallelReduce.H>
 
 #include <algorithm>
 #include <array>
@@ -17,7 +17,6 @@
 #include <limits>
 #include <optional>
 #include <sstream>
-#include <utility>
 #include <vector>
 
 namespace lbm3d::preprocess {
@@ -48,43 +47,38 @@ struct LocalFields {
   std::vector<Long> values;
 };
 
-// Each patch belongs to exactly one base box. Count the same AMReX
-// decomposition as the writer, in bounded batches of owned parents. No
-// replicated patch array or second global mapping is needed for preflight.
-struct SpongeCounts {
-  Long local_cells = 0, cells = 0, patches = 0;
+struct BaseCounts {
+  Long local_boxes = 0, local_cells = 0;
+  Long local_sponge = 0, sponge_cells = 0, patches = 0;
 };
 
-SpongeCounts CountSponge(amrex::AmrMesh const& mesh,
-                         SpongeDefinition const& sponge, bool report) {
+BaseCounts CountBaseFields(amrex::AmrMesh const& mesh,
+                           SpongeDefinition const& sponge, bool report) {
   auto const& boxes = mesh.boxArray(0);
-  auto const& owners = mesh.DistributionMap(0);
   constexpr Long max_patches = std::numeric_limits<int>::max();
   // Two boundary slabs per axis split a box into at most 3^3 regions.
   // Skip the extra pass in ordinary writes when overflow is impossible.
-  if (sponge.regions.empty() || (!report && boxes.size() <= max_patches / 27))
+  if (!report && (sponge.regions.empty() || boxes.size() <= max_patches / 27))
     return {};
-  SpongeCounts result;
-  amrex::BoxList batch;
-  auto flush = [&] {
-    if (batch.isEmpty())
-      return;
-    auto const layout =
-        BuildSpongeLayout(amrex::BoxArray(std::move(batch)), sponge);
-    result.local_cells += layout.boxes.numPts();
-    result.patches += layout.boxes.size();
-    batch = amrex::BoxList{};
+  BaseCounts result;
+  auto count_patch = [&](amrex::Box const& patch) {
+    result.local_sponge += patch.numPts();
+    ++result.patches;
   };
-  for (int id = 0; id < boxes.size(); ++id) {
-    if (owners[id] == pd::MyProc()) {
-      batch.push_back(boxes[id]);
-      if (batch.size() == 4096)
-        flush();
+  amrex::FabArrayBase const local(boxes, mesh.DistributionMap(0), 1, 0);
+  grid::ForEachOwnedBox(local, [&](int id) {
+    auto const& parent = boxes[id];
+    if (report) {
+      ++result.local_boxes;
+      result.local_cells += parent.numPts();
     }
-  }
-  flush();
-  result.cells = result.local_cells;
-  pd::ReduceLongSum({result.cells, result.patches});
+    if (!sponge.regions.empty())
+      sponge_detail::ForEachSpongePatch(parent, sponge, count_patch);
+  });
+  if (sponge.regions.empty())
+    return result;
+  result.sponge_cells = result.local_sponge;
+  pd::ReduceLongSum({result.sponge_cells, result.patches});
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       result.patches <= max_patches,
       "Sparse sponge exceeds the per-field patch index range.");
@@ -150,45 +144,30 @@ void CheckFieldCapacity(input::InputSession const& session,
     if (report)
       report->Cells(level) = cells;
   }
-  auto const strength_counts = CountSponge(mesh, sponge, session.CheckOnly());
+  auto const base = CountBaseFields(mesh, sponge, session.CheckOnly());
   if (!report)
     return;
   auto& global = *report;
+  global.Boxes(0) = mesh.boxArray(0).size();
   global.Cells(0) = mesh.boxArray(0).numPts();
   LocalFields rank(levels);
-  for (int l = 0; l < levels; ++l) {
+  rank.Boxes(0) = base.local_boxes;
+  rank.Cells(0) = base.local_cells;
+  for (int l = 1; l < levels; ++l) {
     auto const& boxes = mesh.boxArray(l);
-    auto const& mapping = mesh.DistributionMap(l);
+    amrex::FabArrayBase const local(boxes, mesh.DistributionMap(l), 1, 0);
     global.Boxes(l) = boxes.size();
-    for (int id = 0; id < boxes.size(); ++id) {
-      if (mapping[id] == pd::MyProc()) {
-        ++rank.Boxes(l);
-        rank.Cells(l) += boxes[id].numPts();
-      }
-    }
+    grid::ForEachOwnedBox(local, [&](int id) {
+      ++rank.Boxes(l);
+      rank.Cells(l) += boxes[id].numPts();
+    });
   }
-  Long const patches = strength_counts.patches;
-  global.Sponge() = strength_counts.cells;
-  rank.Sponge() = strength_counts.local_cells;
+  Long const patches = base.patches;
+  global.Sponge() = base.sponge_cells;
+  rank.Sponge() = base.local_sponge;
 
-  // The shared-memory communicator need not group consecutive global ranks.
-  // Sum components first. Summing individual ranks' peaks overstates a node
-  // whenever its largest levels occur at different times.
-  auto node = rank;
-  MPI_Comm shared = MPI_COMM_NULL;
-  BL_MPI_REQUIRE(MPI_Comm_split_type(pd::Communicator(), MPI_COMM_TYPE_SHARED,
-                                     pd::MyProc(), MPI_INFO_NULL, &shared));
-  amrex::ParallelAllReduce::Sum(node.values.data(), int(node.values.size()),
-                                shared);
-  int node_rank = 0;
-  BL_MPI_REQUIRE(MPI_Comm_rank(shared, &node_rank));
-  BL_MPI_REQUIRE(MPI_Comm_free(&shared));
-  int nodes = node_rank == 0;
-  pd::ReduceIntSum(nodes);
   global.SetPeak(levels);
-  node.SetPeak(levels);
   rank.SetPeak(levels);
-  node.Max();
   rank.Max();
   if (!pd::IOProcessor())
     return;
@@ -202,7 +181,6 @@ void CheckFieldCapacity(input::InputSession const& session,
         << " cells=" << global.Cells(l) << " leaf_cells=" << leaf
         << " macro_bytes=" << global.Cells(l) * MacroCellBytes
         << " max_rank_macro_bytes=" << rank.Cells(l) * MacroCellBytes
-        << " max_node_macro_bytes=" << node.Cells(l) * MacroCellBytes
         << " domain_cells=" << mesh.Geom(l).Domain().numPts()
         << " max_rank_boxes=" << rank.Boxes(l)
         << " max_rank_cells=" << rank.Cells(l);
@@ -221,15 +199,13 @@ void CheckFieldCapacity(input::InputSession const& session,
        << " macro_bytes=" << Format(TotalBytes(cells, 0))
        << " sponge_cells=" << global.Sponge() << " sponge_bytes=" << strength
        << " max_rank_sponge_bytes=" << rank.Sponge() * sizeof(amrex::Real)
-       << " max_node_sponge_bytes=" << node.Sponge() * sizeof(amrex::Real)
        << " sponge_boxes=" << patches
        << " field_bytes=" << Format(TotalBytes(cells, strength))
        << " field_index_bytes=" << index
        << " field_archive_lower_bytes=" << Format(lower)
        << " peak_rank_field_bytes=" << rank.Peak() * sizeof(amrex::Real)
-       << " peak_node_field_bytes=" << node.Peak() * sizeof(amrex::Real)
        << " peak_global_field_bytes=" << global.Peak() * sizeof(amrex::Real)
-       << " ranks=" << pd::NProcs() << " nodes=" << nodes;
+       << " ranks=" << pd::NProcs();
   session.Report(line.str());
   ReportSpace(session, directory, lower);
 }
@@ -238,16 +214,13 @@ void CheckFinestTransport(input::InputSession const& session,
                           EbSurface const& surface,
                           amrex::AmrMesh const& mesh) {
   int const finest = mesh.finestLevel();
-  auto const& boxes = mesh.boxArray(finest);
-  auto const& mapping = mesh.DistributionMap(finest);
   auto const& geometry = mesh.Geom(finest);
-  amrex::LayoutData<case_io::EbBlock> plan_layout;
-  auto const fluid_layout = BuildEbGeometry(surface, 0, boxes, mapping,
-                                            geometry, nullptr, plan_layout);
-  auto const fluid = LocalEbBlocks(fluid_layout);
-  auto const plans = LocalEbBlocks(plan_layout);
-  AuditEbTransport(boxes, mapping, geometry, fluid, plans,
-                   EbAuditRouting::GeneratedNeighbors);
+  auto const data =
+      BuildEbGeometry(surface, 0, mesh.boxArray(finest),
+                      mesh.DistributionMap(finest), geometry, nullptr);
+  AuditGeneratedTransport(data, geometry, EbNeighborhood::Audit);
+  auto const fluid = grid::LocalSlots(data.fluid);
+  auto const plans = grid::LocalSlots(data.plans);
 
   // These are element bytes in the existing finest-level data, excluding
   // vector slack, allocators, EB2 scratch space and later sampling buffers.

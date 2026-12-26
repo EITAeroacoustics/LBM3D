@@ -2,12 +2,15 @@
 #include <GridQuery.H>
 #include "EbSamplePlan.H"
 #include "DistributedRecords.H"
-#include "GridOwners.H"
+#include "EbAudit.H"
+#include "EbGeometry.H"
+#include <OwnedBoxes.H>
 #include <LatticeShift.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <algorithm>
 #include <cstdint>
 #include <map>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 
@@ -16,28 +19,6 @@ using case_io::CellIndex;
 namespace pd = amrex::ParallelDescriptor;
 
 namespace {
-ReceivedByteChunks GatherPins(RecordBuffer&& payload) {
-  int const root = pd::IOProcessorNumber();
-  int const rank = pd::MyProc();
-  // The root uses rank order. Leaves only need the root and their own slot.
-  std::vector<int> peers;
-  if (rank != root)
-    peers = {std::min(rank, root), std::max(rank, root)};
-  RecordExchangeWorkspace exchange(std::move(peers));
-
-  // All ranks supply known counts so only the chunked payload needs a tag.
-  // Leaves receive nothing, including from themselves.
-  RecordCounts incoming(exchange.Slots());
-  if (rank != root)
-    std::fill(incoming.begin(), incoming.end(), 0);
-  std::uint64_t bytes = payload.size();
-  pd::Gather(&bytes, 1, incoming.data(), 1, root);
-  RecordBuffers outgoing(exchange.Slots());
-  outgoing[exchange.Slot(root)] = std::move(payload);
-  return exchange.Exchange(std::move(outgoing), incoming);
-}
-} // namespace
-
 std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
                               amrex::DistributionMapping const& mapping,
                               amrex::Geometry const& geometry,
@@ -112,10 +93,6 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
     }
   }
   {
-    if (peers.empty() && pd::NProcs() > 1)
-      peers = EbNeighborRanks(boxes, mapping, plans, geometry,
-                              EbNeighborhood::Sample)
-                  .sample;
     RecordExchangeWorkspace exchange(std::move(peers));
     RecordBuffers send(exchange.Slots());
     int const rank = pd::MyProc();
@@ -199,15 +176,16 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
     groups.clear();
   }
   pins.clear();
-  GatherPins(std::move(payload)).ForEach<PinRecord>([&](auto const& r, int) {
-    pins.push_back(int(r[0]));
-    if (r[1] || r[2]) {
-      auto& count = groups[pins];
-      count[0] += r[1];
-      count[1] += r[2];
-      pins.clear();
-    }
-  });
+  GatherByteChunks(std::move(payload), pd::IOProcessorNumber())
+      .ForEach<PinRecord>([&](auto const& r, int) {
+        pins.push_back(int(r[0]));
+        if (r[1] || r[2]) {
+          auto& count = groups[pins];
+          count[0] += r[1];
+          count[1] += r[2];
+          pins.clear();
+        }
+      });
   AMREX_ALWAYS_ASSERT(pins.empty());
   std::ostringstream out;
   for (auto const& [ids, counts] : groups) {
@@ -217,5 +195,22 @@ std::string BuildEbSamplePlan(amrex::BoxArray const& boxes,
     out << '\n';
   }
   return out.str();
+}
+} // namespace
+
+std::string AuditGeneratedTransport(EbLevelData const& data,
+                                    amrex::Geometry const& geometry,
+                                    EbNeighborhood need) {
+  auto const& boxes = data.plans.boxArray();
+  auto const& mapping = data.plans.DistributionMap();
+  auto const fluid = grid::LocalSlots(data.fluid);
+  auto const plans = grid::LocalSlots(data.plans);
+  auto peers = EbNeighborRanks(data.plans, geometry, need);
+  AuditEbTransport(boxes, mapping, geometry, fluid, plans,
+                   std::move(peers.audit));
+  if (need == EbNeighborhood::Audit)
+    return {};
+  return BuildEbSamplePlan(boxes, mapping, geometry, fluid, plans,
+                           std::move(peers.sample));
 }
 } // namespace lbm3d::preprocess

@@ -1,8 +1,8 @@
 #ifndef LBM3D_PREPROCESS_SURFEL_TYPES_H_
 #define LBM3D_PREPROCESS_SURFEL_TYPES_H_
 
+#include <AMReX_INT.H>
 #include <array>
-#include <cstdint>
 
 namespace lbm3d::preprocess {
 
@@ -13,7 +13,7 @@ struct Triangle {
 };
 
 struct SurfaceTriangle {
-  std::uint64_t id;
+  amrex::Long id; // Zero-based binary STL record number.
   Triangle geometry;
 };
 

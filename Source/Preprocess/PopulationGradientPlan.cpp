@@ -63,8 +63,10 @@ Matrix3 FactorNormalMatrix(Matrix3 const& normal) {
   return lower;
 }
 
-VolumeMoment CheckedMoment(FluidCellMoment const& fluid_moment,
-                           CellIndex const& cell) {
+} // namespace
+
+VolumeMoment detail::CheckedMoment(FluidCellMoment const& fluid_moment,
+                                   CellIndex const& cell) {
   VolumeMoment const moment = fluid_moment(cell);
   if (!std::isfinite(moment.volume) || moment.volume < 0.0) {
     throw std::invalid_argument(
@@ -81,8 +83,6 @@ VolumeMoment CheckedMoment(FluidCellMoment const& fluid_moment,
   return moment;
 }
 
-} // namespace
-
 std::vector<PopulationGradientStencil>
 BuildPopulationGradientPlan(std::vector<CellIndex> source_cells,
                             FluidCellMoment const& fluid_moment,
@@ -94,43 +94,49 @@ BuildPopulationGradientPlan(std::vector<CellIndex> source_cells,
 std::vector<PopulationGradientStencil> BuildPopulationGradientPlan(
     std::vector<CellIndex> source_cells, FluidCellMoment const& fluid_moment,
     ValidGridCell const& valid_cell, GradientSlot const& gradient_slot) {
+  if (gradient_slot) {
+    return detail::BuildIndexedGradientPlan<std::vector<VolumeMoment>>(
+        source_cells.data(), source_cells.size(), fluid_moment, valid_cell,
+        gradient_slot);
+  }
+  auto const distinct = detail::PrepareGradientSources(
+      source_cells.data(), source_cells.size(), fluid_moment, valid_cell);
+  std::map<CellIndex, VolumeMoment> fluid_cache;
+  auto const fluid_at = [&](CellIndex const& cell) -> VolumeMoment const& {
+    auto [entry, inserted] = fluid_cache.try_emplace(cell);
+    if (inserted) {
+      entry->second = detail::CheckedMoment(fluid_moment, cell);
+    }
+    return entry->second;
+  };
+  return detail::BuildGradientStencils(source_cells.data(), distinct,
+                                       valid_cell, std::cref(fluid_at));
+}
+
+std::size_t detail::PrepareGradientSources(CellIndex* source_cells,
+                                           std::size_t count,
+                                           FluidCellMoment const& fluid_moment,
+                                           ValidGridCell const& valid_cell) {
   if (!fluid_moment || !valid_cell) {
     throw std::invalid_argument(
         "Population gradient needs fluid moments and grid coverage.");
   }
-  std::sort(source_cells.begin(), source_cells.end());
-  source_cells.erase(std::unique(source_cells.begin(), source_cells.end()),
-                     source_cells.end());
+  if (count == 0)
+    return 0;
+  if (!source_cells)
+    throw std::invalid_argument("Missing population gradient source cells.");
+  std::sort(source_cells, source_cells + count);
+  auto const end = std::unique(source_cells, source_cells + count);
+  return static_cast<std::size_t>(end - source_cells);
+}
 
-  std::map<CellIndex, VolumeMoment> fluid_cache;
-  std::vector<VolumeMoment> tile_cache;
-  if (gradient_slot) {
-    tile_cache.reserve(source_cells.size());
-  }
-  auto fluid_at = [&](CellIndex const& cell) -> VolumeMoment const& {
-    if (gradient_slot) {
-      int& slot = gradient_slot(cell);
-      if (slot == -1) {
-        if (tile_cache.size() >= std::numeric_limits<int>::max()) {
-          throw std::overflow_error("Population gradient cache is too large.");
-        }
-        tile_cache.push_back(CheckedMoment(fluid_moment, cell));
-        slot = static_cast<int>(tile_cache.size() - 1);
-      } else if (slot < 0 ||
-                 static_cast<std::size_t>(slot) >= tile_cache.size()) {
-        throw std::invalid_argument("Invalid population gradient cache slot.");
-      }
-      return tile_cache[slot];
-    }
-    auto [entry, inserted] = fluid_cache.try_emplace(cell);
-    if (inserted) {
-      entry->second = CheckedMoment(fluid_moment, cell);
-    }
-    return entry->second;
-  };
+std::vector<PopulationGradientStencil> detail::BuildGradientStencils(
+    CellIndex const* source_cells, std::size_t distinct,
+    ValidGridCell const& valid_cell, CachedMoment const& fluid_at) {
   std::vector<PopulationGradientStencil> plan;
-  plan.reserve(source_cells.size());
-  for (CellIndex const& source_cell : source_cells) {
+  plan.reserve(distinct);
+  for (std::size_t pos = 0; pos < distinct; ++pos) {
+    CellIndex const& source_cell = source_cells[pos];
     if (!valid_cell(source_cell)) {
       throw std::invalid_argument(
           "Population gradient source leaves the valid grid.");

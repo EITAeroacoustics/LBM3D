@@ -9,6 +9,7 @@
 
 #include <AMReX_BLassert.H>
 #include <AMReX_BoxIterator.H>
+#include <AMReX_GpuLaunch.H>
 #include <AMReX_Loop.H>
 #include <AMReX_PODVector.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -42,15 +43,23 @@ struct LineSpan {
   int probe_rank; // Use the alignment gap before the two doubles.
   EbSpan span;
 };
+
+// Keep cyclic coordinates in the line key for sampling and reconstruction.
+std::array<int, 2> TransverseAxes(int axis) noexcept {
+  return {(axis + 1) % 3, (axis + 2) % 3};
+}
+
 Key Line(IntVect const& node, int axis) {
-  return {axis, node[(axis + 1) % 3], node[(axis + 2) % 3]};
+  auto const [u, v] = TransverseAxes(axis);
+  return {axis, node[u], node[v]};
 }
 
 IntVect LineNode(Key const& line, double coordinate) {
+  auto const [u, v] = TransverseAxes(line[0]);
   IntVect node;
   node[line[0]] = int(std::floor(coordinate));
-  node[(line[0] + 1) % 3] = line[1];
-  node[(line[0] + 2) % 3] = line[2];
+  node[u] = line[1];
+  node[v] = line[2];
   return node;
 }
 
@@ -107,6 +116,33 @@ int NodeSign(EbSurface const& surface, IntVect const& node,
   return -1;
 }
 
+enum class NodeQuery { BoxType, WallProbe };
+
+struct NodePhases {
+  bool fluid, solid;
+  bool Mixed() const { return fluid && solid; }
+};
+
+NodePhases InspectNodes(EbShop const& shop, Box const& nodes, NodeQuery query) {
+  auto const& surface = *shop.surface;
+  auto const [inside, outside] = surface.ClipNodes(nodes);
+  if (!inside.ok())
+    return {true, false};
+  // Exterior nodes are fluid. EB2 counts contacts as covered, but a wall
+  // probe needs a strictly interior node as well as a fluid node.
+  NodePhases phases{outside, false};
+  EbXLineCursor cursor(surface);
+  for (BoxIterator it(inside); it.ok(); ++it) {
+    int const sign =
+        shop.signs ? shop.Sign(it()) : NodeSign(surface, it(), &cursor);
+    phases.fluid |= sign < 0;
+    phases.solid |= query == NodeQuery::BoxType ? sign >= 0 : sign > 0;
+    if (phases.Mixed())
+      break;
+  }
+  return phases;
+}
+
 [[noreturn]] void Unresolved(Key const& key, double position,
                              char const* reason) {
   std::ostringstream out;
@@ -121,7 +157,7 @@ int NodeSign(EbSurface const& surface, IntVect const& node,
 // The half-open projection assigns a diagonal to just one incident facet.
 void SampleAxis(Triangle const& triangle, int axis, IntVect const& lo,
                 IntVect const& hi, RecordBuffers& send) {
-  int const u = (axis + 1) % 3, v = (axis + 2) % 3;
+  auto const [u, v] = TransverseAxes(axis);
   auto const& points = triangle.vertices;
   auto edge = [&](Point3 const& a, Point3 const& b, double x, double y) {
     bool const reverse = b < a;
@@ -135,44 +171,48 @@ void SampleAxis(Triangle const& triangle, int axis, IntVect const& lo,
   if (area == 0.)
     return;
   int const sign = area > 0 ? 1 : -1;
-  for (int i = lo[u]; i <= hi[u]; ++i) {
-    for (int j = lo[v]; j <= hi[v]; ++j) {
-      bool inside = true, owned = true;
-      double weight = 0., moment = 0.;
-      for (int k = 0; k < 3; ++k) {
-        auto const& a = points[(k + 1) % 3];
-        auto const& b = points[(k + 2) % 3];
-        double const value = sign * edge(a, b, i, j);
-        if (value < 0.) {
-          inside = false;
-          break;
-        }
-        if (value == 0.) {
-          double const dy = sign * (b[v] - a[v]), dx = sign * (b[u] - a[u]);
-          if (dy < 0 || (dy == 0 && dx < 0))
-            owned = false;
-        }
-        weight += value;
-        moment += value * (points[k][axis] - points[0][axis]);
+  // The first AMReX coordinate advances fastest. Keep v inside u so
+  // each sender visits lines in the original order, even on shared edges.
+  Box const projection(IntVect(lo[v], lo[u], 0), IntVect(hi[v], hi[u], 0));
+  if (!projection.ok())
+    return;
+  for (BoxIterator it(projection); it.ok(); ++it) {
+    int const i = it()[1], j = it()[0];
+    bool inside = true, owned = true;
+    double weight = 0., moment = 0.;
+    for (int k = 0; k < 3; ++k) {
+      auto const& a = points[(k + 1) % 3];
+      auto const& b = points[(k + 2) % 3];
+      double const value = sign * edge(a, b, i, j);
+      if (value < 0.) {
+        inside = false;
+        break;
       }
-      if (!inside || weight <= 0)
-        continue;
-      double position = points[0][axis] + moment / weight;
-      double const nearest = std::round(position);
-      if (std::abs(position - nearest) <=
-          32 * std::numeric_limits<double>::epsilon() *
-              std::max(1., std::abs(position))) {
-        position = nearest;
-      } else if (!owned) {
-        continue;
+      if (value == 0.) {
+        double const dy = sign * (b[v] - a[v]), dx = sign * (b[u] - a[u]);
+        if (dy < 0 || (dy == 0 && dx < 0))
+          owned = false;
       }
-      std::size_t const owner =
-          (std::uint64_t(i) * 73856093u ^ std::uint64_t(j) * 19349663u ^
-           std::uint64_t(axis) * 83492791u) %
-          send.size();
-      AppendRecord(send[owner],
-                   Crossing{{axis, i, j}, owned ? -sign : 0, position});
+      weight += value;
+      moment += value * (points[k][axis] - points[0][axis]);
     }
+    if (!inside || weight <= 0)
+      continue;
+    double position = points[0][axis] + moment / weight;
+    double const nearest = std::round(position);
+    if (std::abs(position - nearest) <=
+        32 * std::numeric_limits<double>::epsilon() *
+            std::max(1., std::abs(position))) {
+      position = nearest;
+    } else if (!owned) {
+      continue;
+    }
+    std::size_t const owner =
+        (std::uint64_t(i) * 73856093u ^ std::uint64_t(j) * 19349663u ^
+         std::uint64_t(axis) * 83492791u) %
+        send.size();
+    AppendRecord(send[owner],
+                 Crossing{{axis, i, j}, owned ? -sign : 0, position});
   }
 }
 
@@ -191,15 +231,14 @@ void Sample(Triangle const& triangle, RecordBuffers& send) {
 
 template <class Visit>
 void Route(Key const& line, Box const& fine_cells, grid::Hits const& fine_hits,
-           AmrMesh const& mesh, int scale, GridOwners& owners, Visit visit) {
+           AmrMesh const& mesh, EbLevelScale scale, GridOwners& owners,
+           Visit visit) {
   int const finest = mesh.finestLevel();
-  for (int level = 0; level < finest; ++level) {
+  for (int level = 0; level < finest; ++level, scale = scale.Finer()) {
     // Line coordinates stay on the EB lattice for the center test.
-    int const ratio = scale >> level;
-    if (line[0] != 0 || line[1] % ratio != ratio / 2 ||
-        line[2] % ratio != ratio / 2)
+    if (line[0] != 0 || !scale.IsCenter(line[1]) || !scale.IsCenter(line[2]))
       continue;
-    auto const cells = amrex::coarsen(fine_cells, 1 << (finest - level));
+    auto const cells = scale.FromFinest(fine_cells);
     owners.ForEach(mesh.boxArray(level), mesh.DistributionMap(level), cells, 1,
                    visit);
   }
@@ -212,10 +251,12 @@ void Route(Key const& line, Box const& fine_cells, grid::Hits const& fine_hits,
 
 namespace {
 void Translate(StlShard& shard, Point3 const& translation) {
-  for (auto& face : shard.triangles)
-    for (auto& point : face.geometry.vertices)
+  auto* triangles = shard.triangles.data();
+  amrex::ParallelFor(shard.triangles.size(), [=](std::size_t i) noexcept {
+    for (auto& point : triangles[i].geometry.vertices)
       for (int d = 0; d < 3; ++d)
         point[d] += translation[d];
+  });
 }
 
 // ReadBinaryStlShard widens binary32 coordinates exactly. Compare their
@@ -231,7 +272,7 @@ std::array<std::uint32_t, 9> VertexBits(Triangle const& triangle) {
 
 } // namespace
 
-SurfaceBounds EbValidationCache::TranslateAndValidate(
+amrex::RealBox EbValidationCache::TranslateAndValidate(
     std::size_t slot, EbSurfaceInput const& input, StlShard& shard,
     RecordExchangeWorkspace& all_ranks) {
   auto& saved = files_.at(slot);
@@ -247,7 +288,7 @@ SurfaceBounds EbValidationCache::TranslateAndValidate(
               std::bit_cast<std::uint64_t>(input.translation[d]);
     for (std::size_t i = 0; match && i < count; ++i) {
       auto const& face = shard.triangles[i];
-      match = face.id == saved.first + i &&
+      match = face.id == saved.first + static_cast<amrex::Long>(i) &&
               saved.vertices[i] == VertexBits(face.geometry);
     }
     saved.complete = false;
@@ -261,14 +302,18 @@ SurfaceBounds EbValidationCache::TranslateAndValidate(
     return ValidateDistributedClosedSurface(shard, all_ranks);
   }
 
-  if (count <= remaining_) {
+  // A caller can supply an unvalidated shard. Bound the base before
+  // checking consecutive IDs, then report malformed IDs collectively below.
+  auto const first = count ? shard.triangles.front().id : 0;
+  if (count <= remaining_ && first >= 0 &&
+      first < std::numeric_limits<std::uint32_t>::max()) {
     saved.input = input;
-    saved.first = count ? shard.triangles.front().id : 0;
+    saved.first = first;
     saved.complete = true;
     saved.vertices.resize(count, amrex::GrowthStrategy::Exact);
     for (std::size_t i = 0; i < count; ++i) {
       auto const& face = shard.triangles[i];
-      saved.complete &= face.id == saved.first + i;
+      saved.complete &= face.id == saved.first + static_cast<amrex::Long>(i);
       saved.vertices[i] = VertexBits(face.geometry);
     }
     remaining_ -= count;
@@ -284,7 +329,7 @@ namespace {
 // AMReX layout. The caller may consume this shard in lattice coordinates.
 struct ValidatedStl {
   StlShard shard;
-  SurfaceBounds bounds;
+  amrex::RealBox bounds;
 };
 
 ValidatedStl ReadValidatedStl(EbSurfaceInput const& input,
@@ -293,7 +338,7 @@ ValidatedStl ReadValidatedStl(EbSurfaceInput const& input,
                               EbValidationCache* reuse, std::size_t slot) {
   auto shard =
       ReadBinaryStlShard(input.path, ParallelDescriptor::Communicator());
-  if (expected && *expected != shard.triangle_count) {
+  if (expected && !std::cmp_equal(*expected, shard.triangle_count)) {
     throw std::invalid_argument("STL triangle count differs from expected " +
                                 std::to_string(*expected));
   }
@@ -316,7 +361,10 @@ EbSurface PrepareFile(EbSurfaceInput const& input,
   if (finest < 1)
     throw std::invalid_argument("EB2 requires refinement.");
   auto const& base = mesh.Geom(0);
-  int const scale = CheckedEbScale(base.Domain(), finest, subdivisions);
+  EbLevelScale const scale(base.Domain(), finest, subdivisions);
+  auto lattice_coordinate = [&](double x, int d) {
+    return (x - base.ProbLo(d)) * scale.SubcellsPerCell() / base.CellSize(d);
+  };
   auto const& fine_boxes = mesh.boxArray(finest);
   auto const& fine_mapping = mesh.DistributionMap(finest);
   EbGuards protection(fine_boxes, guards);
@@ -330,20 +378,20 @@ EbSurface PrepareFile(EbSurfaceInput const& input,
     if (std::abs(base.CellSize(d) - base.CellSize(0)) >
         64 * std::numeric_limits<double>::epsilon() * base.CellSize(0))
       throw std::invalid_argument("EB2 transport requires cubic cells.");
-    if (bounds.lower[d] <= base.ProbLo(d) + base.CellSize(d) ||
-        bounds.upper[d] >= base.ProbHi(d) - base.CellSize(d)) {
+    if (bounds.lo(d) <= base.ProbLo(d) + base.CellSize(d) ||
+        bounds.hi(d) >= base.ProbHi(d) - base.CellSize(d)) {
       throw std::invalid_argument("EB2 requires addressable lattice "
                                   "coordinates and one L0 cell of clearance.");
     }
     auto project = [&](double x) {
-      double const index = (x - base.ProbLo(d)) * scale / base.CellSize(d);
+      double const index = lattice_coordinate(x, d);
       if (!std::isfinite(index) || index < 0 ||
           index > std::numeric_limits<int>::max())
         throw std::invalid_argument("EB2 surface projection out of range.");
       return int(std::floor(index));
     };
-    lo[d] = project(bounds.lower[d]);
-    hi[d] = project(bounds.upper[d]);
+    lo[d] = project(bounds.lo(d));
+    hi[d] = project(bounds.hi(d));
   }
   result.bounds = Box(lo, hi);
   // Exchange clears the slots after each phase. Reuse only the outer
@@ -352,7 +400,7 @@ EbSurface PrepareFile(EbSurfaceInput const& input,
   for (auto& face : shard.triangles) {
     for (auto& point : face.geometry.vertices) {
       for (int d = 0; d < 3; ++d)
-        point[d] = (point[d] - base.ProbLo(d)) * scale / base.CellSize(d);
+        point[d] = lattice_coordinate(point[d], d);
     }
     Sample(face.geometry, sends);
   }
@@ -466,7 +514,7 @@ EbSurface PrepareFile(EbSurfaceInput const& input,
   // Repeated vertices and centers at the same EB node have the same guard
   // and owner. A prime slot count avoids power-of-two lattice strides.
   // Compare full indices so collisions only repeat checks, in input order.
-  auto const lattice = refine(base.Domain(), scale);
+  auto const lattice = refine(base.Domain(), scale.SubcellsPerCell());
   std::array<Long, 4093> recent;
   recent.fill(-1);
   auto repeated = [&](IntVect const& node) {
@@ -498,24 +546,15 @@ EbSurface PrepareFile(EbSurfaceInput const& input,
   }
   // Each owner must check its first copy, including local and grazing probes.
   recent.fill(-1);
+  EbShop const probe{&result};
   all_ranks.ExchangeAndVisit<std::array<int, 3>>(
       std::move(sends), [&](auto const& coords, int) {
         IntVect node(coords);
         if (repeated(node))
           return;
-        Box const neighborhood(node - IntVect(1), node + IntVect(2));
-        auto const inside = neighborhood & result.bounds;
-        // Outside nodes are fluid. A wall contact alone cannot prove solid.
-        bool fluid = !result.bounds.contains(neighborhood), solid = false;
-        if (inside.ok()) {
-          EbXLineCursor cursor(result);
-          for (BoxIterator it(inside); it.ok() && !(fluid && solid); ++it) {
-            int const sign = NodeSign(result, it(), &cursor);
-            fluid |= sign < 0;
-            solid |= sign > 0;
-          }
-        }
-        if (!fluid || !solid)
+        // Probe the corner nodes of the cell and its one-cell neighborhood.
+        auto const nodes = surroundingNodes(grow(Box(node, node), 1));
+        if (!InspectNodes(probe, nodes, NodeQuery::WallProbe).Mixed())
           Unresolved(Line(node, 0), node[0], "unresolved wall or gap");
       });
   return result;
@@ -594,7 +633,7 @@ int EbXLineCursor::XSign(IntVect const& node) {
 }
 
 bool EbSolidCenters::Contains(IntVect const& cell) {
-  auto const node = cell * ratio_ + IntVect(ratio_ / 2);
+  auto const node = scale_.Center(cell);
   // Only strict x-interior is solid. A transverse contact never is.
   return cursor_.XSign(node) > 0;
 }
@@ -611,7 +650,9 @@ int EbSurface::Sign(IntVect const& node) const {
 }
 
 BaseFab<signed char> EbSurface::NodeSigns(Box const& domain) const {
-  auto const nodes = Box(domain.smallEnd(), domain.bigEnd()) & bounds;
+  auto const nodes = ClipNodes(domain).inside;
+  if (!nodes.ok())
+    return {};
   BaseFab<signed char> result(nodes, 1);
   result.setVal(-1);
   auto const values = result.array();
@@ -669,22 +710,10 @@ int EbShop::Sign(IntVect const& node) const {
 
 int EbShop::getBoxType(Box const& box, Geometry const&, RunOn,
                        Box const&) const {
-  // EB2 supplies nodal boxes. Compare integer node coordinates directly,
-  // without shifting the upper endpoint through a centering conversion.
-  Box const nodes(box.smallEnd(), box.bigEnd());
-  auto const inside = nodes & surface->bounds;
-  if (!inside.ok())
-    return allregular;
-  bool fluid = !surface->bounds.contains(nodes), solid = false;
-  EbXLineCursor cursor(*surface);
-  for (BoxIterator it(inside); it.ok(); ++it) {
-    int const sign = signs ? Sign(it()) : NodeSign(*surface, it(), &cursor);
-    fluid |= sign < 0;
-    solid |= sign >= 0;
-    if (fluid && solid)
-      return mixedcells;
-  }
-  return fluid ? allregular : allcovered;
+  auto const phases = InspectNodes(*this, box, NodeQuery::BoxType);
+  if (phases.Mixed())
+    return mixedcells;
+  return phases.fluid ? allregular : allcovered;
 }
 
 void EbShop::fillFab(BaseFab<double>& phi, Geometry const&, RunOn,

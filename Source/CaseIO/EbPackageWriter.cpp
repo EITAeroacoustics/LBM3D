@@ -1,6 +1,7 @@
 #include <BlockCellLookup.H>
 #include <AMReX_BLProfiler.H>
 #include "EbPackageWriter.H"
+#include "GeneratedPackage.H"
 #include "EbBlockCodec.H"
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
@@ -19,7 +20,7 @@ namespace {
 // counting the two AA storage owners. Never gather individual routes.
 void WritePairs(std::string const& directory, amrex::Geometry const& geometry,
                 amrex::BoxArray const& boxes,
-                std::vector<case_io::EbBlock> const& plans) {
+                std::span<case_io::EbBlock const> plans) {
   namespace pd = amrex::ParallelDescriptor;
   using Word = amrex::Long;
   std::map<std::pair<int, int>, std::array<Word, 2>> counts;
@@ -102,11 +103,13 @@ void WritePairs(std::string const& directory, amrex::Geometry const& geometry,
 }
 } // namespace
 
-static void WriteEbBlocks(std::string const& directory, int level,
-                          int subdivisions, amrex::Geometry const& geometry,
-                          amrex::BoxArray const& boxes,
-                          amrex::DistributionMapping const& mapping,
-                          std::vector<case_io::EbBlock> const& plans) {
+template <class Plans>
+static void
+WriteEbBlocks(std::string const& directory, int level, int subdivisions,
+              amrex::Geometry const& geometry, amrex::BoxArray const& boxes,
+              amrex::DistributionMapping const& mapping, Plans const& records) {
+  auto const slots = case_io::OwnedRecordIndex(boxes, mapping, records);
+  auto const plans = case_io::LocalRecords(records);
   BL_PROFILE("LBM.WriteEbBlocks");
   namespace mpi = amrex::ParallelDescriptor;
   int failed = 0;
@@ -144,14 +147,14 @@ static void WriteEbBlocks(std::string const& directory, int level,
   mpi::ReduceIntMax(failed);
   if (failed)
     throw std::runtime_error("Cannot write EB2 work counts.");
-  auto const slots = case_io::OwnedRecordIndex(boxes, mapping, plans);
   try {
-    case_io::WriteArchive(directory + "/EB2", mapping, [&](int id) {
-      if (slots[id] == plans.size())
+    case_io::WriteArchive(directory + "/EB2", slots.layout, [&](int id) {
+      auto const slot = slots[id];
+      if (slot == plans.size())
         throw std::runtime_error("Missing EB2 block.");
       std::ostringstream stream;
       case_io::detail::EbBlockCodec codec(stream);
-      codec.Transfer(plans[slots[id]], level, subdivisions, geometry, boxes);
+      codec.Transfer(plans[slot], level, subdivisions, geometry, boxes);
       return std::move(stream).str();
     });
   } catch (std::exception const& error) {
@@ -160,21 +163,21 @@ static void WriteEbBlocks(std::string const& directory, int level,
   }
 }
 
-void WriteEbBlocksWithSamples(std::string const& directory, int level,
-                              int subdivisions, amrex::Geometry const& geometry,
-                              amrex::BoxArray const& boxes,
-                              amrex::DistributionMapping const& mapping,
-                              std::vector<case_io::EbBlock> const& plans,
-                              std::string const& samples) {
+template <class Plans>
+static void WriteTransport(std::string const& directory, int level,
+                           int subdivisions, amrex::Geometry const& geometry,
+                           amrex::BoxArray const& boxes,
+                           amrex::DistributionMapping const& mapping,
+                           Plans const& records, std::string const& samples) {
   auto const layout_error =
       grid::CellLayoutError(boxes, mapping, &geometry.Domain());
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(layout_error.empty(),
                                    "EB2 package: " + layout_error);
   WriteEbBlocks(directory, level, subdivisions, geometry, boxes, mapping,
-                plans);
+                records);
   namespace mpi = amrex::ParallelDescriptor;
   int failed = 0;
-  WritePairs(directory, geometry, boxes, plans);
+  WritePairs(directory, geometry, boxes, case_io::LocalRecords(records));
   if (mpi::IOProcessor()) {
     std::ifstream eb(directory + "/EB2/Identity");
     std::ifstream fluid(directory + "/Level" + std::to_string(level) +
@@ -192,5 +195,24 @@ void WriteEbBlocksWithSamples(std::string const& directory, int level,
   if (failed)
     throw std::runtime_error("Cannot write EB2 sample dependencies in " +
                              directory);
+}
+
+void WriteEbBlocksWithSamples(std::string const& directory, int level,
+                              int subdivisions, amrex::Geometry const& geometry,
+                              amrex::BoxArray const& boxes,
+                              amrex::DistributionMapping const& mapping,
+                              std::vector<case_io::EbBlock> const& plans,
+                              std::string const& samples) {
+  WriteTransport(directory, level, subdivisions, geometry, boxes, mapping,
+                 plans, samples);
+}
+
+void case_io::WriteGeneratedTransport(std::string const& directory, int level,
+                                      int subdivisions,
+                                      amrex::Geometry const& geometry,
+                                      TransportLayout const& plans,
+                                      std::string const& samples) {
+  WriteTransport(directory, level, subdivisions, geometry, plans.boxArray(),
+                 plans.DistributionMap(), plans, samples);
 }
 } // namespace lbm3d

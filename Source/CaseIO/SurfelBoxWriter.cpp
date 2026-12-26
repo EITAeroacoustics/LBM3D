@@ -2,6 +2,7 @@
 #include "SurfelPackagePrivate.H"
 #include "BlockArchive.H"
 #include "OwnedRecordIndex.H"
+#include "GeneratedPackage.H"
 #include <sstream>
 #include <iomanip>
 
@@ -84,19 +85,17 @@ std::string WriteBox(SurfelBoxData const& box) {
 
 } // namespace
 
-void WriteSurfelBoxes(std::string const& directory,
-                      amrex::BoxArray const& boxes,
-                      amrex::DistributionMapping const& mapping,
-                      std::vector<SurfelBoxData> const& local_boxes,
-                      unsigned write_threads) {
+static void WriteSurfelRecords(std::string const& directory,
+                               std::span<SurfelBoxData const> local_boxes,
+                               case_io::OwnedRecordIndex const& slots,
+                               unsigned write_threads) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(write_threads > 0,
                                    "Surfel box writer needs a host thread.");
-  auto const slots = case_io::OwnedRecordIndex(boxes, mapping, local_boxes);
-  case_io::RecordLayout const layout(mapping);
-  for (int id : layout.Ids())
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        slots[id] != local_boxes.size(),
-        "Every locally owned grid box needs one Surfel box record.");
+  auto const& layout = slots.layout;
+  // Index construction has already rejected duplicate or foreign records.
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      local_boxes.size() == static_cast<std::size_t>(layout.Ids().size()),
+      "Every locally owned grid box needs one Surfel box record.");
   int write_facets =
       std::any_of(local_boxes.begin(), local_boxes.end(),
                   [](SurfelBoxData const& box) { return !box.facets.empty(); });
@@ -109,5 +108,24 @@ void WriteSurfelBoxes(std::string const& directory,
         directory + "/SurfelFacets", layout,
         [&](int id) { return WriteFacets(local_boxes[slots[id]]); },
         write_threads);
+}
+
+void WriteSurfelBoxes(std::string const& directory,
+                      amrex::BoxArray const& boxes,
+                      amrex::DistributionMapping const& mapping,
+                      std::vector<SurfelBoxData> const& local_boxes,
+                      unsigned write_threads) {
+  WriteSurfelRecords(directory, local_boxes,
+                     case_io::OwnedRecordIndex(boxes, mapping, local_boxes),
+                     write_threads);
+}
+
+void case_io::WriteGeneratedSurfels(std::string const& directory,
+                                    SurfelLayout const& blocks,
+                                    unsigned write_threads) {
+  WriteSurfelRecords(
+      directory, LocalRecords(blocks),
+      OwnedRecordIndex(blocks.boxArray(), blocks.DistributionMap(), blocks),
+      write_threads);
 }
 } // namespace lbm3d
