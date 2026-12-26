@@ -420,10 +420,10 @@ struct RunSession {
       Sample();
       advance_start = resources.Start();
     };
-    // Skip empty steps only for metrics alone. Periodic writers must poll
-    // pending work and observers can require every step, even between outputs.
+    // Frames can share the metrics schedule. Periodic checkpoints still need
+    // polling and observers can require every step, even between outputs.
     int const interval = diagnostics.StepInterval();
-    bool const other_steps = diagnostics.SeriesEnabled() ||
+    bool const other_steps = diagnostics.SeriesAddsSteps(interval) ||
                              (surface && surface->ObservesSteps()) ||
                              checkpoint.Periodic();
     bool const observe = interval > 0 || other_steps;

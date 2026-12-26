@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import xml.etree.ElementTree as ET
 
 from Tests.Core import user_config
 
@@ -35,6 +36,7 @@ class UserConfigSelectionTest(unittest.TestCase):
         work = Path(directory.name) / "case"
         shutil.copytree(user_config.ROOT / "Examples/UniformFlow", work)
         calls = []
+        slice_ranks = []
 
         def launch(binary, name, ranks=1, check=True, error=None):
             text = (work / name).read_text()
@@ -75,6 +77,28 @@ class UserConfigSelectionTest(unittest.TestCase):
                 self.assertEqual(name, "resume.inputs")
                 if "restart.path = state_1\nrun.stop_simulation_time = 1\n" in text:
                     return "LBM_RESTART path=state_1 step=1\n# completed step=1 stop=stop_time"
+                if "plane.output = resumed_slice" in text:
+                    slice_ranks.append(ranks)
+                    self.assertIn("restart.path = state_1\nrun.max_steps = 9", text)
+                    self.assertIn("log.metrics_interval_steps = 2", text)
+                    self.assertIn("series.interval_steps = 4", text)
+                    self.assertTrue((work / "state_1/Complete").exists())
+                    root = ET.Element("Xdmf")
+                    series = ET.SubElement(ET.SubElement(root, "Domain"), "Grid")
+                    log = []
+                    for step in (1, 4, 8, 9):
+                        grid = ET.SubElement(series, "Grid")
+                        ET.SubElement(grid, "Time", Value=str(step))
+                        for field in ("rho", "velocity"):
+                            attr = ET.SubElement(grid, "Attribute", Name=field)
+                            item = ET.SubElement(attr, "DataItem")
+                            item.text = f"resumed_slice.h5:/Step_{step}/{field}"
+                        log.append(f"LBM_SERIES coarse_step={step} time={step}")
+                    ET.ElementTree(root).write(work / "resumed_slice.xdmf")
+                    (work / "resumed_slice.h5").write_bytes(b"stub")
+                    for step in (2, 4, 6, 8, 9):
+                        log.append(f"LBM_METRICS step={step} time={step}")
+                    return "\n".join(log)
                 if "checkpoint.prefix = state" in text:
                     end = text.split("run.max_steps = ")[1].splitlines()[0]
                     folder = work / f"state_{end}"
@@ -89,6 +113,7 @@ class UserConfigSelectionTest(unittest.TestCase):
             user_config.check_uniform(
                 work, launch, "preprocess", "solve", set(targets), two_gpu=two_gpu
             )
+        self.assertEqual(slice_ranks, [2] if "restart" in targets else [])
         return calls
 
     def test_continuation_skips_backend_and_preserves_rank_change(self):
@@ -108,7 +133,7 @@ class UserConfigSelectionTest(unittest.TestCase):
         self.assertEqual(self.exercise("restart", "continuation"), calls)
         # Preserve all original launches plus the two wall-limit collisions,
         # each rejected both during preflight and on normal startup.
-        self.assertEqual(len(calls), 29 + 4 + 4)
+        self.assertEqual(len(calls), 29 + 4 + 4 + 1)  # One sparse slice restart.
         self.assertEqual(self.exercise("restart", "restart-time"), calls)
         self.assertEqual(calls[:7], self.exercise("restart-time"))
         errors = [call[-1] for call in calls if call[-1]]

@@ -5,6 +5,7 @@ import csv
 import errno
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -556,6 +557,27 @@ boundary.z_max.type = periodic
         resumed = launch(solver, control.name, check=False)
         assert "LBM_RESTART path=state_1 step=1" in resumed
         assert "completed step=3" in resumed
+
+        # Frame steps are absolute. Include the restored and off-cycle final states.
+        control.write_text(
+            minimal + "restart.path = state_1\nrun.max_steps = 9\n"
+            "log.metrics_interval_steps = 2\nseries.interval_steps = 4\n"
+            "plane.output = resumed_slice\nplane.axis = y\nplane.cell_index = 0\n"
+        )
+        sparse = launch(solver, control.name, 2, check=False)
+        metrics = re.findall(r"^LBM_METRICS step=(\d+) ", sparse, re.M)
+        frames = re.findall(r"^LBM_SERIES coarse_step=(\d+) ", sparse, re.M)
+        assert list(map(int, metrics)) == [2, 4, 6, 8, 9]
+        expected = [1, 4, 8, 9]
+        assert list(map(int, frames)) == expected
+        xml = ET.parse(work / "resumed_slice.xdmf")
+        for grid, step in zip(xml.findall("Domain/Grid/Grid"), expected, strict=True):
+            assert float(grid.find("Time").attrib["Value"]) == step  # L0 dt = 1
+            for field in ("rho", "velocity"):
+                item = grid.findtext(f"Attribute[@Name='{field}']/DataItem")
+                assert item == f"resumed_slice.h5:/Step_{step}/{field}"
+        assert (work / "resumed_slice.h5").stat().st_size > 0
+
         # L0 dt = 1. Check only scheduled names after the restart step.
         for stop, occupied in [
             ("run.max_steps = 5", 2),
