@@ -42,7 +42,7 @@ public:
   void Configure(CaseDefinition& definition, int level) const;
   bool WritesState() const { return !m_prefix.empty(); }
   bool Periodic() const { return m_interval > 0; }
-  std::optional<int> FirstPeriodicStep(int end) const;
+  std::optional<int> NextPeriodicStep(int step, int end) const;
 
 private:
   friend class CheckpointWriter;
@@ -76,6 +76,10 @@ public:
   void Poll() {
     if (m_phase != Phase::Idle)
       Progress(false);
+  }
+  // Only asynchronous writes use the private publication communicator.
+  bool AsyncComplete() const noexcept {
+    return m_comm != MPI_COMM_NULL && m_phase == Phase::Idle;
   }
   void Drain();
   bool Save(std::vector<LBM3D const*> const& levels,

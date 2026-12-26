@@ -34,9 +34,9 @@ public:
   explicit RunControl(SolverParameters const& parameters);
 
   template <class Driver>
-  static void Bind(Driver& driver, RunWindow const& window,
-                   int observer_interval, int extra_interval = 0,
-                   std::optional<int> every_step_from = std::nullopt) {
+  static RunControl& Bind(Driver& driver, RunWindow const& window,
+                          int observer_interval, int extra_interval = 0,
+                          std::optional<int> every_step_from = std::nullopt) {
     // Keep a single period when one schedule covers both sets of steps.
     if (extra_interval > 0) {
       if (observer_interval == 0 || extra_interval < observer_interval)
@@ -44,30 +44,43 @@ public:
       if (extra_interval % observer_interval == 0)
         extra_interval = 0;
     }
-    driver.m_control->m_window = window;
-    driver.m_control->m_observer_interval = observer_interval;
-    driver.m_control->m_extra_interval = extra_interval;
-    driver.m_control->m_every_step_from = every_step_from;
+    auto& control = *driver.m_control;
+    control.m_window = window;
+    control.m_observer_interval = observer_interval;
+    control.m_extra_interval = extra_interval;
+    control.m_every_step_from = every_step_from;
+    return control;
   }
   void Prepare(int initial_step, int levels, amrex::Real dt);
   void StartTimer();
   char const* EndReason() const { return m_window->stop.reason; }
   bool ShouldAdvance(LBM3D const& solver) const;
+  bool Polling(int step) const noexcept {
+    return m_every_step_from && step >= *m_every_step_from;
+  }
+  // Called from after_step. Only unanimous completion can rearm polling.
+  // All ranks derive the same next step from the absolute run window.
+  void PollingComplete(std::optional<int> next) noexcept {
+    m_next_poll = next;
+    m_observer_vote = idle_vote;
+  }
   // FinishStep resolves the result before reporting progress or continuing.
   template <class Callback> void ObserveStep(int step, Callback const& call) {
-    if (m_observer_interval != 1 &&
-        (!m_every_step_from || step < *m_every_step_from) &&
+    if (m_observer_interval != 1 && !Polling(step) &&
         !FirstOrInterval(step, m_observer_interval) &&
         !FirstOrInterval(step, m_extra_interval)) {
       // Distributed() still describes the last capture. No vote this step.
-      m_observer_code.reset();
+      m_observer_vote.reset();
       return;
     }
-    m_observer_code = m_observer.Capture(
+    m_observer_vote = 0;
+    int const error = m_observer.Capture(
         amrex::ParallelDescriptor::Communicator(), "after_step", step, call);
+    if (error)
+      m_observer_vote = error;
   }
   // Report progress and return true when the wall clock limit is reached.
-  bool FinishStep(LBM3D const& solver) const;
+  bool FinishStep(LBM3D const& solver);
 
 private:
   CallbackFailure m_observer;
@@ -75,7 +88,11 @@ private:
   int m_observer_interval = 1;
   int m_extra_interval = 0;
   std::optional<int> m_every_step_from;
-  std::optional<int> m_observer_code;
+  std::optional<int> m_next_poll;
+  // MPI_MAX prioritizes positive failure codes over continued polling (0)
+  // and accepts the idle vote only when every rank is done.
+  static constexpr int idle_vote = -1;
+  std::optional<int> m_observer_vote;
   // A wall limit is approximate; polling every four completed steps avoids
   // a collective on every step and can overshoot by at most three steps.
   SolverParameters m_parameters;
