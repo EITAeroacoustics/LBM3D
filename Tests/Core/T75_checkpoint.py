@@ -7,6 +7,7 @@ from contextlib import closing
 import math
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -244,7 +245,10 @@ def check(
     reference = loads(solve(2, "base", 4, "checkpoint.interval=1", *extra))
     if not refined and "restart" in selected:
         # The next due write consumes slot one. Run completion drains slot two.
-        solve(2, "spaced", 4, "checkpoint.interval=2")
+        spaced = solve(
+            2, "spaced", 4, "checkpoint.interval=2", "lbm3d.metrics_interval=3"
+        )
+        assert re.findall(r"^LBM_METRICS step=(\d+) ", spaced, re.M) == ["1", "3", "4"]
         for step in (2, 4):
             compare(f"base_{step}", f"spaced_{step}")
         assert not (root / "spaced_3").exists()
@@ -296,7 +300,11 @@ def check(
                 4,
                 f"restart.path=striped_{step}",
                 "lbm3d.mapping=weighted_sfc",
+                "lbm3d.metrics_interval=3",
             )
+            # Absolute step 1 is not repeated on restart. Final step 4 is off cadence.
+            tag = "LBM_COMPOSITE_METRICS" if refined else "LBM_METRICS"
+            assert re.findall(rf"^{tag} step=(\d+) ", result, re.M) == ["3", "4"]
             assert "LBM_HDF5 read driver=subfiling" in result
             compare("base_4", target + "_4")
         directory = root / "striped_1/AA_0"

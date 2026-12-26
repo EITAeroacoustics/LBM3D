@@ -4,6 +4,7 @@
 #include <FixedHierarchyDriver.H>
 #include <InitialStateWriter.H>
 #include <MultiRegionDriver.H>
+#include <RunControl.H>
 #include <SingleLevelDriver.H>
 
 #include <AMReX.H>
@@ -12,6 +13,17 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
+
+// Count callback votes only from the first sparse sample through its run.
+static int step_votes = -1;
+extern "C" int MPI_Allreduce(void const* send, void* recv, int count,
+                             MPI_Datatype type, MPI_Op op, MPI_Comm comm) {
+  if (step_votes >= 0 && send == MPI_IN_PLACE && count == 1 &&
+      type == MPI_INT && op == MPI_MAX)
+    ++step_votes;
+  return PMPI_Allreduce(send, recv, count, type, op, comm);
+}
 
 namespace {
 using namespace lbm3d;
@@ -126,6 +138,30 @@ void CheckSingle() {
     run(rest, "after_step", step);
 }
 
+void CheckSparseSteps() {
+  CaseDefinition c;
+  c.initial_condition = [](InitialStateWriter& w) { Rest(w); };
+  SolverParameters p(.01);
+  p.max_step = 7;
+  SingleLevelDriver driver(p, {}, c, Domain(8), Layout(0, 7));
+  detail::RunWindow const window(p, 0, 1, driver.Solver().TimeStep());
+  detail::RunControl::Bind(driver, window, 3);
+  std::vector<int> steps;
+  Expect("after_step", 6, [&] {
+    driver.Run([&](LBM3D const& state) {
+      if (steps.empty())
+        step_votes = 0;
+      steps.push_back(state.Step());
+      if (state.Step() == 6)
+        FailLast();
+    });
+  });
+  int const votes = std::exchange(step_votes, -1);
+  AMREX_ALWAYS_ASSERT((steps == std::vector<int>{1, 3, 6}));
+  AMREX_ALWAYS_ASSERT(votes == (pd::NProcs() == 1 ? 0 : 3));
+  AMREX_ALWAYS_ASSERT(driver.Solver().Step() == 6);
+}
+
 void CheckHierarchy() {
   CaseDefinition c;
   c.initial_condition = [](InitialStateWriter& w) { Rest(w); };
@@ -178,6 +214,7 @@ int main(int argc, char** argv) {
   amrex::Initialize(argc, argv);
   CheckSubcommunicators();
   CheckSingle();
+  CheckSparseSteps();
   CheckHierarchy();
   CheckRegions(true);
   CheckRegions(false);

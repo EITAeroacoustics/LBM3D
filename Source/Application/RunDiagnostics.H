@@ -119,9 +119,9 @@ public:
   void PublishFrames();
   void ValidateCheckpoint(std::vector<LBM3D const*> const& levels);
   std::string PrepareCheckpoint();
-  bool ObservesSteps() const {
-    return m_config.metrics_interval > 0 || m_config.timing ||
-           !m_observers.empty();
+  int StepInterval() const {
+    return m_config.timing || !m_observers.empty() ? 1
+                                                   : m_config.metrics_interval;
   }
   bool Sampled(int step) const { return step == m_last_metrics_step; }
   double LatticeMass(LBM3D const& base, FixedHierarchyDriver const* hierarchy);

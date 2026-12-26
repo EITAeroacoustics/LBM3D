@@ -23,13 +23,20 @@ struct RunWindow {
   StopPlan stop;
 };
 
+// Absolute coarse steps, including after a restart. Zero disables sampling.
+inline bool FirstOrInterval(int step, int interval) noexcept {
+  return interval > 0 && (step == 1 || step % interval == 0);
+}
+
 class RunControl {
 public:
   explicit RunControl(SolverParameters const& parameters);
 
   template <class Driver>
-  static void Bind(Driver& driver, RunWindow const& window) {
+  static void Bind(Driver& driver, RunWindow const& window,
+                   int observer_interval) {
     driver.m_control->m_window = window;
+    driver.m_control->m_observer_interval = observer_interval;
   }
   void Prepare(int initial_step, int levels, amrex::Real dt);
   void StartTimer();
@@ -37,6 +44,12 @@ public:
   bool ShouldAdvance(LBM3D const& solver) const;
   // FinishStep resolves the result before reporting progress or continuing.
   template <class Callback> void ObserveStep(int step, Callback const& call) {
+    if (m_observer_interval != 1 &&
+        !FirstOrInterval(step, m_observer_interval)) {
+      // Distributed() still describes the last capture. No vote this step.
+      m_observer_code.reset();
+      return;
+    }
     m_observer_code = m_observer.Capture(
         amrex::ParallelDescriptor::Communicator(), "after_step", step, call);
   }
@@ -45,7 +58,9 @@ public:
 
 private:
   CallbackFailure m_observer;
-  int m_observer_code = 0;
+  // Standalone drivers always invoke a registered callback on every step.
+  int m_observer_interval = 1;
+  std::optional<int> m_observer_code;
   // A wall limit is approximate; polling every four completed steps avoids
   // a collective on every step and can overshoot by at most three steps.
   SolverParameters m_parameters;

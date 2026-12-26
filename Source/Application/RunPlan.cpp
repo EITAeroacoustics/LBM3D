@@ -350,7 +350,7 @@ struct RunSession {
   void AfterStep() {
     writer.Poll();
     std::optional<double> mass;
-    if (diagnostics.ObservesSteps()) {
+    if (diagnostics.StepInterval() > 0) {
       if (hierarchy)
         mass = diagnostics.AfterStep(*hierarchy);
       else
@@ -420,15 +420,23 @@ struct RunSession {
       Sample();
       advance_start = resources.Start();
     };
-    bool const observe =
-        diagnostics.ObservesSteps() || diagnostics.SeriesEnabled() ||
-        (surface && surface->ObservesSteps()) || checkpoint.Periodic();
+    // Skip empty steps only for metrics alone. Periodic writers must poll
+    // pending work and observers can require every step, even between outputs.
+    int const interval = diagnostics.StepInterval();
+    bool const other_steps = diagnostics.SeriesEnabled() ||
+                             (surface && surface->ObservesSteps()) ||
+                             checkpoint.Periodic();
+    bool const observe = interval > 0 || other_steps;
+    int const callback_interval =
+        other_steps || surface || balance || parameters.wall_time_limit_s > 0
+            ? 1
+            : interval;
     auto after_step = [&](auto const&) { AfterStep(); };
     char const* reason;
     if (count == 1) {
       single.emplace(parameters, plan.physics, std::move(definitions.front()),
                      geometries.front(), std::move(layouts.front()));
-      detail::RunControl::Bind(*single, plan.window);
+      detail::RunControl::Bind(*single, plan.window, callback_interval);
       levels.push_back(&single->Solver());
       ReportSingle(directory, package, parameters, diagnostics,
                    single->Solver());
@@ -439,7 +447,7 @@ struct RunSession {
     } else {
       hierarchy.emplace(parameters, plan.physics, std::move(definitions),
                         std::move(geometries), std::move(layouts));
-      detail::RunControl::Bind(*hierarchy, plan.window);
+      detail::RunControl::Bind(*hierarchy, plan.window, callback_interval);
       for (int i = 0; i < count; ++i)
         levels.push_back(&hierarchy->Level(i));
       ReportRefined(directory, package, parameters);

@@ -15,6 +15,7 @@
 #endif
 
 #include <PhysicalStateDiagnosticsPlan.H>
+#include <RunControl.H>
 #include <FixedHierarchyDriver.H>
 #include <LBM3D.H>
 #include <PhysicalPopulations.H>
@@ -555,8 +556,7 @@ RunDiagnostics::CurrentMoments(FixedHierarchyDriver const& hierarchy) {
 void RunDiagnostics::AfterStep(LBM3D const& solver) {
   RecordTiming(solver.Step(), 1);
   ObserveStep();
-  if (m_config.metrics_interval > 0 &&
-      (solver.Step() == 1 || solver.Step() % m_config.metrics_interval == 0)) {
+  if (detail::FirstOrInterval(solver.Step(), m_config.metrics_interval)) {
     m_last_mass = PrintStateMetrics(solver);
     m_last_metrics_step = solver.Step();
     // The single-level metrics also validated every physical population
@@ -571,8 +571,7 @@ RunDiagnostics::AfterStep(FixedHierarchyDriver const& hierarchy) {
   int const step = hierarchy.Level(0).Step();
   RecordTiming(step, hierarchy.LevelCount());
   ObserveStep();
-  if (m_config.metrics_interval > 0 &&
-      (step == 1 || step % m_config.metrics_interval == 0)) {
+  if (detail::FirstOrInterval(step, m_config.metrics_interval)) {
     return PrintCompositeMetrics(hierarchy);
   }
   return std::nullopt;
