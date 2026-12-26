@@ -253,6 +253,21 @@ def check(
             compare(f"base_{step}", f"spaced_{step}")
         assert not (root / "spaced_3").exists()
 
+        # Without diagnostics, only the absolute checkpoint schedule wakes
+        # the callback after restart. The final step is off cadence.
+        resumed = solve(
+            2,
+            "periodic",
+            4,
+            "restart.path=base_1",
+            "checkpoint.interval=3",
+            "lbm3d.metrics_interval=0",
+        )
+        assert not re.search(r"^LBM_METRICS ", resumed, re.M)
+        assert not (root / "periodic_2").exists()
+        for step in (3, 4):
+            compare(f"base_{step}", f"periodic_{step}")
+
         # The first wall poll after restart is due before the next metric.
         wall = solve(
             2,

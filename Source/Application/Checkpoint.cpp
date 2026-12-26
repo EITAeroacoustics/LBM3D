@@ -111,6 +111,16 @@ std::string Marker(std::string_view header) {
 
 } // namespace
 
+std::optional<int> CheckpointPlan::FirstPeriodicStep(int end) const {
+  if (!Periodic())
+    return std::nullopt;
+  // Exclude the restored step and check the remaining range before adding.
+  int const offset = m_interval - m_step % m_interval;
+  if (offset > end - m_step)
+    return std::nullopt;
+  return m_step + offset;
+}
+
 // Probe at most two names on the I/O rank. Save still claims each directory
 // exclusively, including later intervals and unplanned wall-clock stops.
 void CheckpointPlan::CheckPlannedOutputs(
@@ -154,14 +164,9 @@ void CheckpointPlan::CheckPlannedOutputs(
                                std::to_string(step) +
                                ". Choose distinct output paths.");
   }
-  int first = -1;
-  if (interval > 0) {
-    int const offset = interval - start % interval;
-    if (offset <= end - start) {
-      first = start + offset;
-      check(first);
-    }
-  }
+  auto const first = FirstPeriodicStep(end);
+  if (first)
+    check(*first);
   // The first wall poll follows a complete step, even on restart.
   if (known_end && first != end && (!wall_limit || end - start <= 1))
     check(end);

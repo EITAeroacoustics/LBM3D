@@ -3,6 +3,7 @@
 #include <BlockArchive.H>
 #include <mpi.h>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <map>
 #include <vector>
@@ -41,6 +42,7 @@ public:
   void Configure(CaseDefinition& definition, int level) const;
   bool WritesState() const { return !m_prefix.empty(); }
   bool Periodic() const { return m_interval > 0; }
+  std::optional<int> FirstPeriodicStep(int end) const;
 
 private:
   friend class CheckpointWriter;

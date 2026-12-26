@@ -10,6 +10,7 @@
 #include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -139,7 +140,8 @@ void CheckSingle() {
 }
 
 void CheckSparseSteps(bool poll_wall, int metrics_interval, int series_interval,
-                      std::vector<int> const& expected, int separate_votes) {
+                      std::vector<int> const& expected, int separate_votes,
+                      std::optional<int> every_step_from = std::nullopt) {
   CaseDefinition c;
   c.initial_condition = [](InitialStateWriter& w) { Rest(w); };
   SolverParameters p(.01);
@@ -148,7 +150,8 @@ void CheckSparseSteps(bool poll_wall, int metrics_interval, int series_interval,
   p.wall_time_limit_s = poll_wall ? 1000 : 0;
   SingleLevelDriver driver(p, {}, c, Domain(8), Layout(0, 7));
   detail::RunWindow const window(p, 0, 1, driver.Solver().TimeStep());
-  detail::RunControl::Bind(driver, window, metrics_interval, series_interval);
+  detail::RunControl::Bind(driver, window, metrics_interval, series_interval,
+                           every_step_from);
   std::vector<int> steps;
   Expect("after_step", fail_step, [&] {
     driver.Run([&](LBM3D const& state) {
@@ -224,6 +227,9 @@ int main(int argc, char** argv) {
     // Step 6 is due once. Polls at 1, 4 and 8 carry votes, including the
     // last rank's failure on the frame-only step 8.
     CheckSparseSteps(wall_limit, 3, 2, {1, 2, 3, 4, 6, 8}, wall_limit ? 3 : 6);
+    // The first checkpoint starts polling at step 4. The idle rank's
+    // failure on step 5 must propagate before the next frame at step 6.
+    CheckSparseSteps(wall_limit, 0, 6, {1, 4, 5}, wall_limit ? 1 : 3, 4);
   }
   CheckHierarchy();
   CheckRegions(true);
