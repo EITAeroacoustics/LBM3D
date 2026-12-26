@@ -10,6 +10,5 @@ namespace lbm3d::preprocess {
 amrex::Long MarkSolidGuards(EbSurface const& surface,
                             amrex::AmrMesh const& mesh, int level,
                             EbGuardFlags& guards);
-void CheckFinestTransport(EbSurface const& surface, amrex::AmrMesh const& mesh);
 } // namespace lbm3d::preprocess
 #endif

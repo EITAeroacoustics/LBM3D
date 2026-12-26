@@ -1,5 +1,6 @@
 #include "CasePackageWriter.H"
 #include "PreprocessGrid.H"
+#include "PreprocessCapacity.H"
 #include "PreprocessCase.H"
 
 #include <FilePlan.H>
@@ -305,8 +306,8 @@ int main(int argc, char* argv[]) {
     auto const config = ReadPreprocessConfig(directory);
     auto const& preprocess_case = config.definition;
     bool const has_stl = !config.surfaces.empty();
-    auto grid = lbm3d::preprocess::InitialGrid::Build(config.levels, !has_stl,
-                                                      config.layout);
+    auto grid = lbm3d::preprocess::InitialGrid::Build(
+        config.levels, has_stl ? config.subdivisions : 0, config.layout);
     int const n_levels = grid.finestLevel() + 1;
     for (int d = 0; d < 3; ++d) {
       bool const periodic =
@@ -355,10 +356,14 @@ int main(int argc, char* argv[]) {
       validate();
     if (has_stl) {
       using lbm3d::preprocess::EbGuardFlags;
+      std::optional<lbm3d::preprocess::EbValidationCache> validation;
+      if (config.coarsen)
+        validation.emplace(config.surfaces.size());
       auto prepare = [&](EbGuardFlags* guards) {
         return lbm3d::preprocess::PrepareEbSurface(
             config.surfaces, preprocess_case.expected_stl_triangle_count, grid,
-            config.subdivisions, guards, bodies);
+            config.subdivisions, guards, bodies,
+            validation ? &*validation : nullptr);
       };
       EbGuardFlags guards;
       if (config.coarsen)
@@ -386,11 +391,13 @@ int main(int argc, char* argv[]) {
         surface.emplace(prepare(nullptr));
         resources.Report("eb_rebuild", phase_start);
       }
-      if (session.CheckOnly()) {
-        phase_start = resources.Start();
-        lbm3d::preprocess::CheckFinestTransport(*surface, grid);
-        resources.Report("transport_check", phase_start);
-      }
+      validation.reset();
+    }
+    lbm3d::preprocess::CheckFieldCapacity(session, grid, sponge, directory);
+    if (session.CheckOnly() && surface) {
+      auto const start = resources.Start();
+      lbm3d::preprocess::CheckFinestTransport(session, *surface, grid);
+      resources.Report("transport_check", start);
     }
     if (session.Enabled() && n_levels > 1) {
       for (int level = 0; level < n_levels; ++level) {
@@ -428,8 +435,13 @@ int main(int argc, char* argv[]) {
               covered_by_child, plan_layout);
           // The writer visits levels coarse to fine. The final geometry and
           // transport plans own their data, so no audit needs the EB spans.
-          if (!covered_by_child)
+          if (!covered_by_child) {
             surface.reset();
+#if defined(__GLIBC__) && !defined(LBM_PREPROCESS_DISABLE_MALLOC_TRIM)
+            // Release idle geometry pages before early ranks enter the audit.
+            ::malloc_trim(0);
+#endif
+          }
           resources.Report("eb_geometry", stage_start, -1, level);
           if (!covered_by_child) {
             stage_start = resources.Start();
@@ -448,11 +460,6 @@ int main(int argc, char* argv[]) {
           }
           auto fluid = lbm3d::preprocess::TakeEbBlocks(std::move(fluid_layout));
           if (!covered_by_child) {
-#if defined(__GLIBC__) && !defined(LBM_PREPROCESS_DISABLE_MALLOC_TRIM)
-            // The finest geometry and audit have released their scratch.
-            // Return idle heap pages once before support and archive staging.
-            ::malloc_trim(0);
-#endif
             std::vector<lbm3d::SurfaceStencil> tables;
             bool const prepared_surface = lbm3d::support::Precompute(
                 level_geometry, boxes, mapping, level, fluid, tables);

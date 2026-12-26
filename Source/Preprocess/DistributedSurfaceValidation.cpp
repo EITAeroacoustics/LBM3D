@@ -94,34 +94,57 @@ EdgeExchange ExchangeEdges(std::vector<SurfaceTriangle> const& local_triangles,
                            RecordExchangeWorkspace& all_ranks) {
   int const ranks = amrex::ParallelDescriptor::NProcs();
   RecordBuffers outgoing(ranks);
-  for (FacetSlot slot = 0; slot < local_triangles.size(); ++slot) {
-    auto const& vertices = local_triangles[slot].geometry.vertices;
-    for (int edge = 0; edge < 3; ++edge) {
-      Point3 const& from = vertices[edge];
-      Point3 const& to = vertices[(edge + 1) % 3];
-      EdgeWire record{};
-      record.forward = from < to;
-      record.lower = record.forward ? from : to;
-      record.upper = record.forward ? to : from;
-      record.slot = slot;
+  auto visit_edges = [&](auto visit) {
+    for (FacetSlot slot = 0; slot < local_triangles.size(); ++slot) {
+      auto const& vertices = local_triangles[slot].geometry.vertices;
+      for (int edge = 0; edge < 3; ++edge) {
+        Point3 const& from = vertices[edge];
+        Point3 const& to = vertices[(edge + 1) % 3];
+        EdgeWire record{};
+        record.forward = from < to;
+        record.lower = record.forward ? from : to;
+        record.upper = record.forward ? to : from;
+        record.slot = slot;
+        visit(record, edge);
+      }
+    }
+  };
+
+  // Count by destination once. ExchangeAndCollect overwrites the same
+  // counters with incoming edge counts for the reverse neighbor exchange.
+  RecordCounts counts;
+  counts.resize(ranks, 0, amrex::GrowthStrategy::Exact);
+  {
+    using Owners = std::array<int, 3>;
+    if (local_triangles.size() > MaxRecordBytes / sizeof(Owners))
+      throw std::length_error(
+          "Distributed STL edge owners exceed host capacity.");
+    amrex::PODVector<Owners> owners;
+    owners.resize(local_triangles.size(), amrex::GrowthStrategy::Exact);
+    visit_edges([&](EdgeWire const& record, int edge) {
       int const owner =
           static_cast<int>(HashEdge(record.lower, record.upper) % ranks);
-      AppendRecord(outgoing[owner], record);
-    }
+      owners[record.slot][edge] = owner;
+      ++counts[owner];
+    });
+    for (int peer = 0; peer < ranks; ++peer)
+      ReserveRecords<EdgeWire>(outgoing[peer], counts[peer]);
+    visit_edges([&](EdgeWire const& record, int edge) {
+      AppendRecord(outgoing[owners[record.slot][edge]], record);
+    });
   }
   // CheckTopology rejects invalid edge pairs collectively before
   // RouteNeighbors returns exactly one neighbor per original edge record.
   auto reply_bytes = OneToOneReplyBytes<EdgeWire, NeighborRecord>(outgoing);
-  RecordCounts incoming_edges;
   auto edges = all_ranks.ExchangeAndCollect<EdgeWire, EdgeRecord>(
       std::move(outgoing), "Incomplete distributed STL edge record.",
       [](EdgeWire const& edge, int sender) { return EdgeRecord{edge, sender}; },
-      &incoming_edges);
+      &counts);
   std::sort(edges.begin(), edges.end(),
             [](EdgeRecord const& a, EdgeRecord const& b) {
               return a.Endpoints() < b.Endpoints();
             });
-  return {std::move(edges), std::move(incoming_edges), std::move(reply_bytes)};
+  return {std::move(edges), std::move(counts), std::move(reply_bytes)};
 }
 
 void CheckTopology(amrex::PODVector<EdgeRecord> const& edges,

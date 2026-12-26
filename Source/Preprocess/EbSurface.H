@@ -9,6 +9,7 @@
 #include <AMReX_EB_STL_utils.H>
 #include <AMReX_AmrMesh.H>
 #include <AMReX_BaseFab.H>
+#include <AMReX_PODVector.H>
 
 #include <array>
 #include <cstdint>
@@ -32,6 +33,7 @@ struct EbSurface {
   std::map<Key, std::vector<EbSpan>> lines;
   amrex::Box bounds;
   int subdivisions;
+  std::uint64_t triangles = 0;
   int Sign(amrex::IntVect const& node) const;
   amrex::BaseFab<signed char> NodeSigns(amrex::Box const& domain) const;
   double Intercept(amrex::IntVect const& node, int axis) const;
@@ -63,23 +65,49 @@ private:
   int ratio_;
 };
 
-// Facet IDs address the entire EB2 lattice, including unallocated regions.
-int CheckedEbScale(amrex::Box const& domain, int levels_to_finest,
-                   int subdivisions);
-
 struct EbSurfaceInput {
   std::string path;
   std::optional<std::string> body;
   std::array<double, 3> translation{};
 };
 
-// A single anonymous STL or an ordered assembly. Only the input descriptors
-// survive a layout change. Revalidate and route every file on each call.
+class RecordExchangeWorkspace;
+
+// One slot per input during a single solid-coarsening operation. Never
+// retain AMReX layout handles, lattice coordinates or rank routing here.
+class EbValidationCache {
+public:
+  explicit EbValidationCache(std::size_t files) : files_(files) {}
+
+  // Collective. Check the original binary STL vertices before translation.
+  // A second visit consumes the snapshot, including on a collective miss.
+  SurfaceBounds TranslateAndValidate(std::size_t slot,
+                                     EbSurfaceInput const& input,
+                                     StlShard& shard,
+                                     RecordExchangeWorkspace& all_ranks);
+
+private:
+  using Vertices = std::array<std::uint32_t, 9>;
+  struct Snapshot {
+    EbSurfaceInput input;
+    std::uint64_t total = 0, first = 0;
+    bool complete = false;
+    SurfaceBounds bounds{};
+    amrex::PODVector<Vertices> vertices;
+  };
+  std::vector<Snapshot> files_;
+  // Cap the combined vertex payload across all bodies on this rank.
+  std::size_t remaining_ = (8 * 1024 * 1024) / sizeof(Vertices);
+};
+
+// A single anonymous STL or an ordered assembly. Always read the file
+// and rebuild intersections, guards and routing against the current mesh.
 EbSurface PrepareEbSurface(std::span<EbSurfaceInput const> inputs,
                            std::optional<std::uint64_t> expected,
                            amrex::AmrMesh const& mesh, int subdivisions,
                            EbGuardFlags* guards,
-                           std::vector<BodyRegion>& bodies);
+                           std::vector<BodyRegion>& bodies,
+                           EbValidationCache* reuse = nullptr);
 
 // Geometry shop protocol names are defined by AMReX.
 struct EbShop {

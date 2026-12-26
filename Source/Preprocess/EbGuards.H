@@ -12,9 +12,13 @@ namespace lbm3d::preprocess {
 // Use the same footprint for candidate selection, halos and audit peers.
 inline constexpr int eb_transport_reach = 1;
 
+inline constexpr int EbTransportHalo(int subdivisions) noexcept {
+  return eb_transport_reach * subdivisions;
+}
+
 inline amrex::Box EbTransportRegion(amrex::Box const& box,
                                     int subdivisions = 1) noexcept {
-  return amrex::grow(box, eb_transport_reach * subdivisions);
+  return amrex::grow(box, EbTransportHalo(subdivisions));
 }
 
 inline constexpr int eb_guard_radius = 2;

@@ -4,6 +4,7 @@
 #include <EbTransportData.H>
 
 #include <AMReX_BaseFab.H>
+#include <AMReX_EBData.H>
 #include <AMReX_EBFabFactory.H>
 #include <AMReX_MFIter.H>
 #include <AMReX_PODVector.H>
@@ -26,7 +27,8 @@ inline bool EbLinkConnected(amrex::Array4<amrex::EBCellFlag const> const& flags,
 }
 
 // The EB2 grid has subdivisions cells along each transport cell axis.
-// Requires full EB2 support with one transport cell of valid geometry ghosts.
+// Flags, volume fractions and cut-cell centroids must cover one transport
+// cell beyond the valid box. No boundary, face or edge ghosts are needed.
 // The caller owns the factory. Its grid indices and physical spacing define
 // the fine-to-transport mapping. No STL or triangulation is involved.
 class EbTransportView {
@@ -34,6 +36,10 @@ public:
   EbTransportView(amrex::EBFArrayBoxFactory const& factory,
                   amrex::MFIter const& tile, int subdivisions,
                   double length_unit = 1.);
+
+  // Borrow the same factory-backed tile for independent moment and
+  // boundary assembly. The factory must outlive every use of the view.
+  amrex::EBData Data() const noexcept { return m_data; }
 
   // Nonregular means at least one flag in the one-cell halo (including
   // the source) was already found to be nonregular on this same EB2 tile.
@@ -46,9 +52,7 @@ private:
                         amrex::Box const& fine_box,
                         case_io::Point3 const& cell_size) const;
   std::array<double, 8> Weights(amrex::IntVect const& cell) const;
-  amrex::Array4<amrex::EBCellFlag const> m_flags;
-  amrex::Array4<double const> m_fraction;
-  amrex::Array4<double const> m_centroid;
+  amrex::EBData m_data;
   amrex::Box m_valid;
   // Only single-valued cells use the tile-local index, including ghosts.
   amrex::BaseFab<int> m_cut_index;

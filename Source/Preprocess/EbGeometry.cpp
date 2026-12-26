@@ -1,6 +1,7 @@
 #include <AMReX_BLProfiler.H>
 #include <AMReX_BLassert.H>
 #include "EbGeometry.H"
+#include "CapacityLimits.H"
 #include "EbGuards.H"
 #include "EbTransport.H"
 #include <OwnedBoxes.H>
@@ -260,7 +261,7 @@ BuildTileSources(EBFArrayBoxFactory const& factory, MFIter const& it, int n,
   double const volume = dx * dx * dx;
   double const h = dx / n;
   EbTransportView view(factory, it, n, h);
-  EbTileGeometry const eb(factory.getEBData(it), geometry, n);
+  EbTileGeometry const eb(view.Data(), geometry, n);
   auto const& region = measures.box();
   auto const cells = measures.array();
   LoopConcurrentOnCpu(region, [&](IntVect const& cell) noexcept {
@@ -341,29 +342,60 @@ BuildTileSources(EBFArrayBoxFactory const& factory, MFIter const& it, int n,
   ParallelGeometry(candidates.size(), GeometryWorkerCount(), trace);
   std::vector<CellIndex> sources;
   sources.reserve(candidates.size());
-  for (auto& source : results) {
-    if (source.fluid.volume == 0.)
+  auto const accepted = [](EbTransportCell const& source) {
+    return source.fluid.volume != 0.;
+  };
+  for (auto pos = results.begin(); pos != results.end(); ++pos) {
+    auto& source = *pos;
+    if (!accepted(source))
       continue;
     IntVect const cell(source.source);
     // Nonregular candidates with fluid passed the boundary check above.
     if (measure(cell).regular && !guards.Covers(cell))
       Reject(cell, "source outside finest support");
     sources.push_back(source.source);
+    auto const size = plan.sources.size();
+    if (size == plan.sources.capacity()) {
+      // Count only the accepted suffix, at most once per tile. Leave room
+      // for geometric growth when many small tiles feed the same block.
+      auto const pending =
+          static_cast<std::size_t>(std::count_if(pos, results.end(), accepted));
+      auto const growth = std::min(size / 8, plan.sources.max_size() - size);
+      plan.sources.reserve(size + std::max(pending, growth));
+    }
     plan.sources.push_back(std::move(source));
   }
   return sources;
 }
 
-// AMReX rebuilds each bounded tile from the same global lattice coordinates.
-// The extra guard isolates the transport halo from artificial domain edges.
+// Tile-local EB2 extents. Only the transport region is in parent cells.
+// The reconstruction buffer isolates transport from artificial domain edges.
+// It is independent of the finest-level coverage guard and the sign cache.
+struct EbTileLayout {
+  static constexpr int reconstruction_buffer = 2;
+  Box fine, region, domain, nodes;
+  int halo;
+
+  EbTileLayout(Box const& tile, int n)
+      : fine(refine(tile, n)), region(EbTransportRegion(tile)),
+        domain(refine(grow(region, reconstruction_buffer), n)),
+        nodes(surroundingNodes(domain)), halo(EbTransportHalo(n)) {}
+
+  Box SignNodes() const { return grow(nodes, EB2::GFab::ng); }
+
+  // Basic and volume data serve the entire transport halo. Boundary,
+  // face and edge fields only serve valid children. AMReX includes their
+  // staggered high endpoints in the valid boxes, even with zero ghosts.
+  Vector<int> FactoryGhosts() const { return {halo, halo, 0}; }
+};
+
 void BuildTile(Box const& tile, EbSurface const& surface,
                Geometry const& geometry, BoxArray const& boxes,
                SurfelBoxData& fluid, case_io::EbBlock& plan) {
   int const n = surface.subdivisions;
-  Box const fine = refine(tile, n);
-  Box const region = EbTransportRegion(tile);
-  Box const domain = refine(grow(region, 2), n);
-  Box const nodes = surroundingNodes(domain);
+  EbTileLayout const layout(tile, n);
+  auto const& nodes = layout.nodes;
+  auto const& domain = layout.domain;
   if (!Box(nodes.smallEnd(), nodes.bigEnd()).intersects(surface.bounds))
     return;
   RealBox const physical({0., 0., 0.},
@@ -372,7 +404,7 @@ void BuildTile(Box const& tile, EbSurface const& surface,
   Geometry const geom(domain, physical, 0, {0, 0, 0});
   // Share signs with EB2's level-set ghosts. Only the cache grows, so
   // nodes outside the original domain cannot change its classification.
-  auto const signs = surface.NodeSigns(grow(nodes, EB2::GFab::ng));
+  auto const signs = surface.NodeSigns(layout.SignNodes());
   EbShop shop{&surface, signs.const_array()};
   int const type = shop.getBoxType(nodes, geom, RunOn::Cpu, domain);
   if (type == EbShop::allregular)
@@ -383,13 +415,12 @@ void BuildTile(Box const& tile, EbSurface const& surface,
     return;
   }
   EB2::IndexSpaceImp<EbShop> index(shop, geom, 0, 0, 0, true, true, 0);
-  BoxArray const grids(fine);
+  BoxArray const grids(layout.fine);
   DistributionMapping const owner(grids);
-  int const halo = eb_transport_reach * n;
-  auto const fine_data = makeEBFabFactory(&index, geom, grids, owner,
-                                          {halo, halo, halo}, EBSupport::full);
+  auto const fine_data = makeEBFabFactory(
+      &index, geom, grids, owner, layout.FactoryGhosts(), EBSupport::full);
   for (MFIter it(fine_data->getVolFrac()); it.isValid(); ++it) {
-    BaseFab<CellMeasure> measures(region, 1);
+    BaseFab<CellMeasure> measures(layout.region, 1);
     auto sources = BuildTileSources(*fine_data, it, n, geometry, boxes, fluid,
                                     plan, measures);
     auto const measure = measures.array();
@@ -401,7 +432,9 @@ void BuildTile(Box const& tile, EbSurface const& surface,
     // gradient stencil only needs to stay inside the local measure array.
     auto gradients = BuildPopulationGradientPlan(
         std::move(sources), moment,
-        [&](CellIndex const& cell) { return region.contains(IntVect(cell)); },
+        [&](CellIndex const& cell) {
+          return layout.region.contains(IntVect(cell));
+        },
         [&](CellIndex const& cell) -> int& {
           return measure(IntVect(cell)).gradient_slot;
         });

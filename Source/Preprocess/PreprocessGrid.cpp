@@ -1,4 +1,5 @@
 #include "PreprocessGrid.H"
+#include "CapacityLimits.H"
 #include "MemoryInputBuffer.H"
 
 #include <RefinementBoxLimits.H>
@@ -19,7 +20,7 @@ namespace lbm3d::preprocess {
 namespace {
 
 std::vector<amrex::BoxArray> ReadSparseLayout(std::string const& path,
-                                              int n_levels,
+                                              int n_levels, int eb_subdivisions,
                                               amrex::Box const& base_domain) {
   std::vector<amrex::Vector<amrex::Box>> listed;
   {
@@ -37,10 +38,14 @@ std::vector<amrex::BoxArray> ReadSparseLayout(std::string const& path,
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !input.fail() && magic == "LBM3D_REFINEMENT_LAYOUT_V1" &&
             level_count == n_levels && n_levels >= 2 && n_levels <= 17 &&
-            box_count > 0,
+            box_count >= n_levels &&
+            box_count <=
+                amrex::Long(n_levels) * std::numeric_limits<int>::max(),
         ("Sparse layout " + path +
          " must declare the configured level count and boxes.")
             .c_str());
+    if (eb_subdivisions)
+      CheckedEbScale(base_domain, n_levels - 1, eb_subdivisions);
     listed.resize(n_levels);
     // The file counts all levels, but each level uses int box indices.
     for (amrex::Long index = 0; index < box_count; ++index) {
@@ -93,20 +98,36 @@ std::vector<amrex::BoxArray> ReadSparseLayout(std::string const& path,
 
 } // namespace
 
-InitialGrid InitialGrid::Build(int levels, bool require_rectangle,
+InitialGrid InitialGrid::Build(int levels, int eb_subdivisions,
                                std::string const& layout_file) {
   InitialGrid base;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(base.maxLevel() == 0,
                                    "Case packages support amr.max_level=0.");
+  auto const domain = base.Geom(0).Domain();
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      grid::CanRefine(domain, 1),
+      "Base grid exceeds AMReX index or point-count range.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      MacroFieldFits(domain.numPts()),
+      "Level 0 InitialMacros exceeds MPI byte offset range.");
+  bool const require_rectangle = eb_subdivisions == 0;
+  if (layout_file.empty()) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        MinimumBoxesFit(domain, base.effectiveMaxGridSize(0)),
+        "Automatic base grid exceeds the per-level box index range.");
+    if (eb_subdivisions)
+      CheckedEbScale(domain, levels - 1, eb_subdivisions);
+  }
   if (levels == 1 && layout_file.empty()) {
     base.MakeNewGrids(0.);
     return base;
   }
   // Check all index ranges before AmrMesh constructs the refined geometries.
-  auto const domain = base.Geom(0).Domain();
-  auto inputs = layout_file.empty()
-                    ? ReadRegions(domain, levels, require_rectangle)
-                    : ReadSparseLayout(layout_file, levels, domain);
+  auto inputs =
+      layout_file.empty()
+          ? ReadRegions(domain, levels, require_rectangle,
+                        base.effectiveMaxGridSize(0))
+          : ReadSparseLayout(layout_file, levels, eb_subdivisions, domain);
   if (!layout_file.empty())
     levels = static_cast<int>(inputs.size());
   amrex::AmrInfo info;
@@ -134,6 +155,12 @@ InitialGrid InitialGrid::Build(int levels, bool require_rectangle,
       limit[d] = std::max(1, limit[d] / 2);
     for (int level = 1; level < levels; ++level) {
       auto& boxes = inputs[level - 1];
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          MinimumBoxesFit(boxes[0], limit),
+          "Dense refinement exceeds the per-level box index range.");
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          MacroFieldFits(8 * boxes.numPts()),
+          "Refined InitialMacros exceeds MPI byte offset range.");
       boxes.maxSize(limit);
       boxes.refine(2);
       mesh.Install(level, boxes);

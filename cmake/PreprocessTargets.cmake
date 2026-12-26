@@ -38,6 +38,12 @@ add_executable(lbm3d_distributed_records_contract EXCLUDE_FROM_ALL
     Tests/Preprocess/distributed_records.cpp)
 target_link_libraries(lbm3d_distributed_records_contract PRIVATE lbm3d_distributed_records)
 
+add_executable(lbm3d_preprocess_capacity_contract EXCLUDE_FROM_ALL
+    Tests/Preprocess/capacity.cpp)
+target_include_directories(lbm3d_preprocess_capacity_contract PRIVATE
+    Source/Preprocess Source/Model)
+target_link_libraries(lbm3d_preprocess_capacity_contract PRIVATE AMReX::amrex_3d)
+
 add_library(exaflow_preprocess_objects OBJECT
     Source/Sampling/SurfaceSupport.cpp
     Source/Preprocess/preprocess.cpp
@@ -48,6 +54,7 @@ add_library(exaflow_preprocess_objects OBJECT
     Source/Preprocess/EbAudit.cpp
     Source/Preprocess/EbSamplePlan.cpp
     Source/Preprocess/EbTransport.cpp
+    Source/Preprocess/PreprocessCapacity.cpp
     Source/Preprocess/PreprocessGrid.cpp
     Source/Preprocess/SolidCoarsening.cpp
     Source/Preprocess/TaggedGrid.cpp

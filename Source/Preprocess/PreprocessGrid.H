@@ -14,7 +14,7 @@ namespace lbm3d::preprocess {
 class InitialGrid final : public amrex::AmrMesh {
 public:
   using amrex::AmrMesh::AmrMesh;
-  static InitialGrid Build(int levels, bool require_rectangle,
+  static InitialGrid Build(int levels, int eb_subdivisions,
                            std::string const& layout_file);
   bool RetainBlocks(int level, std::span<unsigned char const> keep,
                     amrex::Long removed);
@@ -30,7 +30,8 @@ private:
 };
 
 std::vector<amrex::BoxArray> ReadRegions(amrex::Box domain, int levels,
-                                         bool require_rectangle);
+                                         bool require_rectangle,
+                                         amrex::IntVect const& max_size);
 void WriteLayout(std::string const& path, amrex::AmrMesh const& mesh);
 } // namespace lbm3d::preprocess
 

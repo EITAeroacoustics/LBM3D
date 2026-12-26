@@ -5,7 +5,7 @@
 #include "GridOwners.H"
 #include "SurfaceIntersection.H"
 #include <GridQuery.H>
-#include <RefinementBoxLimits.H>
+#include "CapacityLimits.H"
 
 #include <AMReX_BLassert.H>
 #include <AMReX_BoxIterator.H>
@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <span>
@@ -209,25 +210,108 @@ void Route(Key const& line, Box const& fine_cells, grid::Hits const& fine_hits,
 }
 } // namespace
 
-int CheckedEbScale(amrex::Box const& domain, int levels_to_finest,
-                   int subdivisions) {
-  if (levels_to_finest < 0 || levels_to_finest > 16 ||
-      (subdivisions != 2 && subdivisions != 4 && subdivisions != 8))
-    throw std::invalid_argument("EB2 requires at most 16 refinements and "
-                                "surface.eb_subdivisions = 2, 4 or 8.");
-  int const scale = subdivisions * (1 << levels_to_finest);
-  if (!grid::CanRefine(domain, scale))
-    throw std::invalid_argument(
-        "EB2 subcell domain exceeds AMReX index or point-count range.");
-  return scale;
+namespace {
+void Translate(StlShard& shard, Point3 const& translation) {
+  for (auto& face : shard.triangles)
+    for (auto& point : face.geometry.vertices)
+      for (int d = 0; d < 3; ++d)
+        point[d] += translation[d];
+}
+
+// ReadBinaryStlShard widens binary32 coordinates exactly. Compare their
+// original bits in file order, including signed zeros, before any arithmetic.
+std::array<std::uint32_t, 9> VertexBits(Triangle const& triangle) {
+  std::array<std::uint32_t, 9> bits;
+  int i = 0;
+  for (auto const& point : triangle.vertices)
+    for (double value : point)
+      bits[i++] = std::bit_cast<std::uint32_t>(static_cast<float>(value));
+  return bits;
+}
+
+} // namespace
+
+SurfaceBounds EbValidationCache::TranslateAndValidate(
+    std::size_t slot, EbSurfaceInput const& input, StlShard& shard,
+    RecordExchangeWorkspace& all_ranks) {
+  auto& saved = files_.at(slot);
+  auto const count = shard.triangles.size();
+  // Every accepted STL has a positive global count, even on empty ranks.
+  if (saved.total != 0) {
+    int match = saved.complete && saved.total == shard.triangle_count &&
+                saved.input.path == input.path &&
+                saved.input.body == input.body &&
+                saved.vertices.size() == count;
+    for (int d = 0; match && d < 3; ++d)
+      match = std::bit_cast<std::uint64_t>(saved.input.translation[d]) ==
+              std::bit_cast<std::uint64_t>(input.translation[d]);
+    for (std::size_t i = 0; match && i < count; ++i) {
+      auto const& face = shard.triangles[i];
+      match = face.id == saved.first + i &&
+              saved.vertices[i] == VertexBits(face.geometry);
+    }
+    saved.complete = false;
+    saved.vertices = amrex::PODVector<Vertices>{};
+    // A shard can change or exhaust its budget on just one rank. All
+    // ranks must enter the same validation collectives on a miss.
+    ParallelDescriptor::ReduceIntMin(match);
+    Translate(shard, input.translation);
+    if (match)
+      return saved.bounds;
+    return ValidateDistributedClosedSurface(shard, all_ranks);
+  }
+
+  if (count <= remaining_) {
+    saved.input = input;
+    saved.first = count ? shard.triangles.front().id : 0;
+    saved.complete = true;
+    saved.vertices.resize(count, amrex::GrowthStrategy::Exact);
+    for (std::size_t i = 0; i < count; ++i) {
+      auto const& face = shard.triangles[i];
+      saved.complete &= face.id == saved.first + i;
+      saved.vertices[i] = VertexBits(face.geometry);
+    }
+    remaining_ -= count;
+  }
+  Translate(shard, input.translation);
+  saved.bounds = ValidateDistributedClosedSurface(shard, all_ranks);
+  saved.total = shard.triangle_count;
+  return saved.bounds;
 }
 
 namespace {
+// Physical coordinates and collective bounds are independent of the
+// AMReX layout. The caller may consume this shard in lattice coordinates.
+struct ValidatedStl {
+  StlShard shard;
+  SurfaceBounds bounds;
+};
+
+ValidatedStl ReadValidatedStl(EbSurfaceInput const& input,
+                              std::optional<std::uint64_t> expected,
+                              RecordExchangeWorkspace& all_ranks,
+                              EbValidationCache* reuse, std::size_t slot) {
+  auto shard =
+      ReadBinaryStlShard(input.path, ParallelDescriptor::Communicator());
+  if (expected && *expected != shard.triangle_count) {
+    throw std::invalid_argument("STL triangle count differs from expected " +
+                                std::to_string(*expected));
+  }
+  if (reuse) {
+    auto const bounds =
+        reuse->TranslateAndValidate(slot, input, shard, all_ranks);
+    return {std::move(shard), bounds};
+  }
+  Translate(shard, input.translation);
+  auto const bounds = ValidateDistributedClosedSurface(shard, all_ranks);
+  return {std::move(shard), bounds};
+}
+
 EbSurface PrepareFile(EbSurfaceInput const& input,
                       std::optional<std::uint64_t> expected,
                       AmrMesh const& mesh, int subdivisions,
-                      EbGuardFlags* guards,
-                      RecordExchangeWorkspace& all_ranks) {
+                      EbGuardFlags* guards, RecordExchangeWorkspace& all_ranks,
+                      EbValidationCache* reuse, std::size_t slot) {
   int const finest = mesh.finestLevel();
   if (finest < 1)
     throw std::invalid_argument("EB2 requires refinement.");
@@ -236,36 +320,30 @@ EbSurface PrepareFile(EbSurfaceInput const& input,
   auto const& fine_boxes = mesh.boxArray(finest);
   auto const& fine_mapping = mesh.DistributionMap(finest);
   EbGuards protection(fine_boxes, guards);
-  auto shard =
-      ReadBinaryStlShard(input.path, ParallelDescriptor::Communicator());
-  if (expected && *expected != shard.triangle_count) {
-    throw std::invalid_argument("STL triangle count differs from expected " +
-                                std::to_string(*expected));
-  }
-  for (auto& face : shard.triangles)
-    for (auto& point : face.geometry.vertices)
-      for (int d = 0; d < 3; ++d)
-        point[d] += input.translation[d];
-  auto const bounds = ValidateDistributedClosedSurface(shard, all_ranks);
+  auto [shard, bounds] =
+      ReadValidatedStl(input, expected, all_ranks, reuse, slot);
   EbSurface result;
   result.subdivisions = subdivisions;
+  result.triangles = shard.triangle_count;
   IntVect lo, hi;
   for (int d = 0; d < 3; ++d) {
     if (std::abs(base.CellSize(d) - base.CellSize(0)) >
         64 * std::numeric_limits<double>::epsilon() * base.CellSize(0))
       throw std::invalid_argument("EB2 transport requires cubic cells.");
-    if (base.Domain().smallEnd(d) != 0 ||
-        base.Domain().length(d) >
-            (std::numeric_limits<int>::max() - 64) / scale ||
-        bounds.lower[d] <= base.ProbLo(d) + base.CellSize(d) ||
+    if (bounds.lower[d] <= base.ProbLo(d) + base.CellSize(d) ||
         bounds.upper[d] >= base.ProbHi(d) - base.CellSize(d)) {
       throw std::invalid_argument("EB2 requires addressable lattice "
                                   "coordinates and one L0 cell of clearance.");
     }
-    lo[d] = int(std::floor((bounds.lower[d] - base.ProbLo(d)) * scale /
-                           base.CellSize(d)));
-    hi[d] = int(std::floor((bounds.upper[d] - base.ProbLo(d)) * scale /
-                           base.CellSize(d)));
+    auto project = [&](double x) {
+      double const index = (x - base.ProbLo(d)) * scale / base.CellSize(d);
+      if (!std::isfinite(index) || index < 0 ||
+          index > std::numeric_limits<int>::max())
+        throw std::invalid_argument("EB2 surface projection out of range.");
+      return int(std::floor(index));
+    };
+    lo[d] = project(bounds.lower[d]);
+    hi[d] = project(bounds.upper[d]);
   }
   result.bounds = Box(lo, hi);
   // Exchange clears the slots after each phase. Reuse only the outer
@@ -449,22 +527,23 @@ EbSurface PrepareEbSurface(std::span<EbSurfaceInput const> inputs,
                            std::optional<std::uint64_t> expected,
                            AmrMesh const& mesh, int subdivisions,
                            EbGuardFlags* guards,
-                           std::vector<BodyRegion>& bodies) {
-  // Reuse only exchange storage. Each file has its own facet IDs, topology,
-  // ray pairing and freshly discovered byte counts.
+                           std::vector<BodyRegion>& bodies,
+                           EbValidationCache* reuse) {
+  // Only exchange storage is shared across files. Each body has its own
+  // validation slot, facet IDs, ray pairing and freshly discovered counts.
   RecordExchangeWorkspace all_ranks;
   bodies.clear();
   if (inputs.size() == 1 && !inputs.front().body)
     return PrepareFile(inputs.front(), expected, mesh, subdivisions, guards,
-                       all_ranks);
+                       all_ranks, reuse, 0);
 
   AMREX_ALWAYS_ASSERT(!inputs.empty());
   bodies.reserve(inputs.size());
   EbSurface joined;
   for (auto const& input : inputs) {
     AMREX_ALWAYS_ASSERT(input.body.has_value());
-    auto part =
-        PrepareFile(input, std::nullopt, mesh, subdivisions, guards, all_ranks);
+    auto part = PrepareFile(input, std::nullopt, mesh, subdivisions, guards,
+                            all_ranks, reuse, bodies.size());
     auto const support =
         EbGuardRegion(amrex::coarsen(part.bounds, subdivisions));
     bodies.push_back({*input.body, support});
@@ -473,6 +552,7 @@ EbSurface PrepareEbSurface(std::span<EbSurfaceInput const> inputs,
       continue;
     }
     joined.bounds.minBox(part.bounds);
+    joined.triangles += part.triangles;
     // Transfer unique lines with their span storage. Only lines shared by
     // several bodies remain in part, each already ordered by lower endpoint.
     joined.lines.merge(part.lines);

@@ -1,4 +1,5 @@
 #include "PreprocessGrid.H"
+#include "CapacityLimits.H"
 #include <RefinementBoxLimits.H>
 #include <StagedTextFile.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -37,7 +38,8 @@ void InitialGrid::GenerateTagged(std::vector<amrex::BoxArray> regions) {
 }
 
 std::vector<amrex::BoxArray> ReadRegions(amrex::Box domain, int levels,
-                                         bool require_rectangle) {
+                                         bool require_rectangle,
+                                         amrex::IntVect const& max_size) {
   std::vector<amrex::BoxArray> regions;
   for (int level = 1; level < levels; ++level) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -52,17 +54,27 @@ std::vector<amrex::BoxArray> ReadRegions(amrex::Box domain, int levels,
         "Each level requires parent_boxes in groups of six indices, exactly "
         "one group without STL.");
     amrex::BoxList boxes;
-    for (int i = 0; i < indices.size(); i += 6) {
+    for (amrex::Long i = 0; i < indices.size(); i += 6) {
       amrex::Box box(amrex::IntVect(indices.data() + i),
                      amrex::IntVect(indices.data() + i + 3));
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
           box.ok() && domain.contains(box),
           "Invalid refinement box in parent domain.");
+      if (!require_rectangle) {
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+            MinimumBoxesFit(amrex::refine(box, 2), max_size),
+            "Tagged rectangle exceeds the per-level box index range.");
+      }
       boxes.push_back(box);
     }
     amrex::BoxArray requested(std::move(boxes));
     if (requested.size() > 1)
       requested.removeOverlap();
+    if (!require_rectangle) {
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          UnionVolumeFits(8 * requested.numPts(), max_size),
+          "Tagged union exceeds the per-level box index range.");
+    }
     auto const parents =
         level == 1 ? amrex::BoxArray(domain) : amrex::refine(regions.back(), 2);
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(

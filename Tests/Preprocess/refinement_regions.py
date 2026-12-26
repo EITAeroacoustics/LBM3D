@@ -3,6 +3,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+from math import prod
 import os
 import runpy
 from pathlib import Path
@@ -123,6 +124,33 @@ def hashes(path, boxes, key):
                     hashlib.sha256(field[:, mask].tobytes()).digest(),
                 )
     return result
+
+
+def check_layout_capacity(log, boxes):
+    """Compare the preflight with the final half-open layout, including holes."""
+    cells = [0] * (max(box[0] for box in boxes) + 1)
+    for level, *bounds in boxes:
+        cells[level] += prod(bounds[d + 3] - bounds[d] for d in range(3))
+    rows = [
+        dict(item.split("=", 1) for item in line.split()[2:])
+        for line in log.splitlines()
+        if line.startswith("# capacity ")
+    ]
+    assert len(rows) == len(cells) + 1, rows
+    leaf = 0
+    for level, count in enumerate(cells):
+        row = rows[level]
+        covered = cells[level + 1] // 8 if level + 1 < len(cells) else 0
+        assert int(row["level"]) == level and int(row["cells"]) == count
+        assert int(row["leaf_cells"]) == count - covered
+        assert int(row["macro_bytes"]) == 32 * count
+        leaf += count - covered
+    total = rows[-1]
+    assert int(total["levels"]) == len(cells)
+    assert int(total["boxes"]) == len(boxes) and int(total["leaf_cells"]) == leaf
+    assert int(total["sponge_cells"]) == 0
+    assert int(total["peak_global_field_bytes"]) == 32 * max(cells)
+    assert int(total["field_archive_lower_bytes"]) == 32 * sum(cells) + 96 * len(boxes)
 
 
 def exercise(root, writer, solver):
@@ -301,6 +329,7 @@ refinement.extra.upper_corner = 17.8 17.8 17.8
         if name != "full":
             assert actual == layout
         boxes = [tuple(map(int, line.split())) for line in actual.splitlines()[2:]]
+        check_layout_capacity(log, boxes)
         assert len(set(boxes)) == len(boxes)
         assert len(boxes) == (107 if name == "full" else 99)
         launch(work, read, solver, "--config", "run.inputs")

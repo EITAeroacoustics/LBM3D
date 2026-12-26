@@ -1,6 +1,5 @@
 #include <GridQuery.H>
 #include "SolidCoarsening.H"
-#include "EbAudit.H"
 #include "EbGeometry.H"
 #include "EbGuards.H"
 #include <OwnedBoxes.H>
@@ -8,7 +7,6 @@
 #include <sstream>
 #include <stdexcept>
 #include <AMReX_FabArrayBase.H>
-#include <AMReX_LayoutData.H>
 #include <AMReX_MFIter.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParallelReduce.H>
@@ -67,21 +65,6 @@ void ProtectFinest(EbSurface const& surface, AmrMesh const& mesh,
   VisitFinestEbBlocks(surface, mesh, inspect);
 }
 } // namespace
-
-void CheckFinestTransport(EbSurface const& surface,
-                          amrex::AmrMesh const& mesh) {
-  int const finest = mesh.finestLevel();
-  auto const& boxes = mesh.boxArray(finest);
-  auto const& mapping = mesh.DistributionMap(finest);
-  auto const& geometry = mesh.Geom(finest);
-  LayoutData<case_io::EbBlock> plan_layout;
-  auto const fluid_layout = BuildEbGeometry(surface, 0, boxes, mapping,
-                                            geometry, nullptr, plan_layout);
-  auto const fluid = LocalEbBlocks(fluid_layout);
-  auto const plans = LocalEbBlocks(plan_layout);
-  AuditEbTransport(boxes, mapping, geometry, fluid, plans,
-                   EbAuditRouting::GeneratedNeighbors);
-}
 
 amrex::Long MarkSolidGuards(EbSurface const& surface,
                             amrex::AmrMesh const& mesh, int level,
