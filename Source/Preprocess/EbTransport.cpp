@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <tuple>
@@ -61,9 +62,26 @@ struct RouteSum {
 };
 
 struct DirectionSum {
+  // Most directions reach a single (target, reflection count) pair. Keep its
+  // compensated sums local to this trace and allocate only for other pairs.
+  std::optional<RouteSum> first;
   std::vector<RouteSum> routes;
   MomentSum impulse;
   std::array<double, 6> second{}, correction{};
+
+  RouteSum& Route(case_io::CellIndex const& cell, int reflections) {
+    auto matches = [&](RouteSum const& part) {
+      return part.target == cell && part.reflections == reflections;
+    };
+    if (!first)
+      return first.emplace(RouteSum{cell, reflections, {}, {}, {}});
+    if (matches(*first))
+      return *first;
+    auto const it = std::find_if(routes.begin(), routes.end(), matches);
+    if (it != routes.end())
+      return *it;
+    return routes.emplace_back(RouteSum{cell, reflections, {}, {}, {}});
+  }
 };
 
 int Sign(int corner, int axis) { return (corner & (1 << axis)) ? 1 : -1; }
@@ -152,23 +170,15 @@ void Record(DirectionSum& direction, int q, int reflections, IntVect const& end,
             double volume) {
   auto const target = amrex::coarsen(end, subdivisions);
   case_io::CellIndex const cell{target[0], target[1], target[2]};
-  auto& routes = direction.routes;
-  auto iter =
-      std::find_if(routes.begin(), routes.end(), [&](RouteSum const& route) {
-        return route.target == cell && route.reflections == reflections;
-      });
-  if (iter == routes.end()) {
-    routes.push_back({cell, reflections, {}, {}, {}});
-    iter = routes.end() - 1;
-  }
-  iter->departure.Add(volume, start);
-  iter->arrival.Add(volume, Position(end - target * subdivisions, corner));
+  auto& route = direction.Route(cell, reflections);
+  route.departure.Add(volume, start);
+  route.arrival.Add(volume, Position(end - target * subdivisions, corner));
   if (first_step > 0) {
     double const elapsed = first_step - 0.5;
     Point3 const wall{start[0] + elapsed * d3q19::cx[q],
                       start[1] + elapsed * d3q19::cy[q],
                       start[2] + elapsed * d3q19::cz[q]};
-    iter->first_contact.Add(volume, wall);
+    route.first_contact.Add(volume, wall);
   }
   if (reflections % 2) {
     direction.impulse.Add(volume, start);
@@ -447,10 +457,11 @@ EbTransportCell EbTransportView::Trace(IntVect const& source,
   scale(result.fluid);
   for (int q = 1; q < d3q19::ndir; ++q) {
     auto& direction = result.directions[q];
-    direction.impulse_support = sums[q].impulse.total;
-    direction.impulse_second = sums[q].second;
-    direction.routes.reserve(sums[q].routes.size());
-    for (auto const& part : sums[q].routes) {
+    auto const& sum = sums[q];
+    direction.impulse_support = sum.impulse.total;
+    direction.impulse_second = sum.second;
+    direction.routes.reserve(sum.routes.size() + sum.first.has_value());
+    auto append = [&](RouteSum const& part) {
       int const outgoing = part.reflections % 2 ? d3q19::opposite[q] : q;
       auto& route = direction.routes.emplace_back(
           EbRoute{part.target, outgoing, part.reflections, part.departure.total,
@@ -458,7 +469,11 @@ EbTransportCell EbTransportView::Trace(IntVect const& source,
       scale(route.departure);
       scale(route.arrival);
       scale(route.first_contact);
-    }
+    };
+    if (sum.first)
+      append(*sum.first);
+    for (auto const& part : sum.routes)
+      append(part);
     scale(direction.impulse_support);
     int component = 0;
     for (int i = 0; i < 3; ++i) {
