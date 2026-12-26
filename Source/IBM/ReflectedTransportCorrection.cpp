@@ -180,8 +180,7 @@ struct WallObservationExchange {
       }
     }
     rows.resize(kept);
-    auto incoming = detail::ExchangePayload(send, to, from);
-    rows.insert(rows.end(), incoming.begin(), incoming.end());
+    detail::AppendPayload(send, to, from, rows);
   }
 };
 

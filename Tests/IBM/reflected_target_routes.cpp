@@ -4,6 +4,7 @@
 #include <CaseData.H>
 #include <InitialStateWriter.H>
 #include <LBM3D.H>
+#include <MpiOffsets.H>
 #include <PostCollisionCellSampler.H>
 #include <ReflectedTargetRows.H>
 #include <ReflectedTargetRoutes.H>
@@ -39,6 +40,37 @@ lbm3d::CaseDefinition InitialCase() {
     });
   };
   return definition;
+}
+
+void CheckAppendPayload() {
+  namespace pd = amrex::ParallelDescriptor;
+  namespace ibm = lbm3d::ibm::detail;
+  using Row = std::array<int, 2>;
+  int const peer = 1 % pd::NProcs();
+  auto exchange = [](ibm::RankedRecords<Row> records, std::vector<Row>& rows) {
+    std::vector<Row> send;
+    auto const to = ibm::GroupByRank(std::move(records), send, sizeof(Row));
+    auto const from = ibm::ReceiveOffsets(to, sizeof(Row), "Row overflow.");
+    ibm::AppendPayload(send, to, from, rows);
+  };
+
+  std::vector<Row> rows;
+  exchange({}, rows);
+  AMREX_ALWAYS_ASSERT(rows.empty());
+  // Fill the local prefix to force reallocation on the receiving rank.
+  Row const local{pd::MyProc(), -1};
+  rows.push_back(local);
+  rows.resize(rows.capacity(), local);
+  auto expected = rows;
+  ibm::RankedRecords<Row> records;
+  for (Row const row : {Row{0, 1}, Row{0, 2}}) {
+    if (pd::MyProc() == 0)
+      records.emplace_back(peer, row);
+    if (pd::MyProc() == peer)
+      expected.push_back(row);
+  }
+  exchange(std::move(records), rows);
+  AMREX_ALWAYS_ASSERT(rows == expected);
 }
 
 void CheckShiftAtIndexLimits() {
@@ -516,6 +548,7 @@ void CheckImplicitPopulationRejected(TestMesh const& mesh, bool old_step_even) {
 int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   {
+    CheckAppendPayload();
     CheckShiftAtIndexLimits();
     CheckOneWayVolumeQueries();
     auto const mesh = ReadTestMesh();

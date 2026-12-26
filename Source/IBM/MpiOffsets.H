@@ -93,24 +93,38 @@ struct MpiLayout {
 // Direction masks use packed MPI_INT fields. Route, row and volume records
 // retain their original MPI_BYTE layout. Check both spans before allocation.
 template <int fields = 1, class T>
-std::vector<T> ExchangePayload(std::vector<T> const& values,
-                               std::vector<int> const& outgoing,
-                               std::vector<int> const& incoming) {
+void AppendPayload(std::vector<T> const& values,
+                   std::vector<int> const& outgoing,
+                   std::vector<int> const& incoming, std::vector<T>& result) {
   static_assert(std::is_trivially_copyable_v<T>);
   constexpr bool integers = std::is_same_v<T, int>;
   static_assert(fields > 0 && (integers || fields == 1));
   AMREX_ALWAYS_ASSERT(
-      outgoing.size() == incoming.size() &&
+      &values != &result && outgoing.size() == incoming.size() &&
       outgoing.size() == std::size_t(amrex::ParallelDescriptor::NProcs()) + 1 &&
       values.size() == std::size_t(outgoing.back()) * fields);
   constexpr int stride = integers ? fields : int(sizeof(T));
   auto const datatype = integers ? MPI_INT : MPI_BYTE;
   MpiLayout const send(outgoing, stride), receive(incoming, stride);
-  std::vector<T> result(std::size_t(incoming.back()) * fields);
+  // Keep receive displacements relative to the new tail. Resizing can move
+  // the local prefix, so take the destination only after the final resize.
+  auto const prefix = result.size();
+  auto const count = std::size_t(incoming.back()) * fields;
+  AMREX_ALWAYS_ASSERT(count <= result.max_size() - prefix);
+  result.resize(prefix + count);
+  T* const tail = count ? result.data() + prefix : nullptr;
   BL_MPI_REQUIRE(MPI_Alltoallv(
-      values.data(), send.counts.data(), send.positions.data(), datatype,
-      result.data(), receive.counts.data(), receive.positions.data(), datatype,
+      values.data(), send.counts.data(), send.positions.data(), datatype, tail,
+      receive.counts.data(), receive.positions.data(), datatype,
       amrex::ParallelDescriptor::Communicator()));
+}
+
+template <int fields = 1, class T>
+std::vector<T> ExchangePayload(std::vector<T> const& values,
+                               std::vector<int> const& outgoing,
+                               std::vector<int> const& incoming) {
+  std::vector<T> result;
+  AppendPayload<fields>(values, outgoing, incoming, result);
   return result;
 }
 
