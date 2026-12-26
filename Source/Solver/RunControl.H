@@ -27,25 +27,42 @@ inline bool FirstOrInterval(int step, int interval) noexcept {
   return interval > 0 && (step == 1 || step % interval == 0);
 }
 
+// Union of two periodic schedules. Once polling starts, all ranks must
+// continue to participate, independent of local asynchronous progress.
+class ObserverSchedule {
+public:
+  explicit ObserverSchedule(int interval, int extra = 0,
+                            std::optional<int> every_step_from = std::nullopt)
+      : m_interval(interval), m_extra(extra),
+        m_every_step_from(every_step_from) {
+    if (m_extra > 0) {
+      if (m_interval == 0 || m_extra < m_interval)
+        std::swap(m_interval, m_extra);
+      if (m_extra % m_interval == 0)
+        m_extra = 0;
+    }
+  }
+
+  bool Due(int step) const noexcept {
+    return m_interval == 1 ||
+           (m_every_step_from && step >= *m_every_step_from) ||
+           FirstOrInterval(step, m_interval) || FirstOrInterval(step, m_extra);
+  }
+
+private:
+  int m_interval, m_extra;
+  std::optional<int> m_every_step_from;
+};
+
 class RunControl {
 public:
   explicit RunControl(SolverParameters const& parameters);
 
   template <class Driver>
   static void Bind(Driver& driver, RunWindow const& window,
-                   int observer_interval, int extra_interval = 0,
-                   std::optional<int> every_step_from = std::nullopt) {
-    // Keep a single period when one schedule covers both sets of steps.
-    if (extra_interval > 0) {
-      if (observer_interval == 0 || extra_interval < observer_interval)
-        std::swap(observer_interval, extra_interval);
-      if (extra_interval % observer_interval == 0)
-        extra_interval = 0;
-    }
+                   ObserverSchedule const& schedule) {
     driver.m_control->m_window = window;
-    driver.m_control->m_observer_interval = observer_interval;
-    driver.m_control->m_extra_interval = extra_interval;
-    driver.m_control->m_every_step_from = every_step_from;
+    driver.m_control->m_schedule = schedule;
   }
 
   // The driver supplies one complete coarse step, including any subcycling
@@ -66,7 +83,7 @@ public:
       advance();
       // A skipped callback has no vote. Zero is a successful local vote.
       std::optional<int> observer_code;
-      if (after_step && ObserverDue(coarse.Step())) {
+      if (after_step && m_schedule.Due(coarse.Step())) {
         observer_code = m_observer.Capture(
             amrex::ParallelDescriptor::Communicator(), "after_step",
             coarse.Step(), [&] { after_step(state); });
@@ -81,20 +98,12 @@ private:
   void Prepare(int initial_step, int levels, amrex::Real dt);
   void StartTimer();
   bool ShouldAdvance(LBM3D const& solver) const;
-  bool ObserverDue(int step) const {
-    return m_observer_interval == 1 ||
-           (m_every_step_from && step >= *m_every_step_from) ||
-           FirstOrInterval(step, m_observer_interval) ||
-           FirstOrInterval(step, m_extra_interval);
-  }
   // Resolve any vote before reporting progress or continuing.
   bool FinishStep(LBM3D const& solver, std::optional<int> observer_code) const;
 
   CallbackFailure m_observer;
   // Standalone drivers always invoke a registered callback on every step.
-  int m_observer_interval = 1;
-  int m_extra_interval = 0;
-  std::optional<int> m_every_step_from;
+  ObserverSchedule m_schedule{1};
   // A wall limit is approximate; polling every four completed steps avoids
   // a collective on every step and can overshoot by at most three steps.
   SolverParameters m_parameters;

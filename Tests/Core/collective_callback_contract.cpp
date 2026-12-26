@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-// Count callback votes only from the first sparse sample through its run.
+// Each check arms the counter in a callback, after state initialization.
 static int step_votes = -1;
 extern "C" int MPI_Allreduce(void const* send, void* recv, int count,
                              MPI_Datatype type, MPI_Op op, MPI_Comm comm) {
@@ -141,17 +141,19 @@ void CheckSingle() {
 
 void CheckSparseSteps(bool poll_wall, int metrics_interval, int series_interval,
                       std::vector<int> const& expected, int separate_votes,
-                      std::optional<int> every_step_from = std::nullopt) {
+                      std::optional<int> every_step_from = std::nullopt,
+                      int start = 0) {
   CaseDefinition c;
-  c.initial_condition = [](InitialStateWriter& w) { Rest(w); };
+  c.initial_condition = [start](InitialStateWriter& w) { Rest(w, start); };
   SolverParameters p(.01);
   int const fail_step = expected.back();
   p.max_step = fail_step + 1;
   p.wall_time_limit_s = poll_wall ? 1000 : 0;
   SingleLevelDriver driver(p, {}, c, Domain(8), Layout(0, 7));
-  detail::RunWindow const window(p, 0, 1, driver.Solver().TimeStep());
-  detail::RunControl::Bind(driver, window, metrics_interval, series_interval,
-                           every_step_from);
+  detail::RunWindow const window(p, start, 1, driver.Solver().TimeStep());
+  detail::ObserverSchedule const schedule(metrics_interval, series_interval,
+                                          every_step_from);
+  detail::RunControl::Bind(driver, window, schedule);
   std::vector<int> steps;
   Expect("after_step", fail_step, [&] {
     driver.Run([&](LBM3D const& state) {
@@ -166,6 +168,22 @@ void CheckSparseSteps(bool poll_wall, int metrics_interval, int series_interval,
   AMREX_ALWAYS_ASSERT(steps == expected);
   AMREX_ALWAYS_ASSERT(votes == (pd::NProcs() == 1 ? 0 : separate_votes));
   AMREX_ALWAYS_ASSERT(driver.Solver().Step() == fail_step);
+}
+
+void CheckNoObserver() {
+  CaseDefinition c;
+  c.initial_condition = [](InitialStateWriter& w) { Rest(w); };
+  SolverParameters p(.01);
+  p.max_step = 2;
+  SingleLevelDriver driver(p, {}, c, Domain(8), Layout(0, 7));
+  detail::RunWindow const window(p, 0, 1, driver.Solver().TimeStep());
+  detail::RunControl::Bind(driver, window, detail::ObserverSchedule{1});
+  // Even a continuous schedule can have no after_step callback. The only
+  // distributed vote must be for after_init itself.
+  driver.Run({}, nullptr, [](LBM3D const&) { step_votes = 0; });
+  int const votes = std::exchange(step_votes, -1);
+  AMREX_ALWAYS_ASSERT(votes == (pd::NProcs() == 1 ? 0 : 1));
+  AMREX_ALWAYS_ASSERT(driver.Solver().Step() == 2);
 }
 
 void CheckHierarchy() {
@@ -189,7 +207,7 @@ void CheckSparseHierarchy() {
   FixedHierarchyDriver driver(p, {}, {c, c}, {Domain(8), Domain(16)},
                               {Layout(0, 7), Layout(4, 11)});
   detail::RunWindow const window(p, 0, 2, driver.Level(0).TimeStep());
-  detail::RunControl::Bind(driver, window, 4);
+  detail::RunControl::Bind(driver, window, detail::ObserverSchedule{4});
   // The wall poll must carry the idle rank's failure after both fine steps.
   std::vector<int> steps;
   Expect("after_step", 4, [&] {
@@ -244,10 +262,15 @@ int main(int argc, char** argv) {
   amrex::Initialize(argc, argv);
   CheckSubcommunicators();
   CheckSingle();
+  CheckNoObserver();
   for (bool wall_limit : {false, true}) {
     // The first wall poll carries step 1's vote. Step 4 polls without a vote.
     CheckSparseSteps(wall_limit, 3, 0, {1, 3, 6}, wall_limit ? 2 : 3);
     CheckSparseSteps(wall_limit, 0, 3, {1, 3, 6}, wall_limit ? 2 : 3);
+    // Restoring step 5 does not make step 6 an initial sample. Period 4
+    // already includes period 8, and both polls can carry the vote.
+    CheckSparseSteps(wall_limit, 4, 8, {8, 12}, wall_limit ? 0 : 2,
+                     std::nullopt, 5);
     // Step 6 is due once. Polls at 1, 4 and 8 carry votes, including the
     // last rank's failure on the frame-only step 8.
     CheckSparseSteps(wall_limit, 3, 2, {1, 2, 3, 4, 6, 8}, wall_limit ? 3 : 6);

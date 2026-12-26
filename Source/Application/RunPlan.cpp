@@ -25,7 +25,6 @@
 
 #include <cmath>
 #include <cstdlib>
-#include <functional>
 #include <algorithm>
 #include <iomanip>
 #include <memory>
@@ -420,44 +419,38 @@ struct RunSession {
       Sample();
       advance_start = resources.Start();
     };
-    // All ranks start polling every step at the first scheduled write,
-    // regardless of when each rank finishes its own asynchronous work.
-    auto const first_checkpoint =
-        checkpoint.FirstPeriodicStep(plan.window.stop.end);
     int const interval = diagnostics.StepInterval();
     int const series_interval = diagnostics.SeriesInterval();
     bool const observe = interval > 0 || series_interval > 0 ||
                          (surface && surface->ObservesSteps()) ||
                          checkpoint.Periodic();
-    // FinishStep polls the wall clock independently of the callback.
-    int const callback_interval = surface || balance ? 1 : interval;
-    auto after_step = [&](auto const&) { AfterStep(); };
+    // Surface and balance require continuity only if a callback is registered.
+    // The wall clock is polled independently of this schedule.
+    detail::ObserverSchedule const schedule(
+        surface || balance ? 1 : interval, series_interval,
+        checkpoint.FirstPeriodicStep(plan.window.stop.end));
+    auto run = [&](auto& driver, PopulationStepCorrection* correction) {
+      detail::RunControl::Bind(driver, plan.window, schedule);
+      if (!observe)
+        return driver.Run({}, correction, initialize);
+      return driver.Run([this](auto const&) { AfterStep(); }, correction,
+                        initialize);
+    };
     char const* reason;
     if (count == 1) {
       single.emplace(parameters, plan.physics, std::move(definitions.front()),
                      geometries.front(), std::move(layouts.front()));
-      detail::RunControl::Bind(*single, plan.window, callback_interval,
-                               series_interval, first_checkpoint);
       levels.push_back(&single->Solver());
       ReportSingle(directory, package, parameters, diagnostics,
                    single->Solver());
-      std::function<void(LBM3D const&)> callback;
-      if (observe)
-        callback = after_step;
-      reason = single->Run(callback, nullptr, initialize);
+      reason = run(*single, nullptr);
     } else {
       hierarchy.emplace(parameters, plan.physics, std::move(definitions),
                         std::move(geometries), std::move(layouts));
-      detail::RunControl::Bind(*hierarchy, plan.window, callback_interval,
-                               series_interval, first_checkpoint);
       for (int i = 0; i < count; ++i)
         levels.push_back(&hierarchy->Level(i));
       ReportRefined(directory, package, parameters);
-      std::function<void(FixedHierarchyDriver const&)> callback;
-      if (observe)
-        callback = after_step;
-      reason = hierarchy->Run(
-          callback, surface ? surface->Correction() : nullptr, initialize);
+      reason = run(*hierarchy, surface ? surface->Correction() : nullptr);
     }
     auto const& solver = *levels.front();
     writer.Drain();

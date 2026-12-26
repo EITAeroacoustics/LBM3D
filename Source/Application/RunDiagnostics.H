@@ -142,13 +142,15 @@ private:
   void EnsureCompositeSampler(FixedHierarchyDriver const& hierarchy);
   void RecordTiming(int step, int levels);
   void RequireCompletedTiming(int step) const;
+  void PrintSingleMetrics(LBM3D const& solver);
   double PrintCompositeMetrics(FixedHierarchyDriver const& hierarchy);
   OutputMask& m_mask;
   struct FieldPlan;
   std::unique_ptr<FieldPlan> m_fields;
   void FinishFields(std::vector<amrex::BoxArray> const& covered);
   int m_first_frame = -1, m_last_frame = -1;
-  void ObserveStep();
+  // Run all registered observers before deciding whether to publish metrics.
+  bool ObserveStep(int step, int levels);
   void FinishObservers();
   StepObserver::Levels const& m_levels;
   std::string m_probe_segments;
@@ -159,7 +161,7 @@ private:
   int m_moments_step = -1;
   int m_validated_step = -1;
   int m_last_metrics_step = -1;
-  double m_last_mass = 0.0;
+  double m_single_mass = 0.0;
   std::unique_ptr<CompositeStateSampler> m_composite_sampler;
   double m_measured_start = 0.0;
   bool m_timing_completed = false;

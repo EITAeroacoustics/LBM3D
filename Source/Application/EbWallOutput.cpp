@@ -22,28 +22,8 @@ template <class Visit> void Integrated(Visit visit) {
     visit(f);
 }
 
-// Move only contributions whose physical patch is owned by a peer, never a
-// volume field. Merge in source order independent of MPI rank or AA phase.
-std::vector<Row> Collect(std::vector<Row> local, DistributionFab const& state) {
-  using namespace ibm::detail;
-  grid::CellLookup lookup(state.boxArray());
-  RankedRecords<Row> remote;
-  std::vector<Row> owned;
-  for (auto const& row : local) {
-    int const peer = lookup.Owner(row.patch, state.DistributionMap());
-    if (peer == pd::MyProc())
-      owned.push_back(row);
-    else
-      remote.emplace_back(peer, row);
-  }
-  if (pd::NProcs() > 1) {
-    std::vector<Row> send;
-    auto to = GroupByRank(std::move(remote), send, sizeof(Row));
-    auto from = ReceiveOffsets(to, sizeof(Row),
-                               "EB2 wall observation MPI count overflow.");
-    auto incoming = ExchangePayload(send, to, from);
-    owned.insert(owned.end(), incoming.begin(), incoming.end());
-  }
+// Merge in source order independent of MPI rank or AA phase.
+void Merge(std::vector<Row>& owned) {
   std::sort(owned.begin(), owned.end(), [](Row const& a, Row const& b) {
     return std::tie(a.patch, a.source, a.partner) <
            std::tie(b.patch, b.source, b.partner);
@@ -64,7 +44,6 @@ std::vector<Row> Collect(std::vector<Row> local, DistributionFab const& state) {
     });
   }
   owned.resize(out);
-  return owned;
 }
 
 void Summary(int step, std::vector<Row> const& rows) {
@@ -113,28 +92,75 @@ void Summary(int step, std::vector<Row> const& rows) {
 }
 } // namespace
 
+void SurfelRunAdapter::WallRoute::Exchange(std::vector<Row>& rows,
+                                           LBM3D const& finest) {
+  using namespace ibm::detail;
+  // The expanded jobs (including traction partners) are fixed for this run.
+  // Even ranks without jobs get offsets on the first distributed sample.
+  if (jobs < 0) {
+    AMREX_ALWAYS_ASSERT(rows.size() <=
+                        std::size_t(std::numeric_limits<int>::max()));
+    jobs = int(rows.size());
+    auto const& state = finest.DistributionState();
+    grid::CellLookup lookup(state.boxArray());
+    RankedRecords<int> destinations;
+    for (int i = 0; i < jobs; ++i) {
+      int const peer = lookup.Owner(rows[i].patch, state.DistributionMap());
+      if (peer != pd::MyProc()) {
+        destinations.emplace_back(peer, int(remote.size()));
+        remote.push_back({i, 0});
+      }
+    }
+    if (pd::NProcs() > 1) {
+      std::vector<int> order;
+      to = GroupByRank(std::move(destinations), order, sizeof(Row));
+      for (int slot = 0; slot < to.back(); ++slot)
+        remote[order[slot]].slot = slot;
+      from = ReceiveOffsets(to, sizeof(Row),
+                            "EB2 wall observation MPI count overflow.");
+    }
+  }
+  AMREX_ALWAYS_ASSERT(rows.size() == std::size_t(jobs));
+  if (to.empty()) // Single rank, already validated when binding the jobs.
+    return;
+  // Visit remote rows in source order while packing in stable peer order.
+  std::vector<Row> send(remote.size());
+  auto next = remote.begin();
+  int kept = 0;
+  for (int i = 0; i < jobs; ++i) {
+    if (next != remote.end() && next->source == i) {
+      send[next->slot] = rows[i];
+      ++next;
+    } else {
+      if (kept != i)
+        rows[kept] = rows[i];
+      ++kept;
+    }
+  }
+  rows.resize(kept);
+  auto incoming = ExchangePayload(send, to, from);
+  rows.insert(rows.end(), incoming.begin(), incoming.end());
+}
+
 void SurfelRunAdapter::WriteWallSample(
     std::vector<LBM3D const*> const& levels) {
   auto const& base = *levels.front();
   int const step = base.Step();
-  auto rows = Collect(m_reflected->WallObservations(),
-                      levels.back()->DistributionState());
+  auto rows = m_reflected->WallObservations();
+  m_wall_route.Exchange(rows, *levels.back());
+  Merge(rows);
   Summary(step, rows);
   if (m_wall_path.empty())
     return;
-  AMREX_ALWAYS_ASSERT(rows.size() == m_wall_centers.size());
-  if (m_first_wall < 0)
+  bool const first = m_first_wall < 0;
+  if (first) {
+    AMREX_ALWAYS_ASSERT(rows.size() == m_wall_centers.size());
+    m_wall_rows = NumberMeshRows(rows.size());
     m_first_wall = step;
-  amrex::Long n = rows.size(), total = n, maximum = n, offset = 0;
-  pd::ReduceLongSum(total);
-  pd::ReduceLongMax(maximum);
-  if (pd::NProcs() > 1) {
-    BL_MPI_REQUIRE(
-        MPI_Exscan(&n, &offset, 1, MPI_INT64_T, MPI_SUM, pd::Communicator()));
-    if (pd::MyProc() == 0)
-      offset = 0;
   }
-  MeshRows const layout{n, offset, total, maximum};
+  auto const& layout = m_wall_rows;
+  auto const& [n, offset, total, maximum] = layout;
+  AMREX_ALWAYS_ASSERT(rows.size() == std::size_t(n));
   MeshFile file(m_wall_path, base.Time(), step, "EB2_Wall", m_first_wall);
   // Mixed XDMF polyvertices are encoded as (type, point count, index).
   file.Topology({3 * n, 3 * offset, 3 * total, 3 * maximum}, total,
@@ -194,5 +220,8 @@ void SurfelRunAdapter::WriteWallSample(
   scalar("pge_blend", &Row::blend);
   scalar("root_residual", &Row::root);
   file.Publish();
+  // Later frames reference the first geometry without invoking its generator.
+  if (first)
+    m_wall_centers.clear();
 }
 } // namespace lbm3d

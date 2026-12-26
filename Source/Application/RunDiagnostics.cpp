@@ -471,9 +471,11 @@ void RunDiagnostics::InitializeObservers() {
     observer->Initialize(m_levels);
 }
 
-void RunDiagnostics::ObserveStep() {
+bool RunDiagnostics::ObserveStep(int step, int levels) {
+  RecordTiming(step, levels);
   for (auto& observer : m_observers)
     observer->AfterStep(m_levels);
+  return detail::FirstOrInterval(step, m_config.metrics_interval);
 }
 
 void RunDiagnostics::FinishObservers() {
@@ -535,11 +537,9 @@ void RunDiagnostics::RequireCompletedTiming(int step) const {
 
 double RunDiagnostics::LatticeMass(LBM3D const& base,
                                    FixedHierarchyDriver const* hierarchy) {
-  if (Sampled(base.Step()))
-    return m_last_mass;
-  if (!hierarchy)
-    return base.TotalMass();
-  return CurrentMoments(*hierarchy).mass;
+  if (hierarchy)
+    return CurrentMoments(*hierarchy).mass;
+  return Sampled(base.Step()) ? m_single_mass : base.TotalMass();
 }
 
 CompositeMoments const&
@@ -554,26 +554,14 @@ RunDiagnostics::CurrentMoments(FixedHierarchyDriver const& hierarchy) {
 }
 
 void RunDiagnostics::AfterStep(LBM3D const& solver) {
-  RecordTiming(solver.Step(), 1);
-  ObserveStep();
-  if (detail::FirstOrInterval(solver.Step(), m_config.metrics_interval)) {
-    m_last_mass = PrintStateMetrics(solver);
-    m_last_metrics_step = solver.Step();
-    // The single-level metrics also validated every physical population
-    // and moment. The intervening outputs only read this completed step.
-    if (m_levels.size() == 1 && m_levels.front() == &solver)
-      m_validated_step = solver.Step();
-  }
+  if (ObserveStep(solver.Step(), 1))
+    PrintSingleMetrics(solver);
 }
 
 std::optional<double>
 RunDiagnostics::AfterStep(FixedHierarchyDriver const& hierarchy) {
-  int const step = hierarchy.Level(0).Step();
-  RecordTiming(step, hierarchy.LevelCount());
-  ObserveStep();
-  if (detail::FirstOrInterval(step, m_config.metrics_interval)) {
+  if (ObserveStep(hierarchy.Level(0).Step(), hierarchy.LevelCount()))
     return PrintCompositeMetrics(hierarchy);
-  }
   return std::nullopt;
 }
 
@@ -641,9 +629,8 @@ void RunDiagnostics::Finish(LBM3D const& solver) {
   if (m_config.metrics_interval == 0) {
     if (m_validated_step != solver.Step() || &solver != m_levels.front())
       ValidateFinalState(solver);
-  } else if (solver.Step() != m_last_metrics_step) {
-    m_last_mass = PrintStateMetrics(solver);
-    m_last_metrics_step = solver.Step();
+  } else if (!Sampled(solver.Step())) {
+    PrintSingleMetrics(solver);
   }
   RequireCompletedTiming(solver.Step());
   if (m_config.field_summary) {
@@ -660,20 +647,27 @@ void RunDiagnostics::Finish(LBM3D const& solver) {
 
 double RunDiagnostics::Finish(FixedHierarchyDriver const& hierarchy) {
   int const step = hierarchy.Level(0).Step();
-  if (step != m_last_metrics_step) {
-    PrintCompositeMetrics(hierarchy);
-  }
+  double const mass = Sampled(step) ? CurrentMoments(hierarchy).mass
+                                    : PrintCompositeMetrics(hierarchy);
   RequireCompletedTiming(step);
   FinishFields(hierarchy.CoveredRegions());
   FinishObservers();
-  return m_last_mass;
+  return mass;
+}
+
+void RunDiagnostics::PrintSingleMetrics(LBM3D const& solver) {
+  m_single_mass = PrintStateMetrics(solver);
+  m_last_metrics_step = solver.Step();
+  // Single-level metrics validate every physical population and moment.
+  // Composite metrics skip covered parent cells and cannot do this.
+  if (m_levels.size() == 1 && m_levels.front() == &solver)
+    m_validated_step = solver.Step();
 }
 
 double
 RunDiagnostics::PrintCompositeMetrics(FixedHierarchyDriver const& hierarchy) {
   auto const& moments = CurrentMoments(hierarchy);
   int const step = hierarchy.Level(0).Step();
-  m_last_mass = moments.mass;
   amrex::Print() << std::setprecision(17)
                  << "LBM_COMPOSITE_METRICS step=" << step
                  << " levels=" << hierarchy.LevelCount()

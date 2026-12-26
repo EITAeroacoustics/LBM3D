@@ -33,33 +33,45 @@ void PublishSeries(std::string const& path) {
 namespace {
 using Count = std::int64_t;
 
-// Points, connectivity and cells have the same numbering collectives.
-void NumberRows(MeshLayout& layout, Count vertices, Count indices,
-                Count cells) {
+// The existing point-only and mixed meshes use different collective orders.
+// Keep their wire counts and ordering while sharing the range checks.
+template <int N>
+std::array<MeshRows, N> NumberRanges(std::array<Count, N> const& local) {
+  static_assert(N == 1 || N == 3);
   static_assert(sizeof(amrex::Long) == sizeof(Count));
-  Count local[]{vertices, indices, cells}, offset[3]{};
-  if (mpi::NProcs() == 1) {
-    AMREX_ALWAYS_ASSERT(vertices > 0 && indices > 0 && cells > 0);
-    layout = {{vertices, 0, vertices, vertices},
-              {indices, 0, indices, indices},
-              {cells, 0, cells, cells}};
-    return;
-  }
-  BL_MPI_REQUIRE(
-      MPI_Exscan(local, offset, 3, MPI_INT64_T, MPI_SUM, mpi::Communicator()));
-  std::array<amrex::Long, 3> total{vertices, indices, cells};
+  std::array<Count, N> offset{};
+  std::array<amrex::Long, N> total;
+  std::copy(local.begin(), local.end(), total.begin());
   auto maximum = total;
-  mpi::ReduceLongSum(total.data(), 3);
-  mpi::ReduceLongMax(maximum.data(), 3);
-  MeshRows* rows[]{&layout.points, &layout.connectivity, &layout.faces};
-  for (int i = 0; i < 3; ++i) {
-    if (mpi::MyProc() == 0)
-      offset[i] = 0;
+  if (mpi::NProcs() > 1) {
+    auto scan = [&] {
+      BL_MPI_REQUIRE(MPI_Exscan(local.data(), offset.data(), N, MPI_INT64_T,
+                                MPI_SUM, mpi::Communicator()));
+      if (mpi::MyProc() == 0)
+        offset.fill(0);
+    };
+    if constexpr (N == 3)
+      scan();
+    mpi::ReduceLongSum(total.data(), N);
+    mpi::ReduceLongMax(maximum.data(), N);
+    if constexpr (N == 1)
+      scan();
+  }
+  std::array<MeshRows, N> rows;
+  for (int i = 0; i < N; ++i) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(total[i] > 0 && offset[i] >= 0 &&
                                          offset[i] <= total[i] - local[i],
                                      "Invalid scientific output dimensions.");
-    *rows[i] = {local[i], offset[i], total[i], maximum[i]};
+    rows[i] = {local[i], offset[i], total[i], maximum[i]};
   }
+  return rows;
+}
+
+void NumberRows(MeshLayout& layout, Count vertices, Count indices,
+                Count cells) {
+  auto const [points, connectivity, faces] =
+      NumberRanges<3>({vertices, indices, cells});
+  layout = {points, connectivity, faces};
 }
 
 using XYZ = std::array<double, 3>;
@@ -268,6 +280,10 @@ void WritePlaneFields(MeshFile& file, MeshRows const& faces,
 }
 
 } // namespace
+
+MeshRows NumberMeshRows(std::int64_t local) {
+  return NumberRanges<1>({local})[0];
+}
 
 void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
                     PlaneSamples const& samples, MeshLayout& layout_plan,

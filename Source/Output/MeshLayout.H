@@ -7,6 +7,8 @@ namespace lbm3d {
 struct MeshRows {
   std::int64_t local = 0, offset = 0, total = 0, maximum = 0;
 };
+// Collective numbering for one fixed set of rows, including empty owners.
+MeshRows NumberMeshRows(std::int64_t local);
 struct MeshLayout {
   MeshRows points, connectivity, faces;
 };
