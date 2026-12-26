@@ -9,8 +9,13 @@
 #include <AMReX_ParallelDescriptor.H>
 
 #include <algorithm>
+#include <cfenv>
+#include <charconv>
+#include <cmath>
+#include <locale>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <utility>
 
 namespace lbm3d {
@@ -18,7 +23,22 @@ namespace {
 
 std::string WriteFacets(SurfelBoxData const& box) {
   std::ostringstream output;
-  output << std::setprecision(17);
+  constexpr int precision = 17;
+  output << std::setprecision(precision);
+  // Match defaultfloat only in the classic locale with round-to-nearest.
+  // Leave signed zeros, subnormals and nonfinite values to the stream.
+  bool const use_chars = output.getloc() == std::locale::classic() &&
+                         std::fegetround() == FE_TONEAREST;
+  auto number = [&](double value) -> std::ostream& {
+    if (use_chars && std::isnormal(value)) {
+      char text[32];
+      auto const result = std::to_chars(text, text + sizeof(text), value,
+                                        std::chars_format::general, precision);
+      if (result.ec == std::errc{})
+        return output.write(text, result.ptr - text);
+    }
+    return output << value;
+  };
   output << surfel_package_detail::facet_version << ' ' << box.box_id << ' '
          << box.facets.size() << '\n';
   for (SurfelFacetData const& facet : box.facets) {
@@ -27,11 +47,14 @@ std::string WriteFacets(SurfelBoxData const& box) {
       output << ' ' << coordinate;
     }
     for (double coordinate : facet.normal) {
-      output << ' ' << coordinate;
+      output << ' ';
+      number(coordinate);
     }
     output << ' ' << facet.vertices.size() << '\n';
     for (auto const& vertex : facet.vertices) {
-      output << vertex[0] << ' ' << vertex[1] << ' ' << vertex[2] << '\n';
+      number(vertex[0]) << ' ';
+      number(vertex[1]) << ' ';
+      number(vertex[2]) << '\n';
     }
   }
   if (!output)

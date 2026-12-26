@@ -9,6 +9,7 @@
 
 #include <AMReX_BaseFab.H>
 #include <AMReX_BoxIterator.H>
+#include <AMReX_EB2_MultiGFab.H>
 #include <AMReX_EBData.H>
 #include <AMReX_FabArrayBase.H>
 #include <AMReX_Loop.H>
@@ -362,13 +363,18 @@ void BuildTile(Box const& tile, EbSurface const& surface,
   Box const fine = refine(tile, n);
   Box const region = EbTransportRegion(tile);
   Box const domain = refine(grow(region, 2), n);
+  Box const nodes = surroundingNodes(domain);
+  if (!Box(nodes.smallEnd(), nodes.bigEnd()).intersects(surface.bounds))
+    return;
   RealBox const physical({0., 0., 0.},
                          {double(domain.length(0)), double(domain.length(1)),
                           double(domain.length(2))});
   Geometry const geom(domain, physical, 0, {0, 0, 0});
-  EbShop shop{&surface};
-  int const type =
-      shop.getBoxType(surroundingNodes(domain), geom, RunOn::Cpu, domain);
+  // Share signs with EB2's level-set ghosts. Only the cache grows, so
+  // nodes outside the original domain cannot change its classification.
+  auto const signs = surface.NodeSigns(grow(nodes, EB2::GFab::ng));
+  EbShop shop{&surface, signs.const_array()};
+  int const type = shop.getBoxType(nodes, geom, RunOn::Cpu, domain);
   if (type == EbShop::allregular)
     return;
   if (type == EbShop::allcovered) {
@@ -376,8 +382,6 @@ void BuildTile(Box const& tile, EbSurface const& surface,
       fluid.fluid_cells.push_back({Index(it()), 0., {}});
     return;
   }
-  auto const signs = surface.NodeSigns(surroundingNodes(domain));
-  shop.signs = signs.const_array();
   EB2::IndexSpaceImp<EbShop> index(shop, geom, 0, 0, 0, true, true, 0);
   BoxArray const grids(fine);
   DistributionMapping const owner(grids);

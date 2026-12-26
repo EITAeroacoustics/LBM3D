@@ -18,7 +18,7 @@
 
 `surface.eb_subdivisions` 指定最细输运格每轴的 EB2 子格数，默认 4，允许 2、4、8。提高分辨率会增加内存和时间。每个输运格的子格数为 N³，每条路径最多执行 N 个子步。一次输入只使用一套分辨率。固定 `eb2.small_volfrac=1e-12`、`eb2.cover_multiple_cuts=false`，不接受旧切割容差。原始面片 ID 只标识输入文件，不承担 EB2 边界编号。
 
-混合块按需在 AMReX `BaseFab` 中缓存 EB2 节点符号。缓存只覆盖当前局部节点域与几何包围盒的交集，域外查询回到同一组有序线段。边截距直接取原始交点，保留双精度。纯流体块和纯固体块跳过缓存。
+最细层瓦片的节点域与几何包围盒相交时，先用一个 AMReX `BaseFab` 缓存节点符号，供瓦片分类与 EB2 重建共用。缓存按 `EB2::GFab::ng` 覆盖水平集的幽灵节点，并裁剪至几何包围盒。分类仍只检查原节点域。纯流体和纯固体瓦片分类后直接返回，混合瓦片完成重建后释放缓存。缓存外查询沿用原有有序线段，边截距仍取双精度原始交点。
 
 输运构建先给块内及一层输运幽灵格中的切割子格按固定顺序编号，用 `BaseFab<int>` 定位 `PODVector` 中的八个权重。各子格独立拟合，随后只读。候选源格按原遍历顺序汇总。生成梯度模板前释放临时权重、候选列表和输运结果数组，保留格体积、一阶矩和已接受的源格索引。上述临时数据均不写入 V24。
 
@@ -62,6 +62,12 @@ STL 顶点须直接使用本案例的无量纲物理坐标。`sphere.radius` 与
 [STL 分片读取](StlSurface.cpp)和[分布式校验](DistributedSurfaceValidation.cpp)共用内部库 `lbm3d_stl`。`lbm3d_distributed_records` 只负责按进程交换记录。单进程直接转移缓冲区所有权，多进程按发送方顺序解码。记录可跨同一发送方的消息块。各发送方的末尾必须落在完整记录的边界。闭合性检查通过后，边表转成邻接记录。连通性遍历按全局已访问面片数和新增待访问数决定是否继续。见[快速检查](../../Tools/regression_selection.md#固定-stl-快速检查)。
 
 所有进程须能访问内容相同的二进制 STL。MPI-IO 按 50 字节面片分片读取，面片 ID 取文件中的记录序号。FP32 顶点读入后按 FP64 计算。顶点顺序决定外法向，文件中的 facet normal 不参与计算。支持闭合、外向、无自交、连通、属数为零的单个固体，允许非凸外形。几何与各域面的距离须大于一格 L0 格宽，边界及输运支撑需留在最细层有效覆盖区。节点间薄壁、窄缝或同一输运格内的断开流体可能导致拒绝。遇到分辨率问题须检查 STL 和局部格宽并加密。输入探针不能证明任意复杂曲面在给定分辨率下均已解析。球体 Re=250／100／300 物理验收尚未完成。案例包只提供四分量宏观初值。精确恢复分布函数状态须使用[断点](../README.md#并行-hdf5-断点)。
+
+### 面元写出与峰值内存
+
+面元法向和顶点按原有 17 位有效数字写出。在经典区域设置和就近舍入下，普通 FP64 数值用 `std::to_chars` 的 general 格式转换。正负零、次正规值、特殊值及其他格式环境沿用原有流输出。CPU 回归 [T70](../../Tests/Preprocess/T70_eb_package.py) 在小球跨分区读回时，用原生支撑表绑定校验解析后的面元几何。
+
+在使用 glibc 的 CPU 前处理进程中，最细层 EB 几何和输运审计结束后，每个进程在构建支撑表前调用一次 `malloc_trim(0)`，尝试把已空闲的堆页归还给操作系统。实际收益取决于分配器和工作负载。其他平台沿用通用路径。如需比较或关闭，在前处理构建的 C++ 编译选项中加入 `-DLBM_PREPROCESS_DISABLE_MALLOC_TRIM`。该操作不改变网格归属和案例包格式。
 
 ## 构建与运行
 
@@ -113,7 +119,29 @@ sponge.z_max.thickness_cells = 12
 
 均匀场可设置 `case.rho/ux/uy/uz`、`case.force_x/y/z` 和逐轴 `case.boundary_x/y/z`；默认密度为 1、速度与力为 0、三轴周期。球体布局与专项输入见[分层球体案例](../../Benchmarks/RefinedSphere3D/README.md)，包版本和求解器诊断见[总体说明](../README.md)。
 
-单工作站按需使用 [T72](../../Tests/Preprocess/T72_eb_scale.py) 的五层 D96 案例验证写包、重映射回读、PMPI 和两卡推进。见[选测与规模上限](../../Tools/regression_selection.md#球体规模)。[旧 D192 记录](../../Tests/IBM/eb_delivery_20261212.md)仅供追溯。
+### CPU 快速回归与规模验证
+
+对照同一输入、相同全局分块及初态、含原生表面支撑表的 V24 EB2 包时，可使用[逐块比较工具](../../Tests/Preprocess/compare_spatial.py)。保留历史包原件及其全部分片，候选包写入新目录。先确认参考包的输入、布局、读回记录和版本可追溯。仅存索引或日志时，用对应基线补生成一次参考包。以下命令在源码根目录执行，`CPU` 指向本次可信的 CPU 构建，`REF` 和 `NEW` 指向两个完整的案例包。
+
+```sh
+set -e
+python3 -B Tests/Preprocess/test_compare_spatial.py
+for package in "$REF" "$NEW"; do
+  report=$(mpirun -np 2 "$CPU/lbm3d_eb_package_contract" "package.path=$package") || {
+    printf '%s\n' "$report" >&2
+    exit 1
+  }
+  printf '%s\n' "$report"
+  test "$(printf '%s\n' "$report" | grep -cx 'EB_TEST_MPI_FINALIZED')" -eq 1
+done
+cmp "$REF/Header" "$NEW/Header"
+cmp "$REF/Complete" "$NEW/Complete"
+python3 -B Tests/Preprocess/compare_spatial.py "$REF" "$NEW" --build "$CPU"
+```
+
+CPU 读回检查发布标记、包清单绑定及 EB 输运，核对启动器退出码和唯一的 `EB_TEST_MPI_FINALIZED` 标记。已验证且未变化的参考包可复用读回证据。比较工具需要 Python 3.10 及以上和 h5py，逐层按全局块号核对 `InitialMacros` 四分量和可选的 `SpongeStrength` 单分量，保留正负零差异。工具还检查 EB 记录、面片、支撑表及三张 EB 表。各包分别验证索引和载荷，允许物理偏移及分片方式不同。可一次传入多个候选目录。省略 `--build` 时使用 Python 校验，指定时可复用可信构建中的 `liblbm3d_eb_profile.so`。仅比较几何的测试仍按原专项判据执行。
+
+单工作站按需使用 [T72](../../Tests/Preprocess/T72_eb_scale.py) 的五层 D96 案例验证写包、重映射回读和 PMPI。不传 `--solver` 时只运行 CPU 路径，两卡推进需另行选择。见[选测与规模上限](../../Tools/regression_selection.md#球体规模)。[旧 D192 记录](../../Tests/IBM/eb_delivery_20261212.md)仅供追溯。
 
 多节点测量使用[T60_preprocess_multinode.py](../../Benchmarks/RefinedSphere3D/T60_preprocess_multinode.py)。当前脚本使用 Open MPI 的 rank 环境变量和 GNU `/usr/bin/time`。它先检查各节点能访问可执行程序、输入、布局和共享输出目录，再记录各 rank 的用时及峰值内存；其输出目录须预先不存在。示例：
 

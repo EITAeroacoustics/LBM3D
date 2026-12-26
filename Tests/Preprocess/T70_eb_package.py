@@ -234,7 +234,18 @@ case.kind = uniform
         elapsed = time.monotonic() - start
         if (case / "Complete").read_text().strip() != "LBM3D_CASE_V24":
             raise AssertionError("Incorrect version")
-        rows = run(read_ranks, reader, f"package.path={case}")
+        check_surface = shape == "sphere" and n == 2
+        rows = run(
+            read_ranks,
+            reader,
+            f"package.path={case}",
+            f"test.check_surface={int(check_surface)}",
+        )
+        if check_surface:
+            (surface,) = [
+                line for line in rows.splitlines() if line.startswith("V24_SURFACE_OK ")
+            ]
+            print(f"surface {write_ranks}->{read_ranks} {surface}", flush=True)
         (row,) = [line for line in rows.splitlines() if line.startswith("V24 ")]
         fields = dict(item.split("=") for item in row.split()[1:])
         if (

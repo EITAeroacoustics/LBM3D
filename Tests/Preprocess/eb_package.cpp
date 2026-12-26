@@ -2,6 +2,7 @@
 #include "EbAudit.H"
 #include <EbPackage.H>
 #include <SurfelPackage.H>
+#include <SurfaceSupportArchive.H>
 #include <AMReX.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
@@ -18,6 +19,24 @@ int main(int argc, char** argv) {
     auto const& boxes = LevelBoxes(package, level);
     auto const geometry = LevelGeometry(package, level);
     amrex::DistributionMapping mapping(boxes);
+    // Check the recovered FP64 facet geometry against the identity stored
+    // with the native stencils. Keep this extra I/O out of scale benchmarks.
+    bool check_surface = false;
+    amrex::ParmParse("test").query("check_surface", check_surface);
+    if (check_surface) {
+      AMREX_ALWAYS_ASSERT(package.has_native_support);
+      auto const facets =
+          ReadRefinedSurfelFacetBoxes(directory, package, mapping);
+      auto const tables = case_io::ReadSurfaceSupport(
+          directory, level, geometry, boxes, mapping, facets);
+      AMREX_ALWAYS_ASSERT(tables.size() == facets.size());
+      amrex::Long count = 0;
+      for (auto const& block : facets)
+        count += block.facets.size();
+      mpi::ReduceLongSum(count);
+      AMREX_ALWAYS_ASSERT(count > 0);
+      amrex::Print() << "V24_SURFACE_OK facets=" << count << '\n';
+    }
     auto const blocks = ReadEbBlocks(directory, package, mapping);
     auto const fluid =
         ReadRefinedFluidBoxes(directory, package, level, mapping);

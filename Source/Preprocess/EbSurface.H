@@ -86,7 +86,7 @@ struct EbShop {
   using FunctionType = EbSurface;
   static constexpr int allregular = -1, mixedcells = 0, allcovered = 1;
   EbSurface const* surface;
-  // Optional read-only view, owned by the mixed tile during EB2 construction.
+  // The tile owns the sign storage through classification and EB2 construction.
   amrex::Array4<signed char const> signs{};
   int Sign(amrex::IntVect const& node) const;
   static constexpr bool isGPUable() { return false; }

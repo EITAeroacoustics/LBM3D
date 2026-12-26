@@ -29,6 +29,10 @@
 
 #include <mpi.h>
 
+#if defined(__GLIBC__) && !defined(LBM_PREPROCESS_DISABLE_MALLOC_TRIM)
+#include <malloc.h>
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -444,6 +448,11 @@ int main(int argc, char* argv[]) {
           }
           auto fluid = lbm3d::preprocess::TakeEbBlocks(std::move(fluid_layout));
           if (!covered_by_child) {
+#if defined(__GLIBC__) && !defined(LBM_PREPROCESS_DISABLE_MALLOC_TRIM)
+            // The finest geometry and audit have released their scratch.
+            // Return idle heap pages once before support and archive staging.
+            ::malloc_trim(0);
+#endif
             std::vector<lbm3d::SurfaceStencil> tables;
             bool const prepared_surface = lbm3d::support::Precompute(
                 level_geometry, boxes, mapping, level, fluid, tables);
