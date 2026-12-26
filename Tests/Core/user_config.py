@@ -438,16 +438,22 @@ boundary.z_max.type = periodic
         assert (work / "edge_slice.xdmf").is_file()
 
         # At step 3 the full timestamp differs from the rounded decimal 0.4875.
+        # With metrics off, step 3 needs a callback and step 6 is also the final frame.
         clock = work / "clock.inputs"
         clock.write_text(
             f"package.directory = edge\nfluid.kinematic_viscosity = {nu}\n"
-            "run.max_steps = 3\nseries.interval_steps = 3\n"
+            "run.max_steps = 6\nlog.progress_interval_steps = 3\n"
+            "series.interval_steps = 3\n"
             "plane.output = clock_slice\nplane.axis = y\nplane.cell_index = 0\n"
+            "volume.output = clock_volume\n"
         )
         lines = launch(solver, clock.name, check=False).splitlines()
         dt = float(run_line.split(" dt=")[1].split()[0])
-        frames = ET.parse(work / "clock_slice.xdmf").findall("Domain/Grid/Grid/Time")
-        assert [float(frame.attrib["Value"]) for frame in frames] == [0.0, 3 * dt]
+        assert not any(s.startswith("LBM_METRICS ") for s in lines)
+        for name in ("clock_slice", "clock_volume"):
+            frames = ET.parse(work / f"{name}.xdmf").findall("Domain/Grid/Grid/Time")
+            assert [float(f.attrib["Value"]) for f in frames] == [0.0, 3 * dt, 6 * dt]
+            assert (work / f"{name}.h5").stat().st_size > 0
         (frame,) = (s for s in lines if s.startswith("LBM_SERIES coarse_step=3 "))
         (progress,) = (s for s in lines if s.startswith("LBM STEP 3 ends."))
         assert float(frame.split(" time=")[1]) == 3 * dt

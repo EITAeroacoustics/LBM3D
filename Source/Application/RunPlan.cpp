@@ -420,12 +420,10 @@ struct RunSession {
       Sample();
       advance_start = resources.Start();
     };
-    // Frames can share the metrics schedule. Periodic checkpoints still need
-    // polling and observers can require every step, even between outputs.
-    int const interval = diagnostics.StepInterval();
-    bool const other_steps = diagnostics.SeriesAddsSteps(interval) ||
-                             (surface && surface->ObservesSteps()) ||
-                             checkpoint.Periodic();
+    // Periodic checkpoints still need polling between outputs.
+    int const interval = diagnostics.CallbackInterval();
+    bool const other_steps =
+        (surface && surface->ObservesSteps()) || checkpoint.Periodic();
     bool const observe = interval > 0 || other_steps;
     // FinishStep polls the wall clock independently of the callback.
     int const callback_interval =
