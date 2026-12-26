@@ -4,6 +4,7 @@
 #include "SolverParameters.H"
 #include <CollectiveCallback.H>
 #include <optional>
+#include <utility>
 
 namespace lbm3d {
 
@@ -34,9 +35,17 @@ public:
 
   template <class Driver>
   static void Bind(Driver& driver, RunWindow const& window,
-                   int observer_interval) {
+                   int observer_interval, int extra_interval = 0) {
+    // Keep a single period when one schedule covers both sets of steps.
+    if (extra_interval > 0) {
+      if (observer_interval == 0 || extra_interval < observer_interval)
+        std::swap(observer_interval, extra_interval);
+      if (extra_interval % observer_interval == 0)
+        extra_interval = 0;
+    }
     driver.m_control->m_window = window;
     driver.m_control->m_observer_interval = observer_interval;
+    driver.m_control->m_extra_interval = extra_interval;
   }
   void Prepare(int initial_step, int levels, amrex::Real dt);
   void StartTimer();
@@ -45,7 +54,8 @@ public:
   // FinishStep resolves the result before reporting progress or continuing.
   template <class Callback> void ObserveStep(int step, Callback const& call) {
     if (m_observer_interval != 1 &&
-        !FirstOrInterval(step, m_observer_interval)) {
+        !FirstOrInterval(step, m_observer_interval) &&
+        !FirstOrInterval(step, m_extra_interval)) {
       // Distributed() still describes the last capture. No vote this step.
       m_observer_code.reset();
       return;
@@ -60,6 +70,7 @@ private:
   CallbackFailure m_observer;
   // Standalone drivers always invoke a registered callback on every step.
   int m_observer_interval = 1;
+  int m_extra_interval = 0;
   std::optional<int> m_observer_code;
   // A wall limit is approximate; polling every four completed steps avoids
   // a collective on every step and can overshoot by at most three steps.

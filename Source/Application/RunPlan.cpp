@@ -421,10 +421,11 @@ struct RunSession {
       advance_start = resources.Start();
     };
     // Periodic checkpoints still need polling between outputs.
-    int const interval = diagnostics.CallbackInterval();
+    int const interval = diagnostics.StepInterval();
+    int const series_interval = diagnostics.SeriesInterval();
     bool const other_steps =
         (surface && surface->ObservesSteps()) || checkpoint.Periodic();
-    bool const observe = interval > 0 || other_steps;
+    bool const observe = interval > 0 || series_interval > 0 || other_steps;
     // FinishStep polls the wall clock independently of the callback.
     int const callback_interval =
         other_steps || surface || balance ? 1 : interval;
@@ -433,7 +434,8 @@ struct RunSession {
     if (count == 1) {
       single.emplace(parameters, plan.physics, std::move(definitions.front()),
                      geometries.front(), std::move(layouts.front()));
-      detail::RunControl::Bind(*single, plan.window, callback_interval);
+      detail::RunControl::Bind(*single, plan.window, callback_interval,
+                               series_interval);
       levels.push_back(&single->Solver());
       ReportSingle(directory, package, parameters, diagnostics,
                    single->Solver());
@@ -444,7 +446,8 @@ struct RunSession {
     } else {
       hierarchy.emplace(parameters, plan.physics, std::move(definitions),
                         std::move(geometries), std::move(layouts));
-      detail::RunControl::Bind(*hierarchy, plan.window, callback_interval);
+      detail::RunControl::Bind(*hierarchy, plan.window, callback_interval,
+                               series_interval);
       for (int i = 0; i < count; ++i)
         levels.push_back(&hierarchy->Level(i));
       ReportRefined(directory, package, parameters);

@@ -138,31 +138,31 @@ void CheckSingle() {
     run(rest, "after_step", step);
 }
 
-void CheckSparseSteps(bool wall_limit) {
+void CheckSparseSteps(bool poll_wall, int metrics_interval, int series_interval,
+                      std::vector<int> const& expected, int separate_votes) {
   CaseDefinition c;
   c.initial_condition = [](InitialStateWriter& w) { Rest(w); };
   SolverParameters p(.01);
-  p.max_step = 7;
-  p.wall_time_limit_s = wall_limit ? 1000 : 0;
+  int const fail_step = expected.back();
+  p.max_step = fail_step + 1;
+  p.wall_time_limit_s = poll_wall ? 1000 : 0;
   SingleLevelDriver driver(p, {}, c, Domain(8), Layout(0, 7));
   detail::RunWindow const window(p, 0, 1, driver.Solver().TimeStep());
-  detail::RunControl::Bind(driver, window, 3);
+  detail::RunControl::Bind(driver, window, metrics_interval, series_interval);
   std::vector<int> steps;
-  Expect("after_step", 6, [&] {
+  Expect("after_step", fail_step, [&] {
     driver.Run([&](LBM3D const& state) {
       if (steps.empty())
         step_votes = 0;
       steps.push_back(state.Step());
-      if (state.Step() == 6)
+      if (state.Step() == fail_step)
         FailLast();
     });
   });
   int const votes = std::exchange(step_votes, -1);
-  AMREX_ALWAYS_ASSERT((steps == std::vector<int>{1, 3, 6}));
-  // The first wall poll carries step 1's vote. Step 4 polls without a vote.
-  int const separate_votes = wall_limit ? 2 : 3;
+  AMREX_ALWAYS_ASSERT(steps == expected);
   AMREX_ALWAYS_ASSERT(votes == (pd::NProcs() == 1 ? 0 : separate_votes));
-  AMREX_ALWAYS_ASSERT(driver.Solver().Step() == 6);
+  AMREX_ALWAYS_ASSERT(driver.Solver().Step() == fail_step);
 }
 
 void CheckHierarchy() {
@@ -217,8 +217,14 @@ int main(int argc, char** argv) {
   amrex::Initialize(argc, argv);
   CheckSubcommunicators();
   CheckSingle();
-  CheckSparseSteps(false);
-  CheckSparseSteps(true);
+  for (bool wall_limit : {false, true}) {
+    // The first wall poll carries step 1's vote. Step 4 polls without a vote.
+    CheckSparseSteps(wall_limit, 3, 0, {1, 3, 6}, wall_limit ? 2 : 3);
+    CheckSparseSteps(wall_limit, 0, 3, {1, 3, 6}, wall_limit ? 2 : 3);
+    // Step 6 is due once. Polls at 1, 4 and 8 carry votes, including the
+    // last rank's failure on the frame-only step 8.
+    CheckSparseSteps(wall_limit, 3, 2, {1, 2, 3, 4, 6, 8}, wall_limit ? 3 : 6);
+  }
   CheckHierarchy();
   CheckRegions(true);
   CheckRegions(false);

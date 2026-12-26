@@ -111,14 +111,7 @@ public:
   void InitializeObservers();
 
   bool SeriesEnabled() const { return m_config.series_interval > 0; }
-  int CallbackInterval() const {
-    // Initialization and finalization handle the endpoints. Interior frames
-    // use absolute step multiples even after a restart.
-    int const interval = StepInterval();
-    if (interval == 0)
-      return m_config.series_interval;
-    return m_config.series_interval % interval == 0 ? interval : 1;
-  }
+  int SeriesInterval() const { return m_config.series_interval; }
   bool FrameDue(int step, bool final = false) const {
     return SeriesEnabled() && step != m_last_frame &&
            (m_last_frame < 0 || final || step % m_config.series_interval == 0);
