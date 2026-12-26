@@ -114,7 +114,6 @@ public:
   };
   using Cell = WallReturn::Cell;
   void Define(std::vector<WallReturn::Job>& jobs,
-              std::vector<Cell> const& patches,
               std::vector<case_io::EbBlock> const& blocks,
               std::vector<SurfelBoxData> const& fluid,
               amrex::BoxArray const& boxes,

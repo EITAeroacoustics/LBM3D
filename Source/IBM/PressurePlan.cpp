@@ -157,7 +157,6 @@ void SelectDensities(std::vector<Cell>& asked, std::vector<int>& offsets,
 }
 } // namespace
 void PressurePlan::Define(std::vector<WallReturn::Job>& jobs,
-                          std::vector<Cell> const& patches,
                           std::vector<case_io::EbBlock> const& blocks,
                           std::vector<SurfelBoxData> const& fluid,
                           amrex::BoxArray const& boxes,
@@ -166,11 +165,14 @@ void PressurePlan::Define(std::vector<WallReturn::Job>& jobs,
   std::map<Cell, Patch> geometry;
   std::map<Cell, int> groups;
   int owned = 0;
-  for (auto const& cell : patches)
-    if (groups.try_emplace(cell, int(groups.size())).second) {
-      owned += int(lookup.Owner(cell, mapping) == pd::MyProc());
-      Neighborhood(cell, [&](Cell const& q) { geometry.try_emplace(q); });
+  for (auto& job : jobs) {
+    auto const [it, added] = groups.try_emplace(job.patch, int(groups.size()));
+    job.patch_slot = it->second;
+    if (added) {
+      owned += int(lookup.Owner(job.patch, mapping) == pd::MyProc());
+      Neighborhood(job.patch, [&](Cell const& q) { geometry.try_emplace(q); });
     }
+  }
   std::vector<Cell> asked;
   auto to = GatherGeometry(geometry, asked, blocks, fluid, lookup, mapping);
   FaceMasks masks;
@@ -188,8 +190,6 @@ void PressurePlan::Define(std::vector<WallReturn::Job>& jobs,
                         std::size_t(std::numeric_limits<int>::max()));
     face.end = int(neighbors.size());
   }
-  for (std::size_t k = 0; k < jobs.size(); ++k)
-    jobs[k].patch_slot = groups.at(patches[k]);
   // Density requests are a subset of the geometry halo. Empty peers and
   // ranks with only exports still participate in the separate exchange.
   SelectDensities(asked, to, neighbors, pending_terms);

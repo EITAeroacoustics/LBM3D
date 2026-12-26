@@ -124,7 +124,6 @@ void WallReturn::Define(RankedRecords<Candidate> choices,
                               std::size_t(std::numeric_limits<int>::max() / 3));
       job.donor = slots.try_emplace(p.donor, int(slots.size())).first->second;
       pending.push_back(job);
-      patches.push_back(p.patch);
       donors.push_back(p.donor);
       accounted += value / h;
     }
@@ -132,7 +131,7 @@ void WallReturn::Define(RankedRecords<Candidate> choices,
       reference += ah / h;
   }
   if (pressure)
-    pressure->Define(pending, patches, blocks, fluid, boxes, mapping, h);
+    pressure->Define(pending, blocks, fluid, boxes, mapping, h);
   int count = int(pending.size());
   pd::ReduceIntSum(count);
   pd::ReduceRealSum(accounted);
@@ -154,7 +153,6 @@ void WallReturn::Plan(std::vector<case_io::TransportSourceData> const& sources,
   std::vector<case_io::TransportSourceData> addresses;
   addresses.reserve(pending.size());
   std::vector<Job> expanded;
-  std::vector<Cell> owners;
   double max_ratio = 0;
   double const h = geometry.CellSize(0), whole = h * h * h;
   incident_unit = whole;
@@ -162,7 +160,7 @@ void WallReturn::Plan(std::vector<case_io::TransportSourceData> const& sources,
   for (std::size_t j = 0; j < pending.size(); ++j) {
     auto& job = pending[j];
     for (int d = 0; d < 3; ++d)
-      job.radius[d] += geometry.LoEdge(patches[j][d], d) - center[d];
+      job.radius[d] += geometry.LoEdge(job.patch[d], d) - center[d];
     while (cursor < int(sources.size()) &&
            sources[cursor].source_cell < job.cell)
       ++cursor;
@@ -181,7 +179,6 @@ void WallReturn::Plan(std::vector<case_io::TransportSourceData> const& sources,
     AMREX_ALWAYS_ASSERT(job.first < job.end);
     auto emit = [&](Job const& row, Cell const& target) {
       expanded.push_back(row);
-      owners.push_back(patches[j]);
       auto& src = addresses.emplace_back();
       src.source_cell = job.cell;
       // Two canonical keys retain source order when several cuts share
@@ -191,7 +188,7 @@ void WallReturn::Plan(std::vector<case_io::TransportSourceData> const& sources,
         src.targets.push_back({target, q, {}});
     };
     double const volume = sources[job.first].fluid.volume;
-    if (job.cell == patches[j]) {
+    if (job.cell == job.patch) {
       // Keep all of the reflected response at its original cell. Only
       // the area-based model traction is shared. Both recipients get
       // the same impulse density regardless of the cut volume.
@@ -208,7 +205,6 @@ void WallReturn::Plan(std::vector<case_io::TransportSourceData> const& sources,
     max_ratio = std::max(max_ratio, job.area_dt / volume);
   }
   pending.swap(expanded);
-  patches.swap(owners);
   std::vector<Cell>().swap(donors);
   pd::ReduceRealMax(max_ratio);
   amrex::Print() << "WALL_SUPPORT shared=1"
@@ -309,15 +305,14 @@ void WallReturn::PlanArrival(
 void WallReturn::Bind(ReflectedSampleIndex const& samples) {
   if (pressure)
     pressure->Bind(samples, pending);
-  for (std::size_t j = 0; j < pending.size(); ++j) {
-    auto const& job = pending[j];
+  for (auto& job : pending) {
     if (!job.traction_only) {
       auto& site = pending_sites.at(job.incident_slot);
       site.sample = samples.Find(job.cell);
       AMREX_ALWAYS_ASSERT(site.sample >= 0);
     }
-    pending[j].density = samples.Find(patches[j]);
-    AMREX_ALWAYS_ASSERT(pending[j].density >= 0);
+    job.density = samples.Find(job.patch);
+    AMREX_ALWAYS_ASSERT(job.density >= 0);
   }
   {
     lbm3d::detail::CopyToDevice(pending_sites, incident_sites);
@@ -329,7 +324,6 @@ void WallReturn::Bind(ReflectedSampleIndex const& samples) {
   if (!jobs.empty())
     failure.Define();
   std::vector<Job>().swap(pending);
-  std::vector<Cell>().swap(patches);
 }
 
 RoutedMassView WallReturn::Compute(PostCollisionCellValues const* samples,

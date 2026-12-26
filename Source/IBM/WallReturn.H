@@ -79,7 +79,6 @@ public:
             amrex::Geometry const& geometry, Point const& center);
   void Bind(ReflectedSampleIndex const& samples);
   std::vector<Job> const& Cells() const { return pending; }
-  std::vector<Cell> const& Patches() const { return patches; }
   ReflectedTargetRoutes& Routes(bool old_even) {
     return old_even ? *even : *odd;
   }
@@ -110,7 +109,7 @@ private:
   int incident_steps = 0;
   amrex::Gpu::DeviceVector<Arrival> arrival;
   std::vector<Job> pending;
-  std::vector<Cell> patches, donors;
+  std::vector<Cell> donors;
   lbm3d::detail::BoundaryPlan<Job> jobs;
   amrex::Gpu::DeviceVector<double> increments;
   std::unique_ptr<ReflectedTargetRoutes> even, odd;

@@ -241,19 +241,21 @@ struct ReflectedTransportCorrection::Impl {
       for (auto const& neighbor : gradient.neighbors)
         requests[neighbor.cell].common.Merge(directions);
     }
-    if (wall)
+    if (wall) {
+      ReflectedPopulationGather::DirectionMask all_directions;
+      for (int q = 0; q < d3q19::ndir; ++q)
+        all_directions.Add(q);
       for (auto const& site : wall->Sites())
-        for (int q = 0; q < d3q19::ndir; ++q)
-          requests[site.cell].common.Add(q);
-    if (response)
-      for (auto const& row : response->Cells())
-        if (!row.traction_only)
-          for (int q = 0; q < d3q19::ndir; ++q)
-            requests[row.cell].common.Add(q);
-    if (response)
-      for (auto const& patch : response->Patches())
-        for (int q = 0; q < d3q19::ndir; ++q)
-          requests[patch].common.Add(q);
+        requests[site.cell].common.Merge(all_directions);
+      if (response) {
+        auto const& jobs = response->Cells();
+        for (auto const& job : jobs)
+          if (!job.traction_only)
+            requests[job.cell].common.Merge(all_directions);
+        for (auto const& job : jobs)
+          requests[job.patch].common.Merge(all_directions);
+      }
+    }
     for (auto const& row : even_rows->Rows())
       if (row.has_implicit_predecessor)
         requests[row.implicit_predecessor_cell].common.Add(
