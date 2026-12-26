@@ -471,7 +471,7 @@ cmake -S . -B build-lbm-h5 -DAMReX_DIR="$PWD/amrex-h5/lib/cmake/AMReX" \
 cmake --build build-lbm-h5 --target lbm3d
 ```
 
-断点只支持 Parallel HDF5 Subfiling。CPU 与 CUDA 依赖均须启用该驱动。删除旧配置中的 `checkpoint.format`。二进制 STL 继续使用 MPI 分片读取。
+当前版本断点只支持 Parallel HDF5 Subfiling。CPU 与 CUDA 依赖均须启用该驱动。删除旧配置中的 `checkpoint.format`。二进制 STL 继续使用 MPI 分片读取。
 
 若在其他存储中找到以 `LBM3D_RESTART_2` 开头的断点，保留原案例包和完整断点目录。用默认写入 HDF5 的 HF23 双格式求解器，保持原构建存储精度、黏度和分块，将停止步设为断点步号并写入新目录。例如原步号为 100 时使用以下开发输入，`original_nu` 取该算例的原始黏度。
 
@@ -576,7 +576,7 @@ python3 Tests/Core/T76_d96_mapping.py /path/to/test/lbm3d_solver_contract /path/
 
 ## Subfiling 归档
 
-生产程序要求 Parallel HDF5 开启 `HDF5_ENABLE_SUBFILING_VFD`，MPI 和 AMReX 支持 `MPI_THREAD_MULTIPLE`。每个逻辑文件由入口、同目录下以入口 inode 命名的配置及全部数据分片组成。使用所有秩可见的同一目录，保持默认同目录布局。历史单文件案例需要重新生成。
+[项目存储原则](../Docs/LBM-project-constraints.md#统一存储路线)已调整为 MPIO 优先、按条件支持 Subfiling。驱动尚未迁移，当前生产程序要求 Parallel HDF5 开启 `HDF5_ENABLE_SUBFILING_VFD`，MPI 和 AMReX 支持 `MPI_THREAD_MULTIPLE`。每个逻辑文件由入口、同目录下以入口 inode 命名的配置及全部数据分片组成。使用所有秩可见的同一目录，保持默认同目录布局。历史单文件案例需要重新生成。
 
 FW-H 逐批先刷新数据，再刷新提交计数。普通输出保持 HDF5 的刷新和关闭语义。断点授权之前完成在途工作，等待相关分片、配置及入口文件同步成功。该顺序不提供跨文件掉电原子性。完整续算须保留原始文件集合与 inode。
 

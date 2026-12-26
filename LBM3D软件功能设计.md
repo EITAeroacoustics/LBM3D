@@ -43,7 +43,7 @@
 | [曲壁诊断](Benchmarks/CurvedWMLES/wall_io.md#可选输出) | 可按粗步间隔记录最后一个细步的面元状态。总载荷按该粗步内所有细步平均。 |
 | [精确断点](Source/README.md#并行-hdf5-断点) | HDF5 V2 保存 AA 状态及各层时钟，恢复时校验案例和模型身份。案例包只有宏观初态，不能替代断点。 |
 
-案例包、科学场、生产积分面归档及断点使用 [Parallel HDF5 Subfiling](Source/README.md#subfiling-归档)。升级时按[迁移说明](Examples/README.md#升级旧算例包)保留原程序、原包和原断点。
+[科学结果多格式输出](Source/ScientificOutputDesign.md#多格式开发计划)与[存储驱动迁移](LBM3D实施任务.md#parallel-hdf5-统一存储)分开实施。当前案例包、科学场、生产积分面归档及断点使用 [Parallel HDF5 Subfiling](Source/README.md#subfiling-归档)。升级时按[迁移说明](Examples/README.md#升级旧算例包)保留原程序、原包和原断点。
 
 ## 开发与验证
 

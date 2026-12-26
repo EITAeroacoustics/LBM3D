@@ -29,7 +29,7 @@ ExaFlow 用三维格子玻尔兹曼方法（LBM）计算静止物体的低马赫
 
 ## 构建、案例与开发
 
-[CPU 前处理](Source/Preprocess/README.md)使用 MPI/OpenMP，[GPU 求解器](Source/README.md#构建与运行)使用 CUDA/MPI。两者分别使用独立的三维双精度 AMReX 安装和构建目录。生产读写要求 Parallel HDF5 启用 Subfiling，MPI 支持 `MPI_THREAD_MULTIPLE`。
+[CPU 前处理](Source/Preprocess/README.md)使用 MPI/OpenMP，[GPU 求解器](Source/README.md#构建与运行)使用 CUDA/MPI。两者分别使用独立的三维双精度 AMReX 安装和构建目录。当前版本生产读写仍要求 Parallel HDF5 启用 Subfiling，MPI 支持 `MPI_THREAD_MULTIPLE`。后续迁移按[项目存储原则](Docs/LBM-project-constraints.md#统一存储路线)优先采用 MPIO。
 
 - [功能与接口](LBM3D软件功能设计.md) · [开发接口](Source/CoreExtensions.md) · [运行包构建](Tools/package_runtime.sh) · [安装后验证](Examples/README.md#安装后验证)
 - [开发规则](AGENTS.md) · [关联回归](Tools/regression_selection.md) · [历史资料与审查索引](Docs/Archive/README.md)
