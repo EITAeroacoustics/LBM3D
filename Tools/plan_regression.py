@@ -684,6 +684,16 @@ for fixture, users in {
 
 PHASE_LEDGER = "Docs/Archive/DevelopmentPlans/phase-acceptance.csv"
 FWH_MANIFEST = "Tests/FWH/exaflow-fwh.sha256"
+INPUT_READER_FILES = {
+    "Tests/Reviews/test_user_input.py",
+    "Source/Input/UserInput.H",
+    "Source/Input/UserInput.cpp",
+    "Source/Input/FilePlan.H",
+    "Source/Input/FilePlan.cpp",
+    "Source/Preprocess/CaseRegistry.H",
+    "Source/Preprocess/CaseRegistry.cpp",
+    "Source/Preprocess/PreprocessInput.cpp",
+}
 ASSET_TEST = "Tests.Reviews.test_regression_assets"
 ASSET_CHECKS = {
     **{
@@ -1217,8 +1227,16 @@ def selection(result: dict, review: dict, changes: list[str]) -> dict:
             pending.setdefault(job, "等待前置任务 " + " ".join(blocked))
     required = {job: why for job, why in scheduled.items() if job not in pending}
     select_assets(result, changes, required, pending)
+    if readers := INPUT_READER_FILES.intersection(changes):
+        required["local:python3 -B -m unittest Tests.Reviews.test_user_input"] = sorted(
+            readers
+        )
     for path in result["local_only"]:
-        if path in ASSET_CHECKS or path == "Tests/Reviews/test_regression_assets.py":
+        if (
+            path in readers
+            or path in ASSET_CHECKS
+            or path == "Tests/Reviews/test_regression_assets.py"
+        ):
             continue
         if path in {
             "Tools/plan_regression.py",

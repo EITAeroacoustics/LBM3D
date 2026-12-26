@@ -14,15 +14,43 @@ PREPROCESS = ROOT / "Source" / "Preprocess"
 
 @unittest.skipUnless(shutil.which("c++"), "requires a C++20 compiler")
 class UserInputTest(unittest.TestCase):
-    def test_module_options(self):
+    @classmethod
+    def setUpClass(cls):
+        build = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(build.cleanup)
+        cls.build = Path(build.name)
+        cls.objects = {}
+
+    def common_object(self, source):
+        # Only the registry and the driver depend on the benchmark macros.
+        # Share successful compilations within this suite, never across runs.
+        if source not in self.objects:
+            obj = self.build / source.with_suffix(".o").name
+            subprocess.run(
+                [
+                    "c++",
+                    "-std=c++20",
+                    f"-I{SOURCE}",
+                    f"-I{PREPROCESS}",
+                    "-c",
+                    source,
+                    "-o",
+                    obj,
+                ],
+                check=True,
+            )
+            self.objects[source] = obj
+        return self.objects[source]
+
+    def check_driver(self, code, sources=(), args=()):
         with tempfile.TemporaryDirectory() as directory:
             subprocess.run(
                 [
                     "c++",
                     "-std=c++20",
-                    "-I",
-                    str(SOURCE),
-                    str(SOURCE / "UserInput.cpp"),
+                    f"-I{SOURCE}",
+                    self.common_object(SOURCE / "UserInput.cpp"),
+                    *sources,
                     "-x",
                     "c++",
                     "-",
@@ -30,16 +58,14 @@ class UserInputTest(unittest.TestCase):
                     "check",
                 ],
                 cwd=directory,
-                input=CHECK,
+                input=code,
                 text=True,
                 check=True,
             )
-            subprocess.run(
-                ["./check"],
-                cwd=directory,
-                check=True,
-                timeout=10,
-            )
+            subprocess.run(["./check", *args], cwd=directory, check=True, timeout=10)
+
+    def test_module_options(self):
+        self.check_driver(CHECK)
 
     def test_registered_cases(self):
         self.check_cases(benchmarks=True)
@@ -48,37 +74,23 @@ class UserInputTest(unittest.TestCase):
         self.check_cases(benchmarks=False)
 
     def check_cases(self, *, benchmarks):
-        includes = [SOURCE, PREPROCESS]
+        includes = [PREPROCESS]
         if benchmarks:
             includes.extend(
                 ROOT / "Benchmarks" / name
                 for name in ("TGV3D", "SquareDuct", "Sphere3D", "ChannelWMLES")
             )
-        with tempfile.TemporaryDirectory() as directory:
-            subprocess.run(
-                [
-                    "c++",
-                    "-std=c++20",
-                    f"-DLBM_HAS_BENCHMARK_CASES={int(benchmarks)}",
-                    *(f"-I{path}" for path in includes),
-                    SOURCE / "UserInput.cpp",
-                    SOURCE / "FilePlan.cpp",
-                    PREPROCESS / "CaseRegistry.cpp",
-                    PREPROCESS / "PreprocessInput.cpp",
-                    "-x",
-                    "c++",
-                    "-",
-                    "-o",
-                    "check",
-                ],
-                cwd=directory,
-                input=CASES,
-                text=True,
-                check=True,
-            )
-            subprocess.run(
-                ["./check", ROOT / "Examples"], cwd=directory, check=True, timeout=10
-            )
+        self.check_driver(
+            CASES,
+            [
+                f"-DLBM_HAS_BENCHMARK_CASES={int(benchmarks)}",
+                *(f"-I{path}" for path in includes),
+                self.common_object(SOURCE / "FilePlan.cpp"),
+                self.common_object(PREPROCESS / "PreprocessInput.cpp"),
+                PREPROCESS / "CaseRegistry.cpp",
+            ],
+            [ROOT / "Examples"],
+        )
 
 
 CHECK = r"""
@@ -87,6 +99,7 @@ CHECK = r"""
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 using namespace lbm3d::input;
 
@@ -107,6 +120,31 @@ int main() {
       Parse("saved.inputs", config.summary, Stage::Solve, ReadExtension);
   assert(replay.parameters == config.parameters);
 
+  // Preserve the same effective configuration across supported text formats.
+  auto const compact = Parse("compact.inputs",
+      "\xef\xbb\xbf# header\r\n\tpackage.directory=package # ignore =\r\n"
+      "fluid.kinematic_viscosity\t= 0.02\r\nrun.max_steps=5",
+      Stage::Solve, ReadExtension);
+  assert(compact.summary == config.summary);
+  assert(compact.parameters == config.parameters);
+
+  std::string const timing = "package.directory = package\n"
+                             "fluid.kinematic_viscosity = 0.02\n"
+                             "run.benchmark = t16\n";
+  auto const defaults = Parse("timing.inputs", timing, Stage::Solve);
+  assert(defaults.parameters.at("max_step") == Values{"30"});
+  assert(Parse("saved.inputs", defaults.summary, Stage::Solve).parameters ==
+         defaults.parameters);
+  try {
+    Parse("timing.inputs", timing + "run.max_steps = 31\n", Stage::Solve);
+    assert(false);
+  } catch (std::runtime_error const& error) {
+    std::string_view const diagnostic(error.what());
+    assert(diagnostic.starts_with("timing.inputs:4  run.max_steps = 31 "));
+    assert(diagnostic.find("t16 requires exactly 30 steps") !=
+           std::string_view::npos);
+  }
+
   int failures = 0;
   auto reject = [&](ReadOptions read, std::string key, std::string reason,
                     std::string extra = {}) {
@@ -124,7 +162,11 @@ int main() {
     ++failures;
   };
 
-  reject(nullptr, "run.max_steps", "duplicate key", "run.max_steps = 6\n");
+  reject(nullptr, "run.inputs:4  run.max_steps = 6", "duplicate key",
+         "run.max_steps = 6\n");
+  reject(nullptr, "run.inputs:4", "expected key = value", "probe name = a\n");
+  reject(nullptr, "run.inputs:4", "expected key = value", "probe = a=b\n");
+  reject(nullptr, "run.inputs:4  probe", "missing value", "probe = # name\n");
   reject(
       [](OptionReader& options) {
         options.Read("observer.interval", "", 1, {""});

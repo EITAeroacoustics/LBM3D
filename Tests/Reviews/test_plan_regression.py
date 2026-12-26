@@ -2045,6 +2045,25 @@ class SelectionTest(unittest.TestCase):
 
 
 class SelectionCoverageTest(unittest.TestCase):
+    def test_input_reader_unit_precedes_integration(self):
+        command = "local:python3 -B -m unittest Tests.Reviews.test_user_input"
+        test = "Tests/Reviews/test_user_input.py"
+        unit = regression.plan([test])
+        self.assertEqual(unit["selection"]["required"], {command: [test]})
+        self.assertFalse(unit["jobs"] or unit["additional"])
+        source = "Source/Input/UserInput.cpp"
+        consumers = regression.plan([source])
+        self.assertEqual(consumers["selection"]["required"][command], [source])
+        self.assertIn("user", consumers["jobs"])
+        self.assertIn("T84", consumers["additional"])
+        paths = [test, source, "Source/Preprocess/CaseRegistry.H"]
+        mixed = regression.plan([*paths, source])
+        self.assertEqual(mixed["selection"]["required"][command], sorted(paths))
+        self.assertIn("regions", mixed["jobs"])
+        self.assertNotIn(
+            command, regression.plan(["README.md"])["selection"]["required"]
+        )
+
     def test_ledger_move_and_mixed_diff(self):
         paths = ["Docs/phase-acceptance.csv", regression.PHASE_LEDGER]
         doc = regression.plan(paths)

@@ -1,10 +1,6 @@
 #include "UserInput.H"
 
 #include <algorithm>
-#include <charconv>
-#include <cctype>
-#include <cmath>
-#include <iterator>
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
@@ -12,6 +8,18 @@
 
 namespace lbm3d::input {
 namespace {
+
+// Views live only while parsing one line. Entries own their keys and values.
+std::string_view TakeWord(std::string_view& text) {
+  constexpr std::string_view spaces = " \t\r\v\f";
+  auto const start = text.find_first_not_of(spaces);
+  if (start == std::string_view::npos)
+    return {};
+  text.remove_prefix(start);
+  auto const word = text.substr(0, text.find_first_of(spaces));
+  text.remove_prefix(word.size());
+  return word;
+}
 
 std::string Join(Values const& words) {
   std::string result;
@@ -46,10 +54,11 @@ void Entry::Fail(std::string const& message) const {
 OptionReader::OptionReader(std::string const& path, std::string const& text)
     : m_path(path) {
   std::istringstream lines(text);
-  std::string line;
-  for (int number = 1; std::getline(lines, line); ++number) {
+  std::string buffer;
+  for (int number = 1; std::getline(lines, buffer); ++number) {
+    std::string_view line(buffer);
     if (number == 1 && line.starts_with("\xef\xbb\xbf"))
-      line.erase(0, 3);
+      line.remove_prefix(3);
     auto const location = path + ":" + std::to_string(number) + "  ";
     if (line.find('\0') != std::string::npos)
       throw std::runtime_error(location +
@@ -58,17 +67,18 @@ OptionReader::OptionReader(std::string const& path, std::string const& text)
     if (line.find_first_not_of(" \t\r") == std::string::npos)
       continue;
     auto const split = line.find('=');
-    std::istringstream name(line.substr(0, split));
-    std::string key, extra;
-    if (split == std::string::npos || !(name >> key) || name >> extra ||
+    auto name = line.substr(0, split);
+    std::string key(TakeWord(name));
+    if (split == std::string::npos || key.empty() || !TakeWord(name).empty() ||
         line.find('=', split + 1) != std::string::npos)
       throw std::runtime_error(location + "expected key = value");
-    std::istringstream values(line.substr(split + 1));
-    Entry entry{location + key,
-                {std::istream_iterator<std::string>(values), {}}};
+    auto values = line.substr(split + 1);
+    Entry entry{location + key, {}};
+    for (auto word = TakeWord(values); !word.empty(); word = TakeWord(values))
+      entry.words.emplace_back(word);
     if (entry.words.empty())
       entry.Fail("missing value");
-    if (!m_entries.emplace(key, entry).second)
+    if (!m_entries.try_emplace(std::move(key), std::move(entry)).second)
       entry.Fail("duplicate key");
   }
 }
@@ -76,7 +86,8 @@ OptionReader::OptionReader(std::string const& path, std::string const& text)
 Entry const& OptionReader::Read(std::string const& key,
                                 std::string const& target, int count,
                                 Values defaults) {
-  if (!Has(key)) {
+  auto found = m_entries.find(key);
+  if (found == m_entries.end()) {
     if (defaults.empty())
       FailMissing(key);
     // The effective configuration must be accepted by the same tokenizer.
@@ -88,10 +99,11 @@ Entry const& OptionReader::Read(std::string const& key,
     if (invalid(key) || std::any_of(defaults.begin(), defaults.end(), invalid))
       throw std::runtime_error(m_path +
                                " invalid default configuration entry: " + key);
-    m_entries.emplace(key, Entry{"default " + key, std::move(defaults)});
+    found = m_entries.emplace(key, Entry{"default " + key, std::move(defaults)})
+                .first;
     m_summary << "# default\n";
   }
-  auto const& entry = m_entries.at(key);
+  auto const& entry = found->second;
   if (!m_keys.insert(key).second)
     entry.Fail("module configuration conflict: key already read");
   if (count && static_cast<int>(entry.words.size()) != count)
@@ -122,7 +134,8 @@ Configuration OptionReader::Finish() {
       entry.Fail("unknown or inactive key for this stage");
     }
   }
-  return {std::move(m_parameters), m_summary.str(), std::move(m_files)};
+  return {std::move(m_parameters), std::move(m_summary).str(),
+          std::move(m_files)};
 }
 
 void OptionReader::FailMissing(std::string const& key) const {
@@ -152,8 +165,9 @@ void Reader::Solve(ReadOptions extra) {
     if (benchmark.words[0] != "t16")
       benchmark.Fail("expected t16");
     Read("fluid.kinematic_viscosity", "physics.nu").Positive();
-    if (Read("run.max_steps", "max_step", 1, {"30"}).Integer(1) != 30)
-      benchmark.Fail("t16 requires exactly 30 steps");
+    auto const& steps = Read("run.max_steps", "max_step", 1, {"30"});
+    if (steps.Integer(1) != 30)
+      steps.Fail("t16 requires exactly 30 steps");
     Set("lbm3d.timing", {"1"});
     Set("lbm3d.progress_interval", {"30"});
     Set("package.mapping_detail", {"1"});
