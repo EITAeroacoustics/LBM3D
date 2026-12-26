@@ -62,7 +62,7 @@ RUN = """package.directory = package
 fluid.kinematic_viscosity = 0.02
 run.max_steps = 2
 checkpoint.prefix = state
-checkpoint.hdf5_driver = subfiling
+checkpoint.hdf5_driver = auto
 """
 
 

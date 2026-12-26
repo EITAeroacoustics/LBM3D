@@ -20,17 +20,27 @@ from block_archive import open_archive, blocks, digest as archive_digest  # noqa
 from T74_mpi_profile import node_placement  # noqa: E402
 
 
-def signature(folder):
+def trial_order(driver, repeats):
+    """Alternate paired trials to limit filesystem warm-up and order bias."""
+    for trial in range(repeats):
+        pair = ("mpio", "subfiling") if driver == "both" else (driver,)
+        for selected in reversed(pair) if trial % 2 else pair:
+            yield trial, selected
+
+
+def signature(folder, expected_driver=None):
     """Compare the same logical AA state across different writer maps."""
 
     raw = (folder / "Header").read_bytes()
     header = raw.splitlines(keepends=True)
-    if not header or len(header[0].split()) != 4:
+    if not header or len(header[0].split(maxsplit=3)) != 4:
         raise ValueError(f"Invalid checkpoint header in {folder}")
-    magic, step, levels, driver = header[0].split()
+    magic, step, levels, tag = header[0].split(maxsplit=3)
+    driver = {b"mpio storage=1\n": "mpio", b"subfiling\n": "subfiling"}.get(tag)
     if (
         magic != b"LBM3D_RESTART_HDF5_2"
-        or driver != b"subfiling"
+        or driver is None
+        or (expected_driver is not None and driver != expected_driver)
         or (folder / "Complete").read_bytes()
         != magic + f" {archive_digest(raw, 0)}\n".encode()
         or not 0 < int(levels) < len(header)
@@ -45,6 +55,8 @@ def signature(folder):
     for level in range(int(levels)):
         path = folder / f"AA_{level}"
         with open_archive(path / "State.h5") as archive:
+            if (archive.attrs.get("exaflow_mpio") == 1) != (driver == "mpio"):
+                raise ValueError(f"Header and storage disagree in {path}")
             values = archive["AA"]
             width = values.dtype.itemsize
             for block in blocks(path):
@@ -61,12 +73,12 @@ def signature(folder):
     return count, digest.hexdigest()
 
 
-def archive_buffers(text, phase):
+def archive_buffers(text, phase, driver="subfiling"):
     """Check individual transfers and retained scratch separately from the FAB."""
     rows = [
         line
         for line in text.splitlines()
-        if line.startswith(f"LBM_HDF5 {phase} driver=subfiling ")
+        if line.startswith(f"LBM_HDF5 {phase} driver={driver} ")
     ]
     keys = ("max_batch_bytes", "max_block_bytes", "max_staging_bytes")
     if not rows:
@@ -83,17 +95,19 @@ def archive_buffers(text, phase):
     return maxima
 
 
-def checkpoint_writes(text, read):
+def checkpoint_writes(text, read, driver="subfiling"):
     writes = re.findall(
-        r"^LBM_CHECKPOINT path=(\S+) step=(\d+) format=hdf5 driver=subfiling "
+        r"^LBM_CHECKPOINT path=(\S+) step=(\d+) format=hdf5 driver=(\S+) "
         r"bytes=(\d+) seconds=(\S+)",
         text,
         re.M,
     )
     expected = [("resumed_2", 2)] if read else [("state_1", 1), ("state_2", 2)]
-    if [(path, int(step)) for path, step, _, _ in writes] != expected:
+    if [(path, int(step)) for path, step, *_ in writes] != expected or any(
+        actual != driver for _, _, actual, _, _ in writes
+    ):
         raise ValueError("Missing or unexpected checkpoint publication")
-    samples = [(int(size), float(t)) for _, _, size, t in writes]
+    samples = [(int(size), float(t)) for _, _, _, size, t in writes]
     if not all(size > 0 and math.isfinite(t) and t > 0 for size, t in samples):
         raise ValueError("Invalid checkpoint size or duration")
     return samples
@@ -113,7 +127,7 @@ def restart_time(text, state):
     return sum(times)
 
 
-def run(args, work, trial, read):
+def run(args, work, trial, read, driver):
     ranks = args.read_ranks if read else args.ranks
     command = ["mpirun", *shlex.split(args.mpi_options), "-np", str(ranks)]
     command += ["env", f"LD_PRELOAD={args.output}/rss.so"]
@@ -139,9 +153,9 @@ def run(args, work, trial, read):
         ]
     else:
         command += ["checkpoint.interval=1", "checkpoint.prefix=state"]
-    command.append("checkpoint.hdf5_driver=subfiling")
+    command.append(f"checkpoint.hdf5_driver={driver}")
     phase = "read" if read else "write"
-    log = args.output / f"{trial}-subfiling-{phase}.log"
+    log = args.output / f"{trial}-{driver}-{phase}.log"
     start = time.monotonic()
     with log.open("w") as output:
         result = subprocess.run(
@@ -157,13 +171,13 @@ def run(args, work, trial, read):
     text = log.read_text()
     if "CASE PACKAGE completed step=2" not in text:
         raise RuntimeError(f"Incomplete run in {log}")
-    if f"LBM_HDF5 {phase} driver=subfiling " not in text:
+    if f"LBM_HDF5 {phase} driver={driver} " not in text:
         raise RuntimeError(f"Wrong driver in {log}")
-    if "LBM_CHECKPOINT_DRIVER requested=subfiling driver=subfiling" not in text:
+    if f"LBM_CHECKPOINT_DRIVER requested={driver} driver={driver}" not in text:
         raise RuntimeError(f"Wrong checkpoint driver selection in {log}")
-    if read and "LBM_RESTART path=state_1 step=1 driver=subfiling" not in text:
+    if read and f"LBM_RESTART path=state_1 step=1 driver={driver}" not in text:
         raise RuntimeError(f"Wrong restart driver in {log}")
-    writes = checkpoint_writes(text, read)
+    writes = checkpoint_writes(text, read, driver)
     samples = re.findall(
         r"LBM_TEST_RSS rank=(\d+) host=(\S+) kib=(\d+) gpu=(\S+)", text
     )
@@ -171,7 +185,7 @@ def run(args, work, trial, read):
         ((rank, host, gpu) for rank, host, _, gpu in samples), ranks, args.min_nodes
     )
     metrics = dict(
-        **archive_buffers(text, phase),
+        **archive_buffers(text, phase, driver),
         wall_s=elapsed,
         ranks=ranks,
         log=log.name,
@@ -244,6 +258,12 @@ def main():
     parser.add_argument("--nu", type=float, required=True)
     parser.add_argument("--ranks", type=int, default=4)
     parser.add_argument("--read-ranks", type=int, default=2)
+    parser.add_argument(
+        "--driver",
+        choices=("mpio", "subfiling", "both"),
+        default="mpio",
+        help="Use both for interleaved MPIO/Subfiling trials (repeats per driver)",
+    )
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--timeout", type=int, default=900)
     parser.add_argument("--mpi-options", default="--bind-to none")
@@ -276,22 +296,22 @@ def main():
     )
     expected = None
     records = []
-    for trial in range(args.repeats):
+    for trial, driver in trial_order(args.driver, args.repeats):
         with tempfile.TemporaryDirectory(dir=args.output) as tmp:
             work = Path(tmp)
-            write = run(args, work, trial, False)
-            read = run(args, work, trial, True)
-            reference = signature(work / "state_2")
+            write = run(args, work, trial, False, driver)
+            read = run(args, work, trial, True, driver)
+            reference = signature(work / "state_2", driver)
             if expected is None:
                 expected = reference
             if reference != expected:
                 raise AssertionError("Unstable continuous run")
-            if signature(work / "resumed_2") != expected:
+            if signature(work / "resumed_2", driver) != expected:
                 raise AssertionError("Restored AA state differs from continuous run")
             record = dict(
                 trial=trial,
                 smagorinsky_cs=args.smagorinsky_cs,
-                driver="subfiling",
+                driver=driver,
                 write=write,
                 read=read,
                 blocks=expected[0],

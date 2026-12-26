@@ -31,11 +31,6 @@ namespace lbm3d {
 namespace {
 namespace mpi = amrex::ParallelDescriptor;
 namespace fs = std::filesystem;
-void CheckDriver(std::string const& name) {
-  if (name != "subfiling")
-    throw std::runtime_error("Expected HDF5 driver subfiling");
-  case_io::ValidateSubfiling();
-}
 std::string Text(std::string const& path) {
   amrex::Vector<char> bytes;
   mpi::ReadAndBcastFile(path, bytes);
@@ -90,10 +85,16 @@ std::string LevelPath(std::string const& directory, int level) {
 }
 using namespace checkpoint_blocks;
 std::string Header(std::string const& metadata, int step, int levels,
-                   std::vector<std::uint64_t> const& identities) {
+                   std::vector<std::uint64_t> const& identities,
+                   case_io::Driver driver) {
   std::ostringstream text;
-
-  text << "LBM3D_RESTART_HDF5_2 " << step << " " << levels << " subfiling\n";
+  text << "LBM3D_RESTART_HDF5_2 " << step << " " << levels << " "
+       << case_io::DriverName(driver);
+  // Preserve the exact legacy Subfiling header. Historical V2 single-file
+  // archives have no storage token and cannot satisfy the new contract.
+  if (driver == case_io::Driver::Mpio)
+    text << " storage=1";
+  text << '\n';
   for (auto digest : identities)
     text << digest << "\n";
 
@@ -291,9 +292,12 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
                                  "directory outside the package: " +
                                  m_prefix);
     }
-    CheckDriver(driver == "auto" ? "subfiling" : driver);
-    amrex::Print() << "LBM_CHECKPOINT_DRIVER requested=" << driver
-                   << " driver=subfiling" << '\n';
+    m_write_driver = driver.empty() ? case_io::OutputDriver()
+                                    : case_io::ResolveDriver(driver);
+    case_io::ValidateDriver(m_write_driver);
+    amrex::Print() << "LBM_CHECKPOINT_DRIVER requested="
+                   << (driver.empty() ? "inherit" : driver)
+                   << " driver=" << case_io::DriverName(m_write_driver) << '\n';
   }
   if (m_restart.empty() && m_prefix.empty())
     return;
@@ -327,17 +331,27 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
   input >> magic >> m_step;
   if (magic == "LBM3D_RESTART_2")
     throw std::runtime_error(
-        "MPI-IO checkpoint retired. Use the pre-HF24 solver with the original "
-        "case package to resave as HDF5.");
+        "MPI-IO checkpoint retired. Resume with the original solver and case "
+        "package. Historical unmarked MPIO archives are not supported.");
   if (magic != "LBM3D_RESTART_HDF5_2")
-    throw std::runtime_error("HDF5 V2 checkpoint required. For HDF5 V1, use "
-                             "the original solver to resume or resave as V2.");
+    throw std::runtime_error("HDF5 V2 checkpoint required. Resume HDF5 V1 "
+                             "with the original solver and case package.");
   int stored_levels = 0;
   std::string stored_driver;
   input >> stored_levels >> stored_driver;
   if (!input || stored_levels != levels)
     throw std::runtime_error("Invalid HDF5 level count");
-  CheckDriver(stored_driver);
+  if (stored_driver == "subfiling") {
+    m_read_driver = case_io::Driver::Subfiling;
+  } else if (stored_driver == "mpio") {
+    std::string token;
+    if (!(input >> token) || token != "storage=1")
+      throw std::runtime_error(
+          "Unsupported historical MPIO checkpoint without storage=1");
+    m_read_driver = case_io::Driver::Mpio;
+  } else {
+    throw std::runtime_error("Unknown checkpoint HDF5 driver " + stored_driver);
+  }
   m_identities.resize(levels);
   for (auto& digest : m_identities)
     input >> digest;
@@ -355,7 +369,7 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       input && m_step >= 0 && m_step <= detail::MaxCoarseStep(levels),
       "Incompatible or incomplete checkpoint: invalid level clocks.");
-  auto const prefix = Header({}, m_step, levels, m_identities);
+  auto const prefix = Header({}, m_step, levels, m_identities, m_read_driver);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       marker == Marker(header) && header.starts_with(prefix) &&
           header.substr(prefix.size()).starts_with(metadata),
@@ -371,6 +385,7 @@ void CheckpointPlan::CheckRestartArchives(
     DiagnosticsConfig const& diagnostics) const {
   if (!Restarting())
     return;
+  case_io::ValidateDriver(m_read_driver);
   int const levels = LevelCount(package);
   for (int level = 0; level < levels; ++level) {
     auto const archive = LevelPath(m_restart, level);
@@ -390,18 +405,20 @@ void CheckpointPlan::CheckRestartArchives(
     }
     auto const& boxes = LevelBoxes(package, level);
     case_io::CheckStateArchive(Storage(), archive, boxes.size(),
-                               std::uint64_t(boxes.numPts()) * d3q19::ndir);
+                               std::uint64_t(boxes.numPts()) * d3q19::ndir,
+                               m_read_driver);
   }
   amrex::Print() << "LBM_RESTART path=" << m_restart << " step=" << m_step
-                 << " driver=subfiling" << '\n';
+                 << " driver=" << case_io::DriverName(m_read_driver) << '\n';
 }
 std::string CheckpointPlan::Summary() const {
   std::ostringstream out;
   if (Restarting())
     out << " restart=" << m_restart << " restart_step=" << m_step
-        << " read_driver=subfiling";
+        << " read_driver=" << case_io::DriverName(m_read_driver);
   if (!m_prefix.empty())
-    out << " checkpoint=" << m_prefix << " write_driver=subfiling";
+    out << " checkpoint=" << m_prefix
+        << " write_driver=" << case_io::DriverName(m_write_driver);
   return out.str();
 }
 
@@ -412,9 +429,11 @@ void CheckpointPlan::Configure(CaseDefinition& definition, int level) const {
       [identity = m_identities.empty() ? 0 : m_identities.at(level),
        step = static_cast<int>(detail::LevelStep(m_step, level)),
        report = m_report_storage ? std::optional{level} : std::nullopt,
+       driver = m_read_driver,
        path = LevelPath(m_restart, level)](InitialStateWriter& writer) {
         writer.RestoreRaw(step, [&](DistributionFab& state) {
-          return Restore(identity, state, path, writer.Geom(), step, report);
+          return Restore(identity, state, path, writer.Geom(), step, driver,
+                         report);
         });
       };
 }
@@ -465,15 +484,16 @@ bool CheckpointWriter::Save(std::vector<LBM3D const*> const& levels,
     bytes += state.boxArray().numPts() * d3q19::ndir * sizeof(Population);
     identities[i] =
         Write(*levels[i], LevelPath(path, i), extra_bytes, buffer,
+              m_plan.m_write_driver,
               m_plan.m_report_storage ? std::optional{i} : std::nullopt,
               overlap ? &pending.persistence : nullptr, writeback);
   }
   mpi::ReduceLongSum(extra_bytes);
   bytes += extra_bytes;
   if (mpi::IOProcessor())
-    pending.header =
-        Header(m_plan.m_metadata, step, levels.size(), identities) +
-        m_plan.EncodeExtensions();
+    pending.header = Header(m_plan.m_metadata, step, levels.size(), identities,
+                            m_plan.m_write_driver) +
+                     m_plan.EncodeExtensions();
   pending.path = std::move(path);
   pending.probes = std::move(probes);
   pending.step = step;
@@ -583,7 +603,8 @@ void CheckpointWriter::Report(Publication const& pending) {
   auto const& [persistence, path, probes, header, step, bytes, start] = pending;
   m_last = step;
   amrex::Print() << "LBM_CHECKPOINT path=" << path << " step=" << step
-                 << " format=hdf5 driver=subfiling"
+                 << " format=hdf5 driver="
+                 << case_io::DriverName(m_plan.m_write_driver)
                  << " bytes=" << bytes << " seconds=" << amrex::second() - start
                  << '\n';
 }

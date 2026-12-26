@@ -35,6 +35,8 @@ subfiles = runpy.run_path(str(ROOT / "Postprocess/FWH/subfiles.py"))
 
 
 def fixture_payload(path):
+    if subfiles["storage_driver"](path) == "mpio":
+        return path
     with subfiles["Stripes"](path) as layout:
         (payload,) = layout.paths
     return payload
@@ -432,7 +434,7 @@ def les_restart(args, root):
         config = base if restart is None else base + f"restart.path = {restart}\n"
         log = run(args.solver, folder, config, 1 if restart is None else 2, spec)
         if restart is not None:
-            assert f"LBM_RESTART path={restart} step=3 driver=subfiling" in log, log
+            assert f"LBM_RESTART path={restart} step=3 driver=mpio" in log, log
         model = re.search(r"TURBULENCE model=smagorinsky cs=(\S+) wall=resolved", log)
         assert model and float(model[1]) == 0.1, log
         assert ("FWH_PLAN" in log) == bool(spec), log

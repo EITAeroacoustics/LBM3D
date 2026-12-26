@@ -17,7 +17,7 @@ CPU = HERE.parents[1] / "Postprocess/FWH"
 sys.path[:0] = [str(HERE), str(CPU)]
 from check_p3 import fixture_payload, archive_fixture, CORE, SPEC, options, run  # noqa: E402
 from check_p3_r0 import check_with_p3, marker, prepare_package  # noqa: E402
-from replay import read_frames, summarize, INTEGRITY  # noqa: E402
+from replay import read_frames, storage_driver, summarize, INTEGRITY  # noqa: E402
 
 
 def check(args, root, prepared=None):
@@ -35,6 +35,8 @@ def check(args, root, prepared=None):
     work = produce("single job", 1)
     entry = work / "fwh.xdmf"
     data = work / "fwh.h5"
+    assert storage_driver(data) == "mpio"
+    assert not list(work.glob("fwh.h5.subfile_*"))
     original = fixture_payload(data).read_bytes()
     reference = summarize(entry)
     assert reference["last_step"] == 16
@@ -60,7 +62,7 @@ def check(args, root, prepared=None):
 
     print("PASS 1 and 2 GPU, two surfaces x 16 frames", flush=True)
 
-    def recover(name, stop=16, reason=None, source=work):
+    def recover(name, stop=16, reason=None, source=work, driver="mpio"):
         target = root / name
         before = fixture_payload(source / "fwh.h5").read_bytes()
         command = [
@@ -71,6 +73,8 @@ def check(args, root, prepared=None):
             "--output",
             target,
         ]
+        if driver != "mpio":
+            command += ["--hdf5-driver", driver]
         result = subprocess.run(
             command,
             cwd=root,
@@ -87,6 +91,7 @@ def check(args, root, prepared=None):
             assert not target.with_suffix(".h5").exists()
             return
         assert not result.returncode, result.stderr
+        assert storage_driver(xml.with_suffix(".h5")) == driver
         frames = list(read_frames(xml))
         assert [frame.step for frame in frames] == list(range(1, stop + 1))
         return xml
@@ -166,6 +171,12 @@ def check(args, root, prepared=None):
     recover("badmarker", reason="invalid checkpoint marker")
     (state / "Complete").write_bytes(marker(changed))
     recover("baddigest", reason="authorized prefix checksum mismatch")
+    # A retired MPIO header must still fail even with a valid complete marker.
+    retired = saved.replace(b" mpio storage=1\n", b" mpio\n", 1)
+    assert retired != saved
+    head.write_bytes(retired)
+    (state / "Complete").write_bytes(marker(retired))
+    recover("retired", reason="invalid checkpoint header")
     missing_model = saved.replace(b" turbulence=laminar wall=resolved", b"", 1)
     assert missing_model != saved
     head.write_bytes(missing_model)
@@ -202,6 +213,24 @@ def check(args, root, prepared=None):
         flush=True,
     )
 
+    if args.subfiling:
+        # The AA driver is independent. Exercise both archive transitions with
+        # a changed rank count and verify the copied prefix and resumed rows.
+        split = "io.hdf5_driver = subfiling\n"
+        legacy = produce("legacy", 1, split)
+        assert storage_driver(legacy / "fwh.h5") == "subfiling"
+        assert summarize(recover("migrated", source=legacy)) == reference
+        assert summarize(recover("stripes", driver="subfiling")) == reference
+        for name, parent, io, ranks, driver in (
+            ("to_mpio", legacy, "", 2, "mpio"),
+            ("to_subfiling", dual, split, 1, "subfiling"),
+        ):
+            child = produce(name, ranks, io + f"restart.path = {parent}/state_8\n")
+            assert storage_driver(child / "fwh.h5") == driver
+            assert summarize(child / "fwh.xdmf") == summarize(pair)
+            assert not list(child.glob(".fwh-history-*"))
+        print("PASS mixed-driver restore and repair", flush=True)
+
     if args.conflict:
         race = root / "race"
         race.mkdir()
@@ -232,6 +261,9 @@ if __name__ == "__main__":
         parser.add_argument(
             "--" + key, type=lambda p: Path(p).resolve(), required=True
         )
+    parser.add_argument(
+        "--subfiling", action="store_true", help="also verify both VFD transitions"
+    )
     parser.add_argument(
         "--conflict", action="store_true", help="also inject a competing XML publisher"
     )

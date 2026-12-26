@@ -1,5 +1,6 @@
 #ifndef LBM3D_JOINT_SURFACE_PLAN_H_
 #define LBM3D_JOINT_SURFACE_PLAN_H_
+#include <ArchiveDriver.H>
 #include <CaseRegion.H>
 #include <SurfaceData.H>
 #include <SurfelData.H>
@@ -55,12 +56,14 @@ struct JointState {
 class JointRestart {
   std::string directory;
   JointState state;
+  case_io::Driver storage = case_io::Driver::Mpio;
   std::string extension;
 
 public:
   JointRestart(std::string path, std::uint64_t package,
                std::vector<int> const& ids);
   JointState const& State() const { return state; }
+  case_io::Driver StorageDriver() const { return storage; }
   std::string const& Extension() const { return extension; }
   void Configure(int id, CaseDefinition& definition) const;
 };

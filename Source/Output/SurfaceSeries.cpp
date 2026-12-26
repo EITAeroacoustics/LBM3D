@@ -22,6 +22,7 @@
 namespace lbm3d::surface {
 namespace {
 using namespace series;
+using case_io::Driver;
 namespace pd = amrex::ParallelDescriptor;
 using I = std::int64_t;
 using U = std::uint64_t;
@@ -112,16 +113,20 @@ char const* Profile(SurfaceList const& list) {
              : "P3_ROWS_1";
 }
 void Schema(std::string const& path, SurfaceList const& boxes,
-            SamplingWindow window, I prefix, bool read, U signature,
-            double dt) {
+            SamplingWindow window, I prefix, bool read, U signature, double dt,
+            Driver driver) {
   if (pd::IOProcessor()) {
-    auto status = fs::symlink_status(path);
-    Check(read ? subfiling::Files{}.Load(path) : !fs::exists(status), path);
+    if (!read)
+      Check(!fs::exists(fs::symlink_status(path)), path);
     auto access = H5Pcreate(H5P_FILE_ACCESS);
-    Check(access >= 0 && subfiling::Configure(access, MPI_COMM_SELF), path);
+    Check(access >= 0 && archive_io::Configure(access, MPI_COMM_SELF, driver),
+          path);
     auto f = read ? H5Fopen(path.c_str(), H5F_ACC_RDONLY, access)
-                  : H5Fcreate(path.c_str(), H5F_ACC_EXCL, H5P_DEFAULT, access);
+                  : archive_io::Create(path.c_str(), H5F_ACC_EXCL, access,
+                                       driver, MPI_COMM_SELF);
     Check(H5Pclose(access) >= 0 && f >= 0, path);
+    Check(archive_io::Identify(f, driver, !read, MPI_COMM_SELF),
+          path + " invalid MPIO storage marker");
     auto text = [&](hid_t g, std::string const& key, std::string const& value) {
       if (read)
         Check(Get<std::string>(g, key) == value, path + " " + key);
@@ -445,6 +450,7 @@ U Digest(std::string const& s) { return case_io::Digest(s.data(), s.size()); }
 // A private sibling of the destination. Publication is a no-replace link
 // only after global authorization and collective close have both succeeded.
 class HistoryStage {
+  Driver const driver;
   std::string directory, file;
   struct stat identity{};
   bool Owns() const noexcept {
@@ -455,11 +461,12 @@ class HistoryStage {
   }
 
 public:
+  explicit HistoryStage(Driver output) : driver(output) {}
   void Discard() noexcept {
     if (Owns()) {
       try {
         subfiling::Files files;
-        if (files.Load(file)) {
+        if (driver == Driver::Subfiling && files.Load(file)) {
           for (auto const& shard : files.shards)
             ::unlink(shard.c_str());
           ::unlink(files.config.c_str());
@@ -499,11 +506,13 @@ public:
     bool ok = true;
     if (pd::IOProcessor()) {
       subfiling::Files files;
-      ok = Owns() && files.Load(file);
+      bool const split = driver == Driver::Subfiling;
+      ok = Owns() &&
+           (split ? files.Load(file) : archive_io::Ready(file, driver));
       auto dest = fs::absolute(target);
       auto config = dest.parent_path() / files.config.filename();
       std::vector<fs::path> linked;
-      if (ok) {
+      if (ok && split) {
         // Keep the inode and basename. Publish the stub last, after all
         // siblings and the relocated VFD configuration are in place.
         for (auto const& shard : files.shards) {
@@ -515,7 +524,7 @@ public:
           linked.push_back(name);
         }
       }
-      if (ok) {
+      if (ok && split) {
         auto temp = directory + "/publish.config";
         std::ifstream in(files.config);
         std::ofstream out(temp);
@@ -755,7 +764,8 @@ class Series final : public Receiver {
   U signature = 0, authorized = 0, local = 0;
   bool created = false, published = false;
   File out;
-  HistoryStage stage;
+  Driver const driver = case_io::OutputDriver();
+  HistoryStage stage{driver};
   DataFlush flush;
   PendingFrame queue;
   bool prepared = false;
@@ -860,16 +870,29 @@ class Series final : public Receiver {
   void Restore(bool copy) {
     double begin = pd::second(), write = 0;
     Phase phase([this] { stage.Discard(); });
-    Schema(parent, boxes, window, prefix, true, signature, dt);
+    // The checkpoint authorizes a logical prefix. Its AA storage and the
+    // requested child storage need not match the physical parent archive.
+    Driver source{};
+    if (pd::IOProcessor()) {
+      source = archive_io::Detect(parent);
+      // A missing or damaged single file is not evidence for Subfiling.
+      Check(source == Driver::Mpio || archive_io::Ready(parent, source),
+            "missing or invalid surface archive " + parent);
+    }
+    pd::Bcast(&source, sizeof(source), MPI_BYTE, pd::IOProcessorNumber(),
+              pd::Communicator());
+    if (source == Driver::Subfiling)
+      case_io::ValidateDriver(source);
+    Schema(parent, boxes, window, prefix, true, signature, dt, source);
     File src;
-    src.Read(parent);
+    src.Read(parent, source);
     U hash = Geometry(src, true);
     if (copy) {
       auto start = pd::second();
       auto const& temp = stage.Begin(path);
-      Schema(temp, boxes, window, 0, false, signature, dt);
+      Schema(temp, boxes, window, 0, false, signature, dt, driver);
       stage.Claim();
-      out.Append(temp);
+      out.Append(temp, driver);
       Geometry(out, false);
       write += pd::second() - start;
     }
@@ -973,15 +996,15 @@ class Series final : public Receiver {
     if (created) {
       VerifyName();
       if (!out.Active())
-        out.Append(path + ".h5");
+        out.Append(path + ".h5", driver);
     } else if (!prefix) {
       auto target = Staged() ? stage.Begin(path) : path + ".h5";
-      Schema(target, boxes, window, 0, false, signature, dt);
+      Schema(target, boxes, window, 0, false, signature, dt, driver);
       if (Staged())
         stage.Claim();
       else
         VerifyName(true);
-      out.Append(target);
+      out.Append(target, driver);
       local = Geometry(out, false);
     }
     if (count == prefix) {
@@ -1149,6 +1172,7 @@ public:
       Check(in.eof(), "invalid surface_sampling checkpoint record");
     }
     amrex::Print() << "FWH_SERIES prefix=" << path
+                   << " driver=" << case_io::DriverName(driver)
                    << " surfaces=" << boxes.size()
                    << " interval_steps=" << window.interval
                    << " start_step=" << window.begin
@@ -1159,6 +1183,8 @@ public:
   void DiscardPending() noexcept override { stage.Discard(); }
   void Prepare(bool check_only) override {
     Check(!prepared, "duplicate surface_sampling history preparation");
+    // Schema creation uses MPI_COMM_SELF, before the first collective open.
+    case_io::ValidateDriver(driver);
     count = prefix;
     std::size_t rows = 0;
     for (auto const& b : boxes)
@@ -1224,14 +1250,14 @@ public:
     if (created && !final) {
       // Only checkpoint authorization requires a physical sync. Ordinary
       // batches retain their separate data and committed-count flushes.
-      subfiling::Files files;
-      Agree(files.Persist(path + ".h5", pd::MyProc(), pd::NProcs()),
-            "checkpoint sync " + path);
+      Agree(
+          archive_io::Persist(path + ".h5", pd::MyProc(), pd::NProcs(), driver),
+          "checkpoint sync " + path);
     }
     if (created && final) {
       VerifyName();
       if (!out.Active())
-        out.Append(path + ".h5");
+        out.Append(path + ".h5", driver);
       auto m = OpenGroup(out.Id(), "/Metadata");
       Attribute(m, "complete", I(1), true);
       EndGroup(m);

@@ -43,7 +43,12 @@ def check_targets(work, launch, writer, solver, selected):
         original_manifest = manifest_file.read_text()
         assert marker.read_text() == version + "\n"
         assert original_header.splitlines()[0] == version
-        assert original_manifest.startswith(version + " levels=1 eb2=0 sponge=0\n")
+        assert original_manifest.startswith(
+            version + " levels=1 eb2=0 sponge=0 storage=mpio\n"
+        )
+        manifest_file.write_text(original_manifest.replace(" storage=mpio", ""))
+        launch(solver, zero, ranks=2, check=True, error="Manifest")
+        manifest_file.write_text(original_manifest)
         # Even matching old markers must fail before interpreting the layout.
         for old_version in (4, 7, 9, 10, 17, 19, 20, 21, 22, 23):
             tag = f"LBM3D_CASE_V{old_version}"

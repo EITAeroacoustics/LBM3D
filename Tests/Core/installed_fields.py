@@ -99,7 +99,7 @@ def replay(prefix, case, work):
     for mode in ("off", "on"):
         inputs = (
             text.replace("centerline.csv", mode + ".csv")
-            + f"\ncheckpoint.prefix = {mode}\ncheckpoint.hdf5_driver = subfiling\n"
+            + f"\ncheckpoint.prefix = {mode}\ncheckpoint.hdf5_driver = auto\n"
         )
         if mode == "on":
             inputs += "".join(

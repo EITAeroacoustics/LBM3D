@@ -34,7 +34,7 @@ surface_sampling.interval_steps = 1
 """
         text += "surface_sampling.bodies = " + ("solid" if fixed else "rotor_2") + "\n"
         if label == "parent":
-            text += "checkpoint.prefix = state\ncheckpoint.interval = 2\ncheckpoint.hdf5_driver = subfiling\n"
+            text += "checkpoint.prefix = state\ncheckpoint.interval = 2\n"
         if restart:
             text += f"restart.path = {root}/parent/state_2\n"
         os.environ["C3_FRAME"] = mode

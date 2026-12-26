@@ -482,6 +482,58 @@ class SelectionTest(unittest.TestCase):
         )
         self.assertIn('"$T10_RUN"', full["10"])
 
+    def test_dual_driver_release_and_pack(self):
+        for limited in (False, True):
+            complete = regression.plan([], full=True, mpio_only=limited)
+            option = "--mpio-only" if limited else "--subfiling"
+            self.assertIn(option, complete["arguments"]["75"])
+            commands = complete["additional_commands"]
+            joint = commands.get("fwh-p5", regression.EXTRA["fwh-p5"])
+            self.assertEqual("--subfiling" in joint, not limited)
+            pack = regression.plan(["Postprocess/FWH/Pack.cpp"], mpio_only=limited)
+            for selection in (complete, pack):
+                steps = selection["additional_commands"]["fwh-p3"]
+                self.assertEqual(steps.count("--subfiling"), 0 if limited else 2)
+
+    def test_mpio_only_checks_rejection_and_preserves_t75(self):
+        paths = ["Source/CaseIO/ArchiveDriver.H"]
+        both = regression.plan(paths)
+        limited = regression.plan(paths, mpio_only=True)
+        self.assertEqual(limited["selection"], both["selection"])
+        self.assertEqual(both["arguments"]["75"], ["--subfiling"])
+        self.assertEqual(limited["arguments"]["75"], ["--mpio-only"])
+        drivers = ["Source/CaseIO/BlockArchive.cpp"]
+        self.assertEqual(regression.plan(drivers)["arguments"]["75"], ["--subfiling"])
+        self.assertEqual(
+            regression.plan(drivers, mpio_only=True)["arguments"]["75"], ["--mpio-only"]
+        )
+        for path in (*paths, *drivers, "Source/Output/ParallelSeries.H"):
+            dual = regression.plan([path])["additional_commands"]
+            self.assertEqual(dual["fwh-p3"].count("--subfiling"), 2)
+            self.assertIn("--with-joint --subfiling", dual["fwh-p5"])
+            single = regression.plan([path], mpio_only=True)["additional_commands"]
+            self.assertNotIn("--subfiling", " ".join(single.values()))
+        command = regression.build_batch(limited, ["75"])["fixture_commands"]["75"]
+        self.assertIn("--mpio-only", command)
+        self.assertNotIn("--subfiling", command)
+        for plan, section in ((both, "subfiling"), (limited, "mpio-only")):
+            batch = regression.first_pass(plan, "subfiling")
+            self.assertTrue(
+                batch["fixture_commands"]["75"].endswith("--section " + section)
+            )
+            self.assertIn("75", batch["remaining"])
+            focused = regression.first_pass(plan, "restart")["fixture_commands"]["75"]
+            self.assertNotIn("--mpio-only", focused)
+            self.assertNotIn("--subfiling", focused)
+        refined = regression.plan(
+            ["Source/Solver/FixedHierarchyDriver.cpp"], core_only=True, mpio_only=True
+        )
+        self.assertEqual(
+            refined["arguments"]["75"],
+            ["--only", "refined", "--mpio-only", "--core-only"],
+        )
+        self.assertNotIn("75", regression.plan([], mpio_only=True)["arguments"])
+
     def test_focus_rejects_ineligible_jobs(self):
         paths = ["Tests/Core/T75_checkpoint.py"]
         for plan, focus in (
@@ -1274,7 +1326,13 @@ class SelectionTest(unittest.TestCase):
         self.assertLessEqual({"34", "67"}, stream["jobs"].keys())
         self.assertIn("fwh-p4", stream["additional"])
         self.assertIn("T77", view["additional"])
-        for unit in ("BlockArchive", "Hdf5Archive", "Subfiles", "Subfiling"):
+        for unit in (
+            "ArchiveDriver",
+            "BlockArchive",
+            "Hdf5Archive",
+            "Subfiles",
+            "Subfiling",
+        ):
             with self.subTest(unit=unit):
                 plan = regression.plan([f"Source/CaseIO/{unit}.cpp"])
                 checks = {"15", "62", "75", "fault", "78write", "78", "79", "80", "82"}
@@ -1498,7 +1556,9 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(len(regression.JOBS), 79)
         self.assertEqual(full["covered"], {"structure": "28"})
         self.assertEqual(set(full["jobs"]) | set(full["covered"]), set(regression.JOBS))
-        self.assertEqual(full["arguments"], {"24": ["--release"]})
+        self.assertEqual(
+            full["arguments"], {"24": ["--release"], "75": ["--subfiling"]}
+        )
         self.assertEqual(full["sphere_max_d"], 96)
         self.assertNotIn("D192", json.dumps(full))
         self.assertTrue({"T16", "T76", "T77"} <= full["additional"].keys())
@@ -1690,7 +1750,7 @@ class SelectionTest(unittest.TestCase):
     def test_core_excludes_model_jobs_and_filters_mixed_runners(self):
         core = regression.plan([], full=True, core_only=True)
         self.assertFalse({"channel", "smaginput", "spalding"} & core["jobs"].keys())
-        self.assertEqual(core["arguments"]["75"], ["--core-only"])
+        self.assertEqual(core["arguments"]["75"], ["--subfiling", "--core-only"])
         self.assertEqual(core["arguments"]["install"], ["--core-only"])
         self.assertEqual(
             set(core["arguments"]["installed"][1::2]),
@@ -2261,7 +2321,13 @@ class SelectionCoverageTest(unittest.TestCase):
             ["Tests/FWH/check_p4.py", "Tests/FWH/p5/check_delivery.py"],
         ):
             plan = regression.plan([assembly + "run.inputs", *other])
-            self.assertFalse({"fwh-p4", "fwh-p5"} & plan["additional_commands"].keys())
+            commands = plan["additional_commands"]
+            self.assertNotIn("fwh-p4", commands)
+            if "unknown.file" in other:
+                self.assertIn("--with-joint --subfiling", commands["fwh-p5"])
+                self.assertIn(regression.P5_DELIVERY, commands["fwh-p5"])
+            else:
+                self.assertNotIn("fwh-p5", commands)
 
     def test_full_box_covers_les_and_is_covered_by_r0(self):
         for name in ("run.inputs", "preprocess.inputs", "body.stl"):

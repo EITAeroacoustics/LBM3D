@@ -32,10 +32,9 @@ def authorization(checkpoint):
     )
     first = header.partition(b"\n")[0].split()
     require(
-        len(first) == 4
+        first[3:] in ([b"subfiling"], [b"mpio", b"storage=1"])
         and first[1].isdigit()
-        and first[2].isdigit()
-        and first[3] == b"subfiling",
+        and first[2].isdigit(),
         "invalid checkpoint header",
     )
     step = int(first[1])
@@ -269,10 +268,9 @@ def write_entry(file, entry):
         out.write(b"</Grid></Domain></Xdmf>")
 
 
-def repair(checkpoint, prefix):
-    parent, step, signature, count, segments, expected = authorization(
-        checkpoint
-    )
+def repair(checkpoint, prefix, driver="mpio"):
+    require(driver in ("mpio", "subfiling"), "invalid output driver")
+    parent, step, signature, count, segments, expected = authorization(checkpoint)
     require(
         re.fullmatch(r"[a-zA-Z0-9_.-]+", prefix.name)
         and prefix.name not in (".", ".."),
@@ -300,7 +298,9 @@ def repair(checkpoint, prefix):
                 for name in sorted(dst["Surfaces"]):
                     seal = v1.unsigned(dst["Surfaces"][name]["Geometry"], "checksum")
                     checksum = v1.digest(struct.pack("<Q", seal), checksum)
-        subprocess.run([pack, scratch, data], check=True)
+        # AA storage, the authorized parent and the repaired output are independent.
+        subprocess.run([pack, scratch, data, driver], check=True)
+        require(v1.storage_driver(data) == driver, "unexpected repair driver")
         scratch.unlink()
         starts = 0
         for frame in v1.read_frames(entry):
@@ -317,14 +317,16 @@ def repair(checkpoint, prefix):
             "authorized prefix checksum mismatch",
         )
         # Link without replacing concurrent outputs. Publish the entry last.
-        with v1.Stripes(data) as stripes:
-            config = stripes.config
-            members = [*stripes.paths, config, data, entry]
-        config.write_text(
-            config.read_text().replace(
-                str(data.parent.resolve()), str(h5.parent.resolve())
+        members = [data, entry]
+        if driver == "subfiling":
+            with v1.Stripes(data) as stripes:
+                config = stripes.config
+                members = [*stripes.paths, config, data, entry]
+            config.write_text(
+                config.read_text().replace(
+                    str(data.parent.resolve()), str(h5.parent.resolve())
+                )
             )
-        )
         linked = []
         try:
             for source in members:
@@ -349,9 +351,15 @@ if __name__ == "__main__":
     parser.add_argument(
         "--output", type=Path, required=True, help="new prefix in an existing directory"
     )
+    parser.add_argument(
+        "--hdf5-driver",
+        choices=("mpio", "subfiling"),
+        default="mpio",
+        help="storage for the new pair only (default: mpio)",
+    )
     args = parser.parse_args()
     try:
-        print(repair(args.checkpoint, args.output))
+        print(repair(args.checkpoint, args.output, args.hdf5_driver))
     except (
         subprocess.CalledProcessError,
         OSError,

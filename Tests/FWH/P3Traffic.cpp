@@ -15,13 +15,20 @@ int reads, fields, axes;
 enum class Kind { Other, Field, Axis };
 Kind kind;
 
-// Subfiling uses a non-default access list even for the rank-zero schema
+// Both drivers use a non-default access list for the rank-zero schema
 // check. Only time the multi-rank transfer phase, including empty selections.
 bool ParallelAccess(hid_t access) {
   MPI_Comm comm = MPI_COMM_NULL;
   MPI_Info info = MPI_INFO_NULL;
   int size = 0;
-  if (H5Pget_mpi_params(access, &comm, &info) < 0 || comm == MPI_COMM_NULL ||
+  herr_t status;
+#ifdef H5_HAVE_SUBFILING_VFD
+  if (H5Pget_driver(access) != H5FD_MPIO)
+    status = H5Pget_mpi_params(access, &comm, &info);
+  else
+#endif
+    status = H5Pget_fapl_mpio(access, &comm, &info);
+  if (status < 0 || comm == MPI_COMM_NULL ||
       MPI_Comm_size(comm, &size) != MPI_SUCCESS)
     std::abort();
   if (info != MPI_INFO_NULL)

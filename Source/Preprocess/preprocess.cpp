@@ -3,6 +3,7 @@
 #include "PreprocessCapacity.H"
 #include "PreprocessCase.H"
 
+#include <ArchiveDriver.H>
 #include <FilePlan.H>
 #include <InitialMacroWriter.H>
 #include <InputSession.H>
@@ -290,8 +291,9 @@ int main(int argc, char* argv[]) {
     std::fprintf(stderr, "MPI_Init_thread failed with code %d.\n", init_status);
     return 1;
   }
-  if (mpi_thread_level < MPI_THREAD_MULTIPLE) {
-    std::fprintf(stderr, "exaflow preprocessing needs MPI_THREAD_MULTIPLE.\n");
+  if (mpi_thread_level < MPI_THREAD_FUNNELED) {
+    std::fprintf(stderr,
+                 "exaflow preprocessing needs at least MPI_THREAD_FUNNELED.\n");
     int const abort_status = MPI_Abort(MPI_COMM_WORLD, 1);
     std::fprintf(stderr, "MPI_Abort returned code %d.\n", abort_status);
     return 1;
@@ -301,6 +303,11 @@ int main(int argc, char* argv[]) {
                                      lbm3d::preprocess::ReadPreprocessOptions);
   std::string directory;
   try {
+    auto const driver = lbm3d::case_io::OutputDriver();
+    lbm3d::case_io::ValidateDriver(driver);
+    if (session.Enabled())
+      session.Report(std::string("# default_write_driver=") +
+                     lbm3d::case_io::DriverName(driver));
     lbm3d::input::ResourceLog resources;
     auto const preprocess_start = resources.Start();
     auto const config = ReadPreprocessConfig(directory);

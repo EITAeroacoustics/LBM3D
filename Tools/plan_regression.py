@@ -312,7 +312,7 @@ SOURCE = {
         "EbPackage EbPackageWriter": "33 34 58 70 71 83@manifest T76",
         "EbBlockCodec SurfelBoxWriter SurfelPackage SurfelPackagePrivate": "33 34 58 70 71 83@manifest",
         "MemoryInputBuffer": "15 33 34 67 70 83 fwh-p4@native",
-        "BlockArchive Hdf5Archive Subfiles Subfiling": f"15 33 34 62 70 83 {RESTART} {FIELDS}",
+        "ArchiveDriver BlockArchive Hdf5Archive Subfiles Subfiling": f"15 33 34 62 70 83 {RESTART} {FIELDS}",
     },
     "Case": {
         # SurfaceSupport also builds geometry for the CPU package writer.
@@ -1017,7 +1017,12 @@ def affected(path: str) -> str | None:
     ):
         for names, jobs in SOURCE.get(file.parts[1], {}).items():
             if file.stem in names.split():
-                if path == "Source/CaseIO/Subfiling.H":
+                if path in {
+                    "Source/CaseIO/Subfiling.H",
+                    "Source/CaseIO/ArchiveDriver.H",
+                    "Source/CaseIO/BlockArchive.cpp",
+                    "Source/CaseIO/Subfiles.H",
+                }:
                     for consumer in (
                         "Tools/verification/compare_state.cpp",
                         "Postprocess/FWH/Pack.cpp",
@@ -1302,6 +1307,7 @@ def plan(
     full: bool = False,
     *,
     core_only: bool = False,
+    mpio_only: bool = False,
     review: dict | None = None,
 ) -> dict:
     if review is not None and (full or core_only):
@@ -1460,6 +1466,28 @@ def plan(
                 if not targets["installed"]:
                     del reasons["installed"]
                     del targets["installed"]
+    # Request only the driver transitions supported by each selected fixture.
+    shared_drivers = {
+        "Source/CaseIO/ArchiveDriver.H",
+        "Source/CaseIO/BlockArchive.cpp",
+        "Source/CaseIO/Subfiling.H",
+        "Source/CaseIO/Subfiles.H",
+    }
+    all_drivers = full or bool(unknown)
+    dual_output = not mpio_only and (
+        all_drivers
+        or set(changes).intersection(
+            shared_drivers
+            | {
+                "Source/Output/ParallelSeries.H",
+                "Source/Output/SurfaceSeries.cpp",
+                "Source/Application/JointSurfacePlan.cpp",
+                "Postprocess/FWH/Pack.cpp",
+                "Postprocess/FWH/repair.py",
+                "Postprocess/FWH/subfiles.py",
+            }
+        )
+    )
     commands = {}
     p4 = targets.pop("fwh-p4", None)
     if p4 and "fwh-p4" in reasons and not (full or unknown):
@@ -1475,6 +1503,10 @@ def plan(
         if p5 != {"delivery"}:
             raise ValueError(f"未知 P5 子任务 {p5}")
         commands["fwh-p5"] = P5_DELIVERY
+    elif dual_output and "fwh-p5" in reasons:
+        commands["fwh-p5"] = EXTRA["fwh-p5"].replace(
+            "--with-joint", "--with-joint --subfiling"
+        )
     selected = targets.pop("fwh-p3", None)
     if "fwh-p3" in reasons:
         if full or unknown:
@@ -1502,6 +1534,10 @@ def plan(
                 selected.difference_update(("r0", "r1"))
             steps.extend(cmd for name, cmd in P3_COMMANDS.items() if name in selected)
             commands["fwh-p3"] = " && ".join(steps)
+        if dual_output:
+            for name in ("r1", "r2"):
+                cmd = P3_COMMANDS[name]
+                commands["fwh-p3"] = commands["fwh-p3"].replace(cmd, cmd + " --subfiling")
     for job in ("smaginput", "channel"):
         if full or unknown or job not in reasons:
             targets.pop(job, None)
@@ -1517,13 +1553,17 @@ def plan(
     if core_only and "aa" in reasons:
         arguments["aa"] = ["test.core_only=1"]
         excluded.append("aa@smagorinsky")
-    if "75" in reasons and set(changes).intersection(
-        {
-            "Source/CaseIO/Subfiling.H",
-            "Source/CaseIO/Subfiles.H",
-            "Source/CaseIO/Hdf5Archive.cpp",
-            "Tests/Core/T75_checkpoint.py",
-        }
+    if "75" in reasons and mpio_only:
+        arguments.setdefault("75", []).append("--mpio-only")
+    elif "75" in reasons and (
+        all_drivers
+        or set(changes).intersection(
+            shared_drivers
+            | {
+                "Source/CaseIO/Hdf5Archive.cpp",
+                "Tests/Core/T75_checkpoint.py",
+            }
+        )
     ):
         arguments.setdefault("75", []).append("--subfiling")
     if core_only and "75" in reasons:
@@ -1787,10 +1827,14 @@ def first_pass(result: dict, focus: str) -> dict:
         if job == "75":
             if focus == "model" and result["core_only"]:
                 continue
-            args[job] = [arg for arg in original if arg != "--subfiling"] + [
-                "--section",
-                focus,
-            ]
+            section = (
+                "mpio-only"
+                if focus == "subfiling" and "--mpio-only" in original
+                else focus
+            )
+            args[job] = [
+                arg for arg in original if arg not in ("--subfiling", "--mpio-only")
+            ] + ["--section", section]
         elif (
             not original
             or focus in original
@@ -1865,6 +1909,10 @@ def show(result: dict, explain: bool) -> None:
             print(f"  执行命令 {job}  {command}")
         if batch["remaining"]:
             print("  其余待核对任务  " + " ".join(batch["remaining"]))
+    if "--mpio-only" in result["arguments"].get("75", ()):
+        print(
+            "  T75 仅 MPIO，验证显式分片请求被拒绝。双驱动恢复及缺片校验须在支持分片的环境另验。"
+        )
     if result["core_only"]:
         print("核心专项仅用静态网格、laminar 和 resolved，安装验证同样限制范围。")
         if result["excluded"]:
@@ -1918,6 +1966,11 @@ def main() -> int:
         "--core-only", action="store_true", help="静态网格、层流和无壁面函数的核心专项"
     )
     parser.add_argument(
+        "--mpio-only",
+        action="store_true",
+        help="仅 MPIO 构建，T75 验证分片请求被拒绝，FW-H 不追加跨驱动试验",
+    )
+    parser.add_argument(
         "--review",
         type=Path,
         help="快速回归选测记录 JSON，含补测、失败、待验证、复用及可选的批量验证与拆查",
@@ -1945,7 +1998,13 @@ def main() -> int:
         else:
             paths = changed_paths(ROOT, args.base)
         review = read_review(args.review, args.manifest) if args.review else None
-        result = plan(paths, args.full, core_only=args.core_only, review=review)
+        result = plan(
+            paths,
+            args.full,
+            core_only=args.core_only,
+            mpio_only=args.mpio_only,
+            review=review,
+        )
         if args.focus:
             result["first_pass"] = first_pass(result, args.focus)
         if args.build_for is not None:

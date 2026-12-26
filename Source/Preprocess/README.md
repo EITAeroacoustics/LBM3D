@@ -17,7 +17,7 @@
 | `# capacity level=` | `domain_cells` 是整层逻辑域。实写 `cells` 包含被下一层覆盖的父格，`leaf_cells` 扣除覆盖部分，仍含固体。四个双精度初值分量每格 32 字节。按实际映射报告每层的单进程和共享内存域最大值。 |
 | `# capacity levels=` | `field_bytes` 加上去重后每格 8 字节的海绵场。`field_archive_lower_bytes` 再加各场每块 96 字节的 Index 和 Boxes。各文件独立检查字节偏移，跨文件合计超出无符号 64 位时显示 `overflow`。 |
 | `peak_rank_field_bytes`、`peak_node_field_bytes`、`peak_global_field_bytes` | 仅计同时存活的场元素。多层逐场取峰值，单层按宏场与海绵场同时驻留计算。节点按 MPI 共享内存域划分，先按场合计域内进程再取最大值。 |
-| `# capacity_storage` | 输出路径已存在父目录的可用空间快照。`shortfall` 表示连场数据下界都不足。`unconfirmed` 或 `unknown` 仍需核实配额、EB2、支撑表、HDF5 元数据及分片开销。 |
+| `# capacity_storage` | 输出路径已存在父目录的可用空间快照。`shortfall` 表示连场数据下界都不足。`unconfirmed` 或 `unknown` 仍需核实配额、EB2、支撑表、HDF5 元数据及可选分片开销。 |
 | `# capacity_eb` | 实测最细层面元、源格和原始路径数。`max_rank_record_bytes` 统计单进程流体、面元和输运记录的元素字节，含嵌套容器的有效元素，不含预留空间、几何临时区及后续采样。`route_pair_bound=fits` 仅说明每条路径最多贡献两对块的保守上界满足收集计数限制，`unknown` 需按实际去重结果检查。 |
 
 `CONFIG_OK` 表示本次输入与现有几何检查通过。它不承诺峰值 RSS、支撑表交换容量或整包可写。普通写包不输出容量行。两种入口都检查逻辑域、EB2 子格、自动分块必要下界、固定布局声明和逐层场偏移。分块下界不能预测 AMReX 聚类产生的全部块。海绵分片按所属基块分批统计，普通写包仅在分片数可能越界时额外计数。预检复用各细层偏移检查时的格点总数。所有进程仍独立检查布局和容量，仅输出进程统计纯日志所需的网格信息。
@@ -30,7 +30,7 @@
 
 ## 固定边界的几何来源
 
-固定边界统一由 CPU AMReX EB2 重建。前处理构建和导出安装包都要求三维 MPI/OpenMP、DOUBLE、EB。STL 只提供输入和校验依据。所有算例的 Header、Manifest 和 Complete 统一使用 **V24**，独立 CPU 读取程序可以按新的 MPI 分区回读。CUDA 求解器按本次 MPI 分区读 V24，执行最细层 AA 反射和载荷归约。固定边界旧包须重新生成。请求表面密度输出时，早期缺少面片的 V24 也须重新生成。
+固定边界统一由 CPU AMReX EB2 重建。前处理构建和导出安装包都要求三维 MPI/OpenMP、DOUBLE、EB。STL 只提供输入和校验依据。所有算例的 Header、Manifest 和 Complete 统一使用 **V24**，独立 CPU 读取程序可以按新的 MPI 分区回读。CUDA 求解器按本次 MPI 分区读 V24，执行最细层 AA 反射和载荷归约。早于 V24 的固定边界包须重新生成。已有 V24 分片包可用具备原驱动的程序读取。请求表面密度输出时，早期缺少面片的 V24 也须重新生成。
 
 `surface.eb_subdivisions` 指定最细输运格每轴的 EB2 子格数，默认 4，允许 2、4、8。提高分辨率会增加内存和时间。每个输运格的子格数为 N³，每条路径最多执行 N 个子步。一次输入只使用一套分辨率。固定 `eb2.small_volfrac=1e-12`、`eb2.cover_multiple_cuts=false`，不接受旧切割容差。原始面片 ID 只标识输入文件，不承担 EB2 边界编号。
 
@@ -71,9 +71,9 @@ STL 顶点须直接使用本案例的无量纲物理坐标。`sphere.radius` 与
 ## 数据流与并行方式
 
 1. 无稀疏布局时，AMReX 根据输入构建 L0 网格块；指定 `refinement.layout_file` 时，文件中的 L0 块为准，前处理检查其无重叠且完整覆盖基础域，再为并行写入临时分配本次 rank。`refinement.n_levels` 和逐层矩形区域定义固定加密。
-2. MPI rank 只生成并写入自己拥有的网格块；初始宏观场由 rank 内 OpenMP 线程填充，通过 Parallel HDF5 按层并行写出并释放暂存场。
+2. MPI rank 只生成并写入自己拥有的网格块。初始宏观场由 rank 内 OpenMP 线程填充，通过 Parallel HDF5 按层并行写出并释放暂存场。`preprocess.inputs` 的 `io.hdf5_driver` 对整个包生效，默认 `auto` 选择 MPIO。使用 `subfiling` 前先核对[构建与运行条件](../README.md#并行-hdf5-归档)。
 3. 固定 STL 的有效格流体记录按层写入 `LevelN/Surfels/Blocks.h5`。最细层的边界、开口、多次反射路线和梯度写入 `EB2/Blocks.h5`，用文件内的 `Index` 定位 `Records`。可视化多边形单独写入最细层的 `SurfelFacets/Blocks.h5`，不参与反射权重计算。空块保留版本和块身份。
-4. 所有分片关闭、状态归约、`Header` 与绑定各档案身份及 `EbWork` 分区代价表的 V24 `Manifest` 写入都成功后才发布 `Complete`。读取时由 `ReadRefinedFluidBoxes` 和 `ReadEbBlocks` 按本次映射分工。V24 禁止混入旧流体或反射记录。
+4. 所有归档关闭、状态归约、`Header` 与绑定各档案身份及 `EbWork` 分区代价表的 V24 `Manifest` 写入都成功后才发布 `Complete`。读取时由 `ReadRefinedFluidBoxes` 和 `ReadEbBlocks` 按本次映射分工。MPIO 包的清单首行追加 `storage=mpio`，已有 V24 分片清单保持原样。禁止在同一包内混用驱动或混入旧流体、反射记录。
 
 求解器按本次 MPI 作业中的 rank 数调用 AMReX `DistributionMapping`；MPI 启动配置决定每个节点启用多少 rank/GPU。当前映射按同等 rank 容量工作，不按异构 GPU 的显存或算力设置权重。
 

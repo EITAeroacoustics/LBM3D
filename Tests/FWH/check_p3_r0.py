@@ -124,6 +124,21 @@ def check(args, root, prepared=None):
 
     parent = original / "fwh.h5"
     pristine = fixture_payload(parent).read_bytes()
+    # Preserve the user block and value while invalidating only the tag type.
+    # Both readers must reject before authorizing a copy.
+    with archive_fixture(parent, "r+") as f:
+        assert f.userblock_size == 512
+        del f.attrs["exaflow_mpio"]
+        f.attrs["exaflow_mpio"] = np.int64(1)
+    before = parent.read_bytes()
+    job("driver", original, preflight=True, reason="MPIO storage marker", ranks=2)
+    try:
+        list(read_frames(parent.with_suffix(".xdmf")))
+    except ValueError as exc:
+        assert "MPIO storage marker" in str(exc), exc
+    else:
+        raise AssertionError("invalid production storage marker accepted")
+    assert parent.read_bytes() == before
     for name, key, value in (
         ("missing", "complete", None),
         ("unexpected", "complete", 9),
@@ -152,7 +167,10 @@ def check(args, root, prepared=None):
             ranks=2 if name == "unexpected" else 1,
         )
         assert fixture_payload(parent).read_bytes() == before
-    print("PASS 11 parent guards, no output, parent unchanged", flush=True)
+    print(
+        "PASS storage marker and 11 parent guards, no output, parent unchanged",
+        flush=True,
+    )
     fixture_payload(parent).write_bytes(pristine)
     with archive_fixture(parent, "r+") as f:
         f["Metadata"].attrs.modify("solver_version", "exaflow-0.1.1")

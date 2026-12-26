@@ -203,7 +203,9 @@ def check(
         for path in sorted(p for p in files if p.suffix == ".h5"):
             with open_archive(path) as archive:
                 layout = archive.subfiles
-                files.difference_update((path, layout.config, *layout.paths))
+                files.remove(path)
+                if layout is not None:
+                    files.difference_update((layout.config, *layout.paths))
                 result[path.relative_to(folder)] = {
                     k: dataset_digest(v) for k, v in archive.items()
                 }
@@ -234,7 +236,7 @@ def check(
             "physics.nu=0.02",
             "max_step=2",
             "checkpoint.prefix=gold",
-            "checkpoint.hdf5_driver=subfiling",
+            "checkpoint.hdf5_driver=auto",
         )
         baseline = signature(work / "gold_2")
         shutil.rmtree(work / "gold_2")
@@ -246,7 +248,7 @@ def check(
                     rf"\g<1>-{ranks}",
                     run,
                 )
-                + f"\ncheckpoint.prefix = state{ranks}\ncheckpoint.hdf5_driver = subfiling\n"
+                + f"\ncheckpoint.prefix = state{ranks}\ncheckpoint.hdf5_driver = auto\n"
             )
             log = launch(solver, ranks, "--config", config.name)
             assert signature(work / f"state{ranks}_2") == baseline
@@ -286,7 +288,7 @@ def check(
         str(native),
         "package.path=reference",
         "checkpoint.prefix=gold",
-        "checkpoint.hdf5_driver=subfiling",
+        "checkpoint.hdf5_driver=auto",
         *extra,
     )
     steps = [step] if duct else [10, 11]
@@ -296,7 +298,7 @@ def check(
         output = f"plane-{ranks}.xdmf"
         config.write_text(
             run.replace("sample_plane", Path(output).stem)
-            + "\ncheckpoint.prefix = actual\ncheckpoint.hdf5_driver = subfiling\n"
+            + "\ncheckpoint.prefix = actual\ncheckpoint.hdf5_driver = auto\n"
             + ("" if duct else "checkpoint.interval = 10\n")
         )
         log = launch(solver, ranks, "--config", config.name)

@@ -186,8 +186,9 @@ void Reader::Solve(ReadOptions extra) {
     auto const& driver =
         Read("checkpoint.hdf5_driver", "checkpoint.hdf5_driver");
     if (!Has("checkpoint.prefix") ||
-        (driver.words[0] != "auto" && driver.words[0] != "subfiling"))
-      driver.Fail("set checkpoint.prefix and select auto or subfiling");
+        (driver.words[0] != "auto" && driver.words[0] != "mpio" &&
+         driver.words[0] != "subfiling"))
+      driver.Fail("set checkpoint.prefix and select auto, mpio or subfiling");
   }
   if (Has("checkpoint.interval"))
     Read("checkpoint.interval", "checkpoint.interval").Integer(1);
@@ -232,6 +233,12 @@ Configuration Parse(std::string const& path, std::string const& text,
                     Stage stage, ReadOptions extra) {
   Reader reader(path, text);
   reader.Read("package.directory", "package.path");
+  if (reader.Has("io.hdf5_driver")) {
+    auto const& driver = reader.Read("io.hdf5_driver", "io.hdf5_driver");
+    if (driver.words[0] != "auto" && driver.words[0] != "mpio" &&
+        driver.words[0] != "subfiling")
+      driver.Fail("select auto, mpio or subfiling");
+  }
   if (reader.Has("log.resource_usage")) {
     auto const& option =
         reader.Read("log.resource_usage", "lbm3d.resource_usage");

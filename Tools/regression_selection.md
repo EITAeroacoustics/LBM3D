@@ -146,6 +146,8 @@ A5 的 `--build-for smaginput` 必须使用 CPU 的 exaflow_preprocess 和 GPU �
 
 `--build-for` 为 aa、channel、user、10、75、82、83、smaginput 各生成一条包含本批全部子项的命令，JSON 对应 `build_batch.fixture_commands`。其余任务仍按计划执行。编号重复或多个文件触发同一脚本时只运行这条合并命令一次。保留独立的预检、实跑、失败注入和跨分区比较。默认只在脚本内共享输入。不同候选、不同批次不复用临时包。
 
+完整回归或共享存储驱动、FW-H 归档链路变更时，已选的 P3 R1、R2 和 P5 联合恢复命令追加 `--subfiling`。仅 MPIO 构建使用 `--mpio-only`，跨驱动恢复及修复仍须在支持分片的环境另验。
+
 FW-H P3 快速计划的具体命令见 JSON 的 `additional_commands.fwh-p3`，原因仍在 `additional`。只改 R1 就单跑 R1。修改 R0 同时触发引用其校验函数的 R1 和历史迁移。变更共享入口或生产代码时保留受影响的整组检查。未知变更伴随 P3 或发布盘点时恢复六条独立命令。
 
 - `fwh-p3@les` 单独调用 `check_p3.py --les-restart`。无壁 16³ TGV 使用 Smagorinsky，Cs 为 0.1。单进程开关 FW-H，按全局块逐字节核对第 3、4 步 AA。第 3 步从单进程恢复至双进程，核对第 4 步 AA 与四步完整面记录。完整 P3 和包含 P3 的联合命令复用 L0 案例包，不重复选跑。
@@ -343,7 +345,7 @@ python3 Tools/wmles_regression.py --paths "$@" --plan plan.json
 
 完整隔离安装检查包含 ChannelWMLES/W22 三份初态的独立四步回放，以及 H32 扰动初态从第 200 步恢复至第 400 步的统计记录检查。短模式和核心模式跳过上述检查。Re5200 长时统计链按原物理签收范围单列。定版盘点同时列出显式网格独立读回 `mesh-contract`、生产科学场开关对照 `field-replay` 和配对 I/O 诊断 `field-io`。诊断构建的耗时不用于推进效率对照。
 
-断点比较器的故障测试 `verify-state` 由开发环境单独执行 `python3 Tests/Core/verify_state_contract.py 解包目录/verification/bin/lbm3d_compare_state`，需要 h5py，无需 GPU。只改这份测试脚本时无需重跑模板。修改打包入口或安装构建规则时，同时检查模板、随包验证程序和比较器。
+断点比较器的故障测试 `verify-state` 由开发环境单独执行 `PATH="解包目录/bin:$PATH" python3 Tests/Core/verify_state_contract.py 解包目录/verification/bin/lbm3d_compare_state`，使用同一安装包内的 `exaflow_fwh_pack`，需要 h5py，无需 GPU。只改这份测试脚本时无需重跑模板。修改打包入口或安装构建规则时，同时检查模板、随包验证程序和比较器。
 
 T22 在同一次单进程推进中对照逐步与隔步数据，另保留多进程独立历史、仅细层、跨批及失败用例。T82 的 `--only segments` 覆盖切格参考、写入失败后的有效前缀、空组和跨分区续算。`--only restart-paths` 单选时使用有效探针生成真实断点，省去切格参考与独立体场。与 `probes` 或 `segments` 合用时保留这些对照。原有 `--only restart` 仍覆盖两者。若同时改动探针和断点、路径或暂存文件处理，采用较完整的选择，保留预检和真实运行两类负例。
 
@@ -369,7 +371,7 @@ LBM_GPU_MAP=0 mpirun --bind-to none -np 1 python3 Benchmarks/TGV3D/rank_gpu.py \
 
 运行 T71 需提前构建 CPU 端的 `lbm3d_preprocess_contract`、`lbm3d_eb_package_contract` 和 CUDA 验证端的 `lbm3d_solver_contract`、`lbm3d_refined_surfel_contract`。CPU 检查程序会在 GPU 推进前读取生成的非凸案例包。`T71-les` 单列正系数反射测试，使用同一份验证构建，核心专项排除该变体。
 
-T69、T70 的 CPU 验证程序与生产前处理同样在 AMReX 初始化前申请 `MPI_THREAD_FUNNELED`。修改 [EbTestRuntime.H](../Tests/Preprocess/EbTestRuntime.H) 后须重建两个程序。检查启动器返回码、计算结果和退出标记。单个进程的完成标记不能覆盖启动器失败。若只修改审计程序，T72 可在逐项确认输入、写包程序与静态包校验和后，单独复测 1／2／4 进程写包对应的 4／1／2 进程读取，保留新旧两套日志。
+T69、T70 的 CPU 验证程序和生产前处理均在 AMReX 初始化前申请 `MPI_THREAD_MULTIPLE`。验证程序要求实际提供该级别。生产前处理使用 MPIO 时最低为 `MPI_THREAD_FUNNELED`，使用 Subfiling 时仍需 `MPI_THREAD_MULTIPLE`。修改 [EbTestRuntime.H](../Tests/Preprocess/EbTestRuntime.H) 后须重建两个程序。检查启动器返回码、计算结果和退出标记。单个进程的完成标记不能覆盖启动器失败。若只修改审计程序，T72 可在逐项确认输入、写包程序与静态包校验和后，单独复测 1／2／4 进程写包对应的 4／1／2 进程读取，保留新旧两套日志。
 
 任一 CPU 或 CUDA 公开头文件变更会自动选择 `consumer`，同时保留功能回归。安装清单由[模块检查](check_module_boundaries.py)和选测工具共享。新增公开头若没有功能映射，仍会列入 `unmapped`。只改私有实现不因同名头已安装而追加 `consumer`。
 
@@ -390,7 +392,7 @@ T69、T70 的 CPU 验证程序与生产前处理同样在 AMReX 初始化前申�
 | [T17](../Tests/Core/T17_final_state.py) | `state`、`probes`、`plane` | 末态有效性、跨卡点采样与批次边界、截面及非法输入分别验证 |
 | [T19](../Tests/Core/T19_mixed_boundary_package.py) | `inlet`、`far-field`、`reflection`、`thin` | 每种交线组合保留 0／1／2／10 步 × 1／2／4 rank，薄域保留退化输入拒绝 |
 | [T23](../Tests/Core/T23_face_boundaries.py) | `input`、`inlet`、`far-field`、`reflection` | `input` 只预检，覆盖六面法向符号、继承和静止值。流场模式保留 1／2／10 步 × 1／2／4 rank |
-| [T75](../Tests/Core/T75_checkpoint.py) | `single`、`refined` | 另用可重复的 `--section restart/model/integrity/subfiling` 选择逐位续算、模型身份、完整性或分片。每种网格仅建一份包。驱动变更须覆盖两类和适用的 `--subfiling` |
+| [T75](../Tests/Core/T75_checkpoint.py) | `single`、`refined` | 另用可重复的 `--section restart/model/integrity/subfiling` 选择逐位续算、模型身份、完整性或分片。每种网格仅建一份包。默认走 MPIO，驱动变更须覆盖两类网格。具备分片能力时追加 `--subfiling`，核对双向跨驱动恢复及缺片拒绝。只支持 MPIO 的构建向选测器或 T75 传入 `--mpio-only`，另验显式分片请求被拒绝。可用 `--section mpio-only` 单验此项，双驱动兼容性仍需在具备能力的环境验证 |
 | [T82](../Tests/Core/T82_probe_checkpoint.py) | `control`、`paths`、`probes`、`segments`、`restart-paths`、`restart` | 控制、输出路径冲突、切格及固体探针、分段恢复。分段恢复包含连续采样对照 |
 | [T83](../Tests/Core/T83_package_contract.py) | `single`、`manifest`、`control`、`input`、`inlet` | 单层旧包拒绝、分层清单、时钟、入口预检和斜入口跨卡探针。各分层目标共用一个包 |
 | [T84](../Tests/Core/T84_step_observer.py) | 附项，整项执行 | [只读观察接口](../Source/CoreExtensions.md)的单层、两层、零步、预检、禁用、逐步采样和续算。使用同一候选的前处理、生产版和验证版 |
@@ -420,11 +422,13 @@ python3 Tests/Core/T83_package_contract.py "$PREPROCESS" "$SOLVER" --only input 
 | EB2 反射与反射目标 | T33／T34、T71、T73 和相关小球、路由 | 几何生成与大包回读检查 T72，分区和通信检查 T76 |
 | 断点后端 | T75、T77、T82 和故障传播 | 涉及壁面模型状态时补模型续算，涉及共享 HDF5 路径时补对应读写端 |
 
-**分块归档。** `BlockArchive`、`Hdf5Archive`、`Subfiles` 和 `Subfiling` 同时影响宏观初态和稀疏强度场，需配对执行 T15 和 T62，并按选测结果检查断点和科学场。用 `--build-for 15 62` 核对构建入口。两项逐位检查需要字段管道，使用 CPU 的 `lbm3d_preprocess_contract` 和开启测试钩子的 TEST 目录下的 `lbm3d_solver_contract`。
+**分块归档。** `ArchiveDriver`、`BlockArchive`、`Hdf5Archive`、`Subfiles` 和 `Subfiling` 同时影响宏观初态和稀疏强度场，需配对执行 T15 和 T62，并按选测结果检查断点和科学场。用 `--build-for 15 62` 核对构建入口。两项逐位检查需要字段管道，使用 CPU 的 `lbm3d_preprocess_contract` 和开启测试钩子的 TEST 目录下的 `lbm3d_solver_contract`。
 
-**科学场专项。** 前缀或诊断声明调整后，运行 `python3 Tests/Core/installed_fields.py <安装目录>`。使用关闭测试钩子的安装程序，检查四种输出预检、错误输入、开关前后逐块 AA 状态、探针与载荷。截面脚本和独立网格预览需要 NumPy 与 h5py。T78 启动前须提供已分配的 `CUDA_VISIBLE_DEVICES` 或 `LBM_GPU_MAP`，设备数须覆盖最大本地进程数。T78 和 T80 先将已关闭的原生归档按原有子目录结构导出至空目录，再将下述命令的输出目录参数指向导出目录，T67 包仍用原件。T78 在 T67 夹具上用 `pvpython Tests/Core/read_xdmf_paraview.py <输出目录> <T67包> --t67-reference` 核对固定摘要，其他几何省略最后一个参数。T80 用 `pvpython Tests/Core/read_series_paraview.py <输出目录> <T67包>` 核对时间序列和质心。常规回归归档摘要和日志后清理临时场、案例包与重复构建。
+**驱动专项。** 默认配置与显式 `mpio` 都应写出单文件，已有分片按原驱动读回。用 `-DLBM_ENABLE_SUBFILING=OFF` 模拟无分片能力时复核 MPIO 往返以及显式分片的拒绝路径。T77 默认 MPIO，在支持分片的独占环境可用 `--driver both` 交错比较两种驱动的读写、峰值 RSS 和文件数。用相同算例、进程数和映射比较有效载荷，不要求两种驱动生成的物理文件逐字节相同。
 
-在仓库根目录设置 `RESULTS` 和 `VIZ`，分别指向一次测试的原始输出和新的可视化目录。只导出同名 XDMF 引用的科学场。
+**科学场专项。** 前缀或诊断声明调整后，运行 `python3 Tests/Core/installed_fields.py <安装目录>`。使用关闭测试钩子的安装程序，检查四种输出预检、错误输入、开关前后逐块 AA 状态、探针与载荷。截面脚本和独立网格预览需要 NumPy 与 h5py。T78 启动前须提供已分配的 `CUDA_VISIBLE_DEVICES` 或 `LBM_GPU_MAP`，设备数须覆盖最大本地进程数。T78 和 T80 默认可直接使用已关闭的 MPIO 输出目录。若为 Subfiling，按原有子目录结构导出至空目录，再把下述命令的输出目录参数指向导出目录。T67 包仍用原件。T78 在 T67 夹具上用 `pvpython Tests/Core/read_xdmf_paraview.py <输出目录> <T67包> --t67-reference` 核对固定摘要，其他几何省略最后一个参数。T80 用 `pvpython Tests/Core/read_series_paraview.py <输出目录> <T67包>` 核对时间序列和质心。常规回归归档摘要和日志后清理临时场、案例包与重复构建。
+
+导出分片时，在仓库根目录设置 `RESULTS` 和 `VIZ`，分别指向一次测试的原始分片输出和新的可视化目录。只导出同名 XDMF 引用的科学场。
 
 ```bash
 for entry in "$RESULTS"/*/*.xdmf; do
@@ -438,7 +442,7 @@ done
 **显式网格与并行写入。** 修改 `MeshFile`、`MeshLayout` 或共用写入器时，另外执行以下检查。两个专项目标均需显式构建，不安装。
 
 1. CPU 构建 `lbm3d_mesh_field_contract`，空目录中用 `mpirun -np 4` 启动，再用 `python3 Tests/Core/check_mesh_field.py <目录>/trial.xdmf` 验证三进程空选区、静态节点量与逐帧面元量。
-2. 使用同一 FixedSTL 案例包和关闭测试钩子的两个程序，运行 `python3 Tests/Core/field_io_benchmark.py <基线> <候选> <包> <新目录> --ranks 4 --case mesh`。另换新目录测 `--case all` 和 `--case volume`。按分配限制指定进程数，例如两卡用 `--ranks 2`，保持相同设备映射。交错三轮，保留设备与负载记录，逐轮核对值和结构摘要。追加 `--sync` 时，每轮在求解器退出后、回读前单独计时同步本次输出、分片、配置及目录。分开报告最慢进程帧时间、进程墙钟、剩余同步和含同步总时间。默认 30 步。高频体场长窗可在 TGV 64³ 包上用 `--case volume --steps 512 --sync`。每步取最慢进程，去掉首帧和十步预热后计算均值、P95、P99 和最大值。收尾用最慢进程的 `finalize_outputs`，运行加收尾先按进程求和再取最大。测试目录下的 `launch.json` 记录启动参数、进程绑定与选定的设备映射。`--mpi-options` 覆盖两版共用的 MPI 选项，未提供时沿用工作站配置。切换启动参数后另开结果目录，同参数的两版对照与同程序的参数对照分开统计。
+2. 使用同一 FixedSTL 案例包和关闭测试钩子的两个程序，运行 `python3 Tests/Core/field_io_benchmark.py <基线> <候选> <包> <新目录> --ranks 4 --case mesh`。另换新目录测 `--case all` 和 `--case volume`。按分配限制指定进程数，例如两卡用 `--ranks 2`，保持相同设备映射。交错三轮，保留设备与负载记录，逐轮核对值和结构摘要。追加 `--sync` 时，每轮在求解器退出后、回读前单独计时同步本次输出、目录及适用的分片和配置。分开报告最慢进程帧时间、进程墙钟、剩余同步和含同步总时间。默认 30 步。高频体场长窗可在 TGV 64³ 包上用 `--case volume --steps 512 --sync`。每步取最慢进程，去掉首帧和十步预热后计算均值、P95、P99 和最大值。收尾用最慢进程的 `finalize_outputs`，运行加收尾先按进程求和再取最大。测试目录下的 `launch.json` 记录启动参数、进程绑定与选定的设备映射。`--mpi-options` 覆盖两版共用的 MPI 选项，未提供时沿用工作站配置。切换启动参数后另开结果目录，同参数的两版对照与同程序的参数对照分开统计。
 3. 单独构建 CUDA 目标 `lbm3d_field_io_trace`，在支持 GNU 链接包装的环境以四卡复放双截面、体场、表面，间隔一步、运行三步。逐进程核对 `FIELD_TRACE` 的写入次数、字节、空选区和首帧后的拓扑通信。串行打开每个科学场时，`open_s` 包括创建或重新打开，`write_s`、`flush_s` 和 `close_s` 分别记录 HDF5 调用。仅用于定位，不能替代生产计时或文件同步。
 4. 测量大截面时，使用 `upper_corner` 和 `cell_counts` 均为 `384 352 8` 的 UniformFlow 包，自第 2 步改用 `--case slab --ranks 1 2`。同时写出 z=4、x=192 截面和体场。可在第 2 步任一案例追加 `--trace <lbm3d_field_io_trace>`，配对计时结束后按进程数各回放一次，核对内容、结构与每帧选区字节总量。`r<进程数>-trace.json` 中的 `segments` 统计单次写入内的逻辑连续区间，不能据此推算物理磁盘请求次数。
 

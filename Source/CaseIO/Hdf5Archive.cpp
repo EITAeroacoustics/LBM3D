@@ -75,19 +75,34 @@ void Require(bool ok, std::string const& name) {
       ok, "Invalid or unavailable parallel HDF5 checkpoint or package " + name);
 }
 
-hid_t Open(std::string const& name, bool write) {
-  if (!write) {
-    int failed = mpi::IOProcessor() && !subfiling::Files{}.Load(name);
-    mpi::ReduceIntMax(failed);
-    Require(!failed, name);
-  }
+void RequireAll(bool ok, std::string const& name) {
+  int failed = !ok;
+  mpi::ReduceIntMax(failed);
+  Require(!failed, name);
+}
+
+hid_t Open(std::string const& name, bool write, Driver driver, bool state,
+           MPI_Comm comm = mpi::Communicator()) {
+  // A single-box reader can run before Complete exists, without peers.
+  bool const local = comm == MPI_COMM_SELF;
+  auto check = [&](bool ok) {
+    if (local)
+      Require(ok, name);
+    else
+      RequireAll(ok, name);
+  };
   auto access = H5Pcreate(H5P_FILE_ACCESS);
-  Require(access >= 0, name);
-  Require(subfiling::Configure(access, mpi::Communicator()),
-          "Subfiling requires MPI_THREAD_MULTIPLE: " + name);
-  auto file = write ? H5Fcreate(name.c_str(), H5F_ACC_EXCL, H5P_DEFAULT, access)
+  // Block layout was already identified locally or broadcast with Identity.
+  // The checkpoint driver comes from Header and still needs a physical check.
+  check(access >= 0 && (write || (!local && !mpi::IOProcessor()) ||
+                        (!state && driver == Driver::Mpio) ||
+                        archive_io::Ready(name, driver)));
+  check(archive_io::Configure(access, comm, driver));
+  auto file = write ? archive_io::Create(name.c_str(), H5F_ACC_EXCL, access,
+                                         driver, comm)
                     : H5Fopen(name.c_str(), H5F_ACC_RDONLY, access);
-  Require(file >= 0 && H5Pclose(access) >= 0, name);
+  check(H5Pclose(access) >= 0 && file >= 0);
+  check(archive_io::Identify(file, driver, write, comm));
   return file;
 }
 
@@ -118,7 +133,8 @@ hid_t Dataset(hid_t file, char const* key, hid_t type, hsize_t length,
   return dataset;
 }
 
-// Subfiling uses independent transfers, including ranks with no selections.
+// Both drivers use independent transfers. Empty ranks join metadata and
+// close operations but do not issue unmatched payload calls.
 struct Transfers {
   hid_t dxpl;
   int failed = 0;
@@ -227,13 +243,11 @@ bool TryCreateArchiveDirectory(std::string const& path) {
   return !failed;
 }
 
-void ValidateSubfiling() {
-  int provided = MPI_THREAD_SINGLE;
-  BL_MPI_REQUIRE(MPI_Query_thread(&provided));
-  int unavailable = provided != MPI_THREAD_MULTIPLE;
-  mpi::ReduceIntMax(unavailable);
-  if (unavailable)
-    throw std::runtime_error("Subfiling requires MPI_THREAD_MULTIPLE");
+Driver BlockArchiveDriver(std::string const& name) {
+  auto const driver = archive_io::Detect(name);
+  if (driver == Driver::Subfiling)
+    Require(archive_io::Ready(name, driver), name);
+  return driver;
 }
 
 namespace {
@@ -269,7 +283,8 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
                      amrex::MultiFab const* field = nullptr,
                      StatePacking const* packing = nullptr,
                      RecordView const& view = {},
-                     RecordBatch batch = RecordBatch::Standard) {
+                     RecordBatch batch = RecordBatch::Standard,
+                     Driver state_driver = Driver::Mpio) {
   BL_PROFILE("LBM.Hdf5Archive");
   bool const write_field = field && !decode && !view;
   bool write = write_field || packing || static_cast<bool>(encode);
@@ -282,15 +297,22 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
   auto width = H5Tget_size(type);
   Require(width > 0, name);
   Word total = 0;
-  if (!state && !write) {
-    // Only the collective archive path shares the parsed header.
-    std::array<Word, 4> info{};
+  Driver driver;
+  if (state)
+    driver = state_driver;
+  else if (write)
+    driver = OutputDriver();
+  else {
+    // Share the physical layout with Identity, independently of output options.
+    std::array<Word, 5> info{};
     if (mpi::IOProcessor()) {
       std::ifstream header(path + "/Identity");
       std::string version, stored_key;
       if ((header >> version >> stored_key >> info[1] >> info[2] >> info[3]) &&
-          version == "LBM3D_HDF5_1" && stored_key == key)
+          version == "LBM3D_HDF5_1" && stored_key == key) {
         info[0] = 1;
+        info[4] = static_cast<Word>(archive_io::Detect(name));
+      }
     }
     BL_MPI_REQUIRE(MPI_Bcast(info.data(), int(info.size()), MPI_UINT64_T,
                              mpi::IOProcessorNumber(), mpi::Communicator()));
@@ -299,6 +321,7 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
     Require(info[0] && info[1] == mapping.size() && total > 0 &&
                 total % width == 0,
             name);
+    driver = static_cast<Driver>(info[4]);
   }
 
   std::vector<Entry> rows;
@@ -325,10 +348,10 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
     for (auto& row : rows)
       row[2] += offset;
   }
-  auto file = Open(name, write);
+  auto file = Open(name, write, driver, state);
   if (write)
-    Require(subfiling::Files::FitsLimit(name, total),
-            "HDF5 subfile size limit: " + name);
+    RequireAll(archive_io::FitsLimit(name, total, driver),
+               "HDF5 file size limit: " + name);
   auto index = Dataset(file, "Index", H5T_NATIVE_UINT64,
                        Word(mapping.size()) * 6, write, name);
   auto data = Dataset(file, key, type, total / width, write, name);
@@ -340,7 +363,9 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
                           Word(mapping.size()) * 6, write, name);
     io.Index(bounds, rows, write, &field->boxArray(), index,
              !write && bool(bytes));
-    io.failed |= H5Dclose(bounds) < 0;
+    // A failed dataset close can leave this rank holding a live object.
+    // Abort before peers can block in the collective file close.
+    Require(H5Dclose(bounds) >= 0, name);
   }
   if (!write) {
     if (!field)
@@ -442,7 +467,8 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
     buffer.resize(staging_bytes);
   }
   ShardWriteback writeback;
-  if (packing && packing->writeback && !packing->persistence)
+  if (driver == Driver::Subfiling && packing && packing->writeback &&
+      !packing->persistence)
     writeback.Start(name);
   std::string block;
   FieldBatch field_batch;
@@ -569,24 +595,33 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
   }
   io.failed |= H5Sclose(space) < 0;
   io.failed |= H5Pclose(dxpl) < 0;
-  io.failed |= H5Dclose(index) < 0;
-  io.failed |= H5Dclose(data) < 0;
-  if (write)
+  Require(H5Dclose(index) >= 0, name);
+  Require(H5Dclose(data) >= 0, name);
+  // For one-shot MPIO package files the checked final close flushes the
+  // file after all child objects are closed. A separate flush here forces
+  // an extra MPI_File_sync per file. Keep the checkpoint persistence path.
+  if (write && (state || driver == Driver::Subfiling))
     io.failed |= H5Fflush(file, H5F_SCOPE_GLOBAL) < 0;
   io.failed |= H5Fclose(file) < 0;
   mpi::ReduceIntMax(io.failed);
   if (io.failed)
     throw std::runtime_error("Parallel HDF5 transfer failed for " + name);
   if (write && state) {
-    auto persist = [name, rank = mpi::MyProc(), ranks = mpi::NProcs(),
+    auto persist = [name, driver, rank = mpi::MyProc(), ranks = mpi::NProcs(),
                     held = writeback.fd] {
-      subfiling::Files files;
-      return files.Persist(name, rank, ranks, held);
+      return archive_io::Persist(name, rank, ranks, driver, held);
     };
     if (packing && packing->persistence) {
       // No HDF5, MPI, device or borrowed packing state on the worker.
-      *packing->persistence =
-          std::async(std::launch::async | std::launch::deferred, persist);
+      if (driver == Driver::Mpio && mpi::MyProc() != 0) {
+        // Only rank zero syncs the single file. Peers can vote immediately.
+        std::promise<bool> done;
+        done.set_value(true);
+        *packing->persistence = done.get_future();
+      } else {
+        *packing->persistence =
+            std::async(std::launch::async | std::launch::deferred, persist);
+      }
     } else {
       int failed = !persist();
       failed |= !writeback.Close();
@@ -620,7 +655,7 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
   BL_MPI_REQUIRE(MPI_Reduce(stats, maxima, 6, MPI_UINT64_T, MPI_MAX,
                             mpi::IOProcessorNumber(), mpi::Communicator()));
   amrex::Print() << "LBM_HDF5 " << (write ? "write" : "read")
-                 << " driver=subfiling"
+                 << " driver=" << DriverName(driver)
                  << " max_batch_bytes=" << maxima[0]
                  << " max_block_bytes=" << maxima[4]
                  << " max_staging_bytes=" << maxima[5]
@@ -653,10 +688,9 @@ BlockBytes FieldBytes(amrex::MultiFab const& field) {
 } // namespace
 
 void CheckStateArchive(StateStorage storage, std::string const& path,
-                       Word boxes, Word minimum_values) {
+                       Word boxes, Word minimum_values, Driver driver) {
   auto const name = path + "/State.h5";
-  // Only the I/O rank stats the stub. Open through the reader's actual
-  // driver on every rank so Subfiling can resolve its configuration/shards.
+  // Preserve the distinct missing-file diagnostic before driver validation.
   int available = 0;
   if (mpi::IOProcessor()) {
     std::error_code error;
@@ -666,7 +700,7 @@ void CheckStateArchive(StateStorage storage, std::string const& path,
   mpi::Bcast(&available, 1, mpi::IOProcessorNumber());
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(available,
                                    "Missing or empty HDF5 checkpoint " + name);
-  auto file = Open(name, false);
+  auto file = Open(name, false, driver, true);
   auto index =
       Dataset(file, "Index", H5T_NATIVE_UINT64, boxes * 6, false, name);
   Require(H5Dclose(index) >= 0, name);
@@ -687,47 +721,52 @@ void CheckStateArchive(StateStorage storage, std::string const& path,
 }
 
 namespace {
-Word Hdf5Archive(StateStorage storage, std::string const& path,
+Word Hdf5Archive(StateStorage storage, Driver driver, std::string const& path,
                  amrex::FabArrayBase const& layout, BlockBytes const& bytes,
                  Encode const& encode, Decode const& decode, Word identity,
                  StatePacking const* packing = nullptr,
                  RecordView const& view = {}) {
-  return TransferArchive(path, Payload::State,
-                         storage == StateStorage::Hdf5Float ? H5T_NATIVE_FLOAT
-                                                            : H5T_NATIVE_DOUBLE,
-                         layout.DistributionMap(), layout.IndexArray(), bytes,
-                         encode, decode, identity, nullptr, packing, view);
+  return TransferArchive(
+      path, Payload::State,
+      storage == StateStorage::Hdf5Float ? H5T_NATIVE_FLOAT : H5T_NATIVE_DOUBLE,
+      layout.DistributionMap(), layout.IndexArray(), bytes, encode, decode,
+      identity, nullptr, packing, view, RecordBatch::Standard, driver);
 }
 } // namespace
 
 void ReadStateArchive(StateStorage storage, Word identity,
                       std::string const& path,
                       amrex::FabArrayBase const& layout,
-                      BlockBytes const& bytes, Decode const& decode) {
-  Hdf5Archive(storage, path, layout, bytes, {}, decode, identity);
+                      BlockBytes const& bytes, Decode const& decode,
+                      Driver driver) {
+  Hdf5Archive(storage, driver, path, layout, bytes, {}, decode, identity);
 }
 
 void ReadStateViews(StateStorage storage, Word identity,
                     std::string const& path, amrex::FabArrayBase const& layout,
-                    BlockBytes const& bytes, RecordView const& consume) {
+                    BlockBytes const& bytes, RecordView const& consume,
+                    Driver driver) {
   AMREX_ALWAYS_ASSERT(consume);
-  Hdf5Archive(storage, path, layout, bytes, {}, {}, identity, nullptr, consume);
+  Hdf5Archive(storage, driver, path, layout, bytes, {}, {}, identity, nullptr,
+              consume);
 }
 
 Word WriteStateArchive(StateStorage storage, std::string const& path,
                        amrex::FabArrayBase const& layout,
-                       BlockBytes const& bytes, Encode const& encode) {
+                       BlockBytes const& bytes, Encode const& encode,
+                       Driver driver) {
   AMREX_ALWAYS_ASSERT(encode);
   CreateDirectory(path);
-  return Hdf5Archive(storage, path, layout, bytes, encode, {}, 0);
+  return Hdf5Archive(storage, driver, path, layout, bytes, encode, {}, 0);
 }
 
 Word WritePackedState(StateStorage storage, std::string const& path,
                       amrex::FabArrayBase const& layout,
-                      BlockBytes const& bytes, StatePacking const& packing) {
+                      BlockBytes const& bytes, StatePacking const& packing,
+                      Driver driver) {
   AMREX_ALWAYS_ASSERT(packing.fill);
   CreateDirectory(path);
-  return Hdf5Archive(storage, path, layout, bytes, {}, {}, 0, &packing);
+  return Hdf5Archive(storage, driver, path, layout, bytes, {}, {}, 0, &packing);
 }
 
 void WriteField(std::string const& path, amrex::MultiFab const& field) {
@@ -812,17 +851,12 @@ void ReadRecordViews(std::string const& path, RecordLayout const& layout,
 }
 
 // A surface or slice may request just one local box, with no matching call on
-// other ranks. Use a read-only serial handle for that immutable archive.
+// other ranks. An independent handle cannot join world collectives.
 std::string ReadBlock(std::string const& path, int id, Word expected_bytes) {
   auto name = path + "/Blocks.h5";
-  Require(subfiling::Files{}.Load(name), name);
-  auto access = H5Pcreate(H5P_FILE_ACCESS);
-  Require(access >= 0 && subfiling::Configure(access, MPI_COMM_SELF), name);
-  auto file = H5Fopen(name.c_str(), H5F_ACC_RDONLY, access);
+  auto file = Open(name, false, archive_io::Detect(name), false, MPI_COMM_SELF);
   hsize_t size = 0;
-  Require(H5Pclose(access) >= 0 && file >= 0 && id >= 0 &&
-              H5Fget_filesize(file, &size) >= 0,
-          name);
+  Require(id >= 0 && H5Fget_filesize(file, &size) >= 0, name);
   auto read = [&](char const* key, hid_t type, hsize_t start, hsize_t count,
                   void* output) {
     auto dataset = H5Dopen2(file, key, H5P_DEFAULT);

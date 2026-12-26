@@ -5,6 +5,7 @@
 | 新版用户键 | 当前程序键 | 处理规则 |
 | --- | --- | --- |
 | `package.directory` | `package.path` | 两个阶段共用 |
+| `io.hdf5_driver` | 同名 | 前处理和求解分别指定写出驱动，默认 MPIO。断点可用 `checkpoint.hdf5_driver` 覆盖，读取按原档标识 |
 | `run.mapping`、`run.mapping_weights` | `lbm3d.mapping`、`lbm3d.mapping_weights` | 默认 weighted_sfc，四项权重均为 1。显式 automatic 不接受权重 |
 | `run.population_budget_mib` | `lbm3d.population_budget_mib` | 限制各 rank 所有层的 AA 数组有效区和 ghost 总字节数 |
 | `checkpoint.prefix`、`checkpoint.interval`、`checkpoint.hdf5_driver` | 同名 | 终态和指定整粗步保存 |

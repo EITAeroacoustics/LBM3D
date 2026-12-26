@@ -1,4 +1,4 @@
-// Offline verifier for a pair of completed Subfiling checkpoints. Compare the
+// Offline verifier for a pair of completed HDF5 checkpoints. Compare the
 // stored bytes, including boundary slots, without interpreting AA parity.
 #include "ArchiveDigest.H"
 #include "../../Source/CaseIO/Subfiling.H"
@@ -147,11 +147,22 @@ int main(int argc, char** argv) {
     return 1;
   std::string summary;
   try {
-    Handle<H5Pclose> access(H5Pcreate(H5P_FILE_ACCESS));
-    if (!lbm3d::subfiling::Configure(access, MPI_COMM_SELF))
-      throw std::runtime_error("Subfiling requires MPI_THREAD_MULTIPLE");
-    Handle<H5Fclose> first(H5Fopen(argv[1], H5F_ACC_RDONLY, access));
-    Handle<H5Fclose> second(H5Fopen(argv[2], H5F_ACC_RDONLY, access));
+    namespace io = lbm3d::archive_io;
+    auto open = [](char const* path, lbm3d::case_io::Driver driver) {
+      Handle<H5Pclose> access(H5Pcreate(H5P_FILE_ACCESS));
+      if (!io::Ready(path, driver) ||
+          !io::Configure(access, MPI_COMM_SELF, driver))
+        throw std::runtime_error(
+            std::string("Incomplete or unsupported checkpoint: ") + path);
+      return Handle<H5Fclose>(H5Fopen(path, H5F_ACC_RDONLY, access));
+    };
+    auto const left = io::Detect(argv[1]);
+    auto const right = io::Detect(argv[2]);
+    auto first = open(argv[1], left);
+    auto second = open(argv[2], right);
+    if (!io::Identify(first, left, false, MPI_COMM_SELF) ||
+        !io::Identify(second, right, false, MPI_COMM_SELF))
+      throw std::runtime_error("Checkpoint storage identity mismatch");
     summary =
         Compare(first, second, ParseIdentity(argv[3]), ParseIdentity(argv[4]));
   } catch (std::exception const& error) {

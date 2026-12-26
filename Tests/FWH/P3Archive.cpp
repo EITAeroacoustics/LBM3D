@@ -2,6 +2,7 @@
 // also be compiled separately with just the public C++ data contract.
 #include <SurfaceSeries.H>
 #include <cassert>
+#include <functional>
 #include <string_view>
 
 using namespace lbm3d::surface;
@@ -20,7 +21,8 @@ QuadSurface Tile(std::string name) {
             return Panel{i, {.5, .5, 0}, {0, 0, 1}, 1, {}, {0, 1, 2, 3}};
           }};
 }
-void Produce(bool owner, std::string_view mode) {
+void Produce(bool owner, std::string_view mode,
+             std::function<void()> const& switch_driver) {
   std::string record;
   SamplingWindow window{1, 1, mode == "late" ? 1 : 2};
   auto save = [&](std::string text) { record = std::move(text); };
@@ -35,7 +37,9 @@ void Produce(bool owner, std::string_view mode) {
   value[1] = 7;
   receiver->Flush(1, false);
   assert(!record.empty());
-  if (mode == "restart-missing" || mode == "late") {
+  if (switch_driver || mode == "restart-missing" || mode == "late") {
+    if (switch_driver)
+      switch_driver();
     receiver = MakeSeries("child", window, .25, {Tile("a"), Tile("b")}, 1, true,
                           record, save);
     receiver->Prepare(false);
@@ -47,6 +51,7 @@ void Produce(bool owner, std::string_view mode) {
 }
 #ifndef FRAME_ONLY
 #include <AMReX.H>
+#include <AMReX_ParmParse.H>
 #include <mpi.h>
 #include <ParallelSeries.H>
 #include <type_traits>
@@ -55,10 +60,6 @@ int main(int argc, char** argv) {
   if (MPI_Init_thread(&argc, &argv, MPI_THREAD_MULTIPLE, &provided) !=
       MPI_SUCCESS)
     return 1;
-  if (provided != MPI_THREAD_MULTIPLE) {
-    MPI_Abort(MPI_COMM_WORLD, 1);
-    return 1;
-  }
   amrex::Initialize(argc, argv, false);
   using namespace lbm3d::series;
   static_assert(!std::is_copy_constructible_v<File> &&
@@ -72,11 +73,24 @@ int main(int argc, char** argv) {
   f.Append("axis.h5");
   f.WriteAxis("/step", 1, std::int64_t(8));
   f.End();
-  f.Read("axis.h5");
+  f.Read("axis.h5", lbm3d::archive_io::Detect("axis.h5"));
   auto step = f.ReadAxis("/step", 1, std::int64_t(0));
   assert(step == 8);
   f.End();
-  Produce(mpi::MyProc() == 1, argc > 1 ? argv[1] : "");
+  std::string_view mode = argc > 1 ? argv[1] : "";
+  std::function<void()> change;
+  if (mode == "restart" || mode == "from-subfiling" || mode == "to-subfiling") {
+    auto select = [](bool split) {
+      amrex::ParmParse("io").add("hdf5_driver",
+                                 std::string(split ? "subfiling" : "mpio"));
+    };
+    select(mode == "from-subfiling");
+    change = [=] { select(mode == "to-subfiling"); };
+  }
+  if (mode == "mixed-drivers")
+    amrex::ParmParse("io").add(
+        "hdf5_driver", std::string(mpi::MyProc() ? "subfiling" : "mpio"));
+  Produce(mpi::MyProc() == 1, mode, change);
   amrex::Finalize();
   return MPI_Finalize() == MPI_SUCCESS ? 0 : 1;
 }

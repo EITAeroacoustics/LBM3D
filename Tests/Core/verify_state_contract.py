@@ -1,4 +1,4 @@
-"""Developer-only fault fixtures for the installed Subfiling checkpoint comparator."""
+"""Developer-only fault fixtures for the installed HDF5 checkpoint comparator."""
 
 import argparse
 from pathlib import Path
@@ -15,7 +15,7 @@ sys.path.insert(
 from block_archive import blocks as read_index, digest  # noqa: E402
 
 
-def write(path, *, reverse=False, fault=None):
+def write(path, *, driver="mpio", reverse=False, fault=None):
     # Keep the last element just beyond the comparator's first chunk.
     blocks = [[1.0] * (1 << 18) + [-0.0 if fault == "sign" else 0.0], [3.0]]
     offsets = [4, 0] if reverse else [0, len(blocks[0]) * 4]
@@ -43,14 +43,25 @@ def write(path, *, reverse=False, fault=None):
     for old in path.parent.glob(path.name + ".subfile_*"):
         old.unlink()
     path.unlink(missing_ok=True)
-    subprocess.run(["exaflow_fwh_pack", scratch, path], check=True)
+    subprocess.run(["exaflow_fwh_pack", scratch, path, driver], check=True)
     scratch.unlink()
     return str(identity ^ int(fault == "identity"))
 
 
-def check(program, directory):
+def compare(program, first, second, expected, actual, message, *, reject=False):
+    result = subprocess.run(
+        [program, first, second, expected, actual],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if result.returncode != int(reject) or message not in result.stdout + result.stderr:
+        raise ValueError(f"{message}: {result}")
+
+
+def check(program, directory, driver="mpio"):
     first, second = directory / "a.h5", directory / "State.h5"
-    expected = write(first)
+    expected = write(first, driver=driver)
     cases = {
         None: "AA identical",
         "sign": "AA mismatch at box 0 element 262144",
@@ -64,7 +75,7 @@ def check(program, directory):
         "truncated": "AA length mismatch",
     }
     for fault, message in cases.items():
-        actual = write(second, reverse=fault is None, fault=fault)
+        actual = write(second, driver=driver, reverse=fault is None, fault=fault)
         # Exercise the analysis reader on the same synthetic index, including
         # a valid reversed storage order. Payload and identity are separate.
         try:
@@ -74,23 +85,43 @@ def check(program, directory):
             valid = False
         if valid != (fault in (None, "sign", "payload", "identity")):
             raise ValueError(f"Unexpected index verdict for {fault}")
-        result = subprocess.run(
-            [program, first, second, expected, actual],
-            capture_output=True,
-            text=True,
-            timeout=30,
+        compare(
+            program, first, second, expected, actual, message, reject=fault is not None
         )
-        if (
-            result.returncode != int(fault is not None)
-            or message not in result.stdout + result.stderr
-        ):
-            raise ValueError(f"{fault}: {result}")
-        print(f"{fault or 'reordered'} passed")
+        print(f"{driver} {fault or 'reordered'} passed")
+
+    actual = write(second, reverse=True)
+    if driver == "mpio":
+        # A user block at the expected offset alone is insufficient.
+        with h5py.File(second, "r+") as archive:
+            del archive.attrs["exaflow_mpio"]
+        compare(
+            program,
+            first,
+            second,
+            expected,
+            actual,
+            "Checkpoint storage identity mismatch",
+            reject=True,
+        )
+        print("missing MPIO marker rejected")
+    else:
+        compare(program, first, second, expected, actual, "AA identical")
+        compare(program, second, first, actual, expected, "AA identical")
+        print("both cross-driver comparisons passed")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("program", type=Path)
+    parser.add_argument(
+        "--subfiling",
+        action="store_true",
+        help="Include Subfiling faults and bidirectional cross-driver comparisons",
+    )
     args = parser.parse_args()
+    program = args.program.resolve(strict=True)
     with tempfile.TemporaryDirectory() as work:
-        check(args.program.resolve(strict=True), Path(work))
+        check(program, Path(work))
+        if args.subfiling:
+            check(program, Path(work), "subfiling")

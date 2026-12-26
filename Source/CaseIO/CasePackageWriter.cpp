@@ -64,7 +64,7 @@ void WriteCompleteMarker(std::string const& directory, int levels, bool eb,
                          bool sponge) {
   auto const data = PackageManifest(directory, levels, eb, sponge);
   std::ofstream manifest(directory + "/Manifest", std::ios::binary);
-  manifest << data;
+  manifest << data.contents;
   manifest.close();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(manifest.good(),
                                    "Could not publish case Manifest.");
@@ -162,6 +162,7 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
   ValidateInitialMacros(macro_field);
   SpongeLayout const sponge_layout =
       sparse_sponge ? BuildSpongeLayout(base_boxes, sponge) : SpongeLayout{};
+  case_io::ValidateDriver(case_io::OutputDriver());
   if (ParallelDescriptor::IOProcessor()) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         std::filesystem::create_directories(directory),
@@ -316,6 +317,7 @@ void WriteRefinedCasePackage(
   ValidateRefinedGrid(coarse_geometry, coarse_boxes, refined_levels, boundary,
                       uniform_body_force, sparse_layout, sponge);
 
+  case_io::ValidateDriver(case_io::OutputDriver());
   if (ParallelDescriptor::IOProcessor()) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         std::filesystem::create_directories(directory),

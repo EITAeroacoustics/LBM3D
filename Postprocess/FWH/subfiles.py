@@ -1,4 +1,4 @@
-"""Bounded read-only view of a closed HDF5 Subfiling archive."""
+"""Bounded read-only view of a closed MPIO or Subfiling archive."""
 
 import argparse
 from contextlib import contextmanager
@@ -96,10 +96,39 @@ class Stripes(io.RawIOBase):
         super().close()
 
 
+def storage_driver(path):
+    """Recognize only the reserved user block, never a missing sidecar."""
+    path = Path(path)
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"Expected regular archive {path}")
+    signature = b"\x89HDF\r\n\x1a\n"
+    with path.open("rb") as stream:
+        header = stream.read(520)
+    if not header.startswith(signature) and header[512:] == signature:
+        return "mpio"
+    return "subfiling"
+
+
 @contextmanager
-def archive(path):
+def archive(path, driver=None):
     import h5py
 
+    actual = storage_driver(path)
+    if driver is not None and actual != driver:
+        raise ValueError(f"Unexpected storage driver {actual} for {path}")
+    if actual == "mpio":
+        with h5py.File(path, "r") as data:
+            marker = data.attrs.get("exaflow_mpio")
+            if (
+                data.userblock_size != 512
+                or getattr(marker, "shape", None) != ()
+                or marker.dtype != "uint8"
+                or marker != 1
+            ):
+                raise ValueError(f"Invalid MPIO storage marker in {path}")
+            data.subfiles = None
+            yield data
+        return
     with Stripes(path) as stream, h5py.File(stream, "r") as data:
         data.subfiles = stream
         yield data
@@ -108,7 +137,13 @@ def archive(path):
 def export(path, directory):
     """Export a visualization copy without changing the live stub or its inode."""
     directory.mkdir(parents=True, exist_ok=True)
-    with Stripes(path) as src, (directory / path.name).open("xb") as dst:
+    if storage_driver(path) == "mpio":
+        with archive(path):
+            pass
+        source = path.open("rb")
+    else:
+        source = Stripes(path)
+    with source as src, (directory / path.name).open("xb") as dst:
         shutil.copyfileobj(src, dst, 1024 * 1024)
     entry = path.with_suffix(".xdmf")
     if entry.is_file():

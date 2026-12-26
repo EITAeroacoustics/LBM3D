@@ -243,8 +243,11 @@ def main() -> None:
         for key in ("Boxes", "Index", "Values"):
             with files["archive"](field) as archive:
                 offset = archive[key].id.get_offset()
-            with files["Stripes"](field) as stripes:
-                shard, position = stripes.locate(offset)
+                shard, position = (
+                    archive.subfiles.locate(offset)
+                    if archive.subfiles
+                    else (field, offset)
+                )
             with shard.open("r+b") as stream:
                 stream.seek(position)
                 original = stream.read(1)

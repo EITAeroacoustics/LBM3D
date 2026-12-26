@@ -203,6 +203,7 @@ boundary.z_max.type = periodic
     # Run preflight once before publishing a package shared across targets.
     if selected & {"input", "boundary"}:
         face_summary = launch(preprocess, "preprocess.inputs", 2)
+        assert "# default_write_driver=mpio" in face_summary
         assert not (work / "package").exists()
     if "boundary" in selected:
         assert (
@@ -499,7 +500,8 @@ boundary.z_max.type = periodic
             "checkpoint.prefix = state\ncheckpoint.interval = 1\n"
             "checkpoint.hdf5_driver = auto\n"
         )
-        launch(solver, control.name, 2)
+        summary = launch(solver, control.name, 2)
+        assert "# default_write_driver=mpio" in summary
         assert not (work / "state_1").exists()
         launch(solver, control.name, 2, check=False)
         assert (work / "state_1/Complete").exists()
@@ -545,12 +547,12 @@ boundary.z_max.type = periodic
                 ),
                 ("checkpoint.hdf5_driver = subfiling", "set checkpoint.prefix"),
                 (
-                    "checkpoint.prefix = denied\ncheckpoint.hdf5_driver = mpio",
-                    "select auto or subfiling",
+                    "io.hdf5_driver = invalid",
+                    "select auto, mpio or subfiling",
                 ),
                 (
                     "checkpoint.prefix = denied\ncheckpoint.hdf5_driver = other",
-                    "select auto or subfiling",
+                    "select auto, mpio or subfiling",
                 ),
                 ("checkpoint.interval = 1", "requires a prefix"),
             ]

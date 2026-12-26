@@ -59,7 +59,7 @@ boundary.z_max.type = periodic
 
 `case.type = uniform` 且不加密时，按上例逐面配置。初始流场与面值各自独立。六面独立状态采用 V24 Header 布局。只要有开放面，`force.density_x` 就必须为零或省略。
 
-**[算例包升级与 EB2 说明](README.md#升级旧算例包)**　前处理和求解程序必须配套使用。所有算例统一为 V24，旧包均须[重新前处理](README.md#第一次运行)。`Header`、`Manifest`、`Complete` 的版本须一致，固定几何还会校验 `EbWork` 分区代价表。请完整复制整个目录。更改运行步数、黏度或求解进程数可以复用同一个 V24 包。
+**[算例包升级与 EB2 说明](README.md#升级旧算例包)**　前处理和求解程序必须配套使用。所有算例统一为 V24，早于 V24 的包均须[重新前处理](README.md#第一次运行)。有效的 V24 分片包可用具备分片能力的程序读取。`Header`、`Manifest`、`Complete` 的版本须一致，固定几何还会校验 `EbWork` 分区代价表。MPIO 包可整目录复制。Subfiling 包须保留入口文件的原路径、inode、配置和全部分片。更改运行步数、黏度或求解进程数可以复用同一个 V24 包。
 
 `boundary.<面>.type` 必须写齐六项。面名为 `x_min`、`x_max`、`y_min`、`y_max`、`z_min`、`z_max`。每个面的参数紧跟其类型，只填写下表要求的字段。即使两面数值相同，也要分别填写。
 
@@ -337,9 +337,9 @@ volume.output = volume
 
 单层可用上一节的 `cell_index`。分层用物理坐标 `position`，取包含该位置的最细网格格心，不能同时指定索引。截面仍按各层实际格宽输出。表面要求含 EB2 面片的分层包。
 
-四个 `.output` 键都填不带扩展名的独立前缀。程序自动添加 `.h5` 和 `.xdmf`。请在案例包外已有目录选用新名称，同名 `.xdmf.tmp` 也须空出。写完后通过同目录硬链接发布 `.xdmf`，遇到同名文件会停止。若写入中断，单独留下的 `.h5` 或 `.xdmf.tmp` 都不能视为完整结果。请先确认写入作业已经结束，重新运行时另选文件名。将文件成对移动，在 ParaView 打开 `.xdmf` 并选择 XDMF 3 读取器。截面密度与速度选 Cell Data，表面密度也选 Cell Data，每个面元的 rho 为质心处直接重构值。科学输出与下节的续算配置相互独立。
+四个 `.output` 键都填不带扩展名的独立前缀。程序自动添加 `.h5` 和 `.xdmf`。请在案例包外已有目录选用新名称，同名 `.xdmf.tmp` 也须空出。写完后通过同目录硬链接发布 `.xdmf`，遇到同名文件会停止。若写入中断，单独留下的 `.h5` 或 `.xdmf.tmp` 都不能视为完整结果。请先确认写入作业已经结束，重新运行时另选文件名。MPIO 输出可成对移动。Subfiling 输出须保留原档和全部分片，先导出单文件副本。用 ParaView 打开 `.xdmf` 并选择 XDMF 3 读取器。截面密度与速度选 Cell Data，表面密度也选 Cell Data，每个面元的 rho 为质心处直接重构值。科学输出与下节的续算配置相互独立。
 
-打开 `volume.xdmf` 选择 XDMF 3 读取器并 Apply，在 Threshold 中选择单元字段 `fluid_valid`，上下限都填 1，Apply 后再按 `rho` 或 `velocity` 着色。原始块包含被更细层覆盖的格子和全固体格，其密度及速度为 NaN。截面已经剔除这些格子。切格保留整格形状，真实壁面由 `surface.xdmf` 提供。积分权重使用 `fluid_fraction` 乘格体积。
+默认 MPIO 输出可直接打开 `volume.xdmf`，分片输出先[导出可视化副本](#并行-hdf5)。选择 XDMF 3 读取器并 Apply，在 Threshold 中选择单元字段 `fluid_valid`，上下限都填 1，Apply 后再按 `rho` 或 `velocity` 着色。原始块包含被更细层覆盖的格子和全固体格，其密度及速度为 NaN。截面已经剔除这些格子。切格保留整格形状，真实壁面由 `surface.xdmf` 提供。积分权重使用 `fluid_fraction` 乘格体积。
 
 ### 科学场时间序列　追加到 run.inputs
 
@@ -362,7 +362,7 @@ series.interval_steps = 100
 | --- | --- |
 | `checkpoint.prefix` | 输出目录前缀，例如 `state`。启用后在终态写 `state_步号`，父目录须已存在并位于案例包外，同名目录受保护。 |
 | `checkpoint.interval` | 可选正整数，额外按基础网格步数间隔保存。 |
-| `checkpoint.hdf5_driver` | 指定 `checkpoint.prefix` 后可选。`auto`（默认）和 `subfiling` 均使用 Subfiling，拒绝 `mpio`。 |
+| `checkpoint.hdf5_driver` | 指定 `checkpoint.prefix` 后可选。省略时继承 `io.hdf5_driver`，显式 `auto` 或 `mpio` 均使用 MPIO，显式 `subfiling` 需要分片能力。仅控制新断点。 |
 | `restart.path` | 已完成的断点目录。保留原案例包与黏度，可更改进程数。停止步和时间均为绝对值，不能早于恢复步和恢复时间。等于恢复时刻时允许零步结束。 |
 | `run.mapping` | 默认 `weighted_sfc`，单层和多层均使用 AMReX 加权空间填充曲线分区。多层保留各层的分段顺序。可选 `automatic`（沿用原默认分区）、`weighted_knapsack`（按负载分配）或 `locality_sfc`（另估算跨 rank 通信）。 |
 | `run.mapping_weights` | 依次为界面格、缓冲格、反射源和到达路线的额外成本，四个非负有限数，默认均为 1。省略 `run.mapping` 时权重用于 `weighted_sfc`。显式选择 `automatic` 时不得设置权重。 |
@@ -370,7 +370,7 @@ series.interval_steps = 100
 
 **断点和诊断输出必须使用不同路径。** 例如 `checkpoint.prefix = state` 且终步为 100 时，探针文件不能也叫 `state_100`。可改用 `centerline.csv`。程序会解析相对路径和目录别名，检查已计划的诊断文件与所有可达周期断点、终态断点及可能的壁钟停止步是否同名。续算时按恢复步号计算。
 
-**以 `Complete` 标记判断断点可用性。** 单层普通求解在保存间隔大于 1 且未启用探针和断点扩展（如 FW-H）时，可在分片同步期间继续计算。每个进程最多保留一个待发布断点。有待发布断点时，程序在每个基础网格步完成后检查进度，所有进程确认同步成功后即可发布标记。下次写断点前或正常结束时，程序会等待尚未完成的发布。若进程突然退出，最近一次保存可能仍未发布，须从更早的完整断点恢复。请保留上一个已完成的断点，勿按目录出现时间清理。
+**以 `Complete` 标记判断断点可用性。** 单层普通求解在保存间隔大于 1 且未启用探针和断点扩展（如 FW-H）时，可在文件同步期间继续计算。每个进程最多保留一个待发布断点。有待发布断点时，程序在每个基础网格步完成后检查进度，所有进程确认同步成功后即可发布标记。下次写断点前或正常结束时，程序会等待尚未完成的发布。若进程突然退出，最近一次保存可能仍未发布，须从更早的完整断点恢复。请保留上一个已完成的断点，勿按目录出现时间清理。
 
 若日志提示正式文件已发布、临时链接清理失败，仍按 `Complete` 判断断点是否已发布。请勿改写遗留的临时文件，它与正式文件可能指向同一份数据。
 
@@ -381,11 +381,15 @@ checkpoint.prefix = state
 checkpoint.interval = 50
 ```
 
-首段完成后使用 [restart.inputs](UniformFlow/restart.inputs)，从第 100 步续算至第 150 步。该文件已更换探针输出名和断点前缀。先用 `exaflow --check-config` 加文件名核对元数据，再用 `exaflow --config` 加文件名运行。预检逐层检查 `AA_<层号>/State.h5` 是否存在且非空，用断点的实际 HDF5 驱动打开档案，核对 AA 类型、长度下限和内置索引长度。Subfiling 通过原驱动访问关联文件。遇到缺层请恢复完整目录再预检，不要新建空文件。各块内容及校验和在实际续算读入时检查。需要继续保存时可指定新前缀。请保留完整的断点目录，复制或迁移时一并带上所有分片。
+首段完成后使用 [restart.inputs](UniformFlow/restart.inputs)，从第 100 步续算至第 150 步。该文件已更换探针输出名和断点前缀。先用 `exaflow --check-config` 加文件名核对元数据，再用 `exaflow --config` 加文件名运行。预检逐层检查 `AA_<层号>/State.h5` 是否存在且非空，用断点的实际 HDF5 驱动打开档案，核对 AA 类型、长度下限和内置索引长度。Subfiling 通过原驱动访问关联文件。遇到缺层请恢复完整目录再预检，不要新建空文件。各块内容及校验和在实际续算读入时检查。需要继续保存时可指定新前缀。请保留完整的断点目录。分片归档的入口 inode 和同目录配置须保持有效，直接复制可能无法恢复。
 
 #### 并行 HDF5
 
-指定 `checkpoint.prefix` 后，每个断点目录的每层默认生成 `State.h5`，V2 索引位于文件内。分片模式还会生成配置和子文件，不能单独复制主文件。保留整个目录和原案例包。续算只需填写 `restart.path = state_100`，程序从头文件识别 HDF5 版本及驱动。只接受 HDF5 V2 断点。V1 需使用原程序续算，或用能读 V1 并写 V2 的旧程序转存后核对数值标识。独立 MPI-IO 断点需用 HF23 双格式程序和原案例包转存，指定新前缀和原断点步号，使用默认 HDF5 输出。
+`io.hdf5_driver` 在前处理和求解配置中分别设置，控制本次写出的案例包、科学场、FW-H 和未单独指定驱动的断点。省略或设为 `auto`、`mpio` 均使用 MPIO，每个逻辑归档生成一个 HDF5 文件。已完成的科学场及 FW-H 归档可直接从同目录 `.xdmf` 打开。原档按自身驱动读取，写出设置不会改变输入文件的读法。
+
+可在确认分片有收益时设置 `io.hdf5_driver = subfiling`。读写原生分片要求程序与 Parallel HDF5 支持 Subfiling，且 MPI 提供 `MPI_THREAD_MULTIPLE`。保留原路径、入口 inode、配置及所有分片。缺少能力或文件损坏时停止，不自动改用另一驱动。
+
+指定 `checkpoint.prefix` 后，每个断点目录的每层默认生成 `State.h5`，V2 索引位于文件内。分片模式还会生成配置和子文件，不能单独复制主文件。保留整个目录和原案例包。续算只需填写 `restart.path = state_100`，程序从头文件识别 HDF5 版本及驱动。只接受与当前存储标识和模型兼容的 HDF5 V2 断点。新 MPIO 断点头使用 `mpio storage=1`，分片断点沿用 `subfiling`。V1、独立 MPI-IO 和无存储版本标识的旧 MPIO 断点请保留原程序和原案例包续算。HF23 双格式程序的默认转存结果仅供历史程序核验和续算，当前程序不能直接读取。不得手工补写存储标识。
 
 **历史分层断点。** 分层精确续算要求断点头包含 `coarse_fine=chen2006_v1`，且模型、精度和案例包等与原计算一致。旧断点缺少该标识时，即使原程序使用了 Chen 2006，也无法只凭文件证明这一点。请保留原程序继续计算，或删除配置中的 `restart.path` 并使用新的输出名从重新生成的算例包开始。不要手工修改断点头。转换 HDF5 容器不会补充算法来源。单层断点不要求该标识。
 
@@ -397,14 +401,16 @@ checkpoint.interval = 50
 2. 对每组只保留清单指定的前缀字节，包含表头。旧进程可能已写入更多记录。文件短于该长度时不能确认该段完整。
 3. 使用新的输出文件名从该断点续算。保持点表、插值模式、字段顺序和间隔不变。拼接时只保留第一份表头，按绝对粗步号核对时间轴。CSV 文件不嵌入断点，拷贝算例时应一起保留。
 
-当前版本的案例包、断点、科学场和 FW-H 仍使用 Subfiling。后续优先采用 MPIO 的计划尚未改变可用参数。运行环境不支持时终止，禁止自动切换驱动。
+若科学场和 FW-H 需要分片，但新断点仍用 MPIO，可在 `run.inputs` 中按下例设置。
 
 ```ini
+io.hdf5_driver = subfiling
 checkpoint.prefix = state
 checkpoint.interval = 100
+checkpoint.hdf5_driver = mpio
 ```
 
-要求 Parallel HDF5 启用 Subfiling，MPI 提供 `MPI_THREAD_MULTIPLE`。保留入口文件、配置及所有分片的原路径和 inode。仅复制入口文件或直接复制目录都不能保证可恢复。旧案例包需重新前处理，旧断点请用原版本恢复。完整安装包可执行 `python3 "$PREFIX/verification/share/exaflow/benchmarks/TGV3D/subfiles.py" flow.h5 viz` 导出可视化副本。将 `PREFIX` 设为安装根目录，文件名改为实际输出。仅用副本打开对应的 XDMF。
+如需以通用 XDMF 阅读器查看分片输出，可在作业结束后使用完整安装包执行 `python3 "$PREFIX/verification/share/exaflow/benchmarks/TGV3D/subfiles.py" flow.h5 viz` 导出可视化副本。将 `PREFIX` 设为安装根目录，文件名改为实际输出。打开 `viz/flow.xdmf`。导出副本只用于可视化，保留原档用于续算。
 
 ### 资源统计　前处理和求解均可选
 

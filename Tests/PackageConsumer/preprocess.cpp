@@ -30,7 +30,7 @@ int main(int argc, char* argv[]) {
   if (MPI_Init_thread(&argc, &argv, MPI_THREAD_MULTIPLE, &provided) !=
       MPI_SUCCESS)
     return 1;
-  if (provided != MPI_THREAD_MULTIPLE) {
+  if (provided < MPI_THREAD_FUNNELED) {
     MPI_Abort(MPI_COMM_WORLD, 1);
     return 1;
   }

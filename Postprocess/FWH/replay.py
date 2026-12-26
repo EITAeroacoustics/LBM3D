@@ -17,6 +17,7 @@ import numpy as np
 
 _subfiles = runpy.run_path(str(Path(__file__).with_name("subfiles.py")))
 open_archive = _subfiles["archive"]
+storage_driver = _subfiles["storage_driver"]
 Stripes = _subfiles["Stripes"]
 
 FORMAT = "EXAFLOW_FWH_V1"

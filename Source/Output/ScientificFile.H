@@ -184,9 +184,9 @@ public:
 
   void Publish() {
     int failed = m_series && H5Gclose(m_frame) < 0;
-    m_archive.End();
     amrex::ParallelDescriptor::ReduceIntMax(failed);
     Check(!failed);
+    m_archive.EndFrame();
     if (m_write_xml) {
       m_grid << frame_end;
       if (!m_series)

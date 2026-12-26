@@ -1,5 +1,6 @@
 #ifndef LBM3D_CHECKPOINT_H_
 #define LBM3D_CHECKPOINT_H_
+#include <ArchiveDriver.H>
 #include <BlockArchive.H>
 #include <mpi.h>
 #include <filesystem>
@@ -16,7 +17,7 @@ class LBM3D;
 struct DiagnosticsConfig;
 class RunDiagnostics;
 struct CheckpointConfig {
-  std::string prefix, restart, driver = "auto";
+  std::string prefix, restart, driver;
   int interval = 0;
 };
 class CheckpointPlan {
@@ -47,6 +48,9 @@ public:
 private:
   friend class CheckpointWriter;
   std::string m_prefix, m_restart, m_metadata;
+  // A restart may publish its next checkpoint with a different driver.
+  case_io::Driver m_read_driver = case_io::Driver::Mpio;
+  case_io::Driver m_write_driver = case_io::Driver::Mpio;
   struct Extension {
     unsigned version;
     std::string payload;

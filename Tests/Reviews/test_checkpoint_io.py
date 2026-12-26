@@ -11,11 +11,40 @@ from T77_checkpoint_io import (
     io_summary,
     checkpoint_writes,
     restart_time,
+    signature,
+    trial_order,
 )  # noqa: E402
 from resource_summary import summarize  # noqa: E402
 
 
 class CheckpointSummaryTest(unittest.TestCase):
+    def test_interleaved_trials(self):
+        self.assertEqual(
+            list(trial_order("both", 2)),
+            [(0, "mpio"), (0, "subfiling"), (1, "subfiling"), (1, "mpio")],
+        )
+        for driver in ("mpio", "subfiling"):
+            self.assertEqual(list(trial_order(driver, 2)), [(0, driver), (1, driver)])
+
+    def test_historical_mpio_and_wrong_driver_rejected(self):
+        from block_archive import digest
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            for tag, expected in (
+                ("mpio", None),
+                ("mpio storage=2", None),
+                ("subfiling", "mpio"),
+                ("mpio storage=1", "subfiling"),
+            ):
+                raw = f"LBM3D_RESTART_HDF5_2 1 1 {tag}\n5\n0 1\n".encode()
+                (state / "Header").write_bytes(raw)
+                (state / "Complete").write_text(
+                    f"LBM3D_RESTART_HDF5_2 {digest(raw, 0)}\n"
+                )
+                with self.assertRaisesRegex(ValueError, "Invalid checkpoint identity"):
+                    signature(state, expected)
+
     def test_read_time_requires_each_level_once(self):
         with tempfile.TemporaryDirectory() as root:
             state = Path(root) / "state_1"
@@ -30,6 +59,11 @@ class CheckpointSummaryTest(unittest.TestCase):
     def test_publication_must_match_measured_step(self):
         line = "LBM_CHECKPOINT path=resumed_2 step=2 format=hdf5 driver=subfiling bytes=20 seconds=0.5"
         self.assertEqual(checkpoint_writes(line, True), [(20, 0.5)])
+        mpio = line.replace("subfiling", "mpio")
+        self.assertEqual(checkpoint_writes(mpio, True, "mpio"), [(20, 0.5)])
+        for bad in (line, mpio + "\n" + line):
+            with self.assertRaises(ValueError):
+                checkpoint_writes(bad, True, "mpio")
         for bad in (line.replace("step=2", "step=1"), line.replace("0.5", "nan")):
             with self.assertRaises(ValueError):
                 checkpoint_writes(bad, True)
@@ -39,6 +73,10 @@ class CheckpointSummaryTest(unittest.TestCase):
         line = f"LBM_HDF5 write driver=subfiling max_batch_bytes={limit} max_block_bytes={limit + 4}"
         direct = line + " max_staging_bytes=0"
         other = line + " max_staging_bytes=64"
+        mpio = direct.replace("subfiling", "mpio")
+        self.assertEqual(archive_buffers(mpio, "write", "mpio")["max_staging_bytes"], 0)
+        with self.assertRaises(ValueError):
+            archive_buffers(direct, "write", "mpio")
         self.assertEqual(
             archive_buffers(other + "\n" + direct, "write")["max_staging_bytes"], 64
         )

@@ -58,9 +58,9 @@ fwh --amrex "$KERNEL" job.inputs accelerated.csv
 
 ## 仅恢复已获授权的归档
 
-`--with-repair` 安装 Python 修复入口。封装程序 `exaflow_fwh_pack` 由同版 ExaFlow 的 CPU 前处理安装提供，运行时需要 MPI 和启用 Subfiling 的并行 HDF5。请将该安装的 `bin` 目录放到 PATH 首位，并用 `command -v exaflow_fwh_pack` 核对来源。
+`--with-repair` 安装 Python 修复入口。封装程序 `exaflow_fwh_pack` 由同版 ExaFlow 的 CPU 前处理安装提供，运行时需要 MPI 和并行 HDF5。默认使用 MPIO 写新档。仅在程序和 HDF5 启用 Subfiling、MPI 提供 `MPI_THREAD_MULTIPLE` 时，才可追加 `--hdf5-driver subfiling` 写分片。请将该安装的 `bin` 目录放到 PATH 首位，并用 `command -v exaflow_fwh_pack` 核对来源。
 
-停止写入并保留断点目录、原始父档和原绝对路径。不要直接编辑或覆盖原件。选择一个不存在的新前缀，预留足够容纳恢复副本的空间。
+停止写入并保留断点目录、原始父档和原绝对路径。分片父档还须保留入口 inode、配置和所有分片。断点、父档和修复输出的驱动分别确定。不要直接编辑或覆盖原件。选择一个不存在的新前缀，预留足够容纳恢复副本的空间。
 
 ```sh
 fwh-repair /path/to/state_10 --output /work/recovered

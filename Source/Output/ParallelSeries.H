@@ -10,7 +10,6 @@
 #include <limits>
 #include <stdexcept>
 #include "../CaseIO/Subfiling.H"
-#include "../CaseIO/Subfiles.H"
 #include <filesystem>
 #include <vector>
 #include <string>
@@ -111,32 +110,55 @@ class File {
   hid_t file = -1, transfer = -1;
   std::string path;
   bool writable = false;
+  bool mpio = false;
   enum class Operation { Read, Create, StartAxis, AppendAxis, ReadAxis };
-  void Open(std::string const& name, unsigned mode) {
+  void Open(std::string const& name, unsigned mode, case_io::Driver driver) {
     Check(!Active(), "file already open " + path);
     path = name;
     writable = mode != H5F_ACC_RDONLY;
+    mpio = driver == case_io::Driver::Mpio;
     auto access = H5Pcreate(H5P_FILE_ACCESS);
-    bool valid = mode == H5F_ACC_EXCL || !mpi::IOProcessor() ||
-                 subfiling::Files{}.Load(path);
-    Agree(access >= 0 && valid, "file access or invalid HDF5 subfiles " + path);
-    Agree(subfiling::Configure(access, mpi::Communicator()),
-          "Subfiling requires MPI_THREAD_MULTIPLE: " + path);
-    file = mode == H5F_ACC_EXCL
-               ? H5Fcreate(path.c_str(), mode, H5P_DEFAULT, access)
-               : H5Fopen(path.c_str(), mode, access);
+    bool const create = mode == H5F_ACC_EXCL;
+    bool const valid =
+        create || !mpi::IOProcessor() || archive_io::Ready(path, driver);
+    Agree(access >= 0 && valid, "file access or invalid HDF5 archive " + path);
+    Agree(archive_io::Configure(access, mpi::Communicator(), driver),
+          "cannot configure " + std::string(case_io::DriverName(driver)) +
+              " for " + path);
+    file = create ? archive_io::Create(path.c_str(), mode, access, driver,
+                                       mpi::Communicator())
+                  : H5Fopen(path.c_str(), mode, access);
     auto close = H5Pclose(access);
+    // Scientific writers may issue unequal numbers of rank-local writes.
+    // Changing the file driver must not make those transfers collective.
     transfer = H5Pcreate(H5P_DATASET_XFER);
     Agree(file >= 0 && close >= 0 && transfer >= 0, "open " + path);
+    Agree(archive_io::Identify(file, driver, create, mpi::Communicator()),
+          "archive driver " + path);
+  }
+
+  void CloseChecked() {
+    Check(Active(), "close " + path);
+    auto props = H5Pclose(transfer);
+    auto status = H5Fclose(file);
+    file = transfer = -1;
+    Agree(props >= 0 && status >= 0, "close " + path);
   }
 
 public:
   File() = default;
   File(File const&) = delete;
   File& operator=(File const&) = delete;
-  void Create(std::string const& name) { Open(name, H5F_ACC_EXCL); }
-  void Append(std::string const& name) { Open(name, H5F_ACC_RDWR); }
-  void Read(std::string const& name) { Open(name, H5F_ACC_RDONLY); }
+  void Create(std::string const& name) {
+    Open(name, H5F_ACC_EXCL, case_io::OutputDriver());
+  }
+  void Append(std::string const& name,
+              case_io::Driver driver = case_io::OutputDriver()) {
+    Open(name, H5F_ACC_RDWR, driver);
+  }
+  void Read(std::string const& name, case_io::Driver driver) {
+    Open(name, H5F_ACC_RDONLY, driver);
+  }
   bool Active() const { return file >= 0; }
   hid_t Id() const { return file; }
   hid_t Transfer() const { return transfer; }
@@ -148,12 +170,14 @@ public:
     CloseFlushed();
   }
   // Only for an explicit collective Flush with no subsequent writes.
-  void CloseFlushed() {
-    Check(Active(), "close " + path);
-    auto props = H5Pclose(transfer);
-    auto status = H5Fclose(file);
-    file = transfer = -1;
-    Agree(props >= 0 && status >= 0, "close " + path);
+  void CloseFlushed() { CloseChecked(); }
+  // Each scientific frame owns a complete open/close cycle. After its last
+  // group closes, MPIO flushes on collective close. FW-H keeps the separate
+  // data and authorization flushes and never uses this path.
+  void EndFrame() {
+    if (!mpio)
+      Flush();
+    CloseChecked();
   }
   void Flush() const {
     Check(Active() && writable, "not writable " + path);

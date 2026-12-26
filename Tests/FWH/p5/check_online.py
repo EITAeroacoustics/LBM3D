@@ -13,6 +13,11 @@ from verify import close, read_frames, same
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from check_p3 import archive_fixture  # noqa: E402
 
+sys.path.insert(
+    0, str(Path(__file__).resolve().parents[3] / "Benchmarks/RefinedSphere3D")
+)
+from block_archive import blocks, digest  # noqa: E402
+
 
 def test(args, folder):
     def run(tag, mode, ranks=1, reject=None):
@@ -31,7 +36,9 @@ def test(args, folder):
                 frames = list(read_frames(xml))
                 assert [f.step for f in frames] == [2, 4, 6]
                 starts = [f.step for f in frames if f.segment_start]
-                assert starts == ([2, 4] if mode in ("child", "even") else [2])
+                assert starts == (
+                    [2, 4] if mode in ("child", "even", "to-mpio") else [2]
+                )
                 return frames
         print("PASS", tag, reject or mode, flush=True)
 
@@ -66,6 +73,40 @@ def test(args, folder):
     run("duplicate", "save", 1, "cannot reserve joint checkpoint")
     path = folder / "state_3"
     header = path / "Header"
+    original = header.read_bytes()
+    assert original.startswith(b"LBM3D_JOINT_2 mpio ")
+    if args.subfiling:
+        # Remap complete odd AA states and the sealed surface prefix together.
+        same(full, run("striped", "to-subfiling", 2))
+        legacy = folder / "legacy_3"
+        assert (legacy / "Header").read_bytes().startswith(b"LBM3D_JOINT_1 ")
+        same(full, run("migrated", "to-mpio"))
+        migrated = folder / "migrated_4"
+        assert (migrated / "Header").read_bytes().startswith(b"LBM3D_JOINT_2 mpio ")
+        for domain in ("Domain_0", "Domain_2", "Domain_7"):
+            # Physical offsets vary across writers, logical records do not.
+            assert [(b.length, b.digest) for b in blocks(path / domain)] == [
+                (b.length, b.digest) for b in blocks(legacy / domain)
+            ]
+            assert list((legacy / domain).glob("State.h5.subfile_*.config"))
+            with archive_fixture(migrated / domain / "State.h5") as archive:
+                assert archive.attrs["exaflow_mpio"] == 1
+        print("PASS joint 1->2->1 MPIO/Subfiling/MPIO", flush=True)
+    # Reseal the outer marker to exercise the version and driver contract.
+    complete = path / "Complete"
+    marker = complete.read_bytes()
+    try:
+        for prefix, reject in (
+            (b"LBM3D_JOINT_1 mpio ", "invalid joint header"),
+            (b"LBM3D_JOINT_2 ", "unsupported joint checkpoint version or driver"),
+        ):
+            damaged = original.replace(b"LBM3D_JOINT_2 mpio ", prefix, 1)
+            header.write_bytes(damaged)
+            complete.write_text(f"{digest(damaged)}\n")
+            run("badversion", "child", 1, reject)
+    finally:
+        header.write_bytes(original)
+        complete.write_bytes(marker)
     header.write_bytes(header.read_bytes() + b"x")
     run("badheader", "child", 1, "joint checkpoint marker mismatch")
     header.write_bytes(header.read_bytes()[:-1])
@@ -90,6 +131,11 @@ if __name__ == "__main__":
         "--with-joint",
         action="store_true",
         help="reuse both blade packages for the four-rank restart checks",
+    )
+    parser.add_argument(
+        "--subfiling",
+        action="store_true",
+        help="also restore MPIO into legacy Subfiling and back",
     )
     if not __debug__:
         parser.error("enable assertions")

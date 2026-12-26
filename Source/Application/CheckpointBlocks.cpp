@@ -118,6 +118,7 @@ case_io::StateStorage Storage() {
 std::function<void()> Restore(std::uint64_t identity, DistributionFab& state,
                               std::string const& path,
                               amrex::Geometry const& geom, int step,
+                              case_io::Driver driver,
                               std::optional<int> report_level) {
   BL_PROFILE("LBM.CheckpointRead");
   double start = amrex::second();
@@ -141,7 +142,8 @@ std::function<void()> Restore(std::uint64_t identity, DistributionFab& state,
           links.data = data.substr(count * sizeof(Population));
           pending.push_back(std::move(links));
         }
-      });
+      },
+      driver);
   amrex::Print() << "LBM_RESTART_LEVEL path=" << path
                  << " seconds=" << amrex::second() - start << '\n';
   if (report_level) {
@@ -159,7 +161,7 @@ std::function<void()> Restore(std::uint64_t identity, DistributionFab& state,
 }
 std::uint64_t Write(LBM3D const& level, std::string const& path,
                     amrex::Long& extra_bytes, std::vector<char>& buffer,
-                    std::optional<int> report_level,
+                    case_io::Driver driver, std::optional<int> report_level,
                     std::future<bool>* persistence, bool writeback) {
   auto const& state = level.DistributionState();
   Workspace work(Workspace::Operation::Write);
@@ -187,7 +189,8 @@ std::uint64_t Write(LBM3D const& level, std::string const& path,
          amrex::Gpu::dtoh_memcpy(data.data(), packed, data.size());
          CheckRaw(data);
        },
-       persistence, writeback});
+       persistence, writeback},
+      driver);
   if (report_level)
     work.Report("write", *report_level, level.Step(),
                 segments.capacity() * sizeof(Segment) + buffer.capacity());

@@ -7,6 +7,10 @@ include(CMakePackageConfigHelpers)
 
 option(LBM_DISTRIBUTION_FP32 "Store D3Q19 rest-equilibrium deviations in FP32" ON)
 option(LBM_PREPROCESS_ONLY "Build the MPI/OpenMP preprocessor without the CUDA solver" OFF)
+option(LBM_ENABLE_SUBFILING "Allow the optional HDF5 Subfiling VFD when available" ON)
+if (NOT LBM_ENABLE_SUBFILING)
+    add_compile_definitions(LBM_DISABLE_SUBFILING=1)
+endif ()
 option(LBM_ENABLE_TEST_HOOKS "Enable benchmark timing and FIFO field stream" OFF)
 
 # AMReX invokes FindHDF5. With a static-only HDF5 config the default
@@ -84,6 +88,7 @@ if (NOT AMReX_HDF5 OR (DEFINED HDF5_IS_PARALLEL AND NOT HDF5_IS_PARALLEL)
     message(FATAL_ERROR "Both production targets require AMReX with parallel HDF5")
 endif ()
 set(lbm3d_caseio_headers
+    Source/CaseIO/ArchiveDriver.H
     Source/Case/BodyRegion.H
     Source/Case/CaseData.H
     Source/Model/NumericalModel.H
@@ -140,7 +145,7 @@ if (LBM_PREPROCESS_ONLY)
     endif ()
     add_executable(lbm3d_mesh_field_contract EXCLUDE_FROM_ALL Tests/Core/mesh_field_contract.cpp)
     target_include_directories(lbm3d_mesh_field_contract PRIVATE Source/Output Source/Input)
-    target_link_libraries(lbm3d_mesh_field_contract PRIVATE AMReX::amrex_3d)
+    target_link_libraries(lbm3d_mesh_field_contract PRIVATE lbm3d_caseio)
     install(TARGETS lbm3d_caseio lbm3d_caseio_writer EXPORT LBM3DTargets
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
     install(FILES ${lbm3d_caseio_headers}

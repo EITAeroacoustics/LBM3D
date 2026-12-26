@@ -148,7 +148,7 @@ def check(work, preprocess, solver, channel, only=None):
     def solve(ranks, prefix, extra="", settings=base, reject=""):
         (work / "run").write_text(
             settings
-            + f"\ncheckpoint.prefix = {prefix}\ncheckpoint.hdf5_driver = subfiling\n"
+            + f"\ncheckpoint.prefix = {prefix}\ncheckpoint.hdf5_driver = auto\n"
             + extra
         )
         run(ranks, solver, "--config", "run", reject=reject)

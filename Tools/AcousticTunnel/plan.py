@@ -33,7 +33,7 @@ def archive_tools():
 def sha(path):
     digest = hashlib.sha256()
     paths = [path]
-    if path.suffix == ".h5":
+    if path.suffix == ".h5" and archive_tools()["storage_driver"](path) == "subfiling":
         with archive_tools()["Stripes"](path) as stripes:
             paths.extend([stripes.config, *stripes.paths])
     for part in paths:
@@ -264,7 +264,7 @@ log.metrics_interval_steps = 1
 log.resource_usage = 1
 log.open_mass_balance = 1
 loads.interval_steps = 1
-checkpoint.hdf5_driver = subfiling
+checkpoint.hdf5_driver = auto
 checkpoint.prefix = state
 checkpoint.interval = {n - 3}
 surface.output = surface

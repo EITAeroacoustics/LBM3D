@@ -52,9 +52,10 @@ def header_checksum(data):
     return str(value)
 
 
-def check_snapshot(directory, step, package_header):
+def check_snapshot(directory, step, package_header, driver="mpio"):
     # Pin the installed sphere's unit coarse spacing and 2:1 subcycling.
     # Keep the embedded case header opaque, including its final newline.
+    tag = {"mpio": "mpio storage=1", "subfiling": "subfiling"}[driver]
     marker = (directory / "Complete").read_text().split()
     data = (directory / "Header").read_bytes()
     header = data.decode().split("\n", 14)
@@ -64,7 +65,7 @@ def check_snapshot(directory, step, package_header):
         or marker[1] != header_checksum(data)
         or len(header) != 15
         or header[5:9] != [f"{level} {step << level}" for level in range(4)]
-        or header[0].split() != [marker[0], str(step), "4", "subfiling"]
+        or header[0] != f"{marker[0]} {step} 4 {tag}"
     ):
         raise ValueError(f"Unexpected four-level checkpoint in {directory}")
     methods = [token for token in header[9].split() if token.startswith("coarse_fine=")]
@@ -77,7 +78,7 @@ def check_snapshot(directory, step, package_header):
     return header[1:5], header[5:]
 
 
-def check_restart(solver, directory, config, ranks, step, log, env):
+def check_restart(solver, directory, config, ranks, step, log, env, driver="mpio"):
     # Let the production reader validate its full metadata and HDF5 contract.
     # One rank suffices for preflight, which neither restores nor advances AA.
     path = f"../r{ranks}/state_{step}"
@@ -98,10 +99,10 @@ def check_restart(solver, directory, config, ranks, step, log, env):
         REFINEMENT,
         f"restart={path}",
         f"restart_step={step}",
-        "read_driver=subfiling",
+        f"read_driver={driver}",
     ]
     if (
-        restarts != [f"LBM_RESTART path={path} step={step} driver=subfiling"]
+        restarts != [f"LBM_RESTART path={path} step={step} driver={driver}"]
         or plans != [expected]
         or lines.count("# CONFIG_OK solve") != 1
     ):
@@ -146,7 +147,7 @@ def sphere(root, bench, out, log, env):
             inputs = "run.inputs"
             (directory / inputs).write_text(
                 config + "\ncheckpoint.prefix = state\n"
-                "checkpoint.interval = 1\ncheckpoint.hdf5_driver = subfiling\n"
+                "checkpoint.interval = 1\n"
             )
             shutil.copyfile(directory / inputs, out / f"r{ranks}.inputs")
             for option in ("--check-config", "--config"):

@@ -15,6 +15,7 @@ sys.path.insert(0, str(HERE))
 from check_p3 import (  # noqa: E402
     locked_build,
     fixture_payload,
+    subfiles,
     archive_fixture,
     CORE,
     SPEC,
@@ -96,6 +97,29 @@ def cpu(args, work):
     assert [f.step for f in frames] == [1, 2]
     for name in ("a", "b"):
         assert [f.fields[name]["velocity"][0, 0] for f in frames] == [2, 7]
+    mismatch = work / "mixed-drivers"
+    mismatch.mkdir()
+    mpi(mismatch, [exe, "mixed-drivers"], env, "Inconsistent HDF5 driver")
+    assert not list(mismatch.glob("pair.*"))
+    modes = ["restart"]
+    if args.subfiling:
+        modes.extend(("from-subfiling", "to-subfiling"))
+    for mode in modes:
+        resume = work / mode
+        resume.mkdir()
+        mpi(resume, [exe, mode], env)
+        for name, split in (("pair", "from-subfiling"), ("child", "to-subfiling")):
+            path = resume / f"{name}.h5"
+            driver = "subfiling" if mode == split else "mpio"
+            assert subfiles["storage_driver"](path) == driver
+            assert bool(list(resume.glob(path.name + ".subfile_*"))) == (mode == split)
+        assert not list(resume.glob(".fwh-history-*"))
+        child = list(read_frames(resume / "child.xdmf"))
+        assert [(f.step, f.segment_start) for f in child] == [(1, True), (2, True)]
+        for frame, ref in zip(child, frames, strict=True):
+            for name in ("a", "b"):
+                for key, data in ref.fields[name].items():
+                    assert frame.fields[name][key].tobytes() == data.tobytes()
     for mode, rank in (("missing", 1), ("restart-missing", 1), ("late", 0)):
         bad = work / mode
         bad.mkdir()
@@ -228,6 +252,9 @@ if __name__ == "__main__":
         parser.add_argument(
             "--" + name, type=lambda p: Path(p).resolve(), required=True
         )
+    parser.add_argument(
+        "--subfiling", action="store_true", help="also verify both CPU VFD transitions"
+    )
     parser.add_argument(
         "--reuse-cpu",
         action="store_true",

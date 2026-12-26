@@ -7,18 +7,24 @@
 #include <array>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <utility>
 
 namespace lbm3d::case_io::detail {
 
 // Only the I/O rank visits these small metadata files. The archive readers
 // still verify the distributed indexes and each owned block on actual read.
-inline std::string PackageManifest(std::string const& directory, int levels,
-                                   bool eb, bool sponge,
-                                   std::uint64_t* facets = nullptr,
-                                   std::uint64_t* support = nullptr,
-                                   std::uint64_t* native = nullptr) {
+struct Manifest {
+  std::string contents;
+  Driver driver;
+};
+inline Manifest PackageManifest(std::string const& directory, int levels,
+                                bool eb, bool sponge,
+                                std::uint64_t* facets = nullptr,
+                                std::uint64_t* support = nullptr,
+                                std::uint64_t* native = nullptr) {
   std::ostringstream out;
   out << case_version_v24 << " levels=" << levels << " eb2=" << eb
       << " sponge=" << sponge;
@@ -47,6 +53,7 @@ inline std::string PackageManifest(std::string const& directory, int levels,
     out << name << " " << hash << '\n';
   };
   bind("Header");
+  std::optional<Driver> storage;
   auto archive = [&](std::string const& name) {
     bind(name + "/Identity");
     auto const path = directory + "/" + name + "/Blocks.h5";
@@ -55,6 +62,11 @@ inline std::string PackageManifest(std::string const& directory, int levels,
                           std::filesystem::file_size(path, error) > 0 && !error;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         readable, "Missing HDF5 case archive or empty file: " + path);
+    auto const driver = BlockArchiveDriver(path);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!storage || *storage == driver,
+                                     "Mixed HDF5 storage in case Manifest: " +
+                                         path);
+    storage = driver;
   };
   for (int level = 0; level < levels; ++level) {
     archive(level ? "InitialMacros_" + std::to_string(level) : "InitialMacros");
@@ -80,7 +92,11 @@ inline std::string PackageManifest(std::string const& directory, int levels,
   }
   if (sponge)
     archive("SpongeStrength");
-  return out.str();
+  // Preserve original V24 Subfiling seals and all per-archive identities.
+  auto manifest = out.str();
+  if (storage == Driver::Mpio)
+    manifest.insert(manifest.find('\n'), " storage=mpio");
+  return {std::move(manifest), storage.value()};
 }
 } // namespace lbm3d::case_io::detail
 #endif

@@ -2,6 +2,7 @@
 #include "DiagnosticOptions.H"
 #include "ModelOptions.H"
 #include "RunPlan.H"
+#include <ArchiveDriver.H>
 #include <CasePackage.H>
 #include <InputSession.H>
 
@@ -51,6 +52,11 @@ int main(int argc, char* argv[]) {
       lbm3d::CheckpointPlan::CheckWorkingDirectory);
   std::string directory;
   try {
+    auto const driver = lbm3d::case_io::OutputDriver();
+    lbm3d::case_io::ValidateDriver(driver);
+    if (session.Enabled())
+      session.Report(std::string("# default_write_driver=") +
+                     lbm3d::case_io::DriverName(driver));
     amrex::ParmParse package_pp("package");
     package_pp.get("path", directory);
     auto package = lbm3d::ReadCasePackage(directory);

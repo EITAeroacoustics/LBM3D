@@ -7,7 +7,7 @@
 | `exaflow-wmles-lbm-static-v1.0.0` · `3f0ac75e` | 首个静态网格 WMLES-LBM 求解器源码标签 | 复现首版时按标签检出。日常开发记录实际提交和本地差异 |
 | `LBM3D 0.1.0` | 首版 [CMake 工程版本](CMakeLists.txt) | 构建与安装包可能显示这个版本。仅凭它无法确定 Git 提交 |
 | V24 | CPU 前处理生成的案例包格式 | 前处理与求解器配套使用。旧格式须按[迁移步骤](Examples/README.md#升级旧算例包)重新生成 |
-| HDF5 V2 | 求解器精确断点格式 | 保留原包及全部分片，核对模型身份和恢复条件。改变壁面律或采样高度后从包初态重算 |
+| HDF5 V2 | 求解器精确断点格式 | 保留原包和整个断点目录。分片归档还须保留入口 inode、配置及全部分片。核对模型身份和恢复条件。改变壁面律或采样高度后从包初态重算 |
 
 首版包含[固定曲壁 Spalding 和 PGE-WM](Benchmarks/CurvedWMLES/merge_check.md)，默认分区为 AMReX `weighted_sfc`。复现原分区选择时显式设置 `run.mapping = automatic` 并省略 `run.mapping_weights`。比较性能时还要核对实际块归属、卡数和计时窗口。版本标签记录源码，验证范围按[支持清单](Docs/LBM-support.md)逐项查阅。
 

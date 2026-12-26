@@ -77,7 +77,7 @@ def make_hdf5_v1(source, target):
     import h5py
 
     lines = (source / "Header").read_bytes().splitlines(keepends=True)
-    assert lines[0].split() == [b"LBM3D_RESTART_HDF5_2", b"1", b"1", b"subfiling"]
+    assert lines[0] == b"LBM3D_RESTART_HDF5_2 1 1 mpio storage=1\n"
     header = b"LBM3D_RESTART_HDF5_1 1 1\n" + b"".join(lines[2:])
     level = target / "AA_0"
     level.mkdir(parents=True)
@@ -117,12 +117,16 @@ def loads(log):
     return result
 
 
-def selected_sections(only, core_only, subfiling):
+def selected_sections(only, core_only, subfiling, mpio_only=False):
     sections = set(only or ("restart", "integrity"))
     if not only and not core_only:
         sections.add("model")
     if subfiling:
         sections.add("subfiling")
+    if mpio_only:
+        sections.add("mpio-only")
+    if {"subfiling", "mpio-only"} <= sections:
+        raise ValueError("Subfiling and MPIO-only tests require different builds")
     if core_only and "model" in sections:
         raise ValueError("--section model is incompatible with --core-only")
     return sections
@@ -195,7 +199,7 @@ def check(
     if refined:
         base += ["ibm.load_interval=2"]
 
-    def solve(n, prefix, end, *extra, reject="", driver="subfiling"):
+    def solve(n, prefix, end, *extra, reject="", driver=None):
         options = [f"checkpoint.hdf5_driver={driver}"] if driver else []
         return run(
             n,
@@ -230,7 +234,18 @@ def check(
             flush=True,
         )
 
-    if selected == {"model"}:
+    if "mpio-only" in selected:
+        log = solve(
+            2, "unavailable", 1, driver="subfiling", reject="unavailable Subfiling"
+        )
+        assert "LBM_CHECKPOINT path=" not in log
+        assert not list(root.glob("unavailable_*")), "Rejected request produced output"
+        print(
+            f"refined={refined} MPIO-only rejected explicit Subfiling without output, "
+            "cross-driver recovery requires a Subfiling build",
+            flush=True,
+        )
+    if selected <= {"model", "mpio-only"}:
         return
 
     extra = []
@@ -242,7 +257,10 @@ def check(
             "lbm3d.volume_path=volume",
         ]
 
-    reference = loads(solve(2, "base", 4, "checkpoint.interval=1", *extra))
+    base_log = solve(2, "base", 4, "checkpoint.interval=1", *extra)
+    assert "LBM_HDF5 write driver=mpio " in base_log
+    assert "LBM_CHECKPOINT_DRIVER requested=inherit driver=mpio" in base_log
+    reference = loads(base_log)
     if not refined and "restart" in selected:
         # The next due write consumes slot one. Run completion drains slot two.
         spaced = solve(
@@ -284,16 +302,41 @@ def check(
         compare("base_2", "wall_2")
     assert (root / "base_1/AA_0/State.h5").exists()
     assert not (root / "base_1/AA_0/Index").exists()
-    assert (root / "base_1/Header").read_text().startswith("LBM3D_RESTART_HDF5_2 ")
+    assert not list((root / "base_1").rglob("*.subfile_*"))
+    first_line = (root / "base_1/Header").read_text().splitlines()[0]
+    assert first_line.startswith("LBM3D_RESTART_HDF5_2 ")
+    assert first_line.endswith(" mpio storage=1")
 
-    def preflight(path, reject=""):
+    def preflight(path, reject="", *, read="mpio", write="mpio", options=""):
         (root / "restore.inputs").write_text(
             "package.directory = package\nfluid.kinematic_viscosity = 0.02\n"
             f"restart.path = {path}\nrun.max_steps = 4\ncheckpoint.prefix = not_written\n"
+            + options
         )
         log = run(2, "--check-config", "restore.inputs", reject=reject)
         assert ("CONFIG_OK solve" in log) == (not reject), log
         assert not list(root.glob("not_written_*"))
+        if not reject:
+            assert f"read_driver={read}" in log and f"write_driver={write}" in log
+
+    def corrupt_payload(name, driver):
+        block = next(archives(root / name))
+        file = block.file
+        with open_archive(file) as archive:
+            position = archive["AA"].id.get_offset() + block.offset
+        shard = file
+        if driver == "subfiling":
+            from block_archive import subfiles
+
+            with subfiles()["Stripes"](file) as layout:
+                shard, position = layout.locate(position)
+        with shard.open("r+b") as stream:
+            stream.seek(position)
+            byte = stream.read(1)
+            stream.seek(position)
+            stream.write(bytes([byte[0] ^ 1]))
+        solve(2, "bad", 4, f"restart.path={name}", reject="Invalid archive checksum")
+        return file
 
     if "integrity" in selected:
         preflight("base_1")
@@ -306,6 +349,18 @@ def check(
             preflight("base_1", f"{level}/State.h5")
         finally:
             held.replace(state)
+        # An ambiguous signature at byte zero cannot identify a new archive.
+        with state.open("r+b") as stream:
+            prefix = stream.read(520)
+            assert prefix[512:] == b"\x89HDF\r\n\x1a\n"
+            try:
+                stream.seek(0)
+                stream.write(prefix[512:])
+                stream.flush()
+                preflight("base_1", "HDF5")
+            finally:
+                stream.seek(0)
+                stream.write(prefix[:8])
         preflight("base_1")
     if "subfiling" in selected:
         log = solve(
@@ -313,7 +368,7 @@ def check(
             "striped",
             2,
             "checkpoint.interval=1",
-            driver=None,
+            driver="subfiling",
         )
         assert "LBM_HDF5 write driver=subfiling" in log
         assert (
@@ -331,19 +386,42 @@ def check(
                 f"restart.path=striped_{step}",
                 "lbm3d.mapping=weighted_sfc",
                 "lbm3d.metrics_interval=3",
+                driver="subfiling",
             )
             # Absolute step 1 is not repeated on restart. Final step 4 is off cadence.
             tag = "LBM_COMPOSITE_METRICS" if refined else "LBM_METRICS"
             assert re.findall(rf"^{tag} step=(\d+) ", result, re.M) == ["3", "4"]
             assert "LBM_HDF5 read driver=subfiling" in result
             compare("base_4", target + "_4")
+        # Read and write drivers are independent, including an odd-step
+        # restart followed by an asynchronous periodic write and a final save.
+        preflight("striped_1", read="subfiling")
+        preflight("base_1", write="subfiling", options="io.hdf5_driver = subfiling\n")
+        for source, read, write in (
+            ("striped_1", "subfiling", "mpio"),
+            ("base_1", "mpio", "subfiling"),
+        ):
+            target = f"to_{write}"
+            result = solve(
+                reader,
+                target,
+                3,
+                f"restart.path={source}",
+                "checkpoint.interval=2",
+                f"io.hdf5_driver={read}",
+                driver="auto" if write == "mpio" else write,
+            )
+            assert f"LBM_HDF5 read driver={read} " in result
+            assert f"LBM_HDF5 write driver={write} " in result
+            for end in (2, 3):
+                compare(f"base_{end}", f"{target}_{end}")
+        corrupt_payload("striped_2", "subfiling")
         directory = root / "striped_1/AA_0"
         shard = next(
             f
             for f in directory.iterdir()
             if ".subfile_" in f.name and not f.name.endswith(".config")
         )
-        preflight("striped_1")
         config = next(directory.glob("*.config"))
         saved = config.read_bytes()
         config.write_bytes(saved.replace(shard.name.encode(), b"wrong_shard"))
@@ -357,7 +435,7 @@ def check(
         solve(2, "bad", 4, "restart.path=striped_1", reject="HDF5")
         assert not (root / "bad_4/Complete").exists(), "Incomplete restart published"
         print(
-            f"refined={refined} subfiling 2->{reader}/1 exact, missing shard rejected",
+            f"refined={refined} subfiling 2->{reader}/1 and both cross-driver restarts exact, missing shard rejected",
             flush=True,
         )
     if not refined and "integrity" in selected:
@@ -430,26 +508,24 @@ def check(
     header = (checkpoint / "Header").read_bytes()
     contract = b" coarse_fine=chen2006_v1"
     assert (contract in header) == refined
+    marker = (checkpoint / "Complete").read_bytes()
+    mutations = [(b" mpio storage=1\n", b" mpio\n", "Unsupported historical MPIO")]
     if refined:
-        marker = (checkpoint / "Complete").read_bytes()
-        try:
-            for substitute in (b"", b" coarse_fine=unknown"):
-                modified = header.replace(contract, substitute)
-                checksum = digest(modified, 0)
-                (checkpoint / "Header").write_bytes(modified)
-                (checkpoint / "Complete").write_text(
-                    f"LBM3D_RESTART_HDF5_2 {checksum}\n"
-                )
-                solve(
-                    2,
-                    "incompatible",
-                    2,
-                    "restart.path=base_1",
-                    reject="coarse_fine=chen2006_v1",
-                )
-        finally:
-            (checkpoint / "Header").write_bytes(header)
-            (checkpoint / "Complete").write_bytes(marker)
+        mutations.extend(
+            (contract, replacement, "coarse_fine=chen2006_v1")
+            for replacement in (b"", b" coarse_fine=unknown")
+        )
+    try:
+        for token, replacement, reject in mutations:
+            modified = header.replace(token, replacement, 1)
+            assert modified != header
+            checksum = digest(modified, 0)
+            (checkpoint / "Header").write_bytes(modified)
+            (checkpoint / "Complete").write_text(f"LBM3D_RESTART_HDF5_2 {checksum}\n")
+            solve(2, "incompatible", 2, "restart.path=base_1", reject=reject)
+    finally:
+        (checkpoint / "Header").write_bytes(header)
+        (checkpoint / "Complete").write_bytes(marker)
     solve(2, "base", 4, reject="existing directories are protected")
     solve(
         2,
@@ -472,21 +548,7 @@ def check(
     )
     odd.rename(other)
     (root / "saved").rename(odd)
-    block = next(archives(root / "base_1"))
-    data_file = block.file
-
-    with open_archive(data_file) as archive:
-        position = archive["AA"].id.get_offset() + block.offset
-    from block_archive import subfiles
-
-    with subfiles()["Stripes"](data_file) as layout:
-        shard, position = layout.locate(position)
-    with shard.open("r+b") as stream:
-        stream.seek(position)
-        byte = stream.read(1)
-        stream.seek(position)
-        stream.write(bytes([byte[0] ^ 1]))
-    solve(2, "bad", 4, "restart.path=base_1", reject="Invalid archive checksum")
+    data_file = corrupt_payload("base_1", "mpio")
     with data_file.open("r+b") as stream:
         stream.truncate(0)
     solve(
@@ -522,16 +584,23 @@ def main():
         help="Include HDF5 Subfiling remapping and missing-shard checks",
     )
     parser.add_argument(
+        "--mpio-only",
+        action="store_true",
+        help="Require rejection of explicit Subfiling without checkpoint output",
+    )
+    parser.add_argument(
         "--two-gpu", action="store_true", help="Use 2->1 restart instead of 2->4"
     )
     parser.add_argument(
         "--section",
         action="append",
-        choices=("restart", "model", "integrity", "subfiling"),
+        choices=("restart", "model", "integrity", "subfiling", "mpio-only"),
     )
     args = parser.parse_args()
     try:
-        selected = selected_sections(args.section, args.core_only, args.subfiling)
+        selected = selected_sections(
+            args.section, args.core_only, args.subfiling, args.mpio_only
+        )
     except ValueError as exc:
         parser.error(str(exc))
     for refined in (False, True):

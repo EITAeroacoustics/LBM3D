@@ -160,6 +160,8 @@ case.kind = uniform
     def check_corruption(case: Path) -> None:
         # The local one-IOC fixture stores all logical bytes in one shard.
         def payload(stub):
+            if subfiles()["storage_driver"](stub) == "mpio":
+                return stub
             with subfiles()["Stripes"](stub) as layout:
                 (part,) = layout.paths
                 return part

@@ -51,7 +51,7 @@ class PackageTargetTest(unittest.TestCase):
                     (package / "Complete").write_text(version)
                     (package / "Header").write_text(version + "a\nb\nc\n0 0 0\n")
                     (package / "Manifest").write_text(
-                        "LBM3D_CASE_V24 levels=1 eb2=0 sponge=0\n"
+                        "LBM3D_CASE_V24 levels=1 eb2=0 sponge=0 storage=mpio\n"
                     )
                     (package / "InitialMacros").mkdir()
                     (package / "InitialMacros/Blocks.h5").write_text("data")
@@ -117,7 +117,7 @@ class PackageTargetTest(unittest.TestCase):
         full = self.exercise(*package_test.TARGETS)
         union = Counter()
         for name, expected in [
-            ("single", 24),
+            ("single", 25),
             ("manifest", 14),
             ("control", 6),
             ("input", 6),
@@ -127,8 +127,8 @@ class PackageTargetTest(unittest.TestCase):
             self.assertEqual(len(part), expected, name)
             union |= Counter(part)
         self.assertEqual(Counter(full), union)
-        self.assertEqual(len(full), 52)
-        self.assertEqual(sum(bool(call[-1]) for call in full), 40)
+        self.assertEqual(len(full), 53)
+        self.assertEqual(sum(bool(call[-1]) for call in full), 41)
 
     def test_default_and_explicit_targets_keep_distinct_reports(self):
         for options, expected in [
