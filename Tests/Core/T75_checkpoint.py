@@ -252,6 +252,21 @@ def check(
         for step in (2, 4):
             compare(f"base_{step}", f"spaced_{step}")
         assert not (root / "spaced_3").exists()
+
+        # The first wall poll after restart is due before the next metric.
+        wall = solve(
+            2,
+            "wall",
+            4,
+            "restart.path=base_1",
+            "lbm3d.metrics_interval=3",
+            "lbm3d.wall_time_limit_s=1.e-9",
+        )
+        assert re.search(
+            r"^LBM wall time limit reached after \S+ s at step 2$", wall, re.M
+        )
+        assert re.findall(r"^LBM_METRICS step=(\d+) ", wall, re.M) == ["2"]
+        compare("base_2", "wall_2")
     assert (root / "base_1/AA_0/State.h5").exists()
     assert not (root / "base_1/AA_0/Index").exists()
     assert (root / "base_1/Header").read_text().startswith("LBM3D_RESTART_HDF5_2 ")

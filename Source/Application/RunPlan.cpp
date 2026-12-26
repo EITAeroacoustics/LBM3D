@@ -427,10 +427,9 @@ struct RunSession {
                              (surface && surface->ObservesSteps()) ||
                              checkpoint.Periodic();
     bool const observe = interval > 0 || other_steps;
+    // FinishStep polls the wall clock independently of the callback.
     int const callback_interval =
-        other_steps || surface || balance || parameters.wall_time_limit_s > 0
-            ? 1
-            : interval;
+        other_steps || surface || balance ? 1 : interval;
     auto after_step = [&](auto const&) { AfterStep(); };
     char const* reason;
     if (count == 1) {
