@@ -81,7 +81,10 @@ bool PreparePackageDirectory(std::string const& directory, BoxArray const& base,
       for (auto const& path : parents)
         case_io::Sync(path.string(), true);
     } catch (std::exception const& e) {
-      amrex::Abort(e.what());
+      amrex::Abort("exaflow preprocess rank " +
+                   std::to_string(ParallelDescriptor::MyProc()) +
+                   " failed while preparing package '" + directory +
+                   "': " + e.what());
     }
   }
   ParallelDescriptor::Barrier();
