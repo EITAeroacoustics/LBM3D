@@ -10,7 +10,6 @@
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuAtomic.H>
 #include <AMReX_GpuLaunch.H>
-#include <AMReX_GpuReduce.H>
 #include <AMReX_Math.H>
 
 #include <algorithm>
@@ -602,37 +601,26 @@ AddImpulse(Partial& partial, ReflectedPopulationGpu::SourceJob const& job,
       2.0 * (radius_moment[0] * velocity[1] - radius_moment[1] * velocity[0]);
 }
 
-// One block per output. A null range table denotes the rank-wide total.
-// Keep the first-stage chunks intact, then combine them with a fixed FP64
-// reduction tree. All lanes participate, even for an empty local body.
+// Preserve the source-chunk order of the reference FP64 load history.
+// A null range table denotes the rank-wide total.
 void ReduceLoadChunks(ReflectedPopulationGpu::BodyLoadPartial const* partials,
                       int chunk_count,
                       ReflectedPopulationGpu::LoadRange const* ranges,
                       int outputs,
                       ReflectedPopulationGpu::BodyLoadPartial* totals) {
-  constexpr int threads = 256;
-  amrex::launch<threads>(
-      outputs, amrex::Gpu::gpuStream(), [=] AMREX_GPU_DEVICE() noexcept {
-        int const body = blockIdx.x;
-        auto const range =
-            ranges ? ranges[body]
-                   : ReflectedPopulationGpu::LoadRange{0, chunk_count};
-        ReflectedPopulationGpu::BodyLoadPartial sum{};
-        for (amrex::Long i = amrex::Long(range.first) + threadIdx.x;
-             i < range.end; i += threads) {
-          for (int d = 0; d < 3; ++d) {
-            sum.impulse[d] += partials[i].impulse[d];
-            sum.torque_impulse[d] += partials[i].torque_impulse[d];
-          }
-        }
-        for (int d = 0; d < 3; ++d) {
-          sum.impulse[d] = amrex::Gpu::blockReduceSum(sum.impulse[d]);
-          sum.torque_impulse[d] =
-              amrex::Gpu::blockReduceSum(sum.torque_impulse[d]);
-        }
-        if (threadIdx.x == 0)
-          totals[body] = sum;
-      });
+  amrex::ParallelFor(outputs, [=] AMREX_GPU_DEVICE(int body) noexcept {
+    auto const range = ranges
+                           ? ranges[body]
+                           : ReflectedPopulationGpu::LoadRange{0, chunk_count};
+    ReflectedPopulationGpu::BodyLoadPartial sum{};
+    for (int i = range.first; i < range.end; ++i) {
+      for (int d = 0; d < 3; ++d) {
+        sum.impulse[d] += partials[i].impulse[d];
+        sum.torque_impulse[d] += partials[i].torque_impulse[d];
+      }
+    }
+    totals[body] = sum;
+  });
 }
 } // namespace
 

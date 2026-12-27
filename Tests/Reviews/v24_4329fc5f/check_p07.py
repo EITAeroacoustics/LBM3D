@@ -9,14 +9,13 @@ import h5py
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "Tools/AcousticTunnel"))
-from plan import require  # noqa: E402
+from plan import require, run_config  # noqa: E402
 from report import compare_data, diagnostics, open_archive  # noqa: E402
 from trial import TrialLog, verified  # noqa: E402
 
 
 def compare_state(current, history):
-    # Only the historical side is a single MPIO file. Never fall back to it
-    # if opening a V24 stripe fails.
+    # The current archive requires the MPIO marker. V23 predates it.
     count = 0
     for root in (current, history):
         require((root / "Complete").is_file(), f"incomplete checkpoint {root}")
@@ -44,7 +43,8 @@ def check(current, history, label):
     after = (current / "run.inputs").read_bytes()
     require(
         before.count(driver) == 1
-        and before.replace(driver, b"checkpoint.hdf5_driver = subfiling") == after,
+        and after == run_config(new).encode()
+        and before.replace(driver, b"checkpoint.hdf5_driver = auto") == after,
         "unexpected run.inputs change",
     )
     old["inputs_sha256"]["run.inputs"] = new["inputs_sha256"]["run.inputs"]
