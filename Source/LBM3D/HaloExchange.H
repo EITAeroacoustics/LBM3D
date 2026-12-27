@@ -96,6 +96,7 @@ public:
   void Finish();
   void Finish(detail::AAStreamLayout streams);
   bool HasRemoteExchange() const;
+  ArrayCapacity StagingCapacity() const { return m_staging.Capacity(); }
   std::size_t DeviceBytes() const { return m_staging.DeviceBytes(); }
   std::size_t PinnedBytes() const { return m_staging.PinnedBytes(); }
   std::size_t PlanDeviceBytes() const {

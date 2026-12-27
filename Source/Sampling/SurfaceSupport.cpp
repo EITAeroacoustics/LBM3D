@@ -191,9 +191,13 @@ double ProjectFacet(SurfelFacetData const& facet,
 }
 } // namespace
 
+static bool ValidVertexCount(std::size_t n) noexcept {
+  return n >= 3 && n <= 12;
+}
+
 char const* FacetGeometryError(SurfelFacetData const& facet,
                                FacetProjection* projection) noexcept {
-  if (facet.vertices.size() < 3 || facet.vertices.size() > 12)
+  if (!ValidVertexCount(facet.vertices.size()))
     return "expected 3 to 12 facet vertices";
   double norm_sq = 0.;
   for (double x : facet.normal)
@@ -294,17 +298,6 @@ amrex::PODVector<double> ExchangeGeometry(GeometryPeers& peers) try {
   auto const rank = pd::MyProc();
   constexpr auto limit =
       std::numeric_limits<std::ptrdiff_t>::max() / sizeof(double);
-  std::size_t total = 0;
-  for (auto& [dest, peer] : peers) {
-    if (peer.packet.size() > limit - total) {
-      total = limit + 1;
-      break;
-    }
-    peer.out = peer.packet.size();
-    total += peer.out;
-  }
-  CheckRanks(total > limit ? "geometry halo send exceeds host capacity" : "");
-
   amrex::Vector<pd::Message> messages;
   ExchangePeerCounts(peers.size() - peers.count(rank), 1, messages,
                      [&](auto visit) {
@@ -323,14 +316,16 @@ amrex::PODVector<double> ExchangeGeometry(GeometryPeers& peers) try {
   }
   CheckRanks(incoming > limit ? "geometry halo receive exceeds host capacity"
                               : "");
-  amrex::PODVector<double> recv(incoming);
+  amrex::PODVector<double> recv;
+  recv.resize(incoming, amrex::GrowthStrategy::Exact);
   ExchangePeerPayloads(recv.data(), messages, [&](auto visit) {
     for (auto const& [dest, peer] : peers)
       visit(dest, peer.packet.data(), peer.out, peer.offset, peer.in);
   });
 #if defined(LBM_ENABLE_TEST_HOOKS) && LBM_ENABLE_TEST_HOOKS
-  std::size_t sends = 0, receives = 0;
+  std::size_t sends = 0, receives = 0, total = 0;
   for (auto const& [dest, peer] : peers) {
+    total += peer.out;
     sends += dest != rank && peer.out != 0;
     receives += dest != rank && peer.in != 0;
   }
@@ -420,66 +415,101 @@ Obstacles GatherObstacles(amrex::BoxArray const& boxes,
   BL_PROFILE("LBM.GatherSurfaceObstacles");
   GeometryPeers peers;
   auto routes = BuildGeometryRoutes(boxes, mapping, layout, peers);
-  // Several strips may reach the same rank. Send each cell only once.
-  auto send = [&](Strips const& destinations, Cell const& cell, int kind,
-                  std::vector<Point> const* verts, std::uint64_t facet = 0) {
-    amrex::IntVect const iv(cell);
-    for (auto const& [dest, strips] : destinations) {
-      if (std::none_of(strips.begin(), strips.end(),
-                       [&](auto const& strip) { return strip.contains(iv); }))
+  // Replay the same routes for sizing and filling. The mask entries
+  // borrowed by a visit may cease to exist at the next block.
+  auto records = [&](auto visit) {
+    // Several strips may reach the same rank. Send each cell only once.
+    auto send = [&](Strips const& destinations, Cell const& cell, int kind,
+                    std::vector<Point> const* verts, std::uint64_t facet = 0) {
+      amrex::IntVect const iv(cell);
+      for (auto const& [dest, strips] : destinations) {
+        if (std::none_of(strips.begin(), strips.end(),
+                         [&](auto const& strip) { return strip.contains(iv); }))
+          continue;
+        visit(peers.at(dest), cell, kind, verts, facet);
+      }
+    };
+    auto pack = [&](int id, Strips const& destinations,
+                    std::span<OutputMask::Entry const> entries) {
+      auto const valid = boxes[id];
+      for (auto const& entry : entries)
+        send(destinations, valid.atOffset(entry.offset).toArray(),
+             entry.fraction == 0 ? -1 : 0, nullptr);
+    };
+    if (layout.owners) {
+      // Borrow native slots in box order. Even unrouted blocks must pass the
+      // same cell checks. Tile traversal need not produce sorted cell offsets.
+      auto const invalid = OutputMask::VisitLocalBlocks(
+          level, geom, boxes, all, [&](int id, auto entries) {
+            auto const route = routes.find(id);
+            if (route != routes.end())
+              pack(id, route->second, entries);
+          });
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(invalid.empty(), invalid);
+    } else {
+      for (auto const& [id, destinations] : routes)
+        pack(id, destinations, mask.Entries(level, id));
+    }
+    for (auto const& box : all) {
+      if (!layout.Needed(box.box_id) || box.facets.empty())
         continue;
-      auto& packet = peers.at(dest).packet;
-      for (int i : cell)
-        packet.push_back(i);
-      packet.push_back(kind);
-      if (verts) {
-        packet.push_back(double(facet >> 32));
-        packet.push_back(double(facet & 0xffffffffULL));
-        for (auto const& v : *verts)
-          for (int d = 0; d < 3; ++d)
-            packet.push_back((v[d] - geom.ProbLo(d)) / geom.CellSize(d) +
-                             geom.Domain().smallEnd(d));
+      auto const route = routes.find(box.box_id);
+      for (auto const& f : box.facets) {
+        // Finish the exchange on all ranks before reporting a local error.
+        if (route == routes.end() ||
+            !boxes[box.box_id].contains(amrex::IntVect(f.surfel_cell))) {
+          if (error.empty())
+            error =
+                Location("surface obstacle", box, f) + " invalid owner or cell";
+          continue;
+        }
+        // Zero is a cell-mask tag on the wire. Never encode a malformed
+        // polygon as a short record and leave its identity in the stream.
+        if (!ValidVertexCount(f.vertices.size())) {
+          if (error.empty())
+            error = Location("surface obstacle", box, f) +
+                    " expected 3 to 12 facet vertices";
+          continue;
+        }
+        send(route->second, f.surfel_cell, 0, &f.vertices, f.subcell_id);
       }
     }
   };
-  auto pack = [&](int id, Strips const& destinations,
-                  std::span<OutputMask::Entry const> entries) {
-    auto const valid = boxes[id];
-    for (auto const& entry : entries)
-      send(destinations, valid.atOffset(entry.offset).toArray(),
-           entry.fraction == 0 ? -1 : 0, nullptr);
-  };
-  if (layout.owners) {
-    // Borrow native slots in box order. Even unrouted blocks must pass the
-    // same cell checks. Tile traversal need not produce sorted cell offsets.
-    auto const invalid = OutputMask::VisitLocalBlocks(
-        level, geom, boxes, all, [&](int id, auto entries) {
-          auto const route = routes.find(id);
-          if (route != routes.end())
-            pack(id, route->second, entries);
-        });
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(invalid.empty(), invalid);
-  } else {
-    for (auto const& [id, destinations] : routes)
-      pack(id, destinations, mask.Entries(level, id));
-  }
-  for (auto const& box : all) {
-    if (!layout.Needed(box.box_id) || box.facets.empty())
-      continue;
-    auto const route = routes.find(box.box_id);
-    for (auto const& f : box.facets) {
-      // Finish the exchange on all ranks before reporting a local error.
-      if (route == routes.end() ||
-          !boxes[box.box_id].contains(amrex::IntVect(f.surfel_cell))) {
-        if (error.empty())
-          error =
-              Location("surface obstacle", box, f) + " invalid owner or cell";
-        continue;
-      }
-      send(route->second, f.surfel_cell, int(f.vertices.size()), &f.vertices,
-           f.subcell_id);
+  constexpr auto limit =
+      std::numeric_limits<std::ptrdiff_t>::max() / sizeof(double);
+  std::size_t words = 0;
+  records([&](GeometryPeer& peer, Cell const&, int,
+              std::vector<Point> const* verts, std::uint64_t) {
+    // Three indices and a kind, then an optional split ID and vertex triples.
+    auto const n = verts ? 6 + 3 * verts->size() : 4;
+    if (words > limit || n > limit - words) {
+      words = limit + 1;
+      return;
     }
-  }
+    words += n;
+    peer.out += n;
+  });
+  CheckRanks(words > limit ? "geometry halo send exceeds host capacity" : "");
+  for (auto& [dest, peer] : peers)
+    peer.packet.reserve(peer.out, amrex::GrowthStrategy::Exact);
+  records([&](GeometryPeer& peer, Cell const& cell, int kind,
+              std::vector<Point> const* verts, std::uint64_t facet) {
+    auto& packet = peer.packet;
+    for (int i : cell)
+      packet.push_back(i);
+    packet.push_back(verts ? int(verts->size()) : kind);
+    if (verts) {
+      packet.push_back(double(facet >> 32));
+      packet.push_back(double(facet & 0xffffffffULL));
+      for (auto const& v : *verts)
+        for (int d = 0; d < 3; ++d)
+          packet.push_back((v[d] - geom.ProbLo(d)) / geom.CellSize(d) +
+                           geom.Domain().smallEnd(d));
+    }
+  });
+  for (auto const& [dest, peer] : peers)
+    AMREX_ALWAYS_ASSERT(peer.packet.size() == peer.out &&
+                        peer.packet.capacity() == peer.out);
   routes.clear();
   auto const recv = ExchangeGeometry(peers);
   auto const total = recv.size();

@@ -4,24 +4,44 @@ import argparse
 from collections import defaultdict
 import csv
 import json
+import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 
 import check_dual
 import check_p6
 from check_p6_shared import fixture
+from Postprocess.FWH import acoustic, job, native
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def run(cfg, output, executable=None, *, fail=False):
     cmd = [sys.executable, "-B", "-m", "Postprocess.FWH.acoustic"]
-    if executable:
+    if executable and not fail and cfg.parent.name == "permeable":
+        # Exercise the installed launcher with its real AMReX default.
+        from Tools.fwh_install import fingerprint, launcher
+
+        prefix = cfg.parent / "native prefix"
+        (prefix / "bin").mkdir(parents=True)
+        (prefix / "lib").symlink_to(ROOT, target_is_directory=True)
+        entry = prefix / "bin/fwh"
+        entry.write_text(
+            launcher("acoustic", (str(executable), fingerprint(executable)))
+        )
+        entry.chmod(0o755)
+        cmd = [entry]
+    elif executable:
         cmd.extend(["--amrex", executable])
+    else:
+        cmd.append("--numpy")
     result = subprocess.run(
         [*cmd, cfg, output], cwd=ROOT, capture_output=True, text=True, timeout=120
     )
@@ -51,6 +71,10 @@ def compare(cfg, executable, *, joint=False):
     for key in ("windows", "observer_windows", "frequency_grid"):
         assert ref[key] == candidate[key], key
     assert candidate["performance"]["joint"] == joint
+    if joint:
+        assert candidate["memory_terms"]["native_arrays"] == 112 * sum(
+            candidate["surface_panels"].values()
+        )
     assert (
         candidate["performance"]["decoded_frames"] == ref["metadata"]["committed_count"]
     )
@@ -79,6 +103,123 @@ def compare(cfg, executable, *, joint=False):
     print("PASS", cfg.parent.name, candidate["amrex"]["backend"], len(rows), worst)
 
 
+def check_capacity(cfg, executable):
+    # Each 54-panel wall fits independently, but this group needs 216 slots.
+    # Reject the native plan before creating output, not the NumPy path.
+    target = cfg.parent / "oversize.csv"
+    with patch.object(native, "KERNEL_LIMIT", 215):
+        job.plan(cfg, acoustic.InputPair(), 2 << 30)
+        with np.testing.assert_raises_regex(
+            ValueError, "native fixed.*panels=108, observers=2, end=63"
+        ):
+            acoustic.publish(cfg, target, limit=2 << 30, amrex=executable)
+    assert not target.exists() and not job.report_path(target).exists()
+
+    bound = (2**31 - 1) // 64
+    assert native.fixed_bytes(bound, 64, bound) == (72 * 64 + 8 * 64 + 64) * bound
+    with np.testing.assert_raises_regex(ValueError, "native fixed.*panels=33554432"):
+        native.fixed_bytes(bound + 1, 64, 1)
+    with np.testing.assert_raises_regex(ValueError, "native fixed.*end=33554432"):
+        native.fixed_bytes(1, 64, bound + 1)
+    assert native.rotor_bytes(2**31 - 1) == 112 * (2**31 - 1)
+    with np.testing.assert_raises_regex(ValueError, "native rotor"):
+        native.rotor_bytes(2**31)
+
+    # Independent buffer counts for P=2, O=2, E=7. Only send headers. A
+    # mismatched reservation must fail before the first payload read.
+    fixed = struct.pack("=c3q6d", b"F", 2, 2, 7, 1, 0, 0, 0, 0, 1)
+    rotor = struct.pack("=cq4d", b"R", 2, 0, 0, 0, 1)
+    for request, actual, plan in (
+        (fixed, "288,112,128", "288,112,127"),
+        (rotor, "160,64", "160,63"),
+    ):
+        result = subprocess.run(
+            [executable, "amrex.the_arena_init_size=0", "amrex.verbose=0"],
+            env=dict(os.environ, EXAFLOW_FWH_DEVICE_INFO=f"window={plan}"),
+            input=request,
+            capture_output=True,
+            timeout=60,
+        )
+        error = f"native window requires window={actual}, planned window={plan}"
+        assert result.returncode and error.encode() in result.stderr, result
+        assert len(result.stdout.split()) in (2, 5), result.stdout
+    # Even an old worker must never be sent an unbudgeted payload.
+    with np.testing.assert_raises_regex(ValueError, "requires 224 bytes, planned 223"):
+        native.Worker(executable, {}, 223).rotor(None, None, None, [1, 2], None, 1)
+    print("PASS native fixed and rotor window sizes before payload")
+
+
+def check_resident_windows(cfg, base, executable):
+    # Each window fits. The alias shares its window even with workers=1.
+    cfg.write_text(
+        base
+        + "estimate.a.surfaces = wall0\nestimate.b.surfaces = wall1\n"
+        + "estimate.alias.surfaces = wall0\n"
+    )
+    size = native.fixed_bytes(54, 2, 63)
+    devices = {}
+    hello = f"FWH1 cuda 0 {2 * size}\n".encode()
+    for _ in range(2):
+        native.reserve_window(hello, {}, devices, size)
+    native.reserve_window(hello, {"CUDA_VISIBLE_DEVICES": "1"}, devices, size)
+    native.reserve_window(f"FWH1 cuda 1 {size}\n".encode(), {}, devices, size)
+    for old in (b"FWH1 cpu\n", b"FWH1 cuda\n"):
+        native.reserve_window(old, {}, devices, size)
+    assert sorted(devices.values()) == [size, size, 2 * size]
+    arrays = native.fixed_buffers(54, 2, 63)
+    assert arrays == (7776, 1008, 3456)
+    # A worker with 256-byte alignment reserves 31, 4 and 14 blocks.
+    aligned = (31 + 4 + 14) * 256
+    devices = {}
+    reply = f"FWH1 cuda 0 {2 * aligned} 256\n".encode()
+    for _ in range(2):
+        native.reserve_window(reply, {}, devices, arrays)
+    assert list(devices.values()) == [2 * aligned]
+    legacy = {}
+    native.reserve_window(hello, {}, legacy, arrays)
+    assert list(legacy.values()) == [size]
+    with np.testing.assert_raises_regex(ValueError, "alignment"):
+        native.reserve_window(b"FWH1 cuda 0 100000 0\n", {}, {}, arrays)
+
+    # A tiny worker can exercise the real pipe and child cleanup before
+    # any payload is sent, without reserving any GPU or large array.
+    launch = subprocess.Popen
+
+    def worker(cmd, **options):
+        assert cmd[0] == str(executable.resolve())
+        assert options["env"]["EXAFLOW_FWH_DEVICE_INFO"] == "window=7776,1008,3456"
+        script = (
+            f"import sys\nprint('FWH1 cuda 0 {total - 1}{suffix}', flush=True)\n"
+            "sys.stdin.buffer.read(1)"
+        )
+        child = launch([sys.executable, "-B", "-c", script], **options)
+        processes.append(child)
+        return child
+
+    target = cfg.parent / "shared.csv"
+    pair = acoustic.InputPair()
+    with patch.object(subprocess, "Popen", side_effect=AssertionError):
+        planned = job.plan(cfg, pair, 2 << 30, amrex=executable)
+        acoustic.check_config(planned, pair)
+    assert pair.record["memory_terms"]["native_arrays"] == 2 * size
+    assert pair.record["memory_terms"]["native_runtime"] == 2 * 641 * 2**20
+    for total, suffix in ((2 * size, ""), (2 * aligned, " 256")):
+        processes = []
+        with (
+            patch.object(
+                native,
+                "subprocess",
+                SimpleNamespace(Popen=worker, PIPE=subprocess.PIPE),
+            ),
+            np.testing.assert_raises_regex(MemoryError, f"device 0 require {total}"),
+        ):
+            acoustic.publish(cfg, target, limit=2 << 30, amrex=executable)
+        assert len(processes) == 2 and all(p.returncode is not None for p in processes)
+        assert not target.exists() and not job.report_path(target).exists()
+        assert not list(cfg.parent.glob(".fwh-*"))
+    print("PASS native resident window capacity and cleanup")
+
+
 def check(root, executable):
     box = root / "permeable"
     box.mkdir()
@@ -97,7 +238,9 @@ def check(root, executable):
     walls.mkdir()
     cfg, base, _ = fixture(walls)
     (walls / "mic.csv").write_text("id,x,y,z\nA,6,1,0\nB,-5,2,1\n")
+    check_resident_windows(cfg, base, executable)
     cfg.write_text(base + "estimate.walls.surfaces = wall0 wall1\ntime.order = 2\n")
+    check_capacity(cfg, executable)
     compare(cfg, executable)
 
     rotor = root / "rotating"

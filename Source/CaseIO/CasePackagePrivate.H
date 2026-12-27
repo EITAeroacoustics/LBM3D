@@ -19,6 +19,17 @@ namespace lbm3d::case_io::detail {
 
 inline constexpr char const* case_version_v24 = "LBM3D_CASE_V24";
 
+inline constexpr char const* case_version_vismf = "LBM3D_CASE_VISMF_1";
+inline bool SupportedCase(std::string const& version) {
+  return version == case_version_v24 || version == case_version_vismf;
+}
+// Called collectively before reading a package or a standalone package field.
+std::string ReadCaseVersion(std::string const& directory);
+
+inline std::string InitialMacrosName(int level) {
+  return level ? "InitialMacros_" + std::to_string(level) : "InitialMacros";
+}
+
 inline std::string RefinedSurfelDirectory(std::string const& directory,
                                           int level) {
   return directory + "/Level" + std::to_string(level);

@@ -4,6 +4,7 @@
 #include <memory>
 #include <EbWallParameters.H>
 #include <MeshLayout.H>
+#include <SampleStorage.H>
 #include <map>
 #include <array>
 #include <SurfelData.H>
@@ -83,6 +84,7 @@ public:
                  std::optional<double> composite_mass);
   void WriteFrame(LBM3D const& finest, int first_step,
                   CentroidBudget* budget = nullptr);
+  SampleStorage FrameStorage() const { return m_frame_storage; }
   void Finish(std::vector<LBM3D const*> const& levels,
               double final_composite_mass);
 
@@ -96,6 +98,7 @@ private:
   std::string m_surface_density_path;
   OutputMask const* m_mask;
   std::unique_ptr<SurfaceOutputPlan> m_surface;
+  SampleStorage m_frame_storage;
   std::shared_ptr<SurfaceSamplingPlan> m_sampling;
   bool m_report_storage;
   int m_load_interval = 0;

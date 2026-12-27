@@ -1,13 +1,15 @@
 #ifndef LBM3D_SAMPLE_STORAGE_H_
 #define LBM3D_SAMPLE_STORAGE_H_
 
-#include <AMReX_Arena.H>
+#include <ArrayCapacity.H>
 #include <AMReX_GpuAllocators.H>
 #include <AMReX_GpuContainers.H>
 #include <AMReX_PODVector.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
+#include <algorithm>
 #include <cstddef>
+#include <limits>
 
 namespace lbm3d {
 
@@ -37,14 +39,12 @@ void DownloadSamples(amrex::Gpu::DeviceVector<T> const& device,
                      device.begin() + count, host.begin() + offset);
 }
 
-// Retained array capacity after binding or the first successful frame.
-// Only the owner counts a shared buffer. No device reads or collectives.
-template <class... Arrays> std::size_t CapacityBytes(Arrays const&... arrays) {
-  return ((arrays.capacity() * sizeof(*arrays.data())) + ...);
-}
-
-struct SampleStorage {
-  std::size_t host = 0, pinned = 0, device = 0;
+struct SampleStorage : ArrayCapacity {
+  constexpr SampleStorage(std::size_t h = 0, std::size_t p = 0,
+                          std::size_t d = 0)
+      : ArrayCapacity{h, p, d} {}
+  // Collective before AA binding and the first frame. Only hard limits fail.
+  void CheckCapacity(bool report, char const* phase = nullptr) const;
 
   void Report(char const* phase) const {
     amrex::AllPrint() << "LBM_OUTPUT_STORAGE phase=" << phase
@@ -53,5 +53,6 @@ struct SampleStorage {
                       << " device_bytes=" << device << '\n';
   }
 };
+
 } // namespace lbm3d
 #endif

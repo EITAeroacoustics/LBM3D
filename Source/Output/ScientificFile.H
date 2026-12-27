@@ -1,9 +1,8 @@
 #ifndef LBM3D_SCIENTIFIC_FILE_H_
 #define LBM3D_SCIENTIFIC_FILE_H_
 #include "StagedTextFile.H"
-#include "ParallelSeries.H"
+#include <ParallelSeries.H>
 #include <AMReX_ParallelDescriptor.H>
-#include <hdf5.h>
 #include <filesystem>
 #include <iomanip>
 #include <span>
@@ -15,7 +14,7 @@ enum class FieldLifetime { Static, PerFrame };
 enum class FieldAssociation { Cell, Node };
 struct FieldDescriptor {
   char const* name;
-  hid_t type;
+  series::Scalar type;
   int components;
   FieldLifetime lifetime;
   FieldAssociation association = FieldAssociation::Cell;
@@ -24,17 +23,19 @@ struct FieldDescriptor {
 // Plane and volume sample the same AMReX cell fields. Keep the schema
 // independent of storage order and any open HDF5 dataset handles.
 struct GridFields {
-  FieldDescriptor density{"rho", H5T_NATIVE_DOUBLE, 1, FieldLifetime::PerFrame};
-  FieldDescriptor velocity{"velocity", H5T_NATIVE_DOUBLE, 3,
+  FieldDescriptor density{"rho", series::Scalar::Float64, 1,
+                          FieldLifetime::PerFrame};
+  FieldDescriptor velocity{"velocity", series::Scalar::Float64, 3,
                            FieldLifetime::PerFrame};
-  FieldDescriptor fraction{"fluid_fraction", H5T_NATIVE_DOUBLE, 1,
+  FieldDescriptor fraction{"fluid_fraction", series::Scalar::Float64, 1,
                            FieldLifetime::Static};
-  FieldDescriptor kind{"cell_kind", H5T_NATIVE_UINT8, 1, FieldLifetime::Static};
-  FieldDescriptor valid{"fluid_valid", H5T_NATIVE_UINT8, 1,
+  FieldDescriptor kind{"cell_kind", series::Scalar::UInt8, 1,
+                       FieldLifetime::Static};
+  FieldDescriptor valid{"fluid_valid", series::Scalar::UInt8, 1,
                         FieldLifetime::Static};
-  FieldDescriptor level{"refinement_level", H5T_NATIVE_INT32, 1,
+  FieldDescriptor level{"refinement_level", series::Scalar::Int32, 1,
                         FieldLifetime::Static};
-  FieldDescriptor width{"cell_width", H5T_NATIVE_DOUBLE, 1,
+  FieldDescriptor width{"cell_width", series::Scalar::Float64, 1,
                         FieldLifetime::Static};
 
   // Select one column at a time from a cell. Each layout controls traversal,
@@ -74,9 +75,10 @@ class ScientificFile {
   StagedTextFile m_text;
 
 protected:
+  using Dimension = series::Dimension;
   std::filesystem::path m_xml, m_data;
   series::File m_archive;
-  hid_t m_frame;
+  series::Location m_frame;
   bool m_series, m_append;
   std::string m_prefix, m_static_prefix;
   bool Writes(FieldLifetime lifetime) const {
@@ -92,32 +94,16 @@ protected:
                                              m_data.string());
   }
 
-  hid_t DatasetProperties() const {
-    auto create = H5Pcreate(H5P_DATASET_CREATE);
-    Check(create >= 0 && H5Pset_fill_time(create, H5D_FILL_TIME_NEVER) >= 0);
-    return create;
-  }
-
-  // The layout owns both handles. Mesh batches reuse the file space while
-  // volume batches build independent unions of tile selections.
-  hid_t CreateDataset(hid_t group, char const* name, hid_t type,
-                      std::span<hsize_t const> shape, hid_t create,
-                      hid_t& space) const {
-    space = H5Screate_simple(int(shape.size()), shape.data(), nullptr);
-    Check(space >= 0);
-    auto dataset =
-        H5Dcreate2(group, name, type, space, H5P_DEFAULT, create, H5P_DEFAULT);
-    Check(dataset >= 0);
-    return dataset;
-  }
-
-  void DataItem(std::string_view name, hid_t type, FieldLifetime lifetime,
-                std::span<hsize_t const> shape, std::string_view group = {}) {
-    m_grid << "<DataItem Format=\"HDF\" NumberType=\""
-           << (type == H5T_NATIVE_DOUBLE  ? "Float"
-               : type == H5T_NATIVE_UINT8 ? "UInt"
-                                          : "Int")
-           << "\" Precision=\"" << H5Tget_size(type) << "\" Dimensions=\""
+  void DataItem(std::string_view name, series::Scalar type,
+                FieldLifetime lifetime, std::span<Dimension const> shape,
+                std::string_view group = {}) {
+    bool const unsigned_type =
+        type == series::Scalar::UInt8 || type == series::Scalar::UInt64;
+    auto const number = type == series::Scalar::Float64 ? "Float"
+                        : unsigned_type                 ? "UInt"
+                                                        : "Int";
+    m_grid << "<DataItem Format=\"HDF\" NumberType=\"" << number
+           << "\" Precision=\"" << series::Width(type) << "\" Dimensions=\""
            << shape.front();
     for (auto n : shape.subspan(1))
       m_grid << " " << n;
@@ -136,10 +122,10 @@ public:
       m_archive.Append(m_data.string());
     else
       m_archive.Create(m_data.string());
-    auto m_file = m_archive.Id();
+    auto const root = m_archive.Root();
     if (!m_append)
-      Attribute(m_file, "layout_version", H5T_NATIVE_INT, m_series ? 3 : 2);
-    m_frame = m_file;
+      Check(series::WriteScalar(root, "layout_version", m_series ? 3 : 2));
+    m_frame = root;
     if (m_write_xml)
       m_prefix = m_static_prefix = m_data.filename().string() + ":/";
     if (m_series) {
@@ -148,12 +134,10 @@ public:
         m_prefix += group + "/";
         m_static_prefix += "Step_" + std::to_string(first_step) + "/";
       }
-      m_frame = H5Gcreate2(m_file, group.c_str(), H5P_DEFAULT, H5P_DEFAULT,
-                           H5P_DEFAULT);
-      Check(m_frame >= 0);
+      m_frame = series::OpenGroup(root, group, true);
     }
-    Attribute(m_frame, "coarse_step", H5T_NATIVE_INT, step);
-    Attribute(m_frame, "time", H5T_NATIVE_DOUBLE, time);
+    Check(series::WriteScalar(m_frame, "coarse_step", step));
+    Check(series::WriteScalar(m_frame, "time", time));
     if (m_write_xml) {
       auto tmp = m_xml.string() + ".tmp";
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_append ? ResumeSeries(m_text, tmp)
@@ -174,16 +158,8 @@ public:
     }
   }
 
-  template <class T>
-  void Attribute(hid_t object, char const* name, hid_t type, T value) {
-    auto space = H5Screate(H5S_SCALAR);
-    auto attr = H5Acreate2(object, name, type, space, H5P_DEFAULT, H5P_DEFAULT);
-    Check(space >= 0 && attr >= 0 && H5Awrite(attr, type, &value) >= 0 &&
-          H5Aclose(attr) >= 0 && H5Sclose(space) >= 0);
-  }
-
   void Publish() {
-    int failed = m_series && H5Gclose(m_frame) < 0;
+    int failed = m_series && !series::CloseGroup(m_frame);
     amrex::ParallelDescriptor::ReduceIntMax(failed);
     Check(!failed);
     m_archive.EndFrame();

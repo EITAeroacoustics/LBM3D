@@ -1,12 +1,14 @@
 #ifndef LBM3D_POPULATION_MESSAGES_H_
 #define LBM3D_POPULATION_MESSAGES_H_
 
+#include "ArrayCapacity.H"
 #include "Distribution.H"
 #include <AMReX_GpuContainers.H>
 #include <AMReX_ParallelContext.H>
 #include <AMReX_ParallelDescriptor.H>
 
 #include <algorithm>
+#include <cstdint>
 #include <limits>
 #include <type_traits>
 #include <vector>
@@ -19,13 +21,36 @@ template <class T> struct ExchangeStaging {
   amrex::Gpu::DeviceVector<T> device;
   amrex::Gpu::PinnedVector<T> send, receive;
 
+  // Each direction retains its own high-water mark across all borrowers.
+  // Check aligned byte lengths before converting signed MPI counts.
+  bool Fits(amrex::Long outgoing, amrex::Long incoming) const {
+    constexpr auto limit = ArrayCapacity::limit;
+    auto bytes = [](auto const& buffer, amrex::Long n) {
+      if (n < 0 ||
+          static_cast<std::uintmax_t>(n) > ArrayCapacity::limit / sizeof(T))
+        return ArrayCapacity::limit + 1;
+      auto const count = static_cast<std::size_t>(n);
+      return count <= buffer.capacity()
+                 ? CapacityBytes(buffer)
+                 : ArrayCapacity::VectorBytes(count, sizeof(T));
+    };
+    return bytes(device, std::max(outgoing, incoming)) <= limit &&
+           ArrayCapacity::Sum(bytes(send, outgoing),
+                              bytes(receive, incoming)) <= limit;
+  }
+  ArrayCapacity Capacity() const {
+    return {0, CapacityBytes(send, receive), CapacityBytes(device)};
+  }
   void Grow(amrex::Long outgoing, amrex::Long incoming) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(Fits(outgoing, incoming),
+                                     "Exchange staging exceeds address range.");
     // Staging has no live contents between plans. Release an undersized
     // allocation before growing, avoiding a copy and overlapping allocations.
     auto grow = [](auto& buffer, std::size_t count) {
       if (count > buffer.size()) {
-        std::decay_t<decltype(buffer)>{}.swap(buffer);
-        buffer.resize(count);
+        if (count > buffer.capacity())
+          std::decay_t<decltype(buffer)>{}.swap(buffer);
+        buffer.resize(count, amrex::GrowthStrategy::Exact);
       }
     };
     grow(device, std::max(outgoing, incoming));
@@ -60,6 +85,7 @@ public:
     borrowed = &owner->owned;
     borrowed->Grow(outgoing, incoming);
   }
+  ArrayCapacity Capacity() const { return owned.Capacity(); }
   std::size_t DeviceBytes() const { return owned.DeviceBytes(); }
   std::size_t PinnedBytes() const { return owned.PinnedBytes(); }
 };
@@ -71,6 +97,9 @@ enum class MessageDirection { Send, Receive };
 class PopulationMessages {
 public:
   void Add(int rank, amrex::Long offset, amrex::Long length) {
+    AMREX_ALWAYS_ASSERT(offset >= 0 && length >= 0 &&
+                        length <=
+                            std::numeric_limits<amrex::Long>::max() - offset);
     if (!length)
       return;
     ++m_peers;

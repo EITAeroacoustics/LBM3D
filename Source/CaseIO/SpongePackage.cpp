@@ -1,4 +1,4 @@
-#include "BlockArchive.H"
+#include "FieldArchive.H"
 #include "SpongePackage.H"
 
 #include <SpongeLayout.H>
@@ -13,7 +13,7 @@ ReadSpongeStrength(std::string const& directory, SpongeLayout const& layout,
                    amrex::DistributionMapping const& base_mapping) {
   auto field = std::make_unique<amrex::MultiFab>(
       layout.boxes, layout.Mapping(base_mapping), 1, 0);
-  case_io::ReadField(directory + "/SpongeStrength", *field);
+  case_io::detail::ReadPackageField(directory, "SpongeStrength", *field);
   return field;
 }
 

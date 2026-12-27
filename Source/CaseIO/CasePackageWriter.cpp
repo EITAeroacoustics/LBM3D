@@ -1,4 +1,7 @@
 #include "BlockArchive.H"
+#include "ArchiveSync.H"
+#include <cstdio>
+#include <sys/stat.h>
 #include <AMReX_BLProfiler.H>
 #include "CasePackageWriter.H"
 #include "GeneratedPackage.H"
@@ -6,7 +9,7 @@
 #include "CasePackagePrivate.H"
 #include "PackageManifest.H"
 #include "SurfelBoxWriter.H"
-#include "SpongePackageWriter.H"
+#include "FieldArchive.H"
 
 #include <BoundaryGridValidation.H>
 #include <FixedLevelGeometry.H>
@@ -15,10 +18,12 @@
 #include <AMReX_ParReduce.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
+#include <AMReX_ParmParse.H>
 
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -30,56 +35,200 @@ using namespace case_io::detail;
 
 namespace {
 
-// One wire format for all supported combinations. The three flags precede
-// the variable-length state, EB2 and sponge records.
-void WriteHeaderPrefix(std::ostream& header, BoundaryConditions const& boundary,
-                       BodyForce const& force, bool refined,
-                       int eb_subdivisions, SpongeDefinition const& sponge,
-                       std::vector<BodyRegion> const& bodies = {}) {
-  bool const eb = eb_subdivisions != 0;
-  header << std::setprecision(17) << case_version_v24 << "\ndimensionless\n";
-  for (int d = 0; d < 3; ++d)
-    header << static_cast<int>(boundary.lo[d]) << ' '
-           << static_cast<int>(boundary.hi[d]) << ' ';
-  header << '\n'
-         << force.x << ' ' << force.y << ' ' << force.z << '\n'
-         << boundary.per_face << ' ' << refined << ' ' << eb << '\n';
-  for (int face = 0; face < (boundary.per_face ? 6 : 1); ++face) {
-    auto const state = boundary.State(face);
-    header << state.density << ' ' << state.velocity[0] << ' '
-           << state.velocity[1] << ' ' << state.velocity[2] << '\n';
+// An explicit HDF5 request always produces a V24 package.
+bool NativeFields() {
+#if LBM_NATIVE_CASE_FIELDS
+  int count = !ParmParse("io").contains("hdf5_driver");
+  ParallelDescriptor::ReduceIntSum(count);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      count == 0 || count == ParallelDescriptor::NProcs(),
+      "All ranks must select the same case format.");
+  return count != 0;
+#else
+  return false;
+#endif
+}
+
+// PublishNative syncs the package and its parent. If ancestors were
+// created too, persist their entries before the first collective write.
+bool PreparePackageDirectory(std::string const& directory, BoxArray const& base,
+                             std::span<RefinedLevelInput const> children = {}) {
+  case_io::ValidateDriver(case_io::OutputDriver());
+  bool const native_fields = NativeFields();
+  // SDK callers bypass the mesh preflight. Check all levels before creating
+  // the directory or invoking any of their fill callbacks.
+  if (native_fields) {
+    CheckNativeFieldLayout(base, 4);
+    for (auto const& level : children)
+      CheckNativeFieldLayout(level.boxes, 4);
   }
-  if (!bodies.empty()) {
-    header << "AMReX_EB2 D3Q19_SUBSTEP_BODIES_V1 " << eb_subdivisions
-           << " 1e-12 0\n"
-           << bodies.size() << '\n';
-    for (auto const& body : bodies)
-      header << body.name << ' ' << body.support << '\n';
-  } else if (eb)
-    header << "AMReX_EB2 D3Q19_SUBSTEP_V1 " << eb_subdivisions << " 1e-12 0\n";
-  header << sponge.regions.size() << '\n';
-  for (auto const& region : sponge.regions)
-    header << region.cells << ' ' << region.normal_axis << ' '
-           << region.upper_side << ' ' << region.maximum_strength << '\n';
+  if (ParallelDescriptor::IOProcessor()) {
+    try {
+      std::vector<std::filesystem::path> parents;
+      if (native_fields) {
+        auto path = std::filesystem::absolute(directory);
+        if (path.filename().empty())
+          path = path.parent_path();
+        auto parent = path.parent_path();
+        while (!std::filesystem::exists(parent)) {
+          parent = parent.parent_path();
+          parents.push_back(parent);
+        }
+      }
+      AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+          std::filesystem::create_directories(directory),
+          "Case package output directory must not already exist.");
+      for (auto const& path : parents)
+        case_io::Sync(path.string(), true);
+    } catch (std::exception const& e) {
+      amrex::Abort(e.what());
+    }
+  }
+  ParallelDescriptor::Barrier();
+  return native_fields;
+}
+
+// The marker has one fixed line. Keep its original inode until the
+// exclusive link succeeds; never replace a competing publisher's marker.
+void PublishNative(std::string const& directory) {
+  using case_io::Sync;
+  auto parent = std::filesystem::path(directory);
+  if (parent.filename().empty())
+    parent = parent.parent_path();
+  parent = parent.parent_path();
+  Sync(directory + "/Manifest");
+  Sync(directory, true);
+  Sync(parent.empty() ? "." : parent.string(), true);
+  auto tmp = directory + "/Complete.tmp", target = directory + "/Complete";
+  auto text = std::string(case_version_vismf) + "\n";
+  int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+  if (fd < 0)
+    throw std::runtime_error("Cannot create " + tmp);
+  struct stat original{};
+  bool ok = ::write(fd, text.data(), text.size()) == ssize_t(text.size()) &&
+            !::fsync(fd) && !::fstat(fd, &original) &&
+            original.st_size == off_t(text.size()) && original.st_nlink == 1;
+  auto owned = [&](std::string const& name) {
+    struct stat s{};
+    return !::lstat(name.c_str(), &s) && s.st_dev == original.st_dev &&
+           s.st_ino == original.st_ino;
+  };
+  if (::close(fd) || !ok || !owned(tmp) || ::link(tmp.c_str(), target.c_str()))
+    throw std::runtime_error("Cannot publish " + target);
+  if (::unlink(tmp.c_str()))
+    std::fprintf(stderr, "Cannot remove temporary link %s\n", tmp.c_str());
+  try {
+    Sync(directory, true);
+  } catch (...) {
+    if (!owned(target) || ::unlink(target.c_str()))
+      throw std::runtime_error("Cannot retract " + target +
+                               ", publication uncertain");
+    Sync(directory, true);
+    throw;
+  }
 }
 
 void WriteCompleteMarker(std::string const& directory, int levels, bool eb,
-                         bool sponge) {
-  auto const data = PackageManifest(directory, levels, eb, sponge, false);
+                         bool sponge, bool vismf) try {
+  auto const version = vismf ? case_version_vismf : case_version_v24;
+  auto const data =
+      PackageManifest(directory, levels, eb, sponge, version, nullptr);
   std::ofstream manifest(directory + "/Manifest", std::ios::binary);
   manifest << data;
   manifest.close();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(manifest.good(),
                                    "Could not publish case Manifest.");
+  if (vismf) {
+    PublishNative(directory);
+    return;
+  }
   std::string const temporary = directory + "/Complete.tmp";
   std::ofstream complete(temporary);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(complete.good(),
                                    "Could not write case package Complete.");
-  complete << case_version_v24 << '\n';
+  complete << version << '\n';
   complete.close();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(complete.good(),
                                    "Could not finish case package Complete.");
   std::filesystem::rename(temporary, directory + "/Complete");
+} catch (std::exception const& e) {
+  // Only the I/O rank publishes. Peers are waiting at the package barrier.
+  amrex::Abort(std::string("Cannot publish case package ") + directory + ": " +
+               e.what());
+}
+
+void PublishPackage(std::string const& directory, bool vismf,
+                    Geometry const& geom, BoxArray const& boxes,
+                    BoundaryConditions const& boundary, BodyForce const& force,
+                    IntVect const& blocking_factor,
+                    IntVect const& max_grid_size,
+                    SpongeDefinition const& sponge,
+                    std::span<RefinedLevelInput const> children = {},
+                    int eb_subdivisions = 0,
+                    std::span<BodyRegion const> bodies = {}) {
+  ParallelDescriptor::Barrier();
+  if (ParallelDescriptor::IOProcessor()) {
+    std::ofstream header(directory + "/Header");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(header.good(),
+                                     "Could not write case package Header.");
+    bool const eb = eb_subdivisions != 0;
+    header << std::setprecision(17)
+           << (vismf ? case_version_vismf : case_version_v24)
+           << "\ndimensionless\n";
+    for (int d = 0; d < 3; ++d)
+      header << static_cast<int>(boundary.lo[d]) << ' '
+             << static_cast<int>(boundary.hi[d]) << ' ';
+    header << '\n'
+           << force.x << ' ' << force.y << ' ' << force.z << '\n'
+           << boundary.per_face << ' ' << !children.empty() << ' ' << eb
+           << '\n';
+    for (int face = 0; face < (boundary.per_face ? 6 : 1); ++face) {
+      auto const state = boundary.State(face);
+      header << state.density << ' ' << state.velocity[0] << ' '
+             << state.velocity[1] << ' ' << state.velocity[2] << '\n';
+    }
+    if (!bodies.empty()) {
+      header << "AMReX_EB2 D3Q19_SUBSTEP_BODIES_V1 " << eb_subdivisions
+             << " 1e-12 0\n"
+             << bodies.size() << '\n';
+      for (auto const& body : bodies)
+        header << body.name << ' ' << body.support << '\n';
+    } else if (eb)
+      header << "AMReX_EB2 D3Q19_SUBSTEP_V1 " << eb_subdivisions
+             << " 1e-12 0\n";
+    header << sponge.regions.size() << '\n';
+    for (auto const& region : sponge.regions)
+      header << region.cells << ' ' << region.normal_axis << ' '
+             << region.upper_side << ' ' << region.maximum_strength << '\n';
+    for (int d = 0; d < 3; ++d) {
+      header << geom.ProbLo(d) << ' ' << geom.ProbHi(d) << ' ';
+    }
+    header << '\n';
+    for (int d = 0; d < 3; ++d) {
+      header << blocking_factor[d] << ' ' << max_grid_size[d] << ' ';
+    }
+    header << '\n';
+    boxes.writeOn(header);
+    // Reserved mapping slot: packages no longer bind boxes to ranks.
+    header << '\n' << 0 << '\n';
+    if (!children.empty()) {
+      header << children.size() << '\n';
+      for (auto const& child : children) {
+        header << 2 << '\n' << child.coarse_region << '\n';
+        child.boxes.writeOn(header);
+        header << '\n';
+      }
+      // Refined EB packages always include both Surfels and transport.
+      if (eb)
+        header << children.size() << '\n' << 1 << '\n';
+    }
+    header.close();
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        header.good(), "Could not finish writing case package Header.");
+    WriteCompleteMarker(directory, 1 + static_cast<int>(children.size()), eb,
+                        !sponge.regions.empty(), vismf);
+  }
+  ParallelDescriptor::Barrier();
 }
 
 void ValidateInitialMacros(MultiFab const& macro_field) {
@@ -165,42 +314,15 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
   ValidateInitialMacros(macro_field);
   SpongeLayout const sponge_layout =
       sparse_sponge ? BuildSpongeLayout(base_boxes, sponge) : SpongeLayout{};
-  auto const output_driver = case_io::OutputDriver();
-  case_io::ValidateDriver(output_driver);
-  if (ParallelDescriptor::IOProcessor()) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        std::filesystem::create_directories(directory),
-        "Case package output directory must not already exist.");
-  }
-  ParallelDescriptor::Barrier();
-  case_io::WriteField(directory + "/InitialMacros", macro_field);
+  bool const native_fields = PreparePackageDirectory(directory, base_boxes);
+  WritePackageField(directory + "/" + InitialMacrosName(0), macro_field,
+                    native_fields);
   if (sparse_sponge) {
-    WriteSpongeStrength(directory, sponge_layout, macro_field.DistributionMap(),
-                        sponge);
+    WritePackageSponge(directory, sponge_layout, macro_field.DistributionMap(),
+                       sponge, native_fields);
   }
-  ParallelDescriptor::Barrier();
-  if (ParallelDescriptor::IOProcessor()) {
-    std::ofstream header(directory + "/Header");
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(header.good(),
-                                     "Could not write case package Header.");
-    WriteHeaderPrefix(header, boundary, uniform_body_force, false, 0, sponge);
-    for (int d = 0; d < 3; ++d) {
-      header << geom.ProbLo(d) << ' ' << geom.ProbHi(d) << ' ';
-    }
-    header << '\n';
-    for (int d = 0; d < 3; ++d) {
-      header << blocking_factor[d] << ' ' << max_grid_size[d] << ' ';
-    }
-    header << '\n';
-    macro_field.boxArray().writeOn(header);
-    // Reserved mapping slot: packages no longer bind boxes to ranks.
-    header << '\n' << 0 << '\n';
-    header.close();
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        header.good(), "Could not finish writing case package Header.");
-    WriteCompleteMarker(directory, 1, false, sparse_sponge);
-  }
-  ParallelDescriptor::Barrier();
+  PublishPackage(directory, native_fields, geom, base_boxes, boundary,
+                 uniform_body_force, blocking_factor, max_grid_size, sponge);
 }
 
 void ValidateRefinedGrid(amrex::Geometry const& coarse_geometry,
@@ -360,19 +482,13 @@ void WriteLevels(std::string const& directory, Geometry const& coarse_geometry,
   ValidateRefinedGrid(coarse_geometry, coarse_boxes, refined_levels, boundary,
                       uniform_body_force, sparse_layout, sponge);
 
-  auto const output_driver = case_io::OutputDriver();
-  case_io::ValidateDriver(output_driver);
-  if (ParallelDescriptor::IOProcessor()) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        std::filesystem::create_directories(directory),
-        "Case package output directory must not already exist.");
-  }
-  ParallelDescriptor::Barrier();
-
+  bool const native_fields =
+      PreparePackageDirectory(directory, coarse_boxes, refined_levels);
   SpongeLayout const sponge_layout =
       sparse_sponge ? BuildSpongeLayout(coarse_boxes, sponge) : SpongeLayout{};
   if (sparse_sponge) {
-    WriteSpongeStrength(directory, sponge_layout, coarse_mapping, sponge);
+    WritePackageSponge(directory, sponge_layout, coarse_mapping, sponge,
+                       native_fields);
   }
 
   double phase_seconds[4]{};
@@ -388,9 +504,8 @@ void WriteLevels(std::string const& directory, Geometry const& coarse_geometry,
       MultiFab macros(boxes, mapping, 4, 0);
       fill_macros(level, macros, level_geometry);
       ValidateInitialMacros(macros);
-      case_io::WriteField(directory + "/InitialMacros" +
-                              (level == 0 ? "" : "_" + std::to_string(level)),
-                          macros);
+      WritePackageField(directory + "/" + InitialMacrosName(level), macros,
+                        native_fields);
     }
     phase_seconds[0] += amrex::second() - macros_start;
     if (has_surfels) {
@@ -426,44 +541,9 @@ void WriteLevels(std::string const& directory, Geometry const& coarse_geometry,
     }
   }
 
-  ParallelDescriptor::Barrier();
-  if (ParallelDescriptor::IOProcessor()) {
-    std::ofstream header(directory + "/Header");
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(header.good(),
-                                     "Could not write case package Header.");
-    WriteHeaderPrefix(header, boundary, uniform_body_force, true,
-                      eb_subdivisions, sponge, bodies);
-    for (int d = 0; d < 3; ++d) {
-      header << coarse_geometry.ProbLo(d) << ' ' << coarse_geometry.ProbHi(d)
-             << ' ';
-    }
-    header << '\n';
-    for (int d = 0; d < 3; ++d) {
-      header << blocking_factor[d] << ' ' << max_grid_size[d] << ' ';
-    }
-    header << '\n';
-    coarse_boxes.writeOn(header);
-    // Reserved mapping slot: packages no longer bind boxes to ranks.
-    header << '\n' << 0 << '\n';
-    header << refined_levels.size() << '\n';
-    for (auto const& child : refined_levels) {
-      header << 2 << '\n' << child.coarse_region << '\n';
-      child.boxes.writeOn(header);
-      header << '\n';
-    }
-    if (has_surfels) {
-      header << refined_levels.size() << '\n';
-    }
-    if (has_transport) {
-      header << 1 << '\n';
-    }
-    header.close();
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        header.good(), "Could not finish writing case package Header.");
-    WriteCompleteMarker(directory, 1 + static_cast<int>(refined_levels.size()),
-                        has_surfels, sparse_sponge);
-  }
-  ParallelDescriptor::Barrier();
+  PublishPackage(directory, native_fields, coarse_geometry, coarse_boxes,
+                 boundary, uniform_body_force, blocking_factor, max_grid_size,
+                 sponge, refined_levels, eb_subdivisions, bodies);
   ParallelDescriptor::ReduceRealMax(phase_seconds, 4);
   amrex::Print() << "PREPROCESS package rank-max seconds: initial_macros="
                  << phase_seconds[0] << " surfel_geometry=" << phase_seconds[1]
@@ -491,6 +571,15 @@ void WriteRefinedCasePackage(
               uniform_body_force, blocking_factor, max_grid_size, fill_surfels,
               sparse_layout, write_transport, surfel_write_threads, sponge,
               eb_subdivisions, bodies);
+}
+
+bool case_io::CheckGeneratedFieldLayout(AmrMesh const& mesh) {
+  if (!NativeFields())
+    return false;
+  // Each one-component sponge patch is a subset of one base macro box.
+  for (int level = 0; level <= mesh.finestLevel(); ++level)
+    CheckNativeFieldLayout(mesh.boxArray(level), 4);
+  return true;
 }
 
 void case_io::ValidateGeneratedGrid(AmrMesh const& mesh,

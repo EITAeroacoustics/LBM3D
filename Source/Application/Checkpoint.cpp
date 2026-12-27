@@ -1,6 +1,9 @@
 #include <ArchiveCollectives.H>
+#include <CollectiveCallback.H>
 #include <FixedLevelClock.H>
 #include "CheckpointBlocks.H"
+#include "NativeCheckpoint.H"
+#include <AMReX_ParmParse.H>
 #include <OddBoundaryLinks.H>
 #include "Checkpoint.H"
 #include "RunDiagnostics.H"
@@ -26,6 +29,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <cstdio>
 
 namespace lbm3d {
 namespace {
@@ -84,12 +88,16 @@ std::string LevelPath(std::string const& directory, int level) {
   return directory + "/AA_" + std::to_string(level);
 }
 using namespace checkpoint_blocks;
+char const* Backend(bool native, case_io::Driver driver) {
+  return native ? "ifab" : case_io::DriverName(driver);
+}
 std::string Header(std::string const& metadata, int step, int levels,
                    std::vector<std::uint64_t> const& identities,
-                   case_io::Driver driver) {
+                   case_io::Driver driver, bool native) {
   std::ostringstream text;
-  text << "LBM3D_RESTART_HDF5_2 " << step << " " << levels << " "
-       << case_io::DriverName(driver);
+  text.exceptions(std::ios::badbit | std::ios::failbit);
+  text << (native ? native_aa::Magic : "LBM3D_RESTART_HDF5_2") << " " << step
+       << " " << levels << " " << Backend(native, driver);
   text << " storage=1";
   text << '\n';
   for (auto digest : identities)
@@ -279,7 +287,9 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
   auto const& parameters = input_options.parameters;
   auto const& driver = config.driver;
   if (!m_prefix.empty()) {
-    if (mpi::IOProcessor()) {
+    auto check_parent = [&] {
+      if (!mpi::IOProcessor())
+        return;
       auto const raw = fs::absolute(m_prefix).parent_path();
       auto const parent = fs::weakly_canonical(raw);
       input::ProtectedInputs(directory, m_restart)
@@ -288,13 +298,25 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
         throw std::runtime_error("Choose checkpoint.prefix in an existing "
                                  "directory outside the package: " +
                                  m_prefix);
+    };
+    detail::CollectiveCallback(mpi::Communicator(), "checkpoint parent", 0,
+                               check_parent);
+#if LBM_NATIVE_AA_CHECKPOINT
+    // An explicit HDF5 choice and any history authorization keep their
+    // original MPIO semantics, even with the pilot build enabled.
+    m_write_native = driver.empty() && !m_has_probes &&
+                     !amrex::ParmParse("io").contains("hdf5_driver") &&
+                     !amrex::ParmParse("surface_sampling").contains("output");
+#endif
+    if (!m_write_native) {
+      m_write_driver = driver.empty() ? case_io::OutputDriver()
+                                      : case_io::ResolveDriver(driver);
+      case_io::ValidateDriver(m_write_driver);
     }
-    m_write_driver = driver.empty() ? case_io::OutputDriver()
-                                    : case_io::ResolveDriver(driver);
-    case_io::ValidateDriver(m_write_driver);
     amrex::Print() << "LBM_CHECKPOINT_DRIVER requested="
                    << (driver.empty() ? "inherit" : driver)
-                   << " driver=" << case_io::DriverName(m_write_driver) << '\n';
+                   << " driver=" << Backend(m_write_native, m_write_driver)
+                   << '\n';
   }
   if (m_restart.empty() && m_prefix.empty())
     return;
@@ -315,6 +337,11 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
   for (int i = 0; i < levels; ++i)
     out << "dt " << i << " " << LevelGeometry(package, i).CellSize(0) << "\n";
   out << Text(directory + "/Header");
+  // Check the stream after the final broadcast so no rank can skip it.
+  auto const failed_rank = case_io::FirstFailure(!out);
+  if (failed_rank != mpi::NProcs())
+    throw std::runtime_error("Cannot construct checkpoint metadata on rank " +
+                             std::to_string(failed_rank));
   // All ranks validate a restart. Only the I/O rank builds future headers.
   std::string transient;
   auto& metadata = WritesState() && mpi::IOProcessor() ? m_metadata : transient;
@@ -330,7 +357,10 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
     throw std::runtime_error(
         "MPI-IO checkpoint retired. Resume with the original solver and case "
         "package. Historical unmarked MPIO archives are not supported.");
-  if (magic != "LBM3D_RESTART_HDF5_2")
+#if LBM_NATIVE_AA_CHECKPOINT
+  m_read_native = magic == native_aa::Magic;
+#endif
+  if (!m_read_native && magic != "LBM3D_RESTART_HDF5_2")
     throw std::runtime_error("HDF5 V2 checkpoint required. Resume HDF5 V1 "
                              "with the original solver and case package.");
   int stored_levels = 0;
@@ -338,7 +368,7 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
   input >> stored_levels >> stored_driver;
   if (!input || stored_levels != levels)
     throw std::runtime_error("Invalid HDF5 level count");
-  if (stored_driver == "mpio") {
+  if (stored_driver == Backend(m_read_native, m_read_driver)) {
     std::string token;
     if (!(input >> token) || token != "storage=1")
       throw std::runtime_error(
@@ -365,7 +395,8 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       input && m_step >= 0 && m_step <= detail::MaxCoarseStep(levels),
       "Incompatible or incomplete checkpoint: invalid level clocks.");
-  auto const prefix = Header({}, m_step, levels, m_identities, m_read_driver);
+  auto const prefix =
+      Header({}, m_step, levels, m_identities, m_read_driver, m_read_native);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       marker == Marker(header) && header.starts_with(prefix) &&
           header.substr(prefix.size()).starts_with(metadata),
@@ -373,6 +404,8 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
       "turbulence, wall.reflection, grid, "
       "boundary, package and level clocks.");
   ReadExtensions(std::string(header.substr(prefix.size() + metadata.size())));
+  if (m_read_native && !m_extensions.empty())
+    throw std::runtime_error("Native AA cannot authorize extension histories");
 }
 
 // Check the restored clock against the requested run before opening AA files.
@@ -381,40 +414,53 @@ void CheckpointPlan::CheckRestartArchives(
     DiagnosticsConfig const& diagnostics) const {
   if (!Restarting())
     return;
-  case_io::ValidateDriver(m_read_driver);
+  if (!m_read_native)
+    case_io::ValidateDriver(m_read_driver);
   int const levels = LevelCount(package);
   for (int level = 0; level < levels; ++level) {
     auto const archive = LevelPath(m_restart, level);
     // A level moved to a different filesystem may be linked back into the
     // restart. Its physical directory is then outside the canonical root.
     // Check only the levels declared by the signed header.
-    if (mpi::IOProcessor() &&
-        (!diagnostics.outputs.empty() || !m_prefix.empty()) &&
-        fs::is_symlink(archive)) {
-      input::ProtectedInputs const relocated({}, archive);
-      for (auto const& output : diagnostics.outputs)
-        relocated.Check(output.resolved, output.key + ": choose an output");
-      if (!m_prefix.empty())
-        relocated.Check(
-            fs::weakly_canonical(fs::absolute(m_prefix).parent_path()),
-            "Choose checkpoint.prefix");
-    }
+    detail::CollectiveCallback(
+        mpi::Communicator(), "checkpoint paths", m_step, [&] {
+          if (mpi::IOProcessor() &&
+              (!diagnostics.outputs.empty() || !m_prefix.empty()) &&
+              fs::is_symlink(archive)) {
+            input::ProtectedInputs const relocated({}, archive);
+            for (auto const& output : diagnostics.outputs)
+              relocated.Check(output.resolved,
+                              output.key + ": choose an output");
+            if (!m_prefix.empty())
+              relocated.Check(
+                  fs::weakly_canonical(fs::absolute(m_prefix).parent_path()),
+                  "Choose checkpoint.prefix");
+          }
+        });
     auto const& boxes = LevelBoxes(package, level);
+#if LBM_NATIVE_AA_CHECKPOINT
+    if (m_read_native) {
+      native_aa::Check(archive, boxes, LevelGeometry(package, level),
+                       detail::LevelStep(m_step, level),
+                       m_identities.at(level));
+      continue;
+    }
+#endif
     case_io::CheckStateArchive(Storage(), archive, boxes.size(),
                                std::uint64_t(boxes.numPts()) * d3q19::ndir,
                                m_read_driver);
   }
   amrex::Print() << "LBM_RESTART path=" << m_restart << " step=" << m_step
-                 << " driver=" << case_io::DriverName(m_read_driver) << '\n';
+                 << " driver=" << Backend(m_read_native, m_read_driver) << '\n';
 }
 std::string CheckpointPlan::Summary() const {
   std::ostringstream out;
   if (Restarting())
     out << " restart=" << m_restart << " restart_step=" << m_step
-        << " read_driver=" << case_io::DriverName(m_read_driver);
+        << " read_driver=" << Backend(m_read_native, m_read_driver);
   if (!m_prefix.empty())
     out << " checkpoint=" << m_prefix
-        << " write_driver=" << case_io::DriverName(m_write_driver);
+        << " write_driver=" << Backend(m_write_native, m_write_driver);
   return out.str();
 }
 
@@ -425,11 +471,11 @@ void CheckpointPlan::Configure(CaseDefinition& definition, int level) const {
       [identity = m_identities.empty() ? 0 : m_identities.at(level),
        step = static_cast<int>(detail::LevelStep(m_step, level)),
        report = m_report_storage ? std::optional{level} : std::nullopt,
-       driver = m_read_driver,
+       driver = m_read_driver, native = m_read_native,
        path = LevelPath(m_restart, level)](InitialStateWriter& writer) {
         writer.RestoreRaw(step, [&](DistributionFab& state) {
           return Restore(identity, state, path, writer.Geom(), step, driver,
-                         report);
+                         report, native);
         });
       };
 }
@@ -442,7 +488,7 @@ bool CheckpointWriter::Save(std::vector<LBM3D const*> const& levels,
   Drain();
   // Drain can publish the last periodic step. Release its scratch on either
   // final path, reusing the allocation if the last state still needs writing.
-  std::vector<char> final_buffer;
+  auto final_buffer = case_io::HostStorage<char>();
   if (final) {
     final_buffer.swap(m_archive_buffer);
     if (!Due(step, true))
@@ -463,12 +509,9 @@ bool CheckpointWriter::Save(std::vector<LBM3D const*> const& levels,
   // Diagnostic prefixes and extension payloads keep synchronous publication.
   bool const standalone = !final && levels.size() == 1 &&
                           !m_plan.m_has_probes && m_plan.m_extensions.empty();
-  bool const overlap = standalone && m_plan.m_interval > 1;
   // Every-step checkpoints have no useful inter-step overlap window.
-  // Local persistence may finish on different coarse steps. Never mix
-  // the ensuing collectives with solver traffic on the parent communicator.
-  if (overlap && m_comm == MPI_COMM_NULL)
-    mpi::Comm_dup(mpi::Communicator(), m_comm);
+  bool const overlap =
+      standalone && !m_plan.m_write_native && m_plan.m_interval > 1;
   Publication pending{};
   std::uint64_t bytes = 0;
   amrex::Long extra_bytes = 0;
@@ -481,104 +524,83 @@ bool CheckpointWriter::Save(std::vector<LBM3D const*> const& levels,
         Write(*levels[i], LevelPath(path, i), extra_bytes, buffer,
               m_plan.m_write_driver,
               m_plan.m_report_storage ? std::optional{i} : std::nullopt,
-              overlap ? &pending.persistence : nullptr);
+              overlap ? &pending.persistence : nullptr, m_plan.m_write_native);
   }
   mpi::ReduceLongSum(extra_bytes);
   bytes += extra_bytes;
   if (mpi::IOProcessor())
-    pending.header = Header(m_plan.m_metadata, step, levels.size(), identities,
-                            m_plan.m_write_driver) +
-                     m_plan.EncodeExtensions();
+    pending.identities = std::move(identities);
   pending.path = std::move(path);
   pending.probes = std::move(probes);
   pending.step = step;
   pending.bytes = bytes;
   pending.start = start;
-  if (overlap) {
+  if (overlap)
     m_pending = std::move(pending);
-    m_phase = Phase::Persist;
-  } else {
-    int error = WriteMarker(pending);
-    mpi::ReduceIntMax(error);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!error, "Failed to publish checkpoint " +
-                                                 pending.path);
-    Report(pending);
-  }
+  else
+    Publish(pending);
   return true;
 }
 
-CheckpointWriter::~CheckpointWriter() {
-  Drain();
-  if (m_comm != MPI_COMM_NULL)
-    BL_MPI_REQUIRE(MPI_Comm_free(&m_comm));
-}
+CheckpointWriter::~CheckpointWriter() { Drain(); }
 
 void CheckpointWriter::Drain() {
-  if (m_phase != Phase::Idle)
+  if (m_pending)
     Progress(true);
 }
 
 void CheckpointWriter::Progress(bool wait) {
   auto const start = wait && m_plan.m_report_storage ? amrex::second() : 0.0;
-  if (m_phase == Phase::Persist) {
-    auto& task = m_pending.persistence;
-    if (!wait &&
-        task.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-      return;
+  auto& pending = *m_pending;
+  if (pending.local == Busy) {
+    auto& task = pending.persistence;
     try {
-      m_local_error = !task.get();
+      // A deferred task runs on get() at the next mandatory drain.
+      if (!task.valid())
+        pending.local = Failed;
+      else if (wait || task.wait_for(std::chrono::seconds(0)) ==
+                           std::future_status::ready)
+        pending.local = task.get() ? Succeeded : Failed;
     } catch (...) {
-      m_local_error = 1;
+      pending.local = Failed;
     }
-    m_error = 0;
-    BL_MPI_REQUIRE(MPI_Ireduce(&m_local_error, &m_error, 1, MPI_INT, MPI_MAX,
-                               mpi::IOProcessorNumber(), m_comm, &m_request));
-    m_phase = Phase::Vote;
   }
-  auto completed = [&] {
-    MPI_Status status{};
-    if (wait) {
-      mpi::Wait(m_request, status);
-      return true;
-    }
-    int done = 0;
-    mpi::Test(m_request, done, status);
-    return done != 0;
-  };
-  if (m_phase == Phase::Vote) {
-    if (!completed())
-      return;
-    if (mpi::IOProcessor() && !m_error) {
-      try {
-        if (WriteMarker(m_pending))
-          m_error = 2;
-      } catch (...) {
-        m_error = 2;
-      }
-    }
-    BL_MPI_REQUIRE(MPI_Ibcast(&m_error, 1, MPI_INT, mpi::IOProcessorNumber(),
-                              m_comm, &m_request));
-    m_phase = Phase::Authorize;
-  }
-  if (!completed())
+  // ObserverSchedule polls all ranks from the first periodic checkpoint.
+  // Only a collective result may return early or retire the shared slot.
+  int status = pending.local;
+  mpi::ReduceIntMax(status);
+  if (status == Busy)
     return;
-  m_phase = Phase::Idle;
+  auto completed = std::move(pending);
+  m_pending.reset();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      m_error != 1, "Failed to persist checkpoint " + m_pending.path);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!m_error, "Failed to publish checkpoint " +
-                                                 m_pending.path);
-  Report(m_pending);
+      status == Succeeded, "Failed to persist checkpoint " + completed.path);
+  Publish(completed);
   if (m_plan.m_report_storage)
-    amrex::Print() << "LBM_CHECKPOINT_WAIT step=" << m_pending.step
+    amrex::Print() << "LBM_CHECKPOINT_WAIT step=" << completed.step
                    << " seconds=" << (wait ? amrex::second() - start : 0.0)
                    << "\n";
-  m_pending = {};
 }
 
-int CheckpointWriter::WriteMarker(Publication const& pending) {
-  auto const& [persistence, path, probes, header, step, bytes, start] = pending;
-  int failed = 0;
-  if (mpi::IOProcessor()) {
+int CheckpointWriter::WriteMarker(Publication const& pending) const noexcept {
+  if (!mpi::IOProcessor())
+    return 0;
+  // Keep every fallible root-only action inside the same publication vote.
+  // Deferred publication is restricted to runs without mutable extensions.
+  auto const& path = pending.path;
+  try {
+    auto const& ids = pending.identities;
+    auto const header =
+        Header(m_plan.m_metadata, pending.step, static_cast<int>(ids.size()),
+               ids, m_plan.m_write_driver, m_plan.m_write_native) +
+        m_plan.EncodeExtensions();
+#if LBM_NATIVE_AA_CHECKPOINT
+    if (m_plan.m_write_native) {
+      if (!pending.probes.empty() || !m_plan.m_extensions.empty())
+        return 1;
+      return !native_aa::Publish(path, header, Marker(header));
+    }
+#endif
     auto publish = [&](std::string const& name, std::string const& value) {
       // A late competing file must never be replaced, especially Complete.
       auto target = path + "/" + name;
@@ -588,19 +610,31 @@ int CheckpointWriter::WriteMarker(Publication const& pending) {
       staged.Stream() << value;
       return staged.Finish(target);
     };
-    failed = (!probes.empty() && !publish("ProbeSegments", probes)) ||
-             !publish("Header", header) || !publish("Complete", Marker(header));
+    return (!pending.probes.empty() &&
+            !publish("ProbeSegments", pending.probes)) ||
+           !publish("Header", header) || !publish("Complete", Marker(header));
+  } catch (std::exception const& error) {
+    std::fprintf(stderr, "Checkpoint publication %s: %s\n", path.c_str(),
+                 error.what());
+  } catch (...) {
+    std::fprintf(stderr, "Checkpoint publication %s: unknown exception\n",
+                 path.c_str());
   }
-  return failed;
+  return 1;
 }
 
-void CheckpointWriter::Report(Publication const& pending) {
-  auto const& [persistence, path, probes, header, step, bytes, start] = pending;
-  m_last = step;
-  amrex::Print() << "LBM_CHECKPOINT path=" << path << " step=" << step
-                 << " format=hdf5 driver="
-                 << case_io::DriverName(m_plan.m_write_driver)
-                 << " bytes=" << bytes << " seconds=" << amrex::second() - start
-                 << '\n';
+void CheckpointWriter::Publish(Publication const& pending) {
+  int error = WriteMarker(pending);
+  mpi::ReduceIntMax(error);
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!error, "Failed to publish checkpoint " +
+                                               pending.path);
+  m_last = pending.step;
+  amrex::Print() << "LBM_CHECKPOINT path=" << pending.path
+                 << " step=" << pending.step
+                 << " format=" << (m_plan.m_write_native ? "ifab" : "hdf5")
+                 << " driver="
+                 << Backend(m_plan.m_write_native, m_plan.m_write_driver)
+                 << " bytes=" << pending.bytes
+                 << " seconds=" << amrex::second() - pending.start << '\n';
 }
 } // namespace lbm3d

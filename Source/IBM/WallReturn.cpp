@@ -213,7 +213,7 @@ void WallReturn::Plan(std::vector<case_io::TransportSourceData> const& sources,
                                                  geometry, true);
   odd =
       std::make_unique<ReflectedTargetRoutes>(*even, boxes, mapping, geometry);
-  increments.resize(18 * pending.size());
+  increments.resize(18 * pending.size(), amrex::GrowthStrategy::Exact);
 }
 
 void WallReturn::PlanArrival(
@@ -425,7 +425,7 @@ RoutedMassView WallReturn::Compute(PostCollisionCellValues const* samples,
   // Borrow routed values before the next AA exchange reuses its staging.
   // This kernel only observes completed outputs on requested fine steps.
   if (countdown > 0 && --countdown == 0) {
-    observations.resize(jobs.size());
+    observations.resize(jobs.size(), amrex::GrowthStrategy::Exact);
     auto* obs = observations.data();
     double const h = std::cbrt(unit);
     jobs.Submit([=] AMREX_GPU_DEVICE(Job const& j, int i) noexcept {
@@ -570,8 +570,8 @@ ReflectedBodyLoad WallReturn::Load() const {
 }
 
 void WallReturn::AddStorage(ReflectedStorage& bytes) const {
-  bytes.device += PayloadBytes(jobs, increments, arrival, observations,
-                               incident_sites, incident_bins, incident_errors);
+  bytes.Count(bytes.device, jobs, increments, arrival, observations,
+              incident_sites, incident_bins, incident_errors);
   if (pressure)
     pressure->AddStorage(bytes);
   failure.AddStorage(bytes);

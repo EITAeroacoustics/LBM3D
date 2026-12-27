@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import time
+from unittest.mock import Mock, patch
 
 
 HERE = Path(__file__).resolve().parent
@@ -18,6 +19,60 @@ sys.path[:0] = [str(HERE), str(CPU)]
 from check_p3 import archive_fixture, CORE, SPEC, options, run  # noqa: E402
 from check_p3_r0 import check_with_p3, marker, prepare_package  # noqa: E402
 from replay import read_frames, storage_driver, summarize, INTEGRITY  # noqa: E402
+import repair  # noqa: E402
+
+
+def check_repair_space(work, root):
+    # Two surfaces, sixteen rows on disk, only eight authorized. The three
+    # output time axes each occupy one chunk.
+    data = work / "fwh.h5"
+    original = data.read_bytes()
+    with archive_fixture(data) as f:
+        memory = repair.v1.check_replay(f, 8)
+        size = 3 * 1024 * 8
+        for surface in f["Surfaces"].values():
+            size += sum(a.nbytes for a in surface["Geometry"].values())
+            for row in range(8):
+                size += sum(a.nbytes for a in surface[f"Fields/{row:08d}"].values())
+    required = 2 * size + 512
+    for stage, free in (
+        ("repair staging", [required - 1]),
+        ("MPIO repack", [required, 0]),
+    ):
+        with (
+            patch.object(
+                shutil, "disk_usage", side_effect=[Mock(free=n) for n in free]
+            ) as usage,
+            patch.object(repair, "copy_prefix", wraps=repair.copy_prefix) as copy,
+            patch.object(subprocess, "run", side_effect=AssertionError("started pack")),
+        ):
+            try:
+                repair.repair(work / "state_8", root / "no_space")
+            except ValueError as exc:
+                assert f"insufficient disk space for {stage}" in str(exc), exc
+            else:
+                raise AssertionError(stage)
+            assert copy.call_count == len(free) - 1
+            assert [call.args for call in usage.call_args_list] == [(root,)] * len(free)
+        assert data.read_bytes() == original
+        assert not list(root.glob("no_space.*")) and not list(root.glob(".fwh-*"))
+    print("PASS repair prefix and repack disk space limits", flush=True)
+    # A later change to host headroom must also prevent publication.
+    for limits in ([memory - 1], [memory, memory - 1]):
+        with (
+            patch.object(repair.v1, "available", side_effect=limits),
+            patch.object(repair, "copy_prefix", wraps=repair.copy_prefix) as copy,
+        ):
+            try:
+                repair.repair(work / "state_8", root / "no_memory")
+            except repair.v1.BudgetError as exc:
+                assert "memory required=" in str(exc)
+            else:
+                raise AssertionError(limits)
+            assert copy.call_count == len(limits) - 1
+        assert data.read_bytes() == original
+        assert not list(root.glob("no_memory.*")) and not list(root.glob(".fwh-*"))
+    print("PASS repair host budget before copy and before replay", flush=True)
 
 
 def check(args, root, prepared=None):
@@ -38,8 +93,22 @@ def check(args, root, prepared=None):
     assert storage_driver(data) == "mpio"
     original = data.read_bytes()
     reference = summarize(entry)
+    # A nonzero launcher exit alone is insufficient. Before the single-rank
+    # guard, one writer could still win exclusive creation and leave a file.
+    invalid = root / "multiple writers.h5"
+    result = subprocess.run(
+        ["mpirun", "-np", "2", "exaflow_fwh_pack", data, invalid, "mpio"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env=dict(os.environ, CUDA_VISIBLE_DEVICES=""),
+    )
+    assert result.returncode and "requires a single process" in result.stderr
+    assert not invalid.exists() and data.read_bytes() == original
+    print("PASS multi-rank pack rejected before file creation", flush=True)
     assert reference["last_step"] == 16
     assert next(read_frames(entry)).integrity == INTEGRITY
+    check_repair_space(work, root)
     dual = produce("dual", 2)
     assert summarize(dual / "fwh.xdmf") == reference
     tools = root / "portable tools"

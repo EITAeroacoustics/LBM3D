@@ -652,6 +652,9 @@ def estimates_from(settings, pair):
             tables = window_tables(pair.record, estimates, union, joint)
             states = []
             clocks = []
+            # All window processes coexist until the final batch, even with
+            # one dispatch thread. Reserve before priming any integrator.
+            devices = {}
             # Validate each surface once on the reader thread, before
             # workers start. The observers, flow and frequency mode are fixed.
             checked = set()
@@ -671,7 +674,9 @@ def estimates_from(settings, pair):
                     from .native import Worker
 
                     info = pair.record["amrex"]
-                    worker = stack.enter_context(Worker(info["executable"]))
+                    worker = stack.enter_context(
+                        Worker(info["executable"], devices, pair.native_windows[group])
+                    )
                     info["backend"] = worker.backend
                 state = integrate(
                     first,
@@ -965,11 +970,15 @@ For rotating walls omit frequency.bins and analyse the received time signal.""",
     parser.add_argument(
         "--block-frames", type=int, help="override automatic frame batch (1..64)"
     )
-    parser.add_argument(
+    backend = parser.add_mutually_exclusive_group()
+    backend.add_argument(
+        "--numpy", action="store_true", help="use the independent NumPy reference"
+    )
+    backend.add_argument(
         "--amrex",
         type=Path,
         metavar="EXECUTABLE",
-        help="use an optional AMReX kernel executable (default: independent NumPy)",
+        help="override the installed or adjacent AMReX worker (NumPy if absent)",
     )
     args = parser.parse_args()
     if not (args.estimate or args.check_config or args.output):
@@ -980,6 +989,15 @@ For rotating walls omit frequency.bins and analyse the received time signal.""",
             parser.error("--memory-mib must be positive")
         limit = min(limit, args.memory_mib * job.MIB)
     try:
+        if not args.numpy and args.amrex is None:
+            # Only trust the installation or module directory, never the job or PATH.
+            args.amrex = globals().get("_installed_worker")
+            if args.amrex is None:
+                folder = globals().get("_worker_dir", Path(__file__).resolve().parent)
+                candidate = folder / "exaflow_fwh_kernels"
+                with suppress(FileNotFoundError):
+                    candidate.lstat()  # A dangling link must fail in job.plan.
+                    args.amrex = candidate
         if args.estimate or args.check_config:
             pair = InputPair()
             options = job.plan(

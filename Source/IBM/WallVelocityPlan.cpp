@@ -236,7 +236,7 @@ void WallVelocityPlan::Define(std::vector<Cell> const& requests,
   exchange.Define(query.from, query.to, staging);
   pack.Upload(send);
   unpack.Upload(receive);
-  velocity.resize(slots.size() * 3);
+  velocity.resize(slots.size() * 3, amrex::GrowthStrategy::Exact);
 }
 
 void WallVelocityPlan::Bind(DistributionFab const& field) {
@@ -280,9 +280,8 @@ double const* WallVelocityPlan::Gather(PhysicalPopulationReader const& reader) {
 }
 
 void WallVelocityPlan::AddStorage(ReflectedStorage& bytes) const {
-  bytes.device +=
-      PayloadBytes(reads, pack, unpack, velocity) + staging.DeviceBytes();
-  bytes.pinned += staging.PinnedBytes();
+  bytes.Count(bytes.device, reads, pack, unpack, velocity);
+  bytes.Staging(staging);
   exchange.AddStorage(bytes);
 }
 

@@ -26,15 +26,12 @@
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 
-#include <mpi.h>
-
 #if defined(__GLIBC__) && !defined(LBM_PREPROCESS_DISABLE_MALLOC_TRIM)
 #include <malloc.h>
 #endif
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <exception>
 #include <filesystem>
 #include <iomanip>
@@ -520,20 +517,6 @@ void PreparedGrid::WritePackage(std::string const& directory,
 } // namespace
 
 int main(int argc, char* argv[]) {
-  int mpi_thread_level = MPI_THREAD_SINGLE;
-  int const init_status =
-      MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &mpi_thread_level);
-  if (init_status != MPI_SUCCESS) {
-    std::fprintf(stderr, "MPI_Init_thread failed with code %d.\n", init_status);
-    return 1;
-  }
-  if (mpi_thread_level < MPI_THREAD_FUNNELED) {
-    std::fprintf(stderr,
-                 "exaflow preprocessing needs at least MPI_THREAD_FUNNELED.\n");
-    int const abort_status = MPI_Abort(MPI_COMM_WORLD, 1);
-    std::fprintf(stderr, "MPI_Abort returned code %d.\n", abort_status);
-    return 1;
-  }
   lbm3d::input::InputSession session(argc, argv,
                                      lbm3d::input::Stage::Preprocess,
                                      lbm3d::preprocess::ReadPreprocessOptions);
@@ -559,11 +542,5 @@ int main(int argc, char* argv[]) {
                  error.what() + ". Check the package path and case inputs.");
   }
   amrex::Finalize();
-  int const finalize_status = MPI_Finalize();
-  if (finalize_status != MPI_SUCCESS) {
-    std::fprintf(stderr, "MPI_Finalize failed with code %d.\n",
-                 finalize_status);
-    return 1;
-  }
   return 0;
 }

@@ -19,9 +19,9 @@
 
 namespace lbm3d {
 
-// Write four FP64 macro components (rho, ux, uy, uz) in parallel HDF5 after
-// validating the complete field. Grid boxes are fixed; MPI ownership is chosen
-// at read time for the solver's current resources.
+// Write four FP64 macro components (rho, ux, uy, uz) in the selected case
+// format after validating the complete field. Grid boxes are fixed; MPI
+// ownership is chosen at read time for the solver's current resources.
 void WriteCasePackage(std::string const& directory, amrex::Geometry const& geom,
                       amrex::MultiFab const& macro_field,
                       BoundaryConditions const& boundary,

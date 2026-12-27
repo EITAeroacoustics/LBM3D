@@ -70,8 +70,8 @@ public:
                        amrex::Real tau, Values* consumer = nullptr);
 
   void AddStorage(detail::ReflectedStorage& bytes) const {
-    bytes.host += detail::PayloadBytes(m_cells);
-    bytes.device += detail::PayloadBytes(m_jobs, m_device_values);
+    bytes.Count(bytes.host, m_cells);
+    bytes.Count(bytes.device, m_jobs, m_device_values);
   }
 
 private:

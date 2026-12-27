@@ -243,15 +243,53 @@ struct RunPlan {
   }
 };
 
+// Only arrays whose lifetimes overlap are added. The initial macros are
+// reused level by level and are absent on restart. The AA user budget
+// remains independent of this physical capacity check.
+void CheckLayoutCapacity(RunPlan const& plan, SampleStorage samples,
+                         std::size_t locations, bool report) {
+  using A = ArrayCapacity;
+  std::size_t aa = 0, init = 0;
+  for (auto const& layout : plan.layouts) {
+    std::size_t macro = 0, scratch = 0;
+    for (int i = 0; i < layout.boxes.size(); ++i) {
+      if (layout.mapping[i] != amrex::ParallelDescriptor::MyProc())
+        continue;
+      auto const& box = layout.boxes[i];
+      aa = A::Sum(aa, A::Bytes(amrex::grow(box, LBM3D::nghost).numPts(),
+                               sizeof(Population) * d3q19::ndir));
+      if (!plan.checkpoint.Restarting()) {
+        auto bytes = A::Bytes(box.numPts(), 4 * sizeof(amrex::Real));
+        macro = A::Sum(macro, bytes);
+        scratch = std::max(scratch, bytes);
+      }
+    }
+    // The host owns one full level. Each device copy uses one FAB.
+    samples.host = std::max(samples.host, A::Sum(locations, macro));
+    init = std::max(init, A::Sum(aa, scratch));
+  }
+  samples.device = std::max(init, A::Sum(samples.device, aa));
+  samples.CheckCapacity(report, "layout");
+}
+
+void LogCapacity(amrex::AllPrint& log, char const* prefix,
+                 ArrayCapacity const& bytes) {
+  log << ' ' << prefix << "host_bytes=" << bytes.HostBytes() << ' ' << prefix
+      << "pinned_subset_bytes=" << bytes.pinned << ' ' << prefix
+      << "device_bytes=" << bytes.device;
+}
+
 struct RunSession {
   // Observers referencing levels must be destroyed before the drivers.
   std::optional<SingleLevelDriver> single;
   std::optional<FixedHierarchyDriver> hierarchy;
   input::ResourceLog resources;
   StepObserver::Levels levels;
+  SampleStorage sampling_capacity;
   RunDiagnostics diagnostics;
   CheckpointPlan const& checkpoint;
   CheckpointWriter writer;
+  unsigned checked_parities = 0;
   std::unique_ptr<SurfelRunAdapter> surface;
   CentroidBudget* const surface_budget;
   bool const balance;
@@ -262,6 +300,7 @@ struct RunSession {
              PreparedDiagnostics& prepared,
              std::unique_ptr<SurfelRunAdapter> adapter)
       : resources(config.resources),
+        sampling_capacity(prepared.sampling_capacity),
         diagnostics(config.diagnostics, prepared, levels, config.user_mode),
         checkpoint(plan.checkpoint), writer(plan.checkpoint),
         surface(std::move(adapter)),
@@ -272,12 +311,41 @@ struct RunSession {
   // Fixed fields and staging are counted once. AA launch groups and IBM
   // load buffers can appear after the first use of an execution path.
   LevelPayload fixed;
-  void ReportPayload(char const* phase) const {
-    if (!resources.Enabled())
-      return;
+  std::size_t PlanDeviceBytes() const {
     std::size_t plans = 0;
     for (auto const* level : levels)
-      plans += level->PlanDeviceBytes();
+      plans = ArrayCapacity::Sum(plans, level->PlanDeviceBytes());
+    return plans;
+  }
+  SampleStorage SolverCapacity(std::size_t plans, bool bound) const {
+    SampleStorage total{0, fixed.reserved_pinned,
+                        ArrayCapacity::Sum(fixed.reserved_device, plans)};
+    if (bound && surface && surface->Correction()) {
+      auto const ibm = surface->Correction()->StorageCapacity();
+      total.Add({ibm.host, ibm.pinned, ibm.device});
+    }
+    return total;
+  }
+  void CheckBoundCapacity(char const* phase, bool bound = true) const {
+    // The sampling plan includes transient geometry and binding work.
+    // Keep it distinct from retained arrays and from Arena observations.
+    auto const plans = PlanDeviceBytes();
+    auto const solver = SolverCapacity(plans, bound);
+    auto total = solver;
+    total.Add(sampling_capacity);
+    total.CheckCapacity(resources.Enabled(), phase);
+    if (resources.Enabled()) {
+      amrex::AllPrint log;
+      log << "LBM_PHASE_CAPACITY phase=" << phase
+          << " rank=" << amrex::ParallelDescriptor::MyProc();
+      LogCapacity(log, "solver_", solver);
+      LogCapacity(log, "sampling_plan_", sampling_capacity);
+      log << '\n';
+    }
+    if (bound && resources.Enabled())
+      ReportPayload(phase, plans);
+  }
+  void ReportPayload(char const* phase, std::size_t plans) const {
     ibm::ReflectedTransportCorrection::LocalStorage transport{};
     if (surface && surface->Correction())
       transport = surface->Correction()->StorageBytes();
@@ -326,6 +394,34 @@ struct RunSession {
     initial_mass = mass;
   }
 
+  void CheckOutputs(char const* phase, SampleStorage const& grid,
+                    SampleStorage const& mesh) const {
+    // Aggregate coexisting owners on this rank. The native surface frame
+    // includes its shared tables, so do not add the sampling envelope.
+    auto total = SolverCapacity(PlanDeviceBytes(), true);
+    auto const archive = writer.RetainedBytes();
+    total.Add(grid);
+    total.Add(mesh);
+    total.Add({archive});
+    total.CheckCapacity(false, phase);
+    if (resources.Enabled()) {
+      amrex::AllPrint log;
+      log << "LBM_OUTPUT_CAPACITY phase=" << phase
+          << " rank=" << amrex::ParallelDescriptor::MyProc()
+          << " step=" << levels.front()->Step();
+      LogCapacity(log, "grid_", grid);
+      LogCapacity(log, "surface_", mesh);
+      log << " archive_host_bytes=" << archive;
+      LogCapacity(log, "", total);
+      log << '\n';
+    }
+  }
+
+  void CheckRetained(char const* phase) const {
+    CheckOutputs(phase, diagnostics.GridStorage(),
+                 surface ? surface->FrameStorage() : SampleStorage{});
+  }
+
   void Sample(bool final = false) {
     if (!diagnostics.FrameDue(levels.front()->Step(), final))
       return;
@@ -335,6 +431,8 @@ struct RunSession {
                           : diagnostics.WriteFrame({});
     if (surface)
       surface->WriteFrame(*levels.back(), first, surface_budget);
+    if (first == levels.front()->Step())
+      CheckRetained("frame");
     resources.Report("frame", start, levels.front()->Step());
   }
 
@@ -362,8 +460,18 @@ struct RunSession {
     auto const start = resources.Start();
     if (balance && writer.Due(levels.front()->Step(), final))
       FlushMass();
-    if (writer.Save(levels, diagnostics, final))
+    bool const saved = writer.Save(levels, diagnostics, final);
+    if (saved)
       resources.Report("checkpoint", start, levels.front()->Step());
+    // All ranks select the same boundaries, including empty owners. Both
+    // AA parities can change the size of the caller-owned archive buffer.
+    if (saved && !final) {
+      unsigned const parity = 1u << (levels.front()->Step() & 1);
+      if (!(checked_parities & parity)) {
+        CheckRetained("checkpoint");
+        checked_parities |= parity;
+      }
+    }
   }
 
   input::RunResult Execute(RunPlan& plan, std::string const& directory,
@@ -384,15 +492,21 @@ struct RunSession {
       checkpoint.Configure(definitions.back(), i);
     }
     auto initialize = [&](auto const&) {
-      diagnostics.InitializeObservers();
-      if (resources.Enabled()) {
+      {
         for (int level = 0; level < levels.size(); ++level) {
           auto const bytes = PrintLevelStorage(
-              *levels[level], level, hierarchy ? &*hierarchy : nullptr);
-          fixed.device += bytes.device;
-          fixed.pinned += bytes.pinned;
+              *levels[level], level, hierarchy ? &*hierarchy : nullptr,
+              resources.Enabled());
+          fixed.reserved_device =
+              ArrayCapacity::Sum(fixed.reserved_device, bytes.reserved_device);
+          fixed.reserved_pinned =
+              ArrayCapacity::Sum(fixed.reserved_pinned, bytes.reserved_pinned);
+          fixed.device = ArrayCapacity::Sum(fixed.device, bytes.device);
+          fixed.pinned = ArrayCapacity::Sum(fixed.pinned, bytes.pinned);
         }
       }
+      CheckBoundCapacity("prebind", false);
+      diagnostics.InitializeObservers();
       if (surface) {
         auto const start = resources.Start();
         resources.Report("before_ibm", start);
@@ -408,7 +522,7 @@ struct RunSession {
       }
       resources.Report(checkpoint.Restarting() ? "restore" : "initialize",
                        init_start, levels.front()->Step());
-      ReportPayload("initialize");
+      CheckBoundCapacity("initialize");
       resources.BeginRun();
       Sample();
       advance_start = resources.Start();
@@ -449,17 +563,28 @@ struct RunSession {
     auto const& solver = *levels.front();
     writer.Drain();
     resources.Report("run", advance_start, solver.Step());
-    ReportPayload("run");
+    CheckBoundCapacity("run");
+    if (checked_parities || diagnostics.SeriesEnabled())
+      CheckRetained("run");
     Save(true);
+    // The last save releases periodic scratch even when the current step
+    // was already published. A terminal snapshot is a separate lifetime.
+    if (checked_parities)
+      CheckRetained("released");
     auto const finish_start = resources.Start();
-    if (hierarchy) {
-      double const mass = diagnostics.Finish(*hierarchy);
-      Sample(true);
-      if (surface)
-        surface->Finish(levels, mass);
-    } else {
+    double mass = 0.;
+    if (hierarchy)
+      mass = diagnostics.Finish(*hierarchy);
+    else
       diagnostics.Finish(solver);
-      Sample(true);
+    bool const snapshot = !diagnostics.SeriesEnabled();
+    if (snapshot && diagnostics.HasGridFields())
+      CheckOutputs("snapshot", diagnostics.GridStorage(), {});
+    Sample(true);
+    if (hierarchy && surface) {
+      surface->Finish(levels, mass);
+      if (snapshot && !plan.surface_options.density_path.empty())
+        CheckOutputs("surface_snapshot", {}, surface->FrameStorage());
     }
     if (balance)
       FlushMass();
@@ -521,6 +646,9 @@ void RunPackage(std::string const& directory, LoadedCasePackage const& package,
   }
   if (sampling)
     config.resources.Report("sampling_plan", sampling_start);
+  CheckLayoutCapacity(plan, prepared.sampling_capacity,
+                      prepared.probes.location_bytes,
+                      config.check_only || config.resources.Enabled());
   plan.checkpoint.ValidateExtensions();
   if (config.diagnostics.planar_profile_interval > 0) {
     auto const force = package.uniform_body_force;

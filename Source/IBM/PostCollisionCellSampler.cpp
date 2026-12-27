@@ -79,7 +79,7 @@ void PostCollisionCellSampler::Bind(std::size_t count, std::size_t stored,
     auto const [cell, dest] = next();
     job = {cell, local, dest.slot, dest.directions};
   });
-  m_device_values.resize(stored);
+  m_device_values.resize(stored, amrex::GrowthStrategy::Exact);
 }
 
 amrex::Gpu::DeviceVector<PostCollisionCellValues> const&

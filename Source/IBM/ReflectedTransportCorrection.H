@@ -57,6 +57,9 @@ public:
     std::size_t host, device, pinned;
   };
   LocalStorage StorageBytes() const;
+  LocalStorage StorageCapacity() const;
+  // Temporary host mirrors during upload only, excluded from retained bytes.
+  std::size_t UploadHostBytes() const;
 
   bool RequiresSpongeFreeLevel() const override { return true; }
   bool AllowsOddCollisionSplit() const override;
@@ -82,6 +85,7 @@ public:
   std::vector<WallObservation> OwnedWallObservations();
 
 private:
+  LocalStorage MeasureStorage(bool retained) const;
   struct Impl;
   std::unique_ptr<Impl> m_impl;
 };

@@ -8,6 +8,8 @@
 #include "VolumeStrips.H"
 
 #include <LBM3D.H>
+#include <CollectiveCallback.H>
+#include <stdexcept>
 #include <AMReX_BLProfiler.H>
 #include <AMReX_BoxList.H>
 #include <AMReX_GpuContainers.H>
@@ -190,6 +192,8 @@ std::vector<Batch> LocalBatches(DistributionFab const& state, Box const& region,
       return;
     if (result.empty() || result.back().count + pending > capacity ||
         result.back().tiles.size() + strip.size() > max_tiles) {
+      if (result.size() >= std::numeric_limits<int>::max())
+        throw std::overflow_error("Too many scientific volume rounds");
       int const round = static_cast<int>(result.size());
       result.emplace_back().round = round;
     }
@@ -305,7 +309,7 @@ struct Workspace {
   amrex::Gpu::PinnedVector<std::uint8_t> flags;
 
   void Prepare(std::vector<VolumeRegion>& regions, OutputMask const& mask,
-               FieldReadback& readback) {
+               FieldReadback& readback, int step) {
     int cells = 0, masked_cells = 0;
     amrex::Long tile_size = 0;
     // The plan is reused only with the same hierarchy and EB2 mask.
@@ -323,8 +327,20 @@ struct Workspace {
         if (!batch.regular)
           masked_cells = std::max(masked_cells, batch.count);
       }
-    readback.Prepare(tile_size, cells, masked_cells);
-    flags.resize(masked_cells, amrex::GrowthStrategy::Exact);
+    // The file owns fractions, flags and levels until close. Empty selections
+    // still need an encoding slot. The shared double buffer writes one column
+    // at a time, with up to three velocity components.
+    std::size_t const rows = std::max(1, cells);
+    ArrayCapacity extra{
+        ArrayCapacity::Bytes(masked_cells, sizeof(double)),
+        ArrayCapacity::VectorBytes(masked_cells, sizeof(std::uint8_t)), 0};
+    extra.Add({ArrayCapacity::Bytes(rows, sizeof(std::uint8_t) +
+                                              sizeof(std::int32_t))});
+    auto allocate = [&] {
+      flags.resize(masked_cells, amrex::GrowthStrategy::Exact);
+    };
+    readback.Prepare(tile_size, cells, masked_cells,
+                     ArrayCapacity::Bytes(rows, 3), extra, step, allocate);
   }
 
   bool PrepareMask(amrex::BoxArray const& boxes, int level, Batch const& batch,
@@ -413,54 +429,38 @@ class VolumeFile : public ScientificFile {
   FieldBuffer<std::uint8_t> m_flags;
   FieldBuffer<std::int32_t> m_levels;
   struct Field : FieldDescriptor {
-    hid_t dataset = -1, space = -1;
+    series::Dataset dataset{};
   };
 
-  // HDF5 selections describe positions, not the element type. The five
-  // static scalar fields also share the density selection on local batches.
+  // The five static scalar fields reuse the density selection on local
+  // batches. Routed batches keep their local masks in a separate selection.
   class SelectedRows {
     VolumeFile& file;
     Selection const& batch;
     int components;
-    hid_t space, memory;
-    hsize_t size;
+    Dimension size;
+    series::TileSelection selection;
 
   public:
     SelectedRows(VolumeFile& owner, Field const& field, Box const& region,
                  Selection const& rows)
         : file(owner), batch(rows), components(field.components),
-          space(field.space), size(hsize_t(rows.count) * components) {
-      file.Check(space >= 0 && H5Sselect_none(space) >= 0);
-      for (auto const& tile : batch.tiles) {
-        auto start = tile.box.smallEnd() - region.smallEnd();
-        auto length = tile.box.length();
-        hsize_t offset[] = {hsize_t(start[2]), hsize_t(start[1]),
-                            hsize_t(start[0]), 0};
-        hsize_t count[] = {hsize_t(length[2]), hsize_t(length[1]),
-                           hsize_t(length[0]), hsize_t(components)};
-        file.Check(H5Sselect_hyperslab(space, H5S_SELECT_OR, offset, nullptr,
-                                       count, nullptr) >= 0);
-      }
-      file.Check(H5Sget_select_npoints(space) == hssize_t(size));
-      hsize_t capacity = std::max<hsize_t>(1, size);
-      memory = H5Screate_simple(1, &capacity, nullptr);
-      file.Check(memory >= 0);
-      if (!size)
-        file.Check(H5Sselect_none(memory) >= 0);
+          size(Dimension(rows.count) * components),
+          selection(field.dataset, region, components) {
+      for (auto const& tile : batch.tiles)
+        selection.Add(tile.box);
+      selection.Finish(size);
     }
-    SelectedRows(SelectedRows const&) = delete;
-    SelectedRows& operator=(SelectedRows const&) = delete;
-    ~SelectedRows() { file.Check(H5Sclose(memory) >= 0); }
 
     template <class T, class Generate>
     void Write(Field const& field, FieldBuffer<T>& encoding, Generate generate,
                std::span<T const> ordered = {}) const {
-      file.Check(field.components == components && field.dataset >= 0);
+      file.Check(field.components == components && field.dataset.Active());
       // Static scalar masks already have their on-disk representation.
       // Borrow them only for this synchronous write in local file order.
       T const* source = ordered.data();
       if (!size || !batch.runs.empty() || ordered.empty()) {
-        auto* buffer = encoding.ForWrite(std::max<hsize_t>(1, size));
+        auto* buffer = encoding.ForWrite(std::max<Dimension>(1, size));
         auto* dest = buffer;
         auto append = [&](Selection::Run run) {
           for (int i = run.offset; i < run.offset + run.length; ++i) {
@@ -480,8 +480,7 @@ class VolumeFile : public ScientificFile {
       } else {
         file.Check(components == 1 && ordered.size() >= size);
       }
-      file.Check(H5Dwrite(field.dataset, field.type, memory, space,
-                          file.m_archive.Transfer(), source) >= 0);
+      selection.Write(field.dataset, source);
     }
   };
 
@@ -498,10 +497,8 @@ public:
     auto dx = geom.CellSizeArray();
     auto n = region.length();
     auto name = "L" + std::to_string(level) + "_R" + std::to_string(id);
-    auto group = H5Gcreate2(m_frame, name.c_str(), H5P_DEFAULT, H5P_DEFAULT,
-                            H5P_DEFAULT);
-    Check(group >= 0);
-    Attribute(group, "level", H5T_NATIVE_INT, level);
+    auto group = series::OpenGroup(m_frame, name, true);
+    Check(series::WriteScalar(group, "level", level));
     if (m_write_xml) {
       m_grid << "<Grid Name=\"" << name
              << "\" GridType=\"Uniform\"><Time Value=\"" << solver.Time()
@@ -515,10 +512,9 @@ public:
       auto suffix = std::to_string(d);
       double const origin =
           geom.LoEdge(region.smallEnd(d) - geom.Domain().smallEnd(d), d);
-      Attribute(group, ("origin_" + suffix).c_str(), H5T_NATIVE_DOUBLE, origin);
-      Attribute(group, ("spacing_" + suffix).c_str(), H5T_NATIVE_DOUBLE, dx[d]);
-      Attribute(group, ("lower_" + suffix).c_str(), H5T_NATIVE_INT,
-                region.smallEnd(d));
+      Check(series::WriteScalar(group, "origin_" + suffix, origin));
+      Check(series::WriteScalar(group, "spacing_" + suffix, dx[d]));
+      Check(series::WriteScalar(group, "lower_" + suffix, region.smallEnd(d)));
       if (m_write_xml)
         m_grid << origin << " ";
     }
@@ -534,17 +530,14 @@ public:
         refinement{schema.level}, width{schema.width};
     Field* fields[] = {&density, &velocity,   &fraction, &kind,
                        &valid,   &refinement, &width};
-    auto create = DatasetProperties();
     for (auto* entry : fields) {
       auto& field = *entry;
       bool vector = field.components == 3;
-      hsize_t dims[] = {hsize_t(n[2]), hsize_t(n[1]), hsize_t(n[0]),
-                        hsize_t(field.components)};
-      std::span<hsize_t const> shape{dims, vector ? 4u : 3u};
-      if (Writes(field.lifetime)) {
-        field.dataset = CreateDataset(group, field.name, field.type, shape,
-                                      create, field.space);
-      }
+      Dimension dims[] = {Dimension(n[2]), Dimension(n[1]), Dimension(n[0]),
+                          Dimension(field.components)};
+      std::span<Dimension const> shape{dims, vector ? 4u : 3u};
+      if (Writes(field.lifetime))
+        field.dataset.Create(m_archive, group, field.name, field.type, shape);
       if (m_write_xml) {
         m_grid << "<Attribute Center=\"Cell\" Name=\"" << field.name
                << "\" AttributeType=\"" << (vector ? "Vector" : "Scalar")
@@ -553,7 +546,6 @@ public:
         m_grid << "</Attribute>\n";
       }
     }
-    Check(H5Pclose(create) >= 0);
     if (m_write_xml)
       m_grid << "</Grid>\n";
     auto& values = m_readback.encoding;
@@ -619,10 +611,10 @@ public:
           std::vector<Batch::Run>().swap(batch.runs);
       }
     }
-    for (auto const* field : fields)
-      if (field->dataset >= 0)
-        Check(H5Sclose(field->space) >= 0 && H5Dclose(field->dataset) >= 0);
-    Check(H5Gclose(group) >= 0);
+    for (auto* field : fields)
+      if (field->dataset.Active())
+        field->dataset.Close();
+    Check(series::CloseGroup(group));
   }
   void Finish() {
     if (!m_series && m_write_xml)
@@ -635,17 +627,6 @@ public:
 struct VolumePlan::Storage {
   std::vector<VolumeRegion> regions;
   Workspace work;
-
-  // All ranks build the same region list. Bind references only after
-  // the last push_back, then agree on all collective write counts at once.
-  void SyncRounds() {
-    amrex::Vector<std::reference_wrapper<int>> rounds;
-    rounds.reserve(regions.size());
-    for (auto& region : regions)
-      rounds.emplace_back(region.rounds);
-    if (!rounds.empty())
-      mpi::ReduceIntMax(rounds);
-  }
 };
 VolumePlan::VolumePlan() = default;
 VolumePlan::~VolumePlan() = default;
@@ -653,21 +634,24 @@ VolumePlan::~VolumePlan() = default;
 void VolumePlan::AddStorage(SampleStorage& bytes) const {
   if (!storage)
     return;
-  bytes.pinned += CapacityBytes(storage->work.flags);
-  bytes.host += CapacityBytes(storage->regions);
+  bytes.Add({0, CapacityBytes(storage->work.flags)});
+  bytes.Add({CapacityBytes(storage->regions)});
   for (auto const& region : storage->regions) {
-    bytes.host += CapacityBytes(region.batches);
+    bytes.Add({CapacityBytes(region.batches)});
     for (auto const& batch : region.batches) {
-      bytes.host += CapacityBytes(batch.tiles, batch.runs);
-      std::visit([&](auto const& v) { bytes.host += CapacityBytes(v); },
-                 batch.excluded);
+      bytes.Add({CapacityBytes(batch.tiles, batch.runs)});
+      std::visit(
+          [&](auto const& v) {
+            bytes.host = ArrayCapacity::Sum(bytes.host, CapacityBytes(v));
+          },
+          batch.excluded);
       if (batch.strip) {
         auto const& s = *batch.strip;
-        bytes.host += sizeof(Strip) +
-                      CapacityBytes(s.sources, s.output.tiles, s.output.runs);
+        bytes.Add({sizeof(Strip)});
+        bytes.Add({CapacityBytes(s.sources, s.output.tiles, s.output.runs)});
       }
       for (auto const& tile : batch.tiles)
-        bytes.host += CapacityBytes(tile.covered);
+        bytes.Add({CapacityBytes(tile.covered)});
     }
   }
 }
@@ -678,25 +662,44 @@ void VolumePlan::Write(std::string const& path,
                        OutputMask const& mask, FieldReadback& readback,
                        int first_step) {
   BL_PROFILE("LBM.WriteVolumeXdmf");
-  VolumeFile file(path, *levels.front(), first_step, readback);
   if (!storage) {
-    storage = std::make_unique<Storage>();
-    for (int lev = 0; lev < int(levels.size()); ++lev) {
-      auto const& solver = *levels[lev];
-      amrex::BoxList regions(solver.DistributionState().boxArray());
-      while (regions.simplify() > 0) {
+    auto const step = levels.front()->Step();
+    std::unique_ptr<Storage> pending;
+    std::vector<int> rounds;
+    // All ranks build the same region list. Finish local planning and
+    // allocate the reduction buffer before agreeing on collective counts.
+    auto build = [&] {
+      pending = std::make_unique<Storage>();
+      for (int lev = 0; lev < int(levels.size()); ++lev) {
+        auto const& solver = *levels[lev];
+        amrex::BoxList regions(solver.DistributionState().boxArray());
+        while (regions.simplify() > 0) {
+        }
+        for (auto const& region : regions.data()) {
+          auto const* finer =
+              lev < int(covered.size()) ? &covered[lev] : nullptr;
+          auto batches =
+              Batches(solver, region, finer, regions.data().size() == 1);
+          int const count = batches.empty() ? 0 : batches.back().round + 1;
+          pending->regions.push_back({lev, region, std::move(batches), count});
+        }
       }
-      for (auto const& region : regions.data()) {
-        auto batches = Batches(
-            solver, region, lev < int(covered.size()) ? &covered[lev] : nullptr,
-            regions.data().size() == 1);
-        int rounds = batches.empty() ? 0 : batches.back().round + 1;
-        storage->regions.push_back({lev, region, std::move(batches), rounds});
-      }
-    }
-    storage->SyncRounds();
-    storage->work.Prepare(storage->regions, mask, readback);
+      if (pending->regions.size() > std::numeric_limits<int>::max())
+        throw std::overflow_error("Too many scientific volume regions");
+      rounds.reserve(pending->regions.size());
+      for (auto const& region : pending->regions)
+        rounds.push_back(region.rounds);
+    };
+    detail::CollectiveCallback(mpi::Communicator(), "volume regions", step,
+                               build);
+    if (!rounds.empty())
+      mpi::ReduceIntMax(rounds.data(), static_cast<int>(rounds.size()));
+    for (std::size_t i = 0; i < rounds.size(); ++i)
+      pending->regions[i].rounds = rounds[i];
+    pending->work.Prepare(pending->regions, mask, readback, step);
+    storage = std::move(pending);
   }
+  VolumeFile file(path, *levels.front(), first_step, readback);
   int count = 0;
   for (auto& region : storage->regions) {
     int const lev = region.level;

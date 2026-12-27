@@ -204,7 +204,7 @@ public:
 private:
   void SampleWalls(LBM3D const& finest, double started) {
     if (!frames) {
-      cache_bytes = surface::SolidSurface::CacheWalls(walls, budget);
+      cache_bytes = surface::SolidSurface::CacheWalls(walls, budget, *mask);
       upload = amrex::second() - started;
     }
     frame->Begin();
@@ -238,22 +238,22 @@ void ReportSampling(std::string const& path, surface::SamplingWindow window,
                     int start, int stop, bool bounded,
                     std::vector<surface::QuadSurface> const& surfaces) {
   auto prefix = window.Through(start), total = window.Through(stop);
-  long double geometry = 0, per_frame = 0;
-  for (auto const& s : surfaces) {
-    auto topology = s.polygons
-                        ? 8.L * (s.nodes + 2.L * s.panels) + 32.L * s.panels
-                        : 48.L * s.panels;
-    geometry += 24.L * s.nodes + topology + 64.L * s.panels;
-    per_frame += static_cast<long double>(surface::panel_bytes) * s.panels;
-  }
+  surface::ArchiveSize size;
+  for (auto const& s : surfaces)
+    if (!size.Add(s.panels, s.nodes, bool(s.polygons)))
+      throw std::runtime_error(s.name + " exceeds surface archive limits");
   // With only a wall limit the clock ceiling is not a scheduled stop.
   // A resumed run copies its prefix and advances once before the first poll.
   auto const required =
       bounded || start == stop ? total : window.Through(start + 1);
-  auto const bytes = PayloadBytes(total, geometry, per_frame);
-  auto const required_bytes = PayloadBytes(required, geometry, per_frame);
+  auto const minimum = size.Minimum(required);
+  if (minimum < 0)
+    throw std::runtime_error("surface_sampling.output " + path +
+                             " exceeds signed file offset range");
+  auto const bytes = PayloadBytes(total, size.geometry, size.frame);
+  auto const required_bytes = PayloadBytes(required, size.geometry, size.frame);
   namespace fs = std::filesystem;
-  double available = -1;
+  amrex::Long available = -1;
   if (amrex::ParallelDescriptor::IOProcessor()) {
     std::error_code ec;
     auto folder = fs::absolute(path, ec).parent_path();
@@ -263,7 +263,7 @@ void ReportSampling(std::string const& path, surface::SamplingWindow window,
     if (!ec) {
       auto capacity = fs::space(folder, ec);
       if (!ec && capacity.available != std::uintmax_t(-1))
-        available = static_cast<double>(capacity.available);
+        available = std::min<std::uintmax_t>(capacity.available, size.limit);
     }
   }
   amrex::ParallelDescriptor::Bcast(
@@ -281,10 +281,11 @@ void ReportSampling(std::string const& path, surface::SamplingWindow window,
       << " (excludes XML and metadata)";
   if (!bounded)
     out << " clock_upper_bound=1 required_payload_bytes=" << required_bytes;
+  out << " minimum_image_bytes=" << minimum;
   if (available < 0)
     out << " WARNING free space unknown";
   amrex::Print() << out.str() << "\n";
-  if (available >= 0 && required_bytes > available && stop > start)
+  if (available >= 0 && minimum > available && stop > start)
     throw std::runtime_error("surface_sampling.output " + path +
                              " insufficient disk space: " + out.str());
 }
@@ -423,8 +424,12 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
   constexpr auto key = "FWH_BOX";
   auto payload = checkpoint.ClaimExtension(
       key, 1, run.enabled, "surface_sampling with a new output prefix");
-  if (!run.enabled)
+  if (!run.enabled) {
+    prepared.sampling_capacity = prepared.probes.PlannedStorage();
+    if (!prepared.probes.groups.empty())
+      prepared.sampling_capacity.CheckCapacity(prepared.probes.report_storage);
     return;
+  }
   if (package.has_surfels && !prepared.mask.Enabled())
     throw std::logic_error("surface_sampling requires EB2 support mask");
   amrex::ParmParse pp("surface_sampling");
@@ -721,15 +726,38 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
   using Sampler = surface::IntegrationSurfaceSampler;
   for (auto const& entry : fixed)
     geometry.push_back(entry.second);
-  observer->samplers = Sampler::Prepare(
-      fixed, window, grid, reject,
-      window.Through(run.stop) - window.Through(checkpoint.StartStep()),
-      prepared.probes.inputs);
+  auto const frames =
+      window.Through(run.stop) - window.Through(checkpoint.StartStep());
+  // Release the transient pinned support marks before any envelope borrows
+  // probe slots or allocates its persistent pinned receive/download buffer.
   observer->report_storage = run.report_storage;
   if (!moving && !observer->walls.empty())
     surface::SolidSurface::ShareFixedGrid(observer->walls, grid.back().boxes,
                                           grid.back().mapping,
                                           std::move(fixed_needed));
+  if (!observer->walls.empty()) {
+    // Fixed walls already share one union. Moving walls replace each
+    // other's field in the same workspace, so their peaks do not add.
+    std::size_t peak = 0;
+    for (auto const& wall : observer->walls)
+      peak = std::max(peak, wall->ShellCells());
+    observer->frame->PlanStorage(peak, frames > 0,
+                                 run.report_storage || run.verify_only);
+  }
+  observer->samplers = Sampler::Prepare(fixed, window, grid, reject, frames,
+                                        prepared.probes.inputs);
+  // Probe slot aliases are known only after the surface plans finish.
+  // Combine allocations on this rank before taking any cross-rank maximum.
+  surface::SurfaceStorage storage;
+  storage.retained = prepared.probes.PlannedStorage();
+  for (auto const& sampler : observer->samplers)
+    storage.retained.Add(sampler->PlannedStorage());
+  for (auto const& wall : observer->walls)
+    wall->AddStorage(storage, frames > 0, &prepared.mask);
+  prepared.centroid_budget.ProtectFrame(storage.shared.Total().device);
+  prepared.sampling_capacity = storage.Total(geometry);
+  prepared.sampling_capacity.CheckCapacity(run.report_storage ||
+                                           run.verify_only);
   std::sort(names.begin(), names.end());
   for (auto const& box : geometry) {
     auto it = std::lower_bound(names.begin(), names.end(), box.name);

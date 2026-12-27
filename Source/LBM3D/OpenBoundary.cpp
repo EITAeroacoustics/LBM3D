@@ -271,7 +271,7 @@ OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
   m_faces.Upload(groups);
   if (has_far) {
     // Evaluate on device to retain the kernel's FP64 contraction rules.
-    m_far_values.resize(6 * 5);
+    m_far_values.resize(6 * 5, amrex::GrowthStrategy::Exact);
     PrepareFarField(m_far_values.data(), m_reference, OpenStencil());
     Gpu::streamSynchronize();
   }

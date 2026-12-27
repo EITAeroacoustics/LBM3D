@@ -7,6 +7,7 @@
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_MultiFab.H>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -46,6 +47,8 @@ struct SurfaceSamplingPlan {
   std::vector<CentroidTable> tables;
   // One local FAB index per facet block. Rebind when walls join a grid.
   std::vector<int> local_patches;
+  // Owned FAB cells including ghosts. Shared plans have the same count.
+  std::size_t local_shell_cells = 0;
   std::size_t local_facets = 0, largest_block = 0;
   // Only host-resident CSR tables need streaming space. All blocks,
   // including device-resident ones, still contribute to largest_block.
@@ -53,6 +56,25 @@ struct SurfaceSamplingPlan {
     std::size_t starts = 0, offsets = 0, narrow = 0;
     void Include(SurfaceStencil const& table);
   } staging;
+
+  // Keep whole boxes together. One batch is 32 KiB or the largest block.
+  std::size_t BatchElements(int components) const {
+    return std::max(std::min<std::size_t>(4096, components * local_facets),
+                    components * largest_block);
+  }
+  void AddTables(SampleStorage& bytes, bool include_grid) const;
+  // One serial frame keeps each streaming array at its own high-water
+  // mark. Only the shell and its binding are replaced as a unit.
+  struct FrameSize {
+    StagingSize staging;
+    std::size_t field_bytes = 0, batch = 0, samples = 0, pinned = 0;
+    // The binding stays live with the shell. Its upload scratch is serial,
+    // even across distinct frames, so the caller takes its peak separately.
+    std::size_t binding_host = 0, binding_scratch = 0;
+    void Include(SurfaceSamplingPlan const& plan, bool direct,
+                 OutputMask const* mask = nullptr, int level = 0);
+    SampleStorage Total() const;
+  };
 
   // Once geometry and stencils are materialized, sampling only needs
   // facet order and diagnostic IDs.
@@ -110,6 +132,15 @@ struct MomentFrame {
   ~MomentFrame();
   MomentFrame(MomentFrame const&) = delete;
   MomentFrame& operator=(MomentFrame const&) = delete;
+  // Collective. Count the largest grid using this serial workspace once.
+  void PlanStorage(std::size_t peak_cells, bool sample, bool report);
+  // Once the actual source is known, check new allocations only. Already
+  // resident CSR tables and borrowed fields consume current headroom.
+  static void CheckAvailable(SampleStorage const& pending);
+  bool HasSource(bool direct) const;
+  // Joint sources may switch between direct moments and AA. Return true
+  // if this frame already owns the unchanged staging and readback arrays.
+  bool ReleaseShell();
   void Begin();
   void AddStorage(SampleStorage& bytes, SurfaceSamplingPlan const& plan) const;
   struct Storage;

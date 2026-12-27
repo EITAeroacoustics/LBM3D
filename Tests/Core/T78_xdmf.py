@@ -1,11 +1,75 @@
 """Generate paired end states for read_xdmf_paraview.py on a refined sphere."""
 
 import argparse
+from contextlib import nullcontext
+import os
 from pathlib import Path
 import subprocess
 import sys
 
 GPU = Path(__file__).resolve().parents[2] / "Benchmarks/TGV3D/rank_gpu.py"
+
+
+def fields(center=16, volume=True):
+    return f"""plane.output = center_y
+plane.axis = y
+plane.position = {center}
+plane2.output = center_z
+plane2.axis = z
+plane2.position = {center}
+surface.output = surface
+""" + ("volume.output = volume\n" if volume else "")
+
+
+def run_fields(
+    args, directory, ranks, step, outputs, *, nu=0.02, devices=None, reject=False
+):
+    directory.mkdir(parents=True)
+    (directory / "run.inputs").write_text(
+        f"package.directory = {args.package.resolve()}\n"
+        f"fluid.kinematic_viscosity = {nu}\nrun.max_steps = {step}\n" + outputs
+    )
+    launch = [
+        "mpirun",
+        "--bind-to",
+        "none",
+        "-np",
+        str(ranks),
+        sys.executable,
+        str(GPU),
+        str(args.solver.resolve()),
+    ]
+    # Series runs select the allocated devices and retain per-stage logs.
+    options = {"timeout": 240}
+    if devices is not None:
+        env = dict(os.environ, LBM_GPU_MAP=",".join(devices[:ranks]))
+        options = dict(timeout=180, env=env, stderr=subprocess.STDOUT)
+    for option in ("--check-config", "--config"):
+        log = directory / f"{option[2:]}.log"
+        with log.open("w") if devices is not None else nullcontext() as stream:
+            result = subprocess.run(
+                [*launch, option, "run.inputs"],
+                cwd=directory,
+                stdout=stream,
+                **options,
+            )
+        if option == "--check-config":
+            assert not any(directory.glob("*.h5"))
+            assert not any(directory.glob("*.xdmf*"))
+            if reject:
+                assert result.returncode != 0
+                return
+        result.check_returncode()
+    assert not any(directory.glob("*.tmp"))
+
+
+def snapshot(
+    args, directory, ranks, step, *, nu=0.02, center=16, volume=True, devices=None
+):
+    outputs = fields(center, volume)
+    run_fields(args, directory, ranks, step, outputs, nu=nu, devices=devices)
+    assert len(list(directory.glob("*.h5"))) == 3 + int(volume)
+    assert len(list(directory.glob("*.xdmf"))) == 3 + int(volume)
 
 
 def main():
@@ -23,49 +87,14 @@ def main():
     args = parser.parse_args()
     for step in args.steps:
         for ranks in args.ranks:
-            directory = args.output / f"s{step}-r{ranks}"
-            directory.mkdir(parents=True)
-            launch = [
-                "mpirun",
-                "--bind-to",
-                "none",
-                "-np",
-                str(ranks),
-                sys.executable,
-                str(GPU),
-                str(args.solver.resolve()),
-            ]
-            config = directory / "run.inputs"
-            config.write_text(f"""package.directory = {args.package.resolve()}
-fluid.kinematic_viscosity = {args.nu}
-run.max_steps = {step}
-plane.output = center_y
-plane.axis = y
-plane.position = {args.center}
-plane2.output = center_z
-plane2.axis = z
-plane2.position = {args.center}
-surface.output = surface
-""")
-
-            if args.volume:
-                with config.open("a") as out:
-                    out.write("volume.output = volume\n")
-
-            def execute(*options):
-                subprocess.run(
-                    [*launch, *options], cwd=directory, check=True, timeout=240
-                )
-
-            execute("--check-config", config.name)
-            assert not list(directory.glob("*.h5")) and not list(
-                directory.glob("*.xdmf")
-            )
-            execute("--config", config.name)
-            assert (
-                len(list(directory.glob("*.h5")))
-                == len(list(directory.glob("*.xdmf")))
-                == 3 + int(args.volume)
+            snapshot(
+                args,
+                args.output / f"s{step}-r{ranks}",
+                ranks,
+                step,
+                nu=args.nu,
+                center=args.center,
+                volume=args.volume,
             )
 
 

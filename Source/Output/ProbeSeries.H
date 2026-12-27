@@ -14,6 +14,7 @@ struct SampleStorage;
 class LBM3D;
 struct DistributedPoints;
 struct PointBuffers;
+struct ProbeBatch;
 namespace sample_point_detail {
 struct PointPlan;
 }
@@ -32,7 +33,7 @@ public:
 
   // The observer owns buffers for the lifetime of all groups.
   ProbeSeries(std::shared_ptr<Plan const> plan, PointBuffers& buffers,
-              std::string const& output_path, int interval_steps,
+              std::string const& output_path, ProbeBatch const& batch,
               std::vector<std::string> const& fields, bool protect_files);
   ~ProbeSeries();
   // Finalize the ordered groups once. The observer keeps their vector

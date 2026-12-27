@@ -99,7 +99,18 @@ def check(args, temp):
     )
     target = temp / "installed kit"
     installer = (python, "-IB", source / "install.py", target)
+    # A worker in the job directory must not override the installation.
+    launch = target / "bin/fwh"
+    fixed = target / "examples/fixed"
     run(*installer)
+    adjacent = launch.with_name("exaflow_fwh_kernels")
+    (fixed / adjacent.name).symlink_to("/bin/false")
+    assert "amrex" not in json.loads(run(launch, "--estimate", "job.inputs", cwd=fixed))
+    (fixed / adjacent.name).unlink()
+    adjacent.symlink_to("/bin/false")
+    run(launch, "job.inputs", "failed.csv", cwd=fixed, error=True)
+    assert not list(fixed.glob("failed.csv*"))
+    adjacent.unlink()
     assert (
         not (target / "bin/fwh-repair").exists()
         and not (target / "lib/Postprocess/FWH/repair.py").exists()
@@ -110,6 +121,27 @@ def check(args, temp):
         "job.inputs",
         "--check-config",
         cwd=target / "examples/fixed",
+    )
+    run(*installer, "--uninstall")
+    assert not target.exists()
+    worker = temp / "bound worker"
+    worker.write_text("#!/bin/sh\nexit 1\n")
+    worker.chmod(0o755)
+    run(*installer, "--amrex", worker)
+    worker.write_text("#!/bin/sh\nexit 2\n")
+    run(launch, "--check-config", "job.inputs", cwd=fixed, error=True)
+    worker.unlink()
+    run(launch, "--estimate", "job.inputs", cwd=fixed, error=True)
+    run(launch, "--numpy", "--check-config", "job.inputs", cwd=fixed)
+    run(
+        launch,
+        "--amrex",
+        "/bin/false",
+        "--numpy",
+        "--estimate",
+        "job.inputs",
+        cwd=fixed,
+        error=True,
     )
     run(*installer, "--uninstall")
     assert not target.exists()

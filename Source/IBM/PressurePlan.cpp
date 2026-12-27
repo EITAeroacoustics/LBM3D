@@ -228,7 +228,7 @@ void PressurePlan::Bind(ReflectedSampleIndex const& samples,
   }
   faces.Upload(pending_faces);
   lbm3d::detail::CopyToDevice(pending_terms, terms);
-  stress.resize(pending_faces.size());
+  stress.resize(pending_faces.size(), amrex::GrowthStrategy::Exact);
   std::vector<Face>().swap(pending_faces);
   std::vector<WallGradient>().swap(pending_terms);
   std::vector<Cell>().swap(neighbors);
@@ -256,9 +256,8 @@ PressureStress const* PressurePlan::Evaluate(
   return out;
 }
 void PressurePlan::AddStorage(ReflectedStorage& bytes) const {
-  bytes.device +=
-      PayloadBytes(faces, pack, terms, stress) + staging.DeviceBytes();
-  bytes.pinned += staging.PinnedBytes();
+  bytes.Count(bytes.device, faces, pack, terms, stress);
+  bytes.Staging(staging);
   exchange.AddStorage(bytes);
 }
 } // namespace lbm3d::ibm::detail

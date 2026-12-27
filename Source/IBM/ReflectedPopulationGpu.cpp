@@ -83,7 +83,8 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
               [](auto const& left, auto const& right) {
                 return left.cell < right.cell;
               });
-    neighbor_count += gradient.neighbors.size();
+    neighbor_count =
+        ArrayCapacity::Sum(neighbor_count, gradient.neighbors.size());
   }
   if (std::adjacent_find(gradients.begin(), gradients.end(),
                          [](auto const& a, auto const& b) {
@@ -111,7 +112,11 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
   for (auto& component : moments)
     component.resize(path_count);
   std::vector<RouteFlags> flags(path_count);
-  terms.reserve(neighbor_count + std::min(gradients.size(), sources.size()));
+  auto const bound = ArrayCapacity::Sum(
+      neighbor_count, std::min(gradients.size(), sources.size()));
+  if (bound > terms.max_size())
+    throw std::overflow_error("Reflected gradient workspace exceeds capacity.");
+  terms.reserve(bound);
   std::size_t used_neighbors = 0;
   auto stencil = gradients.begin();
   std::size_t sample_cursor = 0;
@@ -302,13 +307,16 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
                                 std::to_string(output_count) + " outputs.");
   decltype(sources)().swap(sources);
   decltype(gradients)().swap(gradients);
+  // Host mirrors remain live through the final synchronous route upload.
+  m_upload_host_bytes = CapacityBytes(jobs, terms, volumes, flags, moments[0],
+                                      moments[1], moments[2]);
   m_jobs.Upload(jobs);
   CopyToDevice(terms, m_terms);
   CopyToDevice(volumes, m_route_volumes);
   for (int axis = 0; axis < 3; ++axis)
     CopyToDevice(moments[axis], m_route_moments[axis]);
   CopyToDevice(flags, m_route_flags);
-  m_route_masses.resize(output_count);
+  m_route_masses.resize(output_count, amrex::GrowthStrategy::Exact);
   if (!m_jobs.empty())
     m_first_failure.Define();
 }
@@ -338,8 +346,16 @@ ReflectedSourceKey ReflectedPopulationGpu::FailedSource(int index) const {
   throw std::logic_error("Invalid reflected source failure index.");
 }
 
-void ReflectedPopulationGpu::ReserveLoads() {
-  if (m_jobs.empty() || !m_load_moments.empty())
+void ReflectedPopulationGpu::ReserveLoads(std::size_t body_chunks) {
+  if (m_jobs.empty())
+    return;
+  // Per-body chunks partition the same sources and can split total chunks.
+  // Either reduction overwrites its workspace before consuming the partials.
+  auto const total = 1 + (m_jobs.size() - 1) / load_chunk_size;
+  if (body_chunks || m_load_partials.empty())
+    m_load_partials.resize(std::max(total, body_chunks),
+                           amrex::GrowthStrategy::Exact);
+  if (!m_load_moments.empty())
     return;
   // Jobs already hold the cell index and direction. Only coordinates
   // need a separate device table when loads are requested.
@@ -348,10 +364,9 @@ void ReflectedPopulationGpu::ReserveLoads() {
   for (auto const& row : m_source_cells)
     cells.push_back(row.cell);
   CopyToDevice(cells, m_load_cells);
-  m_load_moments.resize(m_jobs.size());
-  m_load_partials.resize(1 + (m_jobs.size() - 1) / load_chunk_size);
-  m_load_total.resize(1);
-  m_host_load.resize(1);
+  m_load_moments.resize(m_jobs.size(), amrex::GrowthStrategy::Exact);
+  m_load_total.resize(1, amrex::GrowthStrategy::Exact);
+  m_host_load.resize(1, amrex::GrowthStrategy::Exact);
 }
 
 ReflectedPopulationGpuResult const& ReflectedPopulationGpu::Compute(
@@ -361,7 +376,8 @@ ReflectedPopulationGpuResult const& ReflectedPopulationGpu::Compute(
   CopyToDevice(values, device_values);
   Evaluate(device_values, include_source_masses ? SourceOutput::HostReference
                                                 : SourceOutput::Loads);
-  m_result.route_masses.resize(m_route_masses.size());
+  m_result.route_masses.resize(m_route_masses.size(),
+                               amrex::GrowthStrategy::Exact);
   if (!m_route_masses.empty()) {
     amrex::Gpu::copy(amrex::Gpu::deviceToHost, m_route_masses.begin(),
                      m_route_masses.end(), m_result.route_masses.begin());
@@ -403,7 +419,7 @@ void ReflectedPopulationGpu::Evaluate(
     ReserveLoads();
   auto* load_moments = save ? m_load_moments.data() : nullptr;
   if (include_source_masses)
-    m_source_masses.resize(m_jobs.size());
+    m_source_masses.resize(m_jobs.size(), amrex::GrowthStrategy::Exact);
   auto* source_masses =
       include_source_masses ? m_source_masses.data() : nullptr;
   int const source_count = CheckedCount(m_jobs.size());
@@ -523,7 +539,8 @@ void ReflectedPopulationGpu::Evaluate(
   };
   m_jobs.Submit(eval);
   if (include_source_masses) {
-    m_host_source_masses.resize(m_source_masses.size());
+    m_host_source_masses.resize(m_source_masses.size(),
+                                amrex::GrowthStrategy::Exact);
     amrex::Gpu::copyAsync(amrex::Gpu::deviceToHost, m_source_masses.begin(),
                           m_source_masses.end(), m_host_source_masses.begin());
   }
@@ -624,7 +641,6 @@ void ReflectedPopulationGpu::PlanBodyLoads(
   if (bodies.empty())
     return;
   ValidateBodyRegions(bodies);
-  ReserveLoads();
   int const count = CheckedCount(SourceCount());
   // A sole body covers the validated source sequence in exactly the same
   // order and chunk boundaries as the total. No second device plan is needed.
@@ -632,6 +648,7 @@ void ReflectedPopulationGpu::PlanBodyLoads(
     for (auto const& row : m_source_cells)
       if (!bodies.front().support.contains(amrex::IntVect(row.cell)))
         throw std::invalid_argument("EB2 source outside named body supports");
+    ReserveLoads();
     m_planned_bodies = 1;
     return;
   }
@@ -693,9 +710,9 @@ void ReflectedPopulationGpu::PlanBodyLoads(
     m_body_chunks.Upload(chunks);
   }
   CopyToDevice(ranges, m_body_ranges);
-  m_body_totals.resize(bodies.size());
-  m_host_bodies.resize(bodies.size());
-  m_load_partials.resize(chunks.size());
+  m_body_totals.resize(bodies.size(), amrex::GrowthStrategy::Exact);
+  m_host_bodies.resize(bodies.size(), amrex::GrowthStrategy::Exact);
+  ReserveLoads(chunks.size());
 }
 
 ReflectedBodyLoad ReflectedPopulationGpu::ReduceBodyLoad(

@@ -1,6 +1,7 @@
 #include "PointGather.H"
 #include "OutputMask.H"
 
+#include <ArchiveCollectives.H>
 #include <LBM3D.H>
 #include <PeerLayout.H>
 #include <RefinementBoxLimits.H>
@@ -18,6 +19,7 @@
 #include <sstream>
 #include <iomanip>
 #include <limits>
+#include <stdexcept>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -460,9 +462,8 @@ PointBuffers::PointBuffers()
     : local(SampleHostAllocator<amrex::Real>(true)),
       received(SampleHostAllocator<amrex::Real>(
           amrex::ParallelDescriptor::NProcs() == 1)) {
-  static_assert(4 * sample_point_detail::sample_points_per_batch *
-                    sizeof(amrex::Real) <=
-                target_bytes);
+  static_assert(max_supports * sizeof(OwnedPoint) <=
+                std::numeric_limits<int>::max());
 }
 
 DistributedPoints ReadProbeGroup(std::string const& path,
@@ -504,7 +505,7 @@ void PointGather::Bind(std::vector<LBM3D const*> const& levels,
     auto& slots = points.frame->slots;
     AMREX_ALWAYS_ASSERT(points.frame->values &&
                         slots.size() == std::size_t(LocalCount()));
-    m_slots.resize(slots.size());
+    m_slots.resize(slots.size(), amrex::GrowthStrategy::Exact);
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, slots.begin(), slots.end(),
                      m_slots.begin());
     std::vector<int>().swap(slots);
@@ -531,10 +532,8 @@ void PointGather::Collect(Drain& drain, PointBuffers& buffers,
                           int slots, int fields) const {
   namespace pd = amrex::ParallelDescriptor;
   drain.fields = fields;
-  AMREX_ALWAYS_ASSERT(slots > 0 && peer_layout::Fits(0, slots, fields));
+  int const local = int(PointBuffers::Elements(LocalCount(), slots, fields));
   int const width = slots * fields;
-  AMREX_ALWAYS_ASSERT(peer_layout::Fits(0, LocalCount(), width));
-  int const local = width * LocalCount();
   bool const serial = pd::NProcs() == 1;
   auto& host = serial ? buffers.received : buffers.local;
   if (local > host.size())
@@ -554,27 +553,68 @@ void PointGather::Collect(Drain& drain, PointBuffers& buffers,
               drain.offsets, pd::IOProcessorNumber());
 }
 
-std::span<amrex::Real const> PointGather::Values(Drain& drain,
-                                                 PointBuffers const& buffers,
-                                                 int point, int slot) const {
+void PointGather::Drain::Check(std::string const& path) const {
+  auto const message = case_io::FailureMessage(
+      amrex::ParallelDescriptor::IOProcessorNumber(),
+      failure.empty() ? failure : failure + " output=" + path);
+  if (!message.empty())
+    throw std::runtime_error(message);
+}
+
+std::span<amrex::Real const>
+PointGather::Values(Drain& drain, PointBuffers const& buffers, int point,
+                    int slot, amrex::GpuArray<int, 4> const& fields, int step,
+                    std::size_t point_offset) const {
   auto read = [&](int index) {
     auto const [owner, local] = m_rows[index];
     int const offset = (drain.offsets.empty() ? 0 : drain.offsets[owner]) +
                        drain.fields * (slot * m_points[owner] + local);
     return buffers.received.data() + offset;
   };
-  if (m_stencils.empty())
-    return {read(point), std::size_t(drain.fields)};
-  if (m_direct_stride) {
-    auto const* first =
-        buffers.received.data() + drain.fields * slot * m_direct_stride;
-    drain.interpolated =
-        Interpolate(m_stencils[point], drain.fields,
-                    [&](int i) { return first + drain.fields * i; });
+  auto direct = [&](int index) {
+    return buffers.received.data() +
+           drain.fields * (slot * m_direct_stride + index);
+  };
+  auto const* values = drain.interpolated.data();
+  if (m_stencils.empty()) {
+    values = read(point);
+  } else if (m_direct_stride) {
+    drain.interpolated = Interpolate(m_stencils[point], drain.fields, direct);
   } else {
     drain.interpolated = Interpolate(m_stencils[point], drain.fields, read);
   }
-  return {drain.interpolated.data(), std::size_t(drain.fields)};
+  for (int c = 0; c < drain.fields; ++c) {
+    auto valid = [&](double v) {
+      return std::isfinite(v) && (fields[c] != 0 || v > 0.);
+    };
+    if (valid(values[c]))
+      continue;
+    // Only retrace a failed row. An arithmetic failure with finite support
+    // belongs to the writer, not to an arbitrary contributing rank.
+    int owner = amrex::ParallelDescriptor::IOProcessorNumber();
+    if (m_stencils.empty()) {
+      owner = m_rows[point].owner;
+    } else {
+      for (int i : m_stencils[point].slots) {
+        if (i < 0 || valid((m_direct_stride ? direct(i) : read(i))[c]))
+          continue;
+        owner = m_direct_stride
+                    ? int(std::find(m_points.begin(), m_points.end(),
+                                    m_direct_stride) -
+                          m_points.begin())
+                    : m_rows[i].owner;
+        break;
+      }
+    }
+    constexpr char const* names[] = {"rho", "ux", "uy", "uz"};
+    drain.invalid_column = c;
+    drain.failure = "Invalid sample rank=" + std::to_string(owner) +
+                    " step=" + std::to_string(step) +
+                    " point=" + std::to_string(point_offset + point) +
+                    " field=" + names[fields[c]];
+    return {};
+  }
+  return {values, std::size_t(drain.fields)};
 }
 
 // A sparse hierarchy may span a much wider range than its actual storage.
@@ -633,7 +673,8 @@ void PointReadLayout::Bind(std::vector<LBM3D const*> const& levels,
       offsets[i] = extent.index(amrex::IntVect(p.cell).expand<4>(p.box));
     }
   }
-  m_cells.resize(offsets.size());
+  // The preflight budget counts the final layout without growth slack.
+  m_cells.resize(offsets.size(), amrex::GrowthStrategy::Exact);
   if (!offsets.empty())
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, offsets.begin(), offsets.end(),
                      m_cells.begin());

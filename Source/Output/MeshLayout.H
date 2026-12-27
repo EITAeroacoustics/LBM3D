@@ -2,6 +2,7 @@
 #define LBM3D_MESH_LAYOUT_H_
 #include <cstdint>
 namespace lbm3d {
+inline constexpr std::int64_t mesh_array_capacity = 131072;
 // One writer owns this layout for one fixed partition and series segment.
 // Only the row ranges survive the first frame, never the vertex dictionary.
 struct MeshRows {

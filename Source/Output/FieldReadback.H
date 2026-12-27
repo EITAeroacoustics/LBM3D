@@ -2,6 +2,10 @@
 #define LBM3D_FIELD_READBACK_H_
 
 #include "FieldBuffer.H"
+#include <ArrayCapacity.H>
+#include <CollectiveCallback.H>
+#include <ArchiveCollectives.H>
+#include <stdexcept>
 #include <PhysicalPopulations.H>
 #include <AMReX_GpuContainers.H>
 #include <AMReX_GpuLaunch.H>
@@ -20,20 +24,61 @@ struct FieldReadback {
   // Serial plane and volume writes also share one host encoding buffer.
   FieldBuffer<double> encoding;
 
-  void Prepare(std::size_t tile, std::size_t batch, std::size_t kinds) {
+  // Different plans can set the high-water marks of different arrays.
+  // Never charge a second copy of a retained workspace.
+  ArrayCapacity Planned(std::size_t tile, std::size_t batch, std::size_t kinds,
+                        std::size_t encoded) const {
+    auto bound = [](auto const& v, std::size_t count) {
+      return count <= v.capacity()
+                 ? CapacityBytes(v)
+                 : ArrayCapacity::VectorBytes(count, sizeof(*v.data()));
+    };
+    return {std::max(encoding.CapacityBytes(),
+                     ArrayCapacity::Bytes(encoded, sizeof(double))),
+            bound(host, batch),
+            ArrayCapacity::Sum(bound(m_device, tile), bound(m_kind, kinds))};
+  }
+
+  // Collective on first use of each plan, including empty owners. Only
+  // reject hard limits. The free-memory snapshot may be shared across ranks.
+  template <class Allocate>
+  void Prepare(std::size_t tile, std::size_t batch, std::size_t kinds,
+               std::size_t encoded, ArrayCapacity extra, int step,
+               Allocate const& allocate) {
+    auto bytes = Planned(tile, batch, kinds, encoded);
+    bytes.Add(extra);
+    auto limit = ArrayCapacity::limit;
+#ifdef AMREX_USE_CUDA
+    if (!amrex::The_Arena()->isHostAccessible())
+      limit =
+          std::min(limit, std::size_t(amrex::Gpu::Device::totalGlobalMem()));
+#endif
+    auto const rank = case_io::FirstFailure(
+        bytes.HostBytes() > ArrayCapacity::limit || bytes.device > limit);
+    if (rank != amrex::ParallelDescriptor::NProcs())
+      throw std::runtime_error(
+          "Scientific field workspace exceeds capacity on rank " +
+          std::to_string(rank));
+
     auto grow = [](auto& v, std::size_t n) {
       if (v.size() < n) {
         v.clear();
         v.resize(n, amrex::GrowthStrategy::Exact);
       }
     };
-    grow(m_device, tile);
-    grow(host, batch);
-    grow(m_kind, kinds);
+    // The caller allocates its own local arrays at this same rendezvous.
+    // Complete or reject all allocations before constructing a file.
+    detail::CollectiveCallback(amrex::ParallelDescriptor::Communicator(),
+                               "scientific readback", step, [&] {
+                                 grow(m_device, tile);
+                                 grow(host, batch);
+                                 grow(m_kind, kinds);
+                                 allocate();
+                               });
   }
 
   std::size_t DeviceCapacityBytes() const {
-    return m_device.capacity() * sizeof(Moments) + m_kind.capacity();
+    return CapacityBytes(m_device, m_kind);
   }
 
   // Geometry has already consumed the fractions. Only solid and covered

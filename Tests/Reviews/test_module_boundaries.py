@@ -48,18 +48,19 @@ class ModuleBoundariesTest(unittest.TestCase):
         )
 
     def test_mpi_lifecycle_and_shared_driver(self):
-        entry = self.write(
-            "Preprocess/preprocess.cpp",
-            "MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &mpi_thread_level);\n"
-            "MPI_Abort(MPI_COMM_WORLD, 1);\nMPI_Finalize();",
-        )
+        entry = self.write("Preprocess/preprocess.cpp", "amrex::Initialize(argc, argv);")
         driver = self.write("CaseIO/Mpio.H", "pd::ReduceIntMax(failed);")
         self.assertFalse(check_repository(self.root))
-        entry.write_text(entry.read_text() + "\nMPI_Finalize();")
+        entry.write_text(
+            "MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &mpi_thread_level);\n"
+            "MPI_Abort(MPI_COMM_WORLD, 1);\nMPI_Finalize();"
+        )
         driver.write_text("MPI_Allreduce(MPI_IN_PLACE, &failed);")
         findings = check_repository(self.root)
         for site in (
-            "preprocess.cpp:4 route MPI_Finalize",
+            "preprocess.cpp:1 route MPI_Init_thread",
+            "preprocess.cpp:2 route MPI_Abort",
+            "preprocess.cpp:3 route MPI_Finalize",
             "Mpio.H:1 route MPI_Allreduce",
         ):
             self.assertTrue(any(site in f for f in findings), findings)
@@ -102,6 +103,114 @@ class ModuleBoundariesTest(unittest.TestCase):
         ):
             self.assertTrue(any(site in f for f in findings), findings)
 
+    def test_native_storage_and_communication_boundaries(self):
+        fwh = self.root / "Postprocess" / "FWH"
+        fwh.mkdir(parents=True)
+        pack = fwh / "Pack.cpp"
+        pack.write_text('#include "RepairImage.H"')
+        self.write("CaseIO/RepairImage.H")
+        self.write("CaseIO/RepairImage.cpp", '#include "Mpio.H"\nH5Ocopy(a, b);')
+        self.write("CaseIO/Mpio.H", "#include <hdf5.h>\nH5Fopen(file);")
+        self.write("CaseIO/Hdf5Storage.H", "hid_t file;")
+        self.write("CaseIO/ParallelSeries.H", '#include "ArchiveIO.H"')
+        self.write("CaseIO/ArchiveIO.H")
+        self.write(
+            "CaseIO/ParallelSeries.cpp", '#include "Hdf5Storage.H"\nH5free_memory(s);'
+        )
+        self.write("Output/SurfaceSeries.cpp", '#include "ParallelSeries.H"')
+        self.assertFalse(check_repository(self.root))
+        (fwh.parent / "Other.cpp").write_text("auto open = &H5Fopen;")
+        pack.write_text('#include "../../Source/CaseIO/Mpio.H"\nH5Ocopy(a, b);')
+        (fwh / "Kernels.cpp").write_text("H5Dread(d);\nMPI_Wait(req);")
+        self.write("Solver/Metrics.H", "MPI_Allreduce(data);")
+        self.write("IBM/Plan.H", "MPI_Alltoallv(req);")
+        self.write("Application/Recovery.cpp", "MPI_Test(req);")
+        self.write("Output/NewWriter.cpp", "H5Dwrite(d);")
+        findings = "\n".join(check_repository(self.root))
+        for site in (
+            "Metrics.H:1 route MPI_Allreduce",
+            "Plan.H:1 route MPI_Alltoallv",
+            "Recovery.cpp:1 route MPI_Test",
+            "Pack.cpp:1 route HDF5 header",
+            "Other.cpp:1 route HDF5 H5Fopen",
+            "Pack.cpp:2 route HDF5 H5Ocopy",
+            "Kernels.cpp:1 route HDF5 H5Dread",
+            "Kernels.cpp:2 route MPI_Wait",
+            "NewWriter.cpp:1 route HDF5 H5Dwrite",
+        ):
+            self.assertIn(site, findings)
+
+    def test_native_storage_tokens_do_not_cross_caseio_boundary(self):
+        for name, token in (
+            ("CaseIO/BlockArchive.cpp", "H5Pclose(p)"),
+            ("Output/Deleter.H", "Metadata<H5Sclose> handle;"),
+            ("Sampling/Bypass.cpp", "auto read = &H5Dread;"),
+            ("CaseIO/Bypass.cpp", "H5::DataSet dataset;"),
+            ("CaseIO/ParallelSeries.H", "hid_t"),
+            ("CaseIO/RepairImage.H", "hsize_t"),
+            ("CaseIO/ArchiveIO.H", "herr_t"),
+            ("Output/MeshFile.H", "hssize_t"),
+            ("Output/SurfaceSeries.cpp", "H5G_info_t"),
+            ("Output/VolumeOutput.cpp", "H5free_memory /* release */ (s)"),
+            ("Output/ScientificFile.H", "H5T_NATIVE_DOUBLE"),
+            ("Application/EbWallOutput.cpp", "H5T_NATIVE_INT32"),
+        ):
+            with self.subTest(name=name):
+                unit = self.write(name, "// fixture\n" + token)
+                (error,) = check_repository(self.root)
+                self.assertIn(f"Source/{name}:2 route HDF5 ", error)
+                unit.unlink()
+
+    def test_native_storage_headers_remain_private(self):
+        self.write("CaseIO/Mpio.H", "#include <hdf5.h>")
+        self.cmake.write_text(
+            CMAKE.replace(
+                "Source/CaseIO/Package.H",
+                "Source/CaseIO/Package.H Source/CaseIO/Mpio.H",
+            )
+        )
+        self.assertEqual(
+            check_repository(self.root),
+            [
+                "CPU install exposes private HDF5 header Mpio.H",
+                "CUDA install exposes private HDF5 header Mpio.H",
+            ],
+        )
+
+    def test_pack_and_independent_verifier(self):
+        self.cmake.write_text(
+            CMAKE
+            + """\
+target_sources(lbm3d_caseio PRIVATE Source/CaseIO/ParallelSeries.cpp Source/CaseIO/RepairImage.cpp)
+add_executable(exaflow_fwh_pack Postprocess/FWH/Pack.cpp)
+target_link_libraries(exaflow_fwh_pack PRIVATE lbm3d_caseio)
+"""
+        )
+        tools = self.root / "Tools/verification"
+        tools.mkdir(parents=True)
+        (tools / "compare_state.cpp").write_text(
+            '#include "../../Source/CaseIO/Mpio.H"\nMPI_Init(); H5Dread(d);'
+        )
+        config = tools / "CMakeLists.txt"
+        config.write_text(
+            "target_link_libraries(lbm3d_compare_state PRIVATE MPI::MPI_C HDF5::HDF5)\n"
+        )
+        self.assertFalse(check_repository(self.root))
+        self.cmake.write_text(
+            self.cmake.read_text()
+            + "target_sources(exaflow_fwh_pack PRIVATE Source/CaseIO/RepairImage.cpp)\n"
+        )
+        config.write_text(
+            "target_link_libraries(lbm3d_compare_state PRIVATE lbm3d_caseio)"
+        )
+        findings = "\n".join(check_repository(self.root))
+        self.assertIn(
+            "exaflow_fwh_pack compiles Source/CaseIO/RepairImage.cpp", findings
+        )
+        self.assertIn(
+            "lbm3d_compare_state links forbidden target lbm3d_caseio", findings
+        )
+
     def test_direct_advance_and_hdf5_bypass(self):
         for name, text, reason in (
             ("Sampling/Read.cpp", "level -> AdvanceOneStep (p);", "cannot advance AA"),
@@ -112,6 +221,10 @@ class ModuleBoundariesTest(unittest.TestCase):
             ("Solver/Read.H", "/* comment */ #include <H5Cpp.h>", "route HDF5"),
             ("LBM3D/Kernel.cpp", "#include <H5Cpp.h>", "route HDF5"),
             ("Application/Save.cpp", "#include <hdf5_hl.h>", "route HDF5"),
+            ("Output/Write.cpp", "#include <H5Dpublic.h>", "route HDF5"),
+            ("CaseIO/BlockArchive.cpp", '#include "Mpio.H"', "route HDF5"),
+            ("CaseIO/ParallelSeries.H", '#include "Hdf5Storage.H"', "route HDF5"),
+            ("Output/SurfaceSeries.cpp", "#include <../CaseIO/Mpio.H>", "route HDF5"),
         ):
             with self.subTest(name=name):
                 path = self.write(name, "// fixture\n" + text)
@@ -123,8 +236,8 @@ class ModuleBoundariesTest(unittest.TestCase):
                 path.unlink()
 
     def test_observer_read_access_and_non_code(self):
-        self.write("CaseIO/Archive.cpp", "#include <hdf5.h>")
-        self.write("Output/Series.H", '#include "hdf5_hl.h"')
+        self.write("CaseIO/Hdf5Archive.cpp", "#include <hdf5.h>")
+        self.write("CaseIO/ParallelSeries.cpp", '#include "hdf5_hl.h"')
         self.write("Solver/Advance.cpp", "level.AdvanceOneStep();")
         self.write(
             "Sampling/View.H",
@@ -132,9 +245,12 @@ class ModuleBoundariesTest(unittest.TestCase):
             // level.AdvanceAA();
             /* flow.AdvanceOneStep();
             #include "hdf5.h"
+            hid_t file = H5Fopen(path);
             */
             auto doc = R"cpp(
             #include <H5Cpp.h>
+            #include <Mpio.H>
+            H5free_memory(s); H5T_NATIVE_UINT8
             level->AdvanceAA();
             )cpp";
             auto label = "text \"state.AdvanceOneStep()\"";

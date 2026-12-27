@@ -21,15 +21,23 @@ NON_CODE = re.compile(
 )
 ADVANCE = re.compile(r"(?:\.|->|::)\s*(?:AdvanceOneStep|AdvanceAA)\s*\(")
 MPI_CALL = re.compile(r"\b(P?MPI_\w+)\s*\(")
-# Only the preprocessor entry owns its MPI startup and shutdown.
-DIRECT_MPI = {
-    "Source/Preprocess/preprocess.cpp": (
-        ("MPI_Init_thread", r"&argc,&argv,MPI_THREAD_FUNNELED,&mpi_thread_level\)"),
-        ("MPI_Abort", r"MPI_COMM_WORLD,1\)"),
-        ("MPI_Finalize", r"\)"),
-    ),
+# The global functions (e.g. H5free_memory) have no uppercase module prefix.
+# Also catch function pointers and deleters, constants, types and C++ names.
+HDF5_NATIVE = re.compile(
+    r"\b(H5\w+|H5(?=\s*::)|"
+    r"h(?:id|s?size|err|tri|bool|addr|vl|obj_ref|dset_reg_ref)_t)\b"
+)
+HDF5_HEADER = re.compile(r"(?:hdf5(?:_hl)?|H5\w+)\.h", re.IGNORECASE)
+HDF5_BACKENDS = {
+    "Source/CaseIO/Hdf5Archive.cpp",
+    "Source/CaseIO/Hdf5Storage.H",
+    "Source/CaseIO/Mpio.H",
+    "Source/CaseIO/ParallelSeries.cpp",
+    "Source/CaseIO/RepairImage.cpp",
 }
-HDF5_HEADERS = {"hdf5.h", "hdf5_hl.h", "h5cpp.h"}
+HDF5_PRIVATE_HEADERS = {
+    Path(path).name for path in HDF5_BACKENDS if Path(path).suffix in HEADER_SUFFIXES
+}
 SOURCE_HEADER = re.compile(
     r"Source/[A-Za-z0-9_./-]+(?:"
     + "|".join(re.escape(ext) for ext in sorted(HEADER_SUFFIXES))
@@ -86,12 +94,13 @@ PUBLIC_IMPORTS = {
 # Reused header-only helpers and public headers exported by the solver.
 # No application, input library or direct kernel link is implied.
 FWH_HEADERS = {
+    "Source/LBM3D/ArrayCapacity.H",
+    "Source/LBM3D/CollectiveCallback.H",
     "Source/LBM3D/LBM3D.H",
     "Source/LBM3D/InitialStateWriter.H",
     "Source/LBM3D/OddBoundaryLinks.H",
     "Source/LBM3D/PhysicalPopulations.H",
     "Source/Input/StagedTextFile.H",
-    "Source/Output/ParallelSeries.H",
     "Source/Sampling/CentroidFit.H",
     "Source/Sampling/OutputMask.H",
 }
@@ -109,6 +118,7 @@ SPLIT_COMPONENTS = {
     },
     "Source/Application/JointSurfacePlan": "lbm3d_fwh",
     "Source/Application/CheckpointBlocks": "lbm3d_fwh",
+    "Source/Application/NativeCheckpoint": "lbm3d_fwh",
     "Source/Output/SurfaceSeries": "lbm3d_fwh",
     "Source/Sampling/SurfaceSupport": "lbm3d_fwh",
     "Source/Sampling/CentroidBudget": "lbm3d_fwh",
@@ -143,7 +153,9 @@ TEST_HOOK_SOURCES = {
 EXTERNAL_SOURCES = {
     **CASE_SOURCES,
     **TEST_HOOK_SOURCES,
+    "Postprocess/FWH/Pack.cpp": "exaflow_fwh_pack",
     "Tools/amrex_layout.cpp": "lbm3d_layout",
+    "Tools/verification/compare_state.cpp": "lbm3d_compare_state",
 }
 
 
@@ -179,6 +191,9 @@ ALLOWED_LINKS = {
     "lbm3d_fwh": {"lbm3d_solver", "lbm3d_caseio"},
     "lbm3d_hierarchy": {"lbm3d_solver", "lbm3d_kernel"},
     "lbm3d_ibm": {"lbm3d_kernel"},
+    "exaflow_fwh_pack": {"lbm3d_caseio"},
+    # The offline verifier keeps its independent MPI/HDF5 reader.
+    "lbm3d_compare_state": set(),
     # The installed AMReX layout tool has no LBM3D library dependencies.
     "lbm3d_layout": set(),
     **{target: {"lbm3d_caseio"} for target in CASE_SOURCES.values()},
@@ -211,7 +226,9 @@ CMAKE_TOKEN = re.compile(
     re.DOTALL,
 )
 LINK_NAME = re.compile(r"(?:^|[\s:;,])([\w.+-]+(?:::[\w.+-]+)*)(?=$|[\s>;,])")
-PROJECT_PATH = re.compile(r"(?<![\w.-])(?:Source|Tests|Tools|Benchmarks)/[\w./+-]+")
+PROJECT_PATH = re.compile(
+    r"(?<![\w.-])(?:Source|Tests|Tools|Benchmarks|Postprocess)/[\w./+-]+"
+)
 TARGET_OBJECTS = re.compile(r"\$<TARGET_OBJECTS:([\w.+:-]+)>")
 
 
@@ -244,6 +261,9 @@ def cmake_target_commands(path: Path) -> Iterator[tuple[str, list[str]]]:
 
 def check_target_links(root: Path) -> list[str]:
     paths = [root / "CMakeLists.txt", *sorted((root / "cmake").rglob("*.cmake"))]
+    verifier = root / "Tools/verification/CMakeLists.txt"
+    if verifier.is_file():
+        paths.append(verifier)
     aliases = {}
     targets = set(ALLOWED_LINKS) | APPLICATION_TARGETS | {"exaflow_preprocess_objects"}
     links = []
@@ -340,33 +360,14 @@ def scan_source(path: Path, source: str) -> tuple[list[str], list[str]]:
 
     code = NON_CODE.sub(mask, source)
     findings = []
-    if path.parts[1] in {
-        "Input",
-        "Preprocess",
-        "CaseIO",
-        "Sampling",
-    } or path.as_posix() in {
-        "Source/Output/SurfaceSeries.cpp",
-        "Source/Output/ParallelSeries.H",
-        "Source/Case/GridQuery.H",
-        "Source/Case/BlockCellLookup.H",
-        "Source/Case/OwnedBoxes.H",
-        "Source/Case/PeerCounts.H",
-        "Source/Case/PeerPayload.H",
-        "Source/Case/ArchiveCollectives.H",
-    }:
-        allowed = list(DIRECT_MPI.get(path.as_posix(), ()))
-        for call in MPI_CALL.finditer(code):
-            end = code.find(")", call.end()) + 1
-            args = "".join(code[call.end() : end].split())
-            site = next(
-                (s for s in allowed if s[0] == call[1] and re.match(s[1], args)), None
-            )
-            if site:
-                allowed.remove(site)
-                continue
-            line = source.count("\n", 0, call.start()) + 1
-            findings.append(f"{path}:{line} route {call[1]} via AMReX")
+    for call in MPI_CALL.finditer(code):
+        line = source.count("\n", 0, call.start()) + 1
+        findings.append(f"{path}:{line} route {call[1]} via AMReX")
+    native_hdf5 = path.as_posix() in HDF5_BACKENDS
+    if not native_hdf5:
+        for token in HDF5_NATIVE.finditer(code):
+            line = source.count("\n", 0, token.start()) + 1
+            findings.append(f"{path}:{line} route HDF5 {token[1]} via CaseIO")
     if path.parts[1] in {"Sampling", "Output"}:
         for call in ADVANCE.finditer(code):
             line = source.count("\n", 0, call.start()) + 1
@@ -375,12 +376,12 @@ def scan_source(path: Path, source: str) -> tuple[list[str], list[str]]:
     for match in INCLUDE.finditer(code):
         name = source[match.start(1) : match.end(1)]
         includes.append(name)
-        if (
-            path.parts[1] not in {"CaseIO", "Output"}
-            and Path(name).name.lower() in HDF5_HEADERS
+        header = Path(name).name
+        if not native_hdf5 and (
+            header in HDF5_PRIVATE_HEADERS or HDF5_HEADER.fullmatch(header)
         ):
             line = source.count("\n", 0, match.start(1)) + 1
-            findings.append(f"{path}:{line} route HDF5 via CaseIO/Output")
+            findings.append(f"{path}:{line} route HDF5 header {name} via CaseIO")
     return includes, findings
 
 
@@ -506,6 +507,10 @@ def check_installed_headers(
     installed_sets, findings = installed_header_sets(root)
     for backend, installed in zip(("CPU", "CUDA"), installed_sets):
         for path in sorted(installed):
+            if path.name in HDF5_PRIVATE_HEADERS:
+                findings.append(
+                    f"{backend} install exposes private HDF5 header {path.name}"
+                )
             if not path.is_file():
                 findings.append(
                     f"{backend} install lists missing header {path.relative_to(root)}"
@@ -530,6 +535,15 @@ def check_repository(root: Path) -> list[str]:
     headers, findings = source_headers(root)
     header_imports, violations = check_imports(root, headers)
     findings.extend(violations)
+    # check_imports covers the Source modules. Keep the standalone verifier
+    # outside these production checks.
+    extra = [*(root / "Source").iterdir(), *(root / "Postprocess").rglob("*")]
+    for path in sorted(extra):
+        if path.suffix in SOURCE_SUFFIXES and path.is_file():
+            _, violations = scan_source(
+                path.relative_to(root), path.read_text(encoding="utf-8")
+            )
+            findings.extend(violations)
     findings.extend(check_target_links(root))
     findings.extend(check_installed_headers(root, headers, header_imports))
     return findings

@@ -1,6 +1,7 @@
 """Recover only a checkpoint-authorized sealed prefix into a fresh file pair."""
 
 import argparse
+from math import prod
 import os
 from pathlib import Path
 import re
@@ -21,6 +22,7 @@ else:
     from mpio import publish
 
 require = v1.require
+CLOCK_CHUNK = 1024
 
 
 def authorization(checkpoint):
@@ -97,7 +99,7 @@ def copy_arrays(src, dst, names):
             result[first : first + 65536] = data[first : first + 65536]
 
 
-def copy_prefix(src, dst, step, signature, count, segments):
+def prefix_end(src, step, signature, count):
     meta = v1.child(src, "Metadata")
     require(
         meta.attrs.get("integrity") in (v1.INTEGRITY, v1.ORDERED_PROFILE),
@@ -136,6 +138,38 @@ def copy_prefix(src, dst, step, signature, count, segments):
         last <= step and (count == committed or step < last + interval),
         "invalid authorized step",
     )
+    return last
+
+
+def prefix_bytes(src, count, segments):
+    # Only the authorized rows are copied. V1 has five FP64 values per panel
+    # per frame. Count geometry once per surface, never follow Motion aliases.
+    chunks = sum((n + CLOCK_CHUNK - 1) // CLOCK_CHUNK for n in (count, count, segments))
+    size = chunks * CLOCK_CHUNK * 8
+    groups = v1.child(src, "Surfaces")
+    for name in groups:
+        geo = v1.child(v1.child(groups, name), "Geometry")
+        size += 40 * count * len(v1.dataset(geo, "surfel_id", (None,), "<u8"))
+        for key in geo:
+            data = v1.child(geo, key, h5py.Dataset)
+            size += prod(data.shape) * data.dtype.itemsize
+    return size
+
+
+def check_space(directory, stage, required):
+    # Include the MPIO user block. Actual space depends on HDF5 metadata,
+    # filesystem allocation and concurrent writers.
+    required += 512
+    free = shutil.disk_usage(directory).free
+    require(
+        free >= required,
+        f"insufficient disk space for {stage} in {directory}: "
+        f"estimated={required} available={free} bytes",
+    )
+
+
+def copy_prefix(src, dst, last, count, segments):
+    meta = v1.child(src, "Metadata")
     out = dst.create_group("Metadata")
     copy_attrs(meta, out)
     for key, value in (("committed_count", count), ("end_step", last), ("complete", 1)):
@@ -146,7 +180,7 @@ def copy_prefix(src, dst, step, signature, count, segments):
         data = v1.dataset(clock, key, (None,), "<f8" if key == "time" else "<i8")
         require(len(data) >= n, f"short {key}")
         axis = target.create_dataset(
-            key, (n,), dtype=data.dtype, maxshape=(None,), chunks=(1024,)
+            key, (n,), dtype=data.dtype, maxshape=(None,), chunks=(CLOCK_CHUNK,)
         )
         for i in range(0, n, 65536):
             stop = min(i + 65536, n)
@@ -292,14 +326,27 @@ def repair(checkpoint, prefix, driver="mpio"):
         data = Path(tmp) / h5.name
         entry = Path(tmp) / xml.name
         scratch = Path(tmp) / "image"
-        with v1.open_archive(parent) as src, h5py.File(scratch, "x") as dst:
-            copy_prefix(src, dst, step, signature, count, segments)
-            write_entry(dst, entry)
-            checksum = 0
-            if dst["Metadata"].attrs["integrity"] == v1.ORDERED_PROFILE:
-                for name in sorted(dst["Surfaces"]):
-                    seal = v1.unsigned(dst["Surfaces"][name]["Geometry"], "checksum")
-                    checksum = v1.digest(struct.pack("<Q", seal), checksum)
+        with v1.open_archive(parent) as src:
+            last = prefix_end(src, step, signature, count)
+            # The final verification will replay this authorized prefix.
+            v1.check_replay(src, count)
+            # The private image and MPIO copy coexist on the output filesystem.
+            # Publication uses hard links, so it needs no third copy.
+            check_space(
+                prefix.parent, "repair staging", 2 * prefix_bytes(src, count, segments)
+            )
+            with h5py.File(scratch, "x") as dst:
+                copy_prefix(src, dst, last, count, segments)
+                write_entry(dst, entry)
+                checksum = 0
+                if dst["Metadata"].attrs["integrity"] == v1.ORDERED_PROFILE:
+                    for name in sorted(dst["Surfaces"]):
+                        seal = v1.unsigned(
+                            dst["Surfaces"][name]["Geometry"], "checksum"
+                        )
+                        checksum = v1.digest(struct.pack("<Q", seal), checksum)
+        # The image (including metadata) and XML now occupy real space.
+        check_space(prefix.parent, "MPIO repack", scratch.stat().st_size)
         # Keep the repaired archive private until its frame digests match.
         subprocess.run([pack, scratch, data, driver], check=True)
         require(v1.storage_driver(data) == driver, "unexpected repair driver")
@@ -339,6 +386,7 @@ if __name__ == "__main__":
         print(repair(args.checkpoint, args.output, args.hdf5_driver))
     except (
         subprocess.CalledProcessError,
+        MemoryError,
         OSError,
         ValueError,
         KeyError,

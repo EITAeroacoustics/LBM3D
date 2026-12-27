@@ -449,18 +449,32 @@ void ReflectedTransportCorrection::Initialize(
 
 ReflectedTransportCorrection::LocalStorage
 ReflectedTransportCorrection::StorageBytes() const {
+  return MeasureStorage(false);
+}
+
+ReflectedTransportCorrection::LocalStorage
+ReflectedTransportCorrection::StorageCapacity() const {
+  return MeasureStorage(true);
+}
+
+std::size_t ReflectedTransportCorrection::UploadHostBytes() const {
+  AMREX_ALWAYS_ASSERT(m_impl->gpu);
+  return m_impl->gpu->UploadHostBytes();
+}
+
+ReflectedTransportCorrection::LocalStorage
+ReflectedTransportCorrection::MeasureStorage(bool retained) const {
   auto const& state = *m_impl;
   AMREX_ALWAYS_ASSERT(state.odd_writer);
   detail::ReflectedStorage bytes;
+  bytes.retained = retained;
   auto const& route = state.wall_exchange;
-  bytes.host += detail::PayloadBytes(state.body_loads, route.remote, route.to,
-                                     route.from);
+  bytes.Count(bytes.host, state.body_loads, route.remote, route.to, route.from);
   state.gather->AddStorage(bytes);
   if (state.wall)
     state.wall->AddStorage(bytes);
   state.gpu->AddStorage(bytes);
-  bytes.device += state.exchange_workspace.DeviceBytes();
-  bytes.pinned += state.exchange_workspace.PinnedBytes();
+  bytes.Staging(state.exchange_workspace);
   state.even_routes->AddStorage(bytes);
   state.odd_routes->AddStorage(bytes);
   state.even_writer->AddStorage(bytes);

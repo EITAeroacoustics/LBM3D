@@ -258,6 +258,7 @@ class TargetedCases(unittest.TestCase):
             (["--core-only"], [False, True]),
             (["--core-only", "--only", "single"], [False]),
             (["--two-gpu"], [False, True]),
+            (["--native-aa"], [False, True]),
         ):
             with (
                 patch.object(sys, "argv", ["T75", __file__, __file__, *options]),
@@ -267,6 +268,7 @@ class TargetedCases(unittest.TestCase):
                 self.assertEqual([c.args[3] for c in check.call_args_list], expected)
                 for call in check.call_args_list:
                     self.assertIn("integrity", call.kwargs["sections"])
+                    self.assertEqual(call.kwargs["native_aa"], "--native-aa" in options)
                     self.assertEqual(call.kwargs["core_only"], "--core-only" in options)
                     self.assertEqual(call.kwargs["two_gpu"], "--two-gpu" in options)
 
@@ -276,7 +278,7 @@ class TargetedCases(unittest.TestCase):
         def compare(left, right):
             with patch.object(
                 checkpoint,
-                "checked_records",
+                "aa_records",
                 side_effect=[iter_stream(left), iter_stream(right)],
             ):
                 checkpoint.compare_checkpoints(self.work / "a", self.work / "b")

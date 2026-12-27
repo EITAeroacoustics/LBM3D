@@ -5,6 +5,7 @@
 #include <AMReX_GpuAllocators.H>
 #include <AMReX_PODVector.H>
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <new>
 #include <optional>
@@ -14,12 +15,21 @@
 #include <string>
 
 namespace lbm3d::case_io {
+// Archive staging is filled on the host and never requires pinned memory.
+// Create these arrays during the AMReX session, including on empty ranks.
+template <class T>
+using HostBuffer = amrex::PODVector<T, amrex::PolymorphicArenaAllocator<T>>;
+
+template <class T> HostBuffer<T> HostStorage() {
+  return HostBuffer<T>{
+      amrex::PolymorphicArenaAllocator<T>{amrex::The_Cpu_Arena()}};
+}
+
 // Gather metadata into pageable host memory on the I/O rank only.
 // Every rank contributes the same width, including empty owners.
 template <class T> auto GatherRankValues(T* local, int width) {
   namespace pd = amrex::ParallelDescriptor;
-  using Allocator = amrex::PolymorphicArenaAllocator<T>;
-  amrex::PODVector<T, Allocator> gathered{Allocator{amrex::The_Cpu_Arena()}};
+  auto gathered = HostStorage<T>();
   if (pd::IOProcessor()) {
     try {
       gathered.resize(std::size_t(pd::NProcs()) * width,
@@ -34,29 +44,36 @@ template <class T> auto GatherRankValues(T* local, int width) {
 
 // Rows and file bytes have different limits. Check every addition before
 // updating the prefix and optionally verify the caller's global byte count.
-template <class T> T RankBase(T local, std::optional<T> total = {}) {
+template <class T, std::size_t N>
+std::array<T, N> RankOffsets(std::array<T, N> local, T const* total) {
   namespace pd = amrex::ParallelDescriptor;
-  static_assert(std::numeric_limits<T>::is_integer);
+  static_assert(std::numeric_limits<T>::is_integer && N > 0 && N <= 3);
   if constexpr (std::numeric_limits<T>::is_signed)
-    AMREX_ALWAYS_ASSERT(local >= 0);
+    for (auto value : local)
+      AMREX_ALWAYS_ASSERT(value >= 0);
   if (pd::NProcs() == 1) {
-    AMREX_ALWAYS_ASSERT(!total || local == *total);
-    return 0;
+    AMREX_ALWAYS_ASSERT(!total ||
+                        std::equal(local.begin(), local.end(), total));
+    return {};
   }
-  auto offsets = GatherRankValues(&local, 1);
+  auto offsets = GatherRankValues(local.data(), N);
   if (pd::IOProcessor()) {
-    T sum = 0;
-    for (auto& length : offsets) {
-      T const value = length;
-      AMREX_ALWAYS_ASSERT(value <= std::numeric_limits<T>::max() - sum);
-      length = sum;
-      sum += value;
+    std::array<T, N> sum{};
+    for (std::size_t i = 0; i < offsets.size(); ++i) {
+      T& next = sum[i % N];
+      auto const length = offsets[i];
+      AMREX_ALWAYS_ASSERT(length <= std::numeric_limits<T>::max() - next);
+      offsets[i] = next;
+      next += length;
     }
-    AMREX_ALWAYS_ASSERT(!total || sum == *total);
+    AMREX_ALWAYS_ASSERT(!total || std::equal(sum.begin(), sum.end(), total));
   }
-  T offset = 0;
-  pd::Scatter(&offset, 1, offsets.data(), 1, pd::IOProcessorNumber());
-  return offset;
+  pd::Scatter(local.data(), N, offsets.data(), N, pd::IOProcessorNumber());
+  return local;
+}
+
+template <class T> T RankBase(T local, std::optional<T> total = {}) {
+  return RankOffsets(std::array{local}, total ? &*total : nullptr)[0];
 }
 
 inline constexpr int DigestBatch = 256;
@@ -72,8 +89,7 @@ inline void ReduceXor(std::span<std::uint64_t> words) {
   int const n = (64 * int(words.size()) + lanes - 1) / lanes;
   int stack[64];
   int* counts = stack;
-  using Allocator = amrex::PolymorphicArenaAllocator<int>;
-  amrex::PODVector<int, Allocator> buffer{Allocator{amrex::The_Cpu_Arena()}};
+  auto buffer = HostStorage<int>();
   if (n > 64) {
     buffer.resize(n, amrex::GrowthStrategy::Exact);
     counts = buffer.data();

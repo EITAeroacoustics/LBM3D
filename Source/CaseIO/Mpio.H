@@ -1,40 +1,48 @@
 #ifndef LBM3D_MPIO_H_
 #define LBM3D_MPIO_H_
 #include "ArchiveDriver.H"
+#include "ArchiveIO.H"
 #include <hdf5.h>
-#include <algorithm>
-#include <array>
-#include <cstdint>
-#include <filesystem>
-#include <fstream>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
+#include <utility>
 
 namespace lbm3d::archive_io {
 using case_io::Driver;
 
-// The user block distinguishes the archive before H5Fopen. The identity
-// attribute below must also match before any payload is consumed.
-constexpr hsize_t user_block = 512;
-inline bool Ready(std::filesystem::path const& path) {
-  constexpr std::array<unsigned char, 8> signature{137, 'H', 'D', 'F',
-                                                   13,  10,  26,  10};
-  struct stat st{};
-  if (::lstat(path.c_str(), &st) || !S_ISREG(st.st_mode))
-    return false;
-  std::array<unsigned char, user_block + 8> header{};
-  std::ifstream input(path, std::ios::binary);
-  return input.read(reinterpret_cast<char*>(header.data()), header.size()) &&
-         !std::equal(signature.begin(), signature.end(), header.begin()) &&
-         std::equal(signature.begin(), signature.end(),
-                    header.begin() + user_block);
-}
+// Only local metadata handles may unwind. Close explicitly on every
+// successful path so a failed release prevents publication. Never retry a
+// close and never let an exception close a parallel file or dataset.
+template <auto Release> class Metadata {
+  hid_t id;
+
+public:
+  explicit Metadata(hid_t value) : id(value) {}
+  Metadata(Metadata const&) = delete;
+  Metadata& operator=(Metadata const&) = delete;
+  ~Metadata() { (void)Close(); }
+  operator hid_t() const { return id; }
+  [[nodiscard]] bool Close() {
+    return id < 0 || Release(std::exchange(id, hid_t(-1))) >= 0;
+  }
+};
+using Space = Metadata<H5Sclose>;
+using Properties = Metadata<H5Pclose>;
+using Attribute = Metadata<H5Aclose>;
+using DataType = Metadata<H5Tclose>;
+
 inline bool Configure(hid_t access, MPI_Comm comm) {
   return H5Pset_fapl_mpio(access, comm, MPI_INFO_NULL) >= 0;
 }
 inline bool PrepareCreation(hid_t props) {
   return props >= 0 && H5Pset_userblock(props, user_block) >= 0;
+}
+
+// Validate the local access property list before any directory is created.
+// The caller converts a failure into a common decision on the AMReX ranks.
+inline bool Probe(Driver driver) {
+  Properties access(H5Pcreate(H5P_FILE_ACCESS));
+  bool const ok =
+      driver == Driver::Mpio && access >= 0 && Configure(access, MPI_COMM_SELF);
+  return access.Close() && ok;
 }
 
 struct OpenResult {
@@ -48,8 +56,8 @@ template <class Agree>
 inline OpenResult OpenWith(char const* path, unsigned mode, Driver driver,
                            MPI_Comm comm, Agree agree) {
   bool const create = mode == H5F_ACC_EXCL;
-  auto access = H5Pcreate(H5P_FILE_ACCESS);
-  auto props = create ? H5Pcreate(H5P_FILE_CREATE) : H5P_DEFAULT;
+  Properties access(H5Pcreate(H5P_FILE_ACCESS));
+  Properties props(create ? H5Pcreate(H5P_FILE_CREATE) : -1);
   bool const prepared = driver == Driver::Mpio && access >= 0 &&
                         (!create || PrepareCreation(props));
   hid_t file = -1;
@@ -57,33 +65,28 @@ inline OpenResult OpenWith(char const* path, unsigned mode, Driver driver,
     file = create ? H5Fcreate(path, mode, props, access)
                   : H5Fopen(path, mode, access);
   // Never close a parallel file locally after a partial collective open.
-  bool ok = access >= 0 && H5Pclose(access) >= 0;
-  if (create && props >= 0)
-    ok &= H5Pclose(props) >= 0;
+  bool ok = access >= 0 && access.Close();
+  ok &= props.Close();
   return {file, ok};
 }
 template <class Agree>
 inline bool IdentifyWith(hid_t file, bool creating, Agree agree) {
   constexpr auto name = "exaflow_mpio";
   unsigned char value = creating ? 1 : 0;
-  auto space = creating ? H5Screate(H5S_SCALAR) : hid_t(-1);
-  if (creating && !agree(space >= 0)) {
-    if (space >= 0)
-      H5Sclose(space);
+  Space scalar(creating ? H5Screate(H5S_SCALAR) : -1);
+  if (creating && !agree(scalar >= 0))
     return false;
-  }
-  auto attr = creating ? H5Acreate2(file, name, H5T_STD_U8LE, space,
-                                    H5P_DEFAULT, H5P_DEFAULT)
-                       : H5Aopen(file, name, H5P_DEFAULT);
-  if (!creating && attr >= 0)
-    space = H5Aget_space(attr);
+  Attribute attr(creating ? H5Acreate2(file, name, H5T_STD_U8LE, scalar,
+                                       H5P_DEFAULT, H5P_DEFAULT)
+                          : H5Aopen(file, name, H5P_DEFAULT));
+  Space stored(!creating && attr >= 0 ? H5Aget_space(attr) : -1);
+  auto space = creating ? hid_t(scalar) : hid_t(stored);
   bool ok =
       attr >= 0 && space >= 0 && H5Sget_simple_extent_type(space) == H5S_SCALAR;
   if (ok && !creating) {
-    auto type = H5Aget_type(attr);
+    DataType type(H5Aget_type(attr));
     ok = type >= 0 && H5Tequal(type, H5T_STD_U8LE) > 0;
-    if (type >= 0)
-      ok = H5Tclose(type) >= 0 && ok;
+    ok &= type.Close();
   }
   if (creating)
     ok = agree(ok);
@@ -91,17 +94,16 @@ inline bool IdentifyWith(hid_t file, bool creating, Agree agree) {
     ok = (creating ? H5Awrite(attr, H5T_NATIVE_UCHAR, &value)
                    : H5Aread(attr, H5T_NATIVE_UCHAR, &value)) >= 0 &&
          value == 1;
-  if (attr >= 0)
-    ok = H5Aclose(attr) >= 0 && ok;
-  if (space >= 0)
-    ok = H5Sclose(space) >= 0 && ok;
+  ok &= attr.Close();
+  ok &= stored.Close();
+  ok &= scalar.Close();
   return ok;
 }
 inline bool Identify(hid_t file, bool creating) {
   return IdentifyWith(file, creating, [](bool ok) { return ok; });
 }
 
-// Standalone tools have no AMReX runtime. The caller owns any returned
+// A local reader or repair tool owns any returned
 // handle even if the identity check failed, and must report close failures.
 struct LocalResult {
   hid_t file;
@@ -116,14 +118,5 @@ inline LocalResult OpenLocal(char const* path, bool create) {
   return {file, closed && file >= 0 && Identify(file, create)};
 }
 
-inline bool Persist(std::filesystem::path const& path, int rank) {
-  if (rank != 0)
-    return true;
-  int fd = ::open(path.c_str(), O_RDWR | O_NOFOLLOW);
-  if (fd < 0)
-    return false;
-  bool ok = ::fsync(fd) == 0;
-  return ::close(fd) == 0 && ok;
-}
 } // namespace lbm3d::archive_io
 #endif

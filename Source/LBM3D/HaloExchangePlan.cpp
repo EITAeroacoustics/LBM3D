@@ -226,7 +226,8 @@ void HaloExchange::PrepareTags(
       segments.size() <= std::numeric_limits<int>::max(),
       "AA halo has too many segments for its device tag index.");
 
-  Gpu::HostVector<lbm3d::detail::HaloExchangeTag> host_tags(segments.size());
+  Gpu::HostVector<lbm3d::detail::HaloExchangeTag> host_tags;
+  host_tags.resize(segments.size(), amrex::GrowthStrategy::Exact);
   std::vector<lbm3d::detail::HaloExchangeGroup> host_groups;
   constexpr Long group_size = detail::halo_group_size;
   // AddTag packs consecutive nonempty segments. Count each tail separately.
@@ -255,7 +256,7 @@ void HaloExchange::PrepareTags(
            static_cast<int>(std::min(group_size, cells - first))});
     }
   }
-  device_tags.resize(segments.size());
+  device_tags.resize(segments.size(), amrex::GrowthStrategy::Exact);
   Gpu::copy(Gpu::hostToDevice, host_tags.begin(), host_tags.end(),
             device_tags.begin());
   detail::CopyToDevice(host_groups, device_groups);

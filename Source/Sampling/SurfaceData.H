@@ -2,9 +2,11 @@
 #define LBM3D_SURFACE_DATA_H_
 #include <algorithm>
 #include <memory>
+#include <limits>
 #include <array>
 #include <tuple>
 #include <climits>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -17,6 +19,51 @@ using Values = std::array<double, 5>;
 inline constexpr std::int64_t panel_bytes =
     std::tuple_size_v<Values> * sizeof(double);
 static_assert(panel_bytes == 40);
+
+// A batch may address eight supports with four scalars per panel. Preserve
+// the archive's existing index domain even when transport uses smaller chunks.
+inline constexpr std::int64_t max_surface_panels = INT_MAX / (8 * 4);
+inline constexpr std::int64_t max_surface_nodes = INT_MAX / 3;
+constexpr bool FitsSurface(std::int64_t panels, std::int64_t nodes) {
+  return panels > 0 && panels <= max_surface_panels && nodes > 0 &&
+         nodes <= max_surface_nodes;
+}
+
+// Signed file positions cover geometry once and all committed field rows.
+// A wall-clock ceiling is not a reservation for every possible future step.
+struct ArchiveSize {
+  using Bytes = std::int64_t;
+  Bytes geometry = 0, frame = 0;
+  static constexpr Bytes limit = std::numeric_limits<Bytes>::max();
+  constexpr bool Add(Bytes panels, Bytes nodes, bool polygons) {
+    if (!FitsSurface(panels, nodes))
+      return false;
+    // FP64 xyz, connectivity, solid cell/subcell IDs, and static attributes.
+    Bytes const mesh =
+        24 * nodes + 64 * panels +
+        (polygons ? 8 * (nodes + 2 * panels) + 32 * panels : 48 * panels);
+    if (geometry > limit - mesh || frame > limit - panel_bytes * panels)
+      return false;
+    geometry += mesh;
+    frame += panel_bytes * panels;
+    return true;
+  }
+  // Lower bound for the MPIO image, including the three I64/FP64 time
+  // axes. Metadata and filesystem allocation may require additional space.
+  static constexpr Bytes header = 512;
+  constexpr Bytes Minimum(Bytes frames, Bytes segments = 1) const {
+    if (frames == 0)
+      return 0;
+    if (frames < 0 || frames > INT_MAX || segments < 1 || segments > frames ||
+        frame == 0)
+      return -1;
+    auto axis = [](Bytes n) { return (n + 255) / 256 * 256 * 8; };
+    auto const fixed = header + 2 * axis(frames) + axis(segments);
+    if (geometry > limit - fixed || frames > (limit - fixed - geometry) / frame)
+      return -1;
+    return fixed + geometry + frames * frame;
+  }
+};
 
 struct Panel {
   std::int64_t row;
@@ -70,7 +117,22 @@ struct QuadSurface {
 // Owned by one observer. Serial wall samples reuse disjoint send/receive
 // ranges of interleaved [rho,u,v,w]. Timings are local cumulative seconds.
 struct WallTransfer {
-  std::vector<double> scratch;
+  // Keep the CPU Arena behind the standard-only frame contract. Allocate
+  // on the first remote transfer and retain the largest completed span.
+  class Scratch {
+    struct Storage;
+    std::unique_ptr<Storage> storage;
+
+  public:
+    Scratch();
+    ~Scratch();
+    Scratch(Scratch&&) noexcept;
+    Scratch& operator=(Scratch&&) noexcept;
+    double* data() noexcept;
+    std::size_t size() const noexcept;
+    bool empty() const noexcept { return size() == 0; }
+    void Grow(std::size_t count);
+  } scratch;
   double packing = 0, exchange = 0;
 };
 

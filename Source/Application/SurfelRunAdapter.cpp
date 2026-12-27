@@ -152,7 +152,7 @@ SurfelRunAdapter::SurfelRunAdapter(
       layouts.back().boxes, layouts.back().mapping, geometries.back(),
       // Reserve load storage before binding the first (possibly restarted)
       // step.
-      m_load_interval > 0, std::move(wall));
+      m_load_interval > 0 && m_package.bodies.size() <= 1, std::move(wall));
   auto const center = m_reflected->MomentCenter();
   amrex::Print() << std::setprecision(17)
                  << "LBM_IBM_MOMENT_CENTER x=" << center[0]
@@ -285,14 +285,14 @@ void SurfelRunAdapter::PlanWallSample(std::vector<LBM3D const*> const& levels) {
 void SurfelRunAdapter::WriteFrame(LBM3D const& finest, int first_step,
                                   CentroidBudget* budget) {
   if (!m_surface_density_path.empty()) {
-    bool const report = m_report_storage && !m_surface;
+    bool const first = !m_surface;
     WriteSurfelSurfaceDensity(finest, m_package, m_directory, *m_mask,
                               m_surface, m_surface_density_path, first_step,
                               budget, m_sampling);
-    if (report) {
-      SampleStorage bytes;
-      m_surface->frame.AddStorage(bytes, *m_sampling);
-      bytes.Report("surface");
+    if (first) {
+      m_surface->frame.AddStorage(m_frame_storage, *m_sampling);
+      if (m_report_storage)
+        m_frame_storage.Report("surface");
     }
   }
 }

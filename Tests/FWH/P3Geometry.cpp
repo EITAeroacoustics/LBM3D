@@ -9,6 +9,21 @@
 
 using namespace lbm3d::surface;
 int main() {
+  // Count only. No grid or archive storage at these sizes.
+  static_assert(FitsSurface(42949673, 42949673LL * 12));
+  static_assert(FitsSurface(59652323, 59652323LL * 12));
+  static_assert(!FitsSurface(59652324, 59652324LL * 12));
+  static_assert(FitsSurface(max_surface_panels, max_surface_nodes));
+  static_assert(!FitsSurface(max_surface_panels + 1, 1));
+  static_assert(!FitsSurface(1, max_surface_nodes + 1));
+  ArchiveSize payload;
+  assert(payload.Add(59989464, 59989466, false));
+  assert(payload.Add(59989464, 59989466, false));
+  assert(payload.Minimum(0) == 0);
+  assert(payload.Minimum(1921873311) > 0);
+  // The field data alone still fits; the clock would overflow.
+  assert(payload.Minimum(1921873318) < 0);
+  assert(payload.Minimum(257, 257) - payload.Minimum(257, 256) == 256 * 8);
   auto snap = [](int, double f) { return f >= .5; };
   IntegrationBox aligned("aligned", {-1, -1, -1}, {0, 0, 0}, {-2, -2, -2},
                          {.5, .5, .5}, 1, snap);

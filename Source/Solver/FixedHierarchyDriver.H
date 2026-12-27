@@ -1,6 +1,7 @@
 #ifndef LBM3D_FIXED_HIERARCHY_DRIVER_H_
 #define LBM3D_FIXED_HIERARCHY_DRIVER_H_
 
+#include <ArrayCapacity.H>
 #include <CaseDefinition.H>
 #include <GridLayout.H>
 #include "SolverParameters.H"
@@ -52,6 +53,7 @@ public:
   // exchange_per_space retains the combined pinned send and receive sizes.
   InterfaceStorage InterfaceBytes(int parent) const;
   std::size_t InterfaceDeviceBytes(int parent) const;
+  ArrayCapacity InterfaceCapacity(int parent) const;
   // Exchange tiles and restriction indices only. Excludes fields, odd
   // links and the staging buffers already reported above.
   std::size_t InterfacePlanDeviceBytes(int parent) const;

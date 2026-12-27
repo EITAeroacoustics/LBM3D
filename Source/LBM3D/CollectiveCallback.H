@@ -2,6 +2,7 @@
 #define LBM3D_COLLECTIVE_CALLBACK_H_
 
 #include <AMReX_ParallelDescriptor.H>
+#include <AMReX_ParallelReduce.H>
 #include <mpi.h>
 #include <cstdio>
 #include <cstring>
@@ -24,8 +25,7 @@ public:
       return 0;
     }
     auto reject = [&](char const* reason) {
-      int rank = 0;
-      BL_MPI_REQUIRE(MPI_Comm_rank(comm, &rank));
+      int const rank = amrex::ParallelDescriptor::MyProc(comm);
       std::memset(message, 0, sizeof(message));
       std::snprintf(message, sizeof(message), "%s step=%d rank=%d: %s", phase,
                     step, rank, reason);
@@ -53,8 +53,10 @@ public:
 
   void Resolve(MPI_Comm comm, int code) const {
     if (Distributed()) {
-      BL_MPI_REQUIRE(
-          MPI_Allreduce(MPI_IN_PLACE, &code, 1, MPI_INT, MPI_MAX, comm));
+      if (comm == amrex::ParallelDescriptor::Communicator())
+        amrex::ParallelDescriptor::ReduceIntMax(code);
+      else
+        amrex::ParallelAllReduce::Max(code, comm);
       Rethrow(comm, code);
     }
   }

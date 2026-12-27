@@ -2,7 +2,7 @@
 #define LBM3D_CHECKPOINT_H_
 #include <ArchiveDriver.H>
 #include <BlockArchive.H>
-#include <mpi.h>
+#include <future>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -61,6 +61,7 @@ private:
   std::vector<std::uint64_t> m_identities;
   bool m_report_storage = false;
   bool m_has_probes = false;
+  bool m_read_native = false, m_write_native = false;
   int m_interval = 0, m_step = 0;
 };
 
@@ -75,36 +76,37 @@ public:
   ~CheckpointWriter();
   CheckpointWriter(CheckpointWriter const&) = delete;
   CheckpointWriter& operator=(CheckpointWriter const&) = delete;
-  // Main thread only. Poll existing work at completed coarse steps.
+  // Collective on the main thread at common coarse-step boundaries.
   void Poll() {
-    if (m_phase != Phase::Idle)
+    if (m_pending)
       Progress(false);
   }
   void Drain();
+  // Only the caller-owned char buffer survives a periodic write. The
+  // archive's staging estimate already contains this allocation.
+  std::size_t RetainedBytes() const { return m_archive_buffer.capacity(); }
   bool Save(std::vector<LBM3D const*> const& levels,
             RunDiagnostics& diagnostics, bool final);
 
 private:
   CheckpointPlan const& m_plan;
   // Shared by all levels and periodic writes, never by concurrent writers.
-  std::vector<char> m_archive_buffer;
+  case_io::HostBuffer<char> m_archive_buffer = case_io::HostStorage<char>();
+  // A failure survives polling until all persistence tasks have finished.
+  enum Persistence { Succeeded, Failed, Busy };
   struct Publication {
+    Persistence local = Busy;
     std::future<bool> persistence;
-    std::string path, probes, header;
+    std::string path, probes;
+    std::vector<std::uint64_t> identities;
     int step;
     std::uint64_t bytes;
     double start;
   };
-  static int WriteMarker(Publication const& pending);
-  void Report(Publication const& pending);
+  int WriteMarker(Publication const& pending) const noexcept;
+  void Publish(Publication const& pending);
   void Progress(bool wait);
-  // Stable storage for exactly one nonblocking vote or acknowledgement.
-  enum class Phase { Idle, Persist, Vote, Authorize };
-  Phase m_phase = Phase::Idle;
-  MPI_Comm m_comm = MPI_COMM_NULL;
-  MPI_Request m_request = MPI_REQUEST_NULL;
-  int m_local_error = 0, m_error = 0;
-  Publication m_pending{};
+  std::optional<Publication> m_pending;
   int m_last = -1;
 };
 } // namespace lbm3d

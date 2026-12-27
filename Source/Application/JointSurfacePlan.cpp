@@ -178,6 +178,35 @@ struct JointSurfacePlan::Wall {
   SolidSurface sampler;
   MomentFrame frame;
   Motion motion;
+  // The constructor checked the common lower bound. The first actual
+  // source determines both the AA address lists and the excluded offsets.
+  // Keep all frames, but only one upload scratch, as walls bind serially.
+  static void CheckFrames(std::vector<std::unique_ptr<Wall>> const& walls,
+                          bool direct) {
+    // This decision depends only on the agreed entry point and prior
+    // bindings, including on ranks with zero rows.
+    auto bound = [direct](auto const& wall) {
+      return wall->frame.HasSource(direct);
+    };
+    if (std::all_of(walls.begin(), walls.end(), bound))
+      return;
+    SampleStorage pending;
+    std::size_t scratch = 0;
+    for (auto const& wall : walls) {
+      if (bound(wall))
+        continue;
+      SurfaceSamplingPlan::FrameSize frame;
+      wall->sampler.IncludeWorkspace(frame, wall->mask, direct);
+      if (wall->frame.ReleaseShell())
+        pending.Add({frame.binding_host, 0, frame.field_bytes});
+      else
+        pending.Add(frame.Total());
+      scratch = std::max(scratch, frame.binding_scratch);
+    }
+    pending.Add({scratch});
+    MomentFrame::CheckAvailable(pending);
+  }
+
   // Local construction only. Describe and Prepare must wait for Agree.
   Wall(RegionGrid& g, std::vector<FacetProjection> projections)
       : region(g.region), grid{g.geometry, g.boxes, g.mapping},
@@ -297,6 +326,13 @@ JointSurfacePlan::JointSurfacePlan(std::string path, SamplingWindow schedule,
                       nullptr, SupportSearch::VisibleThreeCellRetry);
     w.sampler.CheckRegion(w.grid.boxes, g.valid);
   }
+  // All region frames remain live. Check their combined requirement
+  // before creating a private history image or allocating the first shell.
+  SurfaceStorage storage(SurfaceStorage::Ownership::PerRegion);
+  bool const sample = window.Through(window.end) > window.Through(initial.step);
+  for (auto const& w : walls)
+    w->sampler.AddStorage(storage, sample);
+  storage.Total(geometry).CheckCapacity(true);
   sink = MakeSeries(path, window, dt, std::move(geometry), initial.step,
                     initial.step != 0, history,
                     [this](std::string value) { saved = std::move(value); });
@@ -343,6 +379,7 @@ void JointSurfacePlan::Sample(JointState const& state,
     error = e.what();
   }
   Agree(Key(state), error);
+  Wall::CheckFrames(walls, true);
   rows.clear();
   MomentCost cost;
   for (auto& p : walls) {
@@ -505,6 +542,7 @@ void JointSurfacePlan::Publish(MultiRegionDriver const& driver,
     }
   }
   if (due) {
+    Wall::CheckFrames(walls, false);
     rows.clear();
     MomentCost cost;
     for (std::size_t i = 0; i < walls.size(); ++i) {
@@ -525,7 +563,7 @@ void JointSurfacePlan::Publish(MultiRegionDriver const& driver,
   if (!case_io::TryCreateArchiveDirectory(path))
     throw std::runtime_error("cannot reserve joint checkpoint " + path);
   amrex::Long extra = 0;
-  std::vector<char> archive_buffer;
+  auto archive_buffer = case_io::HostStorage<char>();
   for (auto [id, level] : levels)
     current.domains.at(id) = checkpoint_blocks::Write(
         *level, DomainPath(path, id), extra, archive_buffer, archive);

@@ -1,26 +1,89 @@
 // One private worker per acoustic integration window. The pipe carries native
 // doubles in the same component order as the arrays in native.py.
 #include <AMReX.H>
+#include <AMReX_Arena.H>
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuLaunch.H>
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <initializer_list>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <unistd.h>
 #ifdef AMREX_USE_OMP
 #include <omp.h>
 #endif
 
 namespace {
+// Fixed-size window arrays must match the worker and job capacity checks.
 using Buffer = amrex::Gpu::DeviceVector<double>;
 using Size = std::int64_t;
 
 void Check(bool ok) {
   if (!ok)
     throw std::runtime_error("invalid FW-H kernel request or interrupted pipe");
+}
+
+#ifdef AMREX_USE_GPU
+std::size_t DeviceCapacity() {
+  auto const* arena = amrex::The_Arena();
+  return arena->isDevice() && !arena->isHostAccessible()
+             ? amrex::Gpu::Device::totalGlobalMem()
+             : 0;
+}
+#endif
+
+struct WindowBuffer {
+  Buffer& buffer;
+  Size count;
+};
+
+// Opt in only for clients supplying the individual buffer sizes. Older
+// clients omit the private device-info request or use "1".
+std::string WindowRequest() {
+  auto const* request = std::getenv("EXAFLOW_FWH_DEVICE_INFO");
+  std::string const info = request ? request : "";
+  return info.rfind("window=", 0) == 0 ? info : "";
+}
+
+// One worker owns exactly one window. Check and allocate from the same
+// extents. The lengths are bounded by the launch checks in Prepare/Evaluate.
+void AllocateWindow(std::initializer_list<WindowBuffer> arrays) {
+  constexpr std::size_t limit = std::numeric_limits<std::ptrdiff_t>::max();
+  std::size_t bytes = 0, aligned = 0;
+  std::string layout = "window=";
+  for (auto const& array : arrays) {
+    auto const remaining = (limit - bytes) / sizeof(double);
+    Check(array.count > 0);
+    Check(static_cast<std::uint64_t>(array.count) <= remaining);
+    auto const size = array.count * sizeof(double);
+    if (bytes)
+      layout += ',';
+    layout += std::to_string(size);
+    bytes += size;
+    // Exact growth still rounds each device allocation individually.
+    auto const capacity = amrex::Arena::align(size);
+    Check(capacity <= limit - aligned);
+    aligned += capacity;
+  }
+  auto const request = WindowRequest();
+  if (!request.empty() && request != layout)
+    throw std::runtime_error("native window requires " + layout + ", planned " +
+                             request);
+#ifdef AMREX_USE_GPU
+  auto const capacity = DeviceCapacity();
+  if (capacity && aligned > capacity)
+    throw std::runtime_error(
+        "native window requires " + std::to_string(aligned) +
+        " aligned bytes, device capacity " + std::to_string(capacity));
+#endif
+  for (auto const& array : arrays)
+    array.buffer.resize(array.count, amrex::GrowthStrategy::Exact);
 }
 
 template <typename T> T Read() {
@@ -37,8 +100,11 @@ void Acknowledge(FILE* out, char const* message = "OK") {
 // next block reuses this bounded staging area.
 struct Transfer {
 #ifdef AMREX_USE_GPU
-  amrex::Gpu::HostVector<double> staging =
-      amrex::Gpu::HostVector<double>(131072);
+  amrex::Gpu::HostVector<double> staging;
+  Transfer() {
+    constexpr std::size_t bytes = 1 << 20;
+    staging.resize(bytes / sizeof(double), amrex::GrowthStrategy::Exact);
+  }
 #endif
   void Receive(double* p, Size n) {
 #ifdef AMREX_USE_GPU
@@ -111,15 +177,14 @@ struct Fixed {
     mz = Read<double>();
     double start = Read<double>(), dt = Read<double>();
     Check(c > 0 && dt > 0);
-    rays.resize(9 * n * observers);
-    trace.resize(end * observers);
-    source.resize(8 * n);
+    AllocateWindow(
+        {{rays, 9 * n * observers}, {trace, end * observers}, {source, 8 * n}});
     for (Size j = 0; j < observers; ++j)
       transfer.Receive(rays.data() + 9 * n * j, 6 * n);
     auto* data = rays.data();
     auto* output = trace.data();
     auto panels = n;
-    Launch(end * observers,
+    Launch(trace.size(),
            [=] AMREX_GPU_DEVICE(Size k) noexcept { output[k] = 0.; });
     Launch(n * observers, [=] AMREX_GPU_DEVICE(Size k) noexcept {
       Size i = k % panels;
@@ -133,7 +198,7 @@ struct Fixed {
   void Add(Transfer& transfer) {
     Size row = Read<Size>();
     Check(n && row >= 0 && row < end);
-    transfer.Receive(source.data(), 8 * n);
+    transfer.Receive(source.data(), source.size());
     auto* data = rays.data();
     auto const* dq = source.data();
     auto const* df = dq + n;
@@ -188,15 +253,14 @@ struct Rotor {
     Check(count > 0 && count <= std::numeric_limits<int>::max());
     if (!n) {
       n = count;
-      inputs.resize(10 * n);
-      outputs.resize(4 * n);
+      AllocateWindow({{inputs, 10 * n}, {outputs, 4 * n}});
     }
     Check(n == count);
     double mx = Read<double>(), my = Read<double>(), mz = Read<double>(),
            speed = Read<double>();
     double beta = 1. - (mx * mx + my * my + mz * mz);
     Check(speed > 0 && beta > 0);
-    transfer.Receive(inputs.data(), 10 * n);
+    transfer.Receive(inputs.data(), inputs.size());
     auto const* r = inputs.data();
     auto const* v = r + 3 * n;
     auto const* q = v + 3 * n;
@@ -234,7 +298,17 @@ struct Rotor {
 void Run(FILE* out) {
   Check(amrex::ParallelDescriptor::NProcs() == 1);
 #ifdef AMREX_USE_GPU
-  Acknowledge(out, "FWH1 cuda");
+  // Older clients expect the exact two-word greeting. Only a dedicated
+  // arena imposes a common physical limit on concurrent worker arrays.
+  std::string hello = "FWH1 cuda";
+  auto const capacity = DeviceCapacity();
+  if (std::getenv("EXAFLOW_FWH_DEVICE_INFO") && capacity) {
+    hello += " " + std::to_string(amrex::Gpu::Device::deviceId()) + " " +
+             std::to_string(capacity);
+    if (!WindowRequest().empty())
+      hello += " " + std::to_string(amrex::Arena::align(1));
+  }
+  Acknowledge(out, hello.c_str());
 #else
   Acknowledge(out, "FWH1 cpu");
 #endif

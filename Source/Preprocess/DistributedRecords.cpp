@@ -3,7 +3,7 @@
 #include <PeerPayload.H>
 
 #include <AMReX.H>
-#include <AMReX_NonLocalBC.H>
+#include <PeerLayout.H>
 #include <AMReX_ParallelDescriptor.H>
 
 #include <algorithm>
@@ -66,23 +66,17 @@ void RecordExchangeWorkspace::DiscoverCounts(RecordBuffers const& first,
   if (!plan_.Sparse()) {
     // Facet hashes may target any rank. Every destination has one uniform
     // block, including self and empty ranks. No FAB copy tags are needed.
-    namespace nlb = amrex::NonLocalBC;
-    auto const comm = pd::Communicator();
-    auto const block = width * sizeof(std::uint64_t);
-    nlb::CommData send, receive;
-    for (auto* data : {&send, &receive})
-      nlb::PrepareCommBuffersUniform(*data, {}, 1, sizeof(std::uint64_t), block,
-                                     comm);
-    // The arena exposes bytes. Do not assume typed storage or alignment.
+    peer_layout::CountBlocks<std::uint64_t> exchange;
+    exchange.Prepare(width);
     for (std::size_t i = 0; i < first.size(); ++i) {
       std::uint64_t const counts[]{first[i].size(),
                                    second ? (*second)[i].size() : 0};
-      std::memcpy(send.the_data.get() + i * block, counts, block);
+      exchange.Set(i, counts);
     }
-    nlb::Alltoall(send, receive, block, comm);
+    exchange.Exchange();
     for (std::size_t i = 0; i < first.size(); ++i) {
       std::uint64_t counts[2]{};
-      std::memcpy(counts, receive.the_data.get() + i * block, block);
+      exchange.Get(i, counts);
       visit(i, counts[0], counts[1]);
     }
     return;

@@ -100,7 +100,7 @@ void CurvedWall::WriteRest(DistributionFab& next) {
 }
 
 void CurvedWall::AddStorage(ReflectedStorage& bytes) const {
-  bytes.device += PayloadBytes(jobs);
+  bytes.Count(bytes.device, jobs);
   if (outer)
     outer->AddStorage(bytes);
   if (response)

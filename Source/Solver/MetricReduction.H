@@ -2,7 +2,7 @@
 #define LBM3D_METRIC_REDUCTION_H_
 
 #include <AMReX_ParallelContext.H>
-#include <AMReX_ParallelDescriptor.H>
+#include <AMReX_ParallelReduce.H>
 
 #include <mpi.h>
 
@@ -11,14 +11,20 @@
 
 namespace lbm3d::detail {
 
-// Diagnostics follow the active AMReX context. Keep the checked MPI call:
-// ParallelAllReduce accepts a subcommunicator but does not check its result.
+// Diagnostics must stay in the active AMReX context, including split
+// communicators. Use the same fatal transport error policy as AMReX.
 template <class T> void ReduceMetrics(MPI_Op op, T* values, std::size_t count) {
   AMREX_ALWAYS_ASSERT(count <= std::numeric_limits<int>::max());
-  BL_MPI_REQUIRE(
-      MPI_Allreduce(MPI_IN_PLACE, values, static_cast<int>(count),
-                    amrex::ParallelDescriptor::Mpi_typemap<T>::type(), op,
-                    amrex::ParallelContext::CommunicatorSub()));
+  auto const comm = amrex::ParallelContext::CommunicatorSub();
+  int const n = static_cast<int>(count);
+  if (op == MPI_SUM)
+    amrex::ParallelAllReduce::Sum(values, n, comm);
+  else if (op == MPI_MIN)
+    amrex::ParallelAllReduce::Min(values, n, comm);
+  else {
+    AMREX_ALWAYS_ASSERT(op == MPI_MAX);
+    amrex::ParallelAllReduce::Max(values, n, comm);
+  }
 }
 
 template <class T, std::size_t N>

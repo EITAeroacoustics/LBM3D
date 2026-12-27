@@ -518,6 +518,46 @@ class SelectionTest(unittest.TestCase):
             regression.first_pass(plan, "integrity")["fixture_commands"]["75"],
         )
 
+    def test_caseio_storage_consumers(self):
+        series = "Source/CaseIO/ParallelSeries.H"
+        for other in (
+            "Source/Output/ParallelSeries.H",
+            "Source/CaseIO/ParallelSeries.cpp",
+        ):
+            self.assertEqual(regression.affected(other), regression.affected(series))
+        self.assertEqual(
+            regression.affected("Source/CaseIO/ArchiveIO.H"),
+            regression.affected("Source/CaseIO/Mpio.H"),
+        )
+        selected = regression.plan([series])
+        self.assertLessEqual({"78", "79", "80", "82"}, selected["jobs"].keys())
+        self.assertLessEqual(
+            {"field-io", "mesh-contract", "fwh-p3", "fwh-p4", "fwh-p5"},
+            selected["additional"].keys(),
+        )
+        shared = regression.plan(["Source/CaseIO/Hdf5Storage.H"])
+        consumers = regression.plan([series, "Source/CaseIO/Hdf5Archive.cpp"])
+        self.assertFalse(shared["unmapped"] or consumers["unmapped"])
+        for group in ("jobs", "additional"):
+            self.assertEqual(set(shared[group]), set(consumers[group]))
+        self.assertEqual(shared["arguments"], consumers["arguments"])
+
+    def test_single_repair_tool_change_also_selects_checkpoint_fixtures(self):
+        for path in (
+            "Postprocess/FWH/Pack.cpp",
+            "Source/CaseIO/RepairImage.H",
+            "Source/CaseIO/RepairImage.cpp",
+        ):
+            with self.subTest(path=path):
+                selected = regression.plan([path])
+                self.assertFalse(selected["unmapped"])
+                required = {"build", "verify-state", "fwh-p3", "fwh-p4"}
+                if regression.ACOUSTIC_JOBS:
+                    required.update({"fwh-p4-p6", "fwh-p6-delivery"})
+                self.assertLessEqual(required, selected["additional"].keys())
+                core = regression.plan([path], core_only=True)
+                self.assertIn("verify-state", core["additional"])
+
     def test_focus_rejects_ineligible_jobs(self):
         paths = ["Tests/Core/T75_checkpoint.py"]
         for plan, focus in (
@@ -812,6 +852,8 @@ class SelectionTest(unittest.TestCase):
         consumers = regression.plan(
             [
                 "Source/IBM/MpiOffsets.H",
+                "Source/Preprocess/DistributedRecords.cpp",
+                "Source/Output/ScientificOutput.cpp",
                 "Source/Sampling/SamplePointPlan.cpp",
                 "Source/Sampling/IntegrationSurfaceObserver.H",
                 "Source/Sampling/SolidSurface.H",
@@ -830,6 +872,7 @@ class SelectionTest(unittest.TestCase):
             [
                 "Source/Preprocess/DistributedRecords.cpp",
                 "Tests/Preprocess/distributed_records.cpp",
+                "Source/IBM/MpiOffsets.H",
                 "Source/Sampling/SurfaceSupport.cpp",
                 "Source/Sampling/IntegrationSurfaceObserver.H",
             ]
@@ -862,7 +905,7 @@ class SelectionTest(unittest.TestCase):
             "Source/Sampling/CentroidFit.H",
             "Source/Sampling/SolidSurface.H",
             "Source/Sampling/SurfelSampler.cpp",
-            "Source/Output/ParallelSeries.H",
+            "Source/CaseIO/ParallelSeries.H",
             "Tests/FWH/check_p4_r3.py",
         ]
         self.assertEqual(
@@ -1600,7 +1643,16 @@ class SelectionTest(unittest.TestCase):
             if file.suffix in {".cpp", ".H", ".cu", ".cuh", ".cc", ".hpp"}:
                 path = file.relative_to(regression.ROOT).as_posix()
                 with self.subTest(path=path):
-                    self.assertTrue(regression.plan([path])["jobs"])
+                    selected = regression.plan([path])
+                    # The standalone repair executable has only offline and
+                    # FW-H checks. All other units still need a core job.
+                    if path in {
+                        "Source/CaseIO/RepairImage.H",
+                        "Source/CaseIO/RepairImage.cpp",
+                    }:
+                        self.assertIn("verify-state", selected["additional"])
+                    else:
+                        self.assertTrue(selected["jobs"])
 
     def test_sliding_research_is_offline(self):
         paths = [

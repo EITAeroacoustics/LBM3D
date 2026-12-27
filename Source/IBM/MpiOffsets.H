@@ -4,7 +4,9 @@
 #include <PeerLayout.H>
 #include <AMReX_BLassert.H>
 #include <AMReX_ParallelDescriptor.H>
-#include <mpi.h>
+#include <PeerPayload.H>
+#include <new>
+#include <stdexcept>
 
 #include <algorithm>
 #include <cstddef>
@@ -65,7 +67,7 @@ inline std::vector<int> RecordCounts(std::vector<int> const& offsets,
 // Initialization uses global AMReX rank order, including empty peers. Keep
 // offsets in records so one-to-one replies can reverse them at a new width.
 inline std::vector<int> ReceiveOffsets(std::vector<int> const& send,
-                                       int max_width, char const* error) {
+                                       int max_width, char const* error) try {
   auto const counts = RecordCounts(send, max_width);
   std::vector<int> offsets(send.size());
   peer_layout::ExchangeCounts(counts, std::span<int>(offsets).subspan(1));
@@ -75,27 +77,18 @@ inline std::vector<int> ReceiveOffsets(std::vector<int> const& send,
     offsets[i] += offsets[i - 1];
   }
   return offsets;
+} catch (std::bad_alloc const&) {
+  amrex::Abort("Insufficient memory for reflected exchange counts.");
+  throw;
 }
 
-struct MpiLayout {
-  std::vector<int> counts, positions;
-  MpiLayout(std::vector<int> const& offsets, int stride) {
-    CheckMpiOffsets(offsets, stride);
-    counts.resize(offsets.size() - 1);
-    positions.resize(counts.size());
-    for (std::size_t i = 0; i < counts.size(); ++i) {
-      positions[i] = offsets[i] * stride;
-      counts[i] = (offsets[i + 1] - offsets[i]) * stride;
-    }
-  }
-};
-
-// Direction masks use packed MPI_INT fields. Route, row and volume records
-// retain their original MPI_BYTE layout. Check both spans before allocation.
+// Use the shared AMReX chunked exchange for packed masks and records.
+// Keep the original element limits and order, including self and empty peers.
 template <int fields = 1, class T>
 void AppendPayload(std::vector<T> const& values,
                    std::vector<int> const& outgoing,
-                   std::vector<int> const& incoming, std::vector<T>& result) {
+                   std::vector<int> const& incoming,
+                   std::vector<T>& result) try {
   static_assert(std::is_trivially_copyable_v<T>);
   constexpr bool integers = std::is_same_v<T, int>;
   static_assert(fields > 0 && (integers || fields == 1));
@@ -104,19 +97,32 @@ void AppendPayload(std::vector<T> const& values,
       outgoing.size() == std::size_t(amrex::ParallelDescriptor::NProcs()) + 1 &&
       values.size() == std::size_t(outgoing.back()) * fields);
   constexpr int stride = integers ? fields : int(sizeof(T));
-  auto const datatype = integers ? MPI_INT : MPI_BYTE;
-  MpiLayout const send(outgoing, stride), receive(incoming, stride);
+  CheckMpiOffsets(outgoing, stride);
+  CheckMpiOffsets(incoming, stride);
   // Keep receive displacements relative to the new tail. Resizing can move
   // the local prefix, so take the destination only after the final resize.
   auto const prefix = result.size();
   auto const count = std::size_t(incoming.back()) * fields;
   AMREX_ALWAYS_ASSERT(count <= result.max_size() - prefix);
   result.resize(prefix + count);
-  T* const tail = count ? result.data() + prefix : nullptr;
-  BL_MPI_REQUIRE(MPI_Alltoallv(
-      values.data(), send.counts.data(), send.positions.data(), datatype, tail,
-      receive.counts.data(), receive.positions.data(), datatype,
-      amrex::ParallelDescriptor::Communicator()));
+  amrex::Vector<amrex::ParallelDescriptor::Message> requests;
+  auto* tail =
+      count ? reinterpret_cast<char*>(result.data() + prefix) : nullptr;
+  ExchangePeerPayloads(tail, requests, [&](auto visit) {
+    constexpr std::size_t bytes = sizeof(T) * fields;
+    auto const* data = reinterpret_cast<char const*>(values.data());
+    for (int r = 0; r < amrex::ParallelDescriptor::NProcs(); ++r) {
+      auto const send = (outgoing[r + 1] - outgoing[r]) * bytes;
+      auto const recv = (incoming[r + 1] - incoming[r]) * bytes;
+      if (send || recv)
+        visit(r, send ? data + outgoing[r] * bytes : nullptr, send,
+              incoming[r] * bytes, recv);
+    }
+  });
+} catch (std::bad_alloc const&) {
+  amrex::Abort("Insufficient memory for reflected exchange payloads.");
+} catch (std::length_error const&) {
+  amrex::Abort("Reflected exchange exceeds request storage capacity.");
 }
 
 template <int fields = 1, class T>

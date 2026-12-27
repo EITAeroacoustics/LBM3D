@@ -133,7 +133,7 @@ case_io::ReadEbBlocks(std::string const& directory,
   BL_PROFILE("LBM.ReadEbBlocks");
   int const level = package.surfel_level;
   if (!package.has_surfels ||
-      package.version != case_io::detail::case_version_v24 || level < 1 ||
+      !case_io::detail::SupportedCase(package.version) || level < 1 ||
       level != LevelCount(package) - 1)
     throw std::invalid_argument(
         "EB2 block read requires a V24 EB2 finest level.");

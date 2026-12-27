@@ -210,6 +210,10 @@ LBM3D::PlanarWallView LBM3D::LastPlanarWall() const {
 
 LBM3D::~LBM3D() = default;
 
+ArrayCapacity LBM3D::HaloCapacity() const {
+  return m_halo_exchange->StagingCapacity();
+}
+
 std::size_t LBM3D::HaloDeviceBytes() const {
   AMREX_ALWAYS_ASSERT(m_initialized && m_halo_exchange);
   return m_halo_exchange->DeviceBytes();

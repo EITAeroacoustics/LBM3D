@@ -80,8 +80,8 @@ public:
   };
 
   void AddStorage(detail::ReflectedStorage& bytes) const {
-    bytes.device += detail::PayloadBytes(
-        m_device_requests, m_jobs, m_implicit_values, m_return, m_blocked);
+    bytes.Count(bytes.device, m_device_requests, m_jobs, m_implicit_values,
+                m_return, m_blocked);
     m_first_failure.AddStorage(bytes);
   }
 

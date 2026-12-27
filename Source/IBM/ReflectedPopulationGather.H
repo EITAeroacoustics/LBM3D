@@ -86,11 +86,10 @@ public:
     m_sampler->AddStorage(bytes);
     m_odd.exchange.AddStorage(bytes);
     m_even.exchange.AddStorage(bytes);
-    bytes.host += detail::PayloadBytes(m_cells);
-    bytes.device += detail::PayloadBytes(m_values, m_even.pack, m_even.unpack,
-                                         m_odd.pack, m_odd.unpack);
-    bytes.device += m_staging.DeviceBytes();
-    bytes.pinned += m_staging.PinnedBytes();
+    bytes.Count(bytes.host, m_cells);
+    bytes.Count(bytes.device, m_values, m_even.pack, m_even.unpack, m_odd.pack,
+                m_odd.unpack);
+    bytes.Staging(m_staging);
   }
 
 private:

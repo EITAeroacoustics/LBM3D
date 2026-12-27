@@ -153,6 +153,11 @@ STAGED_TEXT = (
     f"{PROBE_RESTART} 14 17@plane user@fields {FIELDS} regions 75 T77 mesh-contract"
 )
 RESTART = "75 82@paths,restart fault T77"
+BLOCK_ARCHIVE = f"15 33 34 62 70 83 {RESTART} {FIELDS}"
+PARALLEL_SERIES = (
+    f"{FIELDS} 82@probes user@fields mesh-contract field-io "
+    "fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4 fwh-p5"
+)
 CHECKPOINT_IO = (
     RESTART + " user@restart T84 verify@sphere fwh-p3 fwh-p4 fwh-p5 fwh-planar"
 )
@@ -174,6 +179,10 @@ ROUTES = "routes1 routes2 routes3 routes4"
 SPHERE = "61-base 61-side-symmetry 61-sparse-sponge 61-mixed-sponge"
 REFLECTION = f"{ROUTES} 33 34 71 73 61-sparse-sponge"
 REFLECTED_EXCHANGE = f"bodies {REFLECTION} {SPHERE} 74 T76 eb-wmles"
+RECORD_EXCHANGE = (
+    "stl-contract 33 34 58 67 69 70 71 72 73 78 80 82@probes fwh-p3 "
+    "fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4 fwh-p5"
+)
 SURFACE_EXCHANGE = "67 82@probes fwh-p3 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4"
 FAR_FIELD = "far_field_response-1 far_field_response-2 far_field_response-4"
 OPEN_FACES = f"19@inlet,far-field 21 23@inlet,far-field 24 83@inlet user@boundary {SPHERE} {FAR_FIELD}"
@@ -197,7 +206,7 @@ SOURCE = {
         "SamplePlane": "14 17@plane 24 75@refined user@fields 78 80 82@probes",
         "ScientificFile ScientificOutput OutputMask VolumeOutput": f"{FIELDS} 82@probes user@fields",
         "SurfelSurfaceDensity": "67 78 80 fwh-p4-r4 fwh-p4@native",
-        "Checkpoint CheckpointBlocks": CHECKPOINT_IO,
+        "Checkpoint CheckpointBlocks NativeCheckpoint": CHECKPOINT_IO,
         "GridMappingPlan": "15 27 33 34 74 T76 81 T16 fwh-p4-r3",
         "PackageInitialState": "08 15 27 33 34 83",
         "EbWallOutput": "eb-wmles 17@state 67 75@refined user@fields",
@@ -227,7 +236,6 @@ SOURCE = {
         "SamplePoints": "17@probes 22 82@probes user@probes",
     },
     "Output": {
-        "ParallelSeries": f"{FIELDS} 82@probes user@fields fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4",
         "SurfaceSeries": "82@probes fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4 fwh-p5",
         "ProbeSeries": PROBE_SERIES,
         "SamplePlane": "14 17@plane 24 75@refined user@fields 78 80 82@probes",
@@ -273,6 +281,10 @@ SOURCE = {
         "PhysicalPopulations": "aa 08 11 14 17 22 27 34 78 82",
         "Forcing": "aa 08 14 sponge_force_exclusion-1 24",
         "BoundaryPlan": f"{REFLECTING_FACES} {OPEN_FACES} {REFLECTION} bodies 74 T76",
+        "ArrayCapacity": (
+            f"{CORE} {COARSE_FINE} {REFLECTION} {FIELDS} {PROBE_SERIES} "
+            "bodies 18 67 81 82@probes field-io fwh-p3 fwh-p4 fwh-p5"
+        ),
         "DeviceTable": (
             f"{CORE} {COARSE_FINE} {REFLECTING_FACES} {OPEN_FACES} {REFLECTION} "
             "bodies 22 82@segments user@probes composite-force 78"
@@ -307,6 +319,8 @@ SOURCE = {
     "CaseIO": {
         "SurfaceSupportArchive": "67 70 78 80 fwh-p4@native",
         "RecordView": f"15 33 34 61-mixed-sponge 67 70 78 80 fwh-p4@native {RESTART}",
+        "FieldArchive": f"15 19 23 24 {REFINEMENT} 62 67 70 83 75 80",
+        "ArchiveSync": f"{CHECKPOINT_IO} 15 62 70 83",
         "CasePackage CasePackagePrivate CasePackageWriter PackageManifest": f"bodies 15 19 23 24 {REFINEMENT} 33 34 62 70 83 user@boundary",
         "SpongePackage SpongePackageWriter": "15 24 62 61-sparse-sponge 61-mixed-sponge 83",
         "GeneratedPackage": "preprocess-capacity regions bodies 23 33 34 58 67 69 70 71 78 80 83@manifest T76 fwh-p4@native",
@@ -314,7 +328,9 @@ SOURCE = {
         "EbPackage EbPackageWriter": "33 34 58 70 71 83@manifest T76",
         "EbBlockCodec SurfelBoxWriter SurfelPackage SurfelPackagePrivate": "33 34 58 70 71 83@manifest",
         "MemoryInputBuffer": "15 33 34 67 70 83 fwh-p4@native",
-        "ArchiveDriver BlockArchive Hdf5Archive Mpio": f"15 33 34 62 70 83 {RESTART} {FIELDS}",
+        "ArchiveDriver ArchiveIO BlockArchive Hdf5Archive Mpio": BLOCK_ARCHIVE,
+        "ParallelSeries": PARALLEL_SERIES,
+        "Hdf5Storage": f"{BLOCK_ARCHIVE} {PARALLEL_SERIES}",
     },
     "Case": {
         # SurfaceSupport also builds geometry for the CPU package writer.
@@ -323,11 +339,13 @@ SOURCE = {
             "82@probes user@fields fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4 fwh-p5"
         ),
         "PeerExchange": f"{REFLECTED_EXCHANGE} {SURFACE_EXCHANGE}",
-        "PeerLayout": f"{REFLECTED_EXCHANGE} {SURFACE_EXCHANGE} layout-limits fwh-p5 17@probes 22 82@segments user@probes",
-        "PeerCounts PeerPayload": (
-            "stl-contract 33 34 58 67 69 70 71 72 73 78 80 82@probes fwh-p3 "
-            "fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4 fwh-p5"
+        "PeerLayout": (
+            f"{REFLECTED_EXCHANGE} {SURFACE_EXCHANGE} {FIELDS} layout-limits "
+            "fwh-p5 17@probes 22 82@segments user@probes user@fields field-io "
+            "stl-contract 33 34 58 69 70 71 72"
         ),
+        "PeerCounts": RECORD_EXCHANGE,
+        "PeerPayload": f"{RECORD_EXCHANGE} {REFLECTED_EXCHANGE}",
         "GridQuery": (
             "bodies regions 15 17@probes 22 27 31 58 67 70 72 73 74 78 80 81 82@probes,segments "
             f"83 user@probes {REFLECTION} {SPHERE} {FIELDS} field-io T76 T16 fwh-p5 fwh-p3 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4"
@@ -582,6 +600,7 @@ SCRIPTS = {
     "Tests/Core/T74_mpi_profile.py": "74 T76 T77",
     "Tests/Core/T77_checkpoint_io.py": "T77 installed@RefinedTGV",
     "Tests/IBM/T67_surfel_centroid_density.py": "67 73",
+    "Tests/Core/T78_xdmf.py": "78 80",
     "Tests/Core/read_xdmf_paraview.py": "78",
     "Tests/Core/read_volume_paraview.py": "79",
     "Tests/Core/read_series_paraview.py": "80",
@@ -622,6 +641,7 @@ SCRIPTS = {
     "Tests/Preprocess/surface_intersection.cpp": "stl-contract",
     "Tests/Preprocess/T70_eb_package.py": "70",
     "Tests/Preprocess/archive_contract.cpp": "70",
+    "Tests/Preprocess/compare_native_fields.py": "62 67 70 75 83",
     "Tests/Preprocess/compare_spatial.py": "33 34 67 70 stl-contract",
     "Tests/Preprocess/T71_eb_gpu.py": "71 T71-les",
     "Tests/Preprocess/T73_eb_reversal.py": "73",
@@ -813,7 +833,6 @@ if any((ROOT / path).exists() for path in ACOUSTIC_RULES):
         )
         + " 15 82 fwh-p5 p0-unit p0-report field-io mesh-contract"
     )
-    SCRIPTS["Postprocess/FWH/Pack.cpp"] = SCRIPTS["Postprocess/FWH/repair.py"]
     for path in (
         "Source/SurfaceSampling.md",
         "Docs/fwh-task.md",
@@ -827,6 +846,15 @@ if any((ROOT / path).exists() for path in ACOUSTIC_RULES):
         "Benchmarks/TGV3D/rank_gpu.py",
     ):
         SCRIPTS[path] += " fwh-p4-p6"
+
+
+# verify_state_contract.py also creates its fixtures with exaflow_fwh_pack.
+SCRIPTS["Postprocess/FWH/Pack.cpp"] = (
+    SCRIPTS["Postprocess/FWH/repair.py"]
+    + " build verify-state"
+    + (" fwh-p4-p6" if ACOUSTIC_JOBS else "")
+)
+SOURCE["CaseIO"]["RepairImage"] = SCRIPTS["Postprocess/FWH/Pack.cpp"]
 
 
 # The full inventory and the core-only exclusions must stay in lockstep.
@@ -935,8 +963,9 @@ def example_jobs(template: str, name: str) -> str | None:
     return jobs
 
 
-# --no-renames also reports the deleted side of the MPIO migration.
+# --no-renames also reports the deleted side of storage moves.
 RETIRED_ARCHIVES = {
+    "Source/Output/ParallelSeries.H": "Source/CaseIO/ParallelSeries.H",
     "Source/CaseIO/Subfiles.H": "Source/CaseIO/Mpio.H",
     "Source/CaseIO/Subfiling.H": "Source/CaseIO/Mpio.H",
     "Postprocess/FWH/subfiles.py": "Postprocess/FWH/mpio.py",
@@ -1033,13 +1062,14 @@ def affected(path: str) -> str | None:
             if file.stem in names.split():
                 if path in {
                     "Source/CaseIO/Mpio.H",
+                    "Source/CaseIO/ArchiveIO.H",
                     "Source/CaseIO/ArchiveDriver.H",
                     "Source/CaseIO/BlockArchive.cpp",
                 }:
                     for consumer in (
                         "Tools/verification/compare_state.cpp",
                         "Postprocess/FWH/Pack.cpp",
-                        "Source/Output/ParallelSeries.H",
+                        "Source/CaseIO/ParallelSeries.H",
                     ):
                         selected = affected(consumer)
                         if selected is None:
@@ -1053,7 +1083,6 @@ def affected(path: str) -> str | None:
                     "StepObserver",
                     "MultiRegionDriver",
                     "SurfaceSeries",
-                    "ParallelSeries",
                     "StagedTextFile",
                     "OutputMask",
                     "SurfelSampler",

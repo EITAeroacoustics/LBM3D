@@ -97,7 +97,8 @@ public:
   // Reserve once during setup if any step can consume loads. RoutesOnly
   // still evaluates and validates all moments, but persists no source rows.
   enum class SourceOutput { RoutesOnly, Loads, HostReference };
-  void ReserveLoads();
+  void ReserveLoads(std::size_t body_chunks = 0);
+  std::size_t UploadHostBytes() const { return m_upload_host_bytes; }
   amrex::Gpu::DeviceVector<double> const&
   ComputeDevice(amrex::Gpu::DeviceVector<PostCollisionCellValues> const& values,
                 SourceOutput output = SourceOutput::Loads);
@@ -175,18 +176,17 @@ public:
                 SourceOutput output);
 
   void AddStorage(detail::ReflectedStorage& bytes) const {
-    bytes.host += detail::PayloadBytes(m_source_cells, m_route_keys,
-                                       m_route_offsets, m_result.source_masses);
+    bytes.Count(bytes.host, m_source_cells, m_route_keys, m_route_offsets,
+                m_result.source_masses);
     m_first_failure.AddStorage(bytes);
-    bytes.device += SourceStorageBytes();
-    bytes.device += detail::PayloadBytes(
-        m_jobs, m_terms, m_route_volumes, m_route_flags, m_route_masses,
-        m_body_indices, m_body_chunks, m_body_ranges, m_body_totals,
-        m_load_partials, m_load_total);
+    bytes.Count(bytes.device, m_load_cells, m_load_moments, m_source_masses);
+    bytes.Count(bytes.device, m_jobs, m_terms, m_route_volumes, m_route_flags,
+                m_route_masses, m_body_indices, m_body_chunks, m_body_ranges,
+                m_body_totals, m_load_partials, m_load_total);
     for (auto const& axis : m_route_moments)
-      bytes.device += detail::PayloadBytes(axis);
-    bytes.pinned += detail::PayloadBytes(m_host_bodies, m_host_source_masses,
-                                         m_host_load, m_result.route_masses);
+      bytes.Count(bytes.device, axis);
+    bytes.Count(bytes.pinned, m_host_bodies, m_host_source_masses, m_host_load,
+                m_result.route_masses);
   }
 
 private:
@@ -199,6 +199,7 @@ private:
   ReflectedSourceKey FailedSource(int index) const;
   std::vector<ReflectedRouteKey> m_route_keys;
   std::vector<int> m_route_offsets;
+  std::size_t m_upload_host_bytes = 0;
   std::size_t m_cell_count = 0;
   std::size_t m_planned_bodies = 0;
   bool m_same_load_chunks = false;

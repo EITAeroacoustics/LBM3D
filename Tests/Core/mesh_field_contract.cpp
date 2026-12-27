@@ -29,7 +29,7 @@ int main(int argc, char** argv) {
           emit(0., 1., 0.);
         }
       });
-      file.Field(FieldDescriptor{"label", H5T_NATIVE_INT32, 1,
+      file.Field(FieldDescriptor{"label", series::Scalar::Int32, 1,
                                  FieldLifetime::Static, FieldAssociation::Node},
                  points, [&](auto emit) {
                    AMREX_ALWAYS_ASSERT(step == 0);
@@ -37,7 +37,7 @@ int main(int argc, char** argv) {
                      for (int id : {7, 8, 9})
                        emit(id);
                  });
-      file.Field(FieldDescriptor{"pressure_delta", H5T_NATIVE_DOUBLE, 1,
+      file.Field(FieldDescriptor{"pressure_delta", series::Scalar::Float64, 1,
                                  FieldLifetime::PerFrame},
                  cells, [&](auto emit) {
                    if (owner)
@@ -45,7 +45,7 @@ int main(int argc, char** argv) {
                  });
       double const sample = step + 0.75;
       file.ScalarField(
-          FieldDescriptor{"borrowed", H5T_NATIVE_DOUBLE, 1,
+          FieldDescriptor{"borrowed", series::Scalar::Float64, 1,
                           FieldLifetime::PerFrame},
           cells, owner ? std::span(&sample, 1) : std::span<double const>{});
       // Only the owner supplies a batch. Empty ranks still participate

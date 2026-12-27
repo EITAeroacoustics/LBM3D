@@ -131,7 +131,7 @@ STL 顶点须直接使用本案例的无量纲物理坐标。`sphere.radius` 与
 
 ## 构建与运行
 
-为 EB2 迁移准备三维、MPI、OpenMP、DOUBLE 的 CPU AMReX。配置 AMReX 本身时使用与求解器相同 MPI 的并行 HDF5，传入 `-DAMReX_EB=ON -DAMReX_HDF5=ON`，确认安装的 `AMReXConfig.cmake` 中 `AMReX_EB` 为 `ON`。随后在项目根目录构建前处理程序。前处理在 AMReX 初始化前申请 `MPI_THREAD_FUNNELED`，检查 MPI 实际提供的级别。各秩主线程串行调用 HDF5，多秩独立传输本地数据。程序正常结束时先结束 AMReX，再结束 MPI。
+前处理需要三维、双精度、启用 MPI 和 OpenMP 的 CPU AMReX。构建 **AMReX 本身** 时使用与求解器相同 MPI 的并行 HDF5，传入 `-DAMReX_EB=ON -DAMReX_HDF5=ON -DAMReX_MPI_THREAD_MULTIPLE=ON`，确认安装的 `AMReXConfig.cmake` 中三个选项均已开启。AMReX 负责 MPI 启动、线程级别检查和结束。运行环境须提供 `MPI_THREAD_MULTIPLE`，各秩仍仅由主线程串行调用 HDF5。随后在项目根目录构建前处理程序。
 
 ```sh
 cmake -S . -B build-preprocess-cpu -DCMAKE_BUILD_TYPE=Release \

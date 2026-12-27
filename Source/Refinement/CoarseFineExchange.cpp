@@ -1,4 +1,5 @@
 #include "CoarseFineExchange.H"
+#include <ArrayCapacity.H>
 #include <BoundaryPlan.H>
 #include <DeviceTable.H>
 #include <LBM3D.H>
@@ -10,6 +11,7 @@
 #include <algorithm>
 #include <bit>
 #include <array>
+#include <limits>
 #include <map>
 #include <utility>
 #include <vector>
@@ -273,9 +275,13 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
   auto upload = [my_rank](Groups& groups, Batch& batch) {
     std::size_t count = 0;
     for (auto& [rank, list] : groups) {
+      AMREX_ALWAYS_ASSERT(list.size() <=
+                          ArrayCapacity::limit / sizeof(Tile) - count);
       count += list.size();
       Long const start = batch.size;
       for (auto& tile : list) {
+        AMREX_ALWAYS_ASSERT(tile.count <=
+                            std::numeric_limits<Long>::max() - batch.size);
         tile.offset = batch.size;
         batch.size += tile.count;
       }
@@ -287,7 +293,7 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
     } else if (count) {
       // Scatter the ordered peer spans into one contiguous device table.
       // Keep every source alive until the shared upload stream completes.
-      batch.tiles.resize(count);
+      batch.tiles.resize(count, amrex::GrowthStrategy::Exact);
       auto next = batch.tiles.begin();
       for (auto const& group : groups) {
         auto const& list = group.second;

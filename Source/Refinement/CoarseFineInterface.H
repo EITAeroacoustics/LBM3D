@@ -71,6 +71,9 @@ public:
   void RestrictFineToCoarse();
 
   std::size_t FieldBytes() const;
+  ArrayCapacity ExchangeCapacity() const {
+    return m_exchange->StagingCapacity();
+  }
   std::size_t ExchangePinnedBytes() const { return m_exchange->PinnedBytes(); }
   std::size_t ExchangeDeviceBytes() const { return m_exchange->DeviceBytes(); }
   std::size_t PlanDeviceBytes() const {

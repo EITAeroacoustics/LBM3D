@@ -7,6 +7,8 @@ include(CMakePackageConfigHelpers)
 
 option(LBM_DISTRIBUTION_FP32 "Store D3Q19 rest-equilibrium deviations in FP32" ON)
 option(LBM_PREPROCESS_ONLY "Build the MPI/OpenMP preprocessor without the CUDA solver" OFF)
+option(LBM_NATIVE_CASE_FIELDS "Pilot VisMF for CPU case fields when no HDF5 driver is specified" OFF)
+option(LBM_NATIVE_AA_CHECKPOINT "Pilot AMReX integer FAB storage for ordinary FP32 AA checkpoints" OFF)
 option(LBM_ENABLE_TEST_HOOKS "Enable benchmark timing and FIFO field stream" OFF)
 
 # AMReX invokes FindHDF5. With a static-only HDF5 config the default
@@ -32,6 +34,10 @@ find_package(Threads REQUIRED)
 if (LBM_PREPROCESS_ONLY)
     if (NOT AMReX_OMP OR AMReX_CUDA OR NOT AMReX_EB)
         message(FATAL_ERROR "MPI/OpenMP preprocessing requires a CPU/OpenMP AMReX build with EB")
+    endif ()
+    if (NOT AMReX_MPI_THREAD_MULTIPLE)
+        message(FATAL_ERROR
+            "Rebuild the CPU AMReX dependency with -DAMReX_MPI_THREAD_MULTIPLE=ON for preprocessing")
     endif ()
     find_package(OpenMP REQUIRED)
 else ()
@@ -67,7 +73,9 @@ add_library(lbm3d_caseio STATIC
     Source/CaseIO/CasePackage.cpp
     Source/CaseIO/EbPackage.cpp
     Source/CaseIO/BlockArchive.cpp
+    Source/CaseIO/FieldArchive.cpp
     Source/CaseIO/Hdf5Archive.cpp
+    Source/CaseIO/ParallelSeries.cpp
     Source/CaseIO/SpongePackage.cpp
     Source/CaseIO/SurfaceSupportArchive.cpp
     Source/CaseIO/SurfelPackage.cpp)
@@ -104,11 +112,14 @@ set(lbm3d_caseio_headers
     Source/CaseIO/SpongePackage.H
     Source/CaseIO/SurfelPackage.H)
 if (LBM_PREPROCESS_ONLY)
+    target_sources(lbm3d_caseio PRIVATE Source/CaseIO/RepairImage.cpp)
     add_library(lbm3d_caseio_writer STATIC
         Source/CaseIO/CasePackageWriter.cpp
         Source/CaseIO/EbPackageWriter.cpp
         Source/CaseIO/SpongePackageWriter.cpp
         Source/CaseIO/SurfelBoxWriter.cpp)
+    target_compile_definitions(lbm3d_caseio_writer PRIVATE
+        LBM_NATIVE_CASE_FIELDS=$<BOOL:${LBM_NATIVE_CASE_FIELDS}>)
     add_library(LBM3D::caseio_writer ALIAS lbm3d_caseio_writer)
     set_target_properties(lbm3d_caseio_writer PROPERTIES EXPORT_NAME caseio_writer)
     target_link_libraries(lbm3d_caseio_writer PUBLIC lbm3d_caseio Threads::Threads)
@@ -133,7 +144,7 @@ if (LBM_PREPROCESS_ONLY)
         set_target_properties(fwh_frame_contract PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES)
         add_executable(fwh_archive_contract EXCLUDE_FROM_ALL
             Tests/FWH/P3Archive.cpp Source/Output/SurfaceSeries.cpp)
-        target_include_directories(fwh_archive_contract PRIVATE Source/Output Source/Sampling Source/Input)
+        target_include_directories(fwh_archive_contract PRIVATE Source/Output Source/LBM3D Source/Sampling Source/Input)
         target_compile_features(fwh_archive_contract PRIVATE cxx_std_20)
         target_link_libraries(fwh_archive_contract PRIVATE lbm3d_caseio Threads::Threads)
         target_compile_options(fwh_archive_contract PRIVATE -UNDEBUG)
@@ -247,6 +258,13 @@ target_include_directories(lbm3d_fwh PRIVATE
     Source/Input Source/Application Source/Sampling Source/Output)
 target_compile_definitions(lbm3d_fwh PRIVATE
     LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>)
+if (LBM_NATIVE_AA_CHECKPOINT)
+    if (NOT LBM_DISTRIBUTION_FP32)
+        message(FATAL_ERROR "Native AA checkpoint pilot requires FP32 distribution storage")
+    endif()
+    target_sources(lbm3d_fwh PRIVATE Source/Application/NativeCheckpoint.cpp)
+    target_compile_definitions(lbm3d_fwh PRIVATE LBM_NATIVE_AA_CHECKPOINT=1)
+endif()
 setup_target_for_cuda_compilation(lbm3d_fwh)
 
 # Shared by the application and T17. Keep the three hook-sensitive units
@@ -310,6 +328,7 @@ if (NOT AMReX_EB)
         "${CMAKE_CURRENT_BINARY_DIR}/eb2-headers")
 endif()
 target_compile_definitions(exaflow_objects PRIVATE
+    LBM_NATIVE_AA_CHECKPOINT=$<BOOL:${LBM_NATIVE_AA_CHECKPOINT}>
     LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>)
 if (LBM_ENABLE_TEST_HOOKS)
     foreach(target lbm3d_kernel lbm3d_solver lbm3d_hierarchy lbm3d_ibm)
@@ -444,6 +463,7 @@ install(FILES
     Source/LBM3D/Equilibrium.H
     Source/LBM3D/GridLayout.H
     Source/LBM3D/InitialStateWriter.H
+    Source/LBM3D/ArrayCapacity.H
     Source/LBM3D/LBM3D.H
     Source/LBM3D/Moments.H
     Source/LBM3D/PhysicalPopulations.H

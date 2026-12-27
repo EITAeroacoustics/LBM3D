@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import itertools
 import json
 import math
 import os
@@ -113,6 +114,7 @@ def main() -> None:
     point_modes = ("valid", *(f"valid_points_r{rank}" for rank in range(2, limit + 1)))
     plane_mode = f"valid_plane_r{limit}"
     batch_modes = ("valid_points_batch", f"valid_points_batch_r{limit}")
+    probe_faults = {"probe_cell_r2": "cell", "probe_linear_r2": "linear"}
     valid_modes = (*point_modes, *batch_modes, plane_mode, "valid_composite_r2")
     batch_output_hash = None
     state_modes = (
@@ -135,18 +137,21 @@ def main() -> None:
         *state_modes[1:],
         *invalid_planes,
         *invalid_points,
+        *probe_faults,
     ):
         if not (
             ("state" in targets and mode in state_modes)
             or (
                 "probes" in targets
-                and mode in (*point_modes, *batch_modes, *invalid_points)
+                and mode in (*point_modes, *batch_modes, *invalid_points, *probe_faults)
             )
             or ("plane" in targets and mode in (plane_mode, *invalid_planes))
         ):
             continue
         test_mode = "valid"
-        if mode in ("negative", "negative_with_metrics"):
+        if mode in probe_faults:
+            test_mode = "probe_fault"
+        elif mode in ("negative", "negative_with_metrics"):
             test_mode = "negative"
         elif mode.startswith("nonfinite"):
             test_mode = "nonfinite"
@@ -174,6 +179,29 @@ def main() -> None:
             )
         if mode.startswith("valid_points_r") or mode == batch_modes[-1]:
             command.append("amr.max_grid_size=8")
+        if mode in probe_faults:
+            # The center uses supports on both ranks. The remaining points
+            # include one cell per box regardless of the chosen AMReX mapping.
+            locations = args.run_root / f"{mode}.csv"
+            locations.write_text(
+                "x,y,z\n8,8,8\n"
+                + "".join(
+                    f"{x},{y},{z}\n" for x, y, z in itertools.product((1, 9), repeat=3)
+                )
+            )
+            command.extend(("amr.max_grid_size=8", "lbm3d.probe_groups=v full"))
+            outputs = {}
+            for group, fields in (("v", "ux"), ("full", "rho ux")):
+                outputs[group] = args.run_root / f"{mode}-{group}.csv"
+                key = f"lbm3d.probe.{group}"
+                command.extend(
+                    (
+                        f"{key}.input={locations}",
+                        f"{key}.output={outputs[group]}",
+                        f"{key}.fields={fields}",
+                        f"{key}.interpolation={probe_faults[mode]}",
+                    )
+                )
         if mode == plane_mode:
             command.extend(
                 (
@@ -228,6 +256,29 @@ def main() -> None:
         log_path.write_text(completed.stdout)
         if mode in valid_modes:
             passed = completed.returncode == 0
+        elif mode in probe_faults:
+            group, field = (
+                ("v", "ux") if probe_faults[mode] == "linear" else ("full", "rho")
+            )
+            passed = (
+                completed.returncode == 0
+                and "rank=1 step=2 point=" in completed.stdout
+                and f"field={field} output={outputs[group]}" in completed.stdout
+            )
+            for path in outputs.values():
+                partial = Path(str(path) + ".partial")
+                with partial.open(newline="") as stream:
+                    rows = list(csv.DictReader(stream))
+                passed = (
+                    passed
+                    and not path.exists()
+                    and [int(r["point"]) for r in rows if r["coarse_step"] == "1"]
+                    == list(range(9))
+                    and all(
+                        math.isfinite(float(r["ux"])) and float(r.get("rho", 1)) > 0
+                        for r in rows
+                    )
+                )
         elif mode.startswith("partial_metrics"):
             metrics = re.search(
                 r"^LBM_METRICS step=0 time=0 cells=(\d+) "

@@ -62,6 +62,7 @@ class IntegrationSurfaceSampler {
   std::vector<Stencil> source_terms;
   SampleHostBuffer<Values> rows{SampleHostAllocator<Values>()};
   PeerExchange peers;
+  std::size_t send_peers = 0, recv_peers = 0;
   int local_offset = 0;
   std::vector<int> send_index;
   std::vector<OwnedPoint> owned;
@@ -173,10 +174,10 @@ public:
   // Bound the union by eight supports and four scalars per panel, before
   // multiplying counts or narrowing. All ranks split at identical indices.
   static std::size_t BatchSize(std::span<Surface const> faces) {
-    std::int64_t left = INT_MAX / 32;
+    std::int64_t left = max_surface_panels;
     std::size_t n = 0;
     for (auto const& [layer, face] : faces) {
-      if (face.panels <= 0 || face.panels > INT_MAX / 32)
+      if (face.panels <= 0 || face.panels > max_surface_panels)
         throw std::invalid_argument(face.name + " invalid panel count");
       if (layer != faces.front().first || face.panels > left)
         break;
@@ -257,7 +258,6 @@ public:
           std::vector<int>().swap(reads);
         }
       }
-      peers.Reserve();
       auto const& mapping = grid[level].mapping;
       // Local requests refer directly to the download tail, even for split
       // stencils. Only remote reads need a send index or a compaction map.
@@ -277,19 +277,26 @@ public:
     auto const row_count = terms.size();
     if (pd::NProcs() > 1 && frames > 0)
       Compact(frames);
+    send_peers = peers.sends.size();
+    recv_peers = peers.receives.size();
+    ReserveSurfaceExchange(peers);
     send_index.shrink_to_fit();
     rows.resize(row_count, amrex::GrowthStrategy::Exact);
     // Keep a single receive prefix and download tail. Pin the whole range
     // only when the tail is at least half and the batch fits the shared cap.
     auto const download = 4 * owned.size();
     auto const total = local_offset + download;
-    bool const pin = frames > 0 && download != 0 &&
-                     download >= static_cast<std::size_t>(local_offset) &&
-                     total <= pinned_left / sizeof(double);
+    bool const pin =
+        frames > 0 && download != 0 &&
+        download >= static_cast<std::size_t>(local_offset) &&
+        SampleStorage::VectorBytes(total, sizeof(double)) <= pinned_left;
     auto& buffer = incoming.emplace(SampleHostAllocator<double>(pin));
     buffer.resize(total, amrex::GrowthStrategy::Exact);
-    if (pin)
-      pinned_left -= total * sizeof(double);
+    if (pin) {
+      auto const reserved = CapacityBytes(buffer);
+      AMREX_ALWAYS_ASSERT(reserved <= pinned_left);
+      pinned_left -= reserved;
+    }
     outgoing.resize(4 * send_index.size(), amrex::GrowthStrategy::Exact);
     PlanOverlap();
     Validate(faces, counts, grid[level].geometry, window);
@@ -603,14 +610,21 @@ private:
     // decoding another peer's payload runs out of memory. Do not wait for
     // peers that may be blocked on a receive we can no longer satisfy.
     try {
-      descriptions.reserve(2 * peers.receives.size());
       lengths.resize(peers.receives.size());
+      std::size_t messages = lengths.size();
+      for (std::size_t i = 0; i < lengths.size(); ++i) {
+        lengths[i] = offsets[i + 1] - offsets[i];
+        messages += PeerChunks<double>{std::size_t(lengths[i])}.Count();
+      }
+      descriptions.reserve(messages);
       for (std::size_t i = 0; i < peers.receives.size(); ++i) {
         int const rank = peers.receives[i].rank;
-        lengths[i] = offsets[i + 1] - offsets[i];
         descriptions.push_back(pd::Asend(&lengths[i], 1, rank, tag, comm));
-        descriptions.push_back(
-            pd::Asend(plan.data() + offsets[i], lengths[i], rank, tag, comm));
+        PeerChunks<double>{std::size_t(lengths[i])}.ForEach(
+            [&](std::size_t first, int count) {
+              descriptions.push_back(pd::Asend(plan.data() + offsets[i] + first,
+                                               count, rank, tag, comm));
+            });
       }
       next = ConsumeDescriptions(tag);
       for (auto& message : descriptions)
@@ -636,7 +650,10 @@ private:
       pd::Recv(&end, 1, peer.rank, tag, comm);
       AMREX_ALWAYS_ASSERT(end > 0);
       received.resize(end);
-      pd::Recv(received.data(), end, peer.rank, tag, comm);
+      PeerChunks<double>{received.size()}.ForEach(
+          [&](std::size_t offset, int n) {
+            pd::Recv(received.data() + offset, n, peer.rank, tag, comm);
+          });
       if (received.front() < 0) {
         if (next != first)
           std::copy(send_index.begin() + first,
@@ -757,6 +774,27 @@ public:
     return result;
   }
 
+  // The affine preflight has already fixed the host buffers. Each owned
+  // point adds precisely one device offset and one four-component reading.
+  SampleStorage PlannedStorage() const {
+    auto const pin =
+        incoming->get_allocator().arena() == amrex::The_Pinned_Arena()
+            ? CapacityBytes(*incoming)
+            : 0;
+    auto const tables = CapacityBytes(
+        segments, outgoing, local_runs, rows, terms, source_terms, row_index,
+        send_index, peers.receives, peers.sends, peers.messages);
+    SampleStorage bytes{
+        tables, pin,
+        SampleStorage::VectorBytes(owned.size(), sizeof(amrex::Long))};
+    if (!pin)
+      bytes.Add({CapacityBytes(*incoming)});
+    bytes.Add(
+        {0, 0,
+         SampleStorage::VectorBytes(owned.size(), 4 * sizeof(amrex::Real))});
+    return bytes;
+  }
+
   // Bind once after partitioning. Rows and segment names remain at stable
   // addresses until destruction. Sampling overwrites values, never the layout.
   void Initialize(std::vector<LBM3D const*> const& levels,
@@ -764,7 +802,8 @@ public:
     // The affine preflight, send lists and borrowed probe slots all use
     // this same first-read order, even across split batches.
     layout.Bind(levels, std::move(owned));
-    device.resize(4 * std::size_t(layout.LocalCount()));
+    device.resize(4 * std::size_t(layout.LocalCount()),
+                  amrex::GrowthStrategy::Exact);
     for (auto& frame : frames_out)
       frame->values = device.data();
     if (report_storage) {
@@ -774,26 +813,16 @@ public:
       SampleStorage bytes;
       layout.AddStorage(bytes);
       // Vector capacity only. Pinned storage is a subset of host bytes.
-      auto const host_bytes =
-          bytes.host +
-          CapacityBytes(segments, *incoming, outgoing, local_runs, rows) +
-          (terms.capacity() + source_terms.capacity()) * sizeof(terms.front()) +
-          row_index.capacity() * sizeof(int) +
-          send_index.capacity() * sizeof(int) +
-          (peers.receives.capacity() + peers.sends.capacity()) *
-              sizeof(PeerExchange::Peer) +
-          peers.messages.capacity() * sizeof(pd::Message);
-      auto const device_bytes = bytes.device + CapacityBytes(device);
+      auto const plan = PlannedStorage();
+      auto const host_bytes = SampleStorage::Sum(bytes.host, plan.HostBytes());
+      auto const device_bytes =
+          SampleStorage::Sum(bytes.device, CapacityBytes(device));
       amrex::AllPrint() << "FWH_BATCH rank=" << pd::MyProc()
                         << " level=" << level << " surfaces=" << segments.size()
                         << " reads=" << layout.LocalCount()
-                        << " send_peers=" << peers.sends.size()
-                        << " recv_peers=" << peers.receives.size()
-                        << " pinned_bytes="
-                        << (incoming->get_allocator().arena() ==
-                                    amrex::The_Pinned_Arena()
-                                ? incoming->capacity() * sizeof(double)
-                                : 0)
+                        << " send_peers=" << send_peers
+                        << " recv_peers=" << recv_peers
+                        << " pinned_bytes=" << plan.pinned
                         << " remote_bytes=" << outgoing.size() * sizeof(double)
                         << " local_rows=" << local_rows
                         << " local_runs=" << local_runs.size()

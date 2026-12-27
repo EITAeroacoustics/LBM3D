@@ -3,6 +3,7 @@
 #include "SurfaceSupport.cpp"
 #include "SurfelSampler.cpp"
 #include <SolidSurface.H>
+#include <PointLayout.H>
 #include <array>
 #include <cassert>
 #include <cmath>
@@ -359,6 +360,19 @@ void CheckGeometryPeers() {
     assert(directed.empty());
   }
 
+  // A bad polygon must not turn into a zero-tag mask or desynchronize
+  // the remaining records. Peers with no data finish the same exchange.
+  for (int count : {0, 2, 13}) {
+    auto malformed = local;
+    if (!malformed.empty())
+      malformed.front().facets.front().vertices.resize(count);
+    std::string reason;
+    auto filtered = support::GatherObstacles(boxes, mapping, mask, 0, malformed,
+                                             geom, layout, reason);
+    assert(!filtered.count({11, 8, 4}));
+    assert(reason.empty() == malformed.empty());
+  }
+
   // Invalid geometry on just one rank disables native support everywhere.
   if (!local.empty())
     local.front().facets.front().surfel_cell[0] = -1;
@@ -512,6 +526,132 @@ void CheckReadback(std::array<int, 6> const& counts, bool split_moments) {
   }
 }
 
+// Only build box metadata. Rank zero owns every patch, so an undersized
+// device limit must also fail on peers with no shell storage.
+void CheckShellCapacity() {
+  using namespace lbm3d;
+  namespace pd = amrex::ParallelDescriptor;
+  amrex::BoxArray boxes(amrex::Box(amrex::IntVect(0), amrex::IntVect(639)));
+  boxes.maxSize(64);
+  amrex::DistributionMapping mapping(amrex::Vector<int>(boxes.size(), 0));
+  std::size_t const cells = LocalShellCells(boxes, mapping);
+  assert(cells == (pd::MyProc() ? 0u : 1000u * 70 * 70 * 70));
+  // Synthetic capacities only. Never allocate at the address limit.
+  struct SyntheticArray {
+    std::size_t count;
+    std::size_t capacity() const { return count; }
+    double const* data() const { return nullptr; }
+  };
+  auto const huge = SyntheticArray{address_limit / sizeof(double)};
+  assert(CapacityBytes(huge, SyntheticArray{1}) > address_limit);
+  assert(CapacityBytes(SyntheticArray{address_limit}) > address_limit);
+  assert(SampleStorage::VectorBytes(0, 8) == 0);
+  assert(SampleStorage::VectorBytes(address_limit, 8) > address_limit);
+  assert((SampleStorage{address_limit, 1}.HostBytes() > address_limit));
+  CheckShell(cells, sizeof(int), 1372000000ULL, "binding");
+  CheckShell(cells, moment_bytes, 10976000000ULL, "field");
+  auto reject = [](std::size_t count, std::size_t limit) {
+    try {
+      CheckShell(count, moment_bytes, limit, "test");
+      assert(false);
+    } catch (std::runtime_error const& e) {
+      assert(std::string(e.what()).find("rank=0 test shell exceeds capacity") !=
+             std::string::npos);
+    }
+  };
+  reject(cells, 10976000000ULL - 1);
+  reject(pd::MyProc() ? 0 : address_limit / moment_bytes + 1, address_limit);
+  // No payload allocated. Two valid independent frames do not fit a
+  // one-frame device budget. A shared frame and column buffer do.
+  SurfaceSamplingPlan plan;
+  plan.local_shell_cells = cells;
+  surface::SurfaceStorage shared;
+  surface::SurfaceStorage joint(surface::SurfaceStorage::Ownership::PerRegion);
+  std::vector<surface::QuadSurface> geometry(2);
+  geometry[0].panels = geometry[1].panels = pd::NProcs();
+  for (auto* storage : {&shared, &joint}) {
+    storage->IncludeFrame(plan);
+    storage->IncludeFrame(plan);
+    storage->transfer = 96;
+    assert(storage->Total(geometry).host == 96 + surface::panel_bytes + 48);
+  }
+  // Each local surface has one panel. Its six connectivity entries
+  // overlap the dynamic columns, but never a second geometry column.
+  assert(surface::SurfaceRows::GeometryBytes(geometry) == 48);
+  geometry.front().nodes = 4 * pd::NProcs();
+  assert(surface::SurfaceRows::GeometryBytes(geometry) == 96);
+  auto polygon = std::make_shared<surface::PolygonRows>();
+  polygon->points.resize(12);
+  polygon->connectivity.resize(14);
+  geometry.back().polygons = polygon;
+  assert(surface::SurfaceRows::GeometryBytes(geometry) == 288);
+  shared.shared.binding_scratch = 300;
+  assert(shared.Total(geometry).host ==
+         96 + surface::panel_bytes + 300 +
+             CapacityBytes(polygon->points, polygon->connectivity));
+  auto const once = shared.Total(geometry);
+  auto const both = joint.Total(geometry);
+  assert(once.device == cells * moment_bytes && both.device == 2 * once.device);
+  CheckSamplingBudget(once, 0, 10976000000ULL, false);
+  CheckSamplingBudget(both, 0, 21952000000ULL, false);
+  auto reject_combined = [](SampleStorage const& bytes, std::size_t pinned,
+                            std::size_t device) {
+    try {
+      CheckSamplingBudget(bytes, pinned, device, false);
+      assert(false);
+    } catch (std::runtime_error const& e) {
+      assert(std::string(e.what()).find("sampling capacity exceeded rank=0") !=
+             std::string::npos);
+    }
+  };
+  reject_combined(both, 0, 21952000000ULL - 1);
+  reject_combined({0, 0, pd::MyProc() ? 0 : address_limit + 1}, 0,
+                  std::numeric_limits<std::size_t>::max());
+  // Complementary peaks, metadata only. The first wall has the longest
+  // weights and pageable readback. The second grows the batch, row starts
+  // and pinned readback. Both index widths stay live in the shared frame.
+  SurfaceSamplingPlan wide, narrow;
+  if (!pd::MyProc()) {
+    wide.local_shell_cells = 2000;
+    wide.local_facets = 1200;
+    wide.largest_block = 800;
+    wide.staging = {801, 16000, 0};
+    narrow.local_shell_cells = 3000;
+    narrow.local_facets = narrow.largest_block = 1600;
+    narrow.staging = {1601, 0, 9600};
+  }
+  surface::SurfaceStorage mixed;
+  mixed.IncludeFrame(wide);
+  mixed.IncludeFrame(narrow);
+  auto const peaks = mixed.Total({});
+  constexpr auto expected = 3000 * moment_bytes + 1601 * sizeof(std::size_t) +
+                            16000 * sizeof(int) + 9600 * sizeof(std::uint16_t) +
+                            (16000 + 6400) * sizeof(double);
+  assert(peaks.host == (pd::MyProc() ? 0 : 4800 * sizeof(double)));
+  assert(peaks.pinned == (pd::MyProc() ? 0 : 6400 * sizeof(double)));
+  assert(peaks.device == (pd::MyProc() ? 0 : expected));
+  CheckSamplingBudget(peaks, 6400 * sizeof(double), expected, false);
+  reject_combined(peaks, 6400 * sizeof(double), expected - 1);
+  SampleStorage drains;
+  drains.Peak({32, 8, 0});
+  drains.Peak({16, 32, 0});
+  assert(drains.host == 32 && drains.pinned == 32);
+  if (pd::MyProc())
+    drains = {};
+  reject_combined(drains, 31, 0);
+  drains.Add({pd::MyProc() ? 0 : address_limit});
+  reject_combined(drains, 32, 0);
+  plan.local_shell_cells = pd::MyProc() ? 0 : address_limit / moment_bytes + 1;
+  SurfaceSamplingPlan::FrameSize overflow;
+  overflow.Include(plan, false);
+  reject_combined(overflow.Total(), 0, address_limit);
+  MomentFrame frame;
+  frame.PlanStorage(cells, false, true);
+  assert(!frame.storage->checked_first_frame);
+  frame.PlanStorage(cells, true, true);
+  assert(!frame.storage->checked_first_frame);
+}
+
 // Adding the low wall changes the high wall's local patch slot. Source
 // slots also differ from shell slots because the middle boxes are omitted.
 void CheckSharedGrid() {
@@ -545,6 +685,49 @@ void CheckSharedGrid() {
                                    SupportSearch::Standard, std::move(tables));
   };
   auto high = make(6), low = make(1);
+  // The first of these two excluded cells is a required AA support.
+  // A caller lending a full moment field must exclude both.
+  {
+    std::vector<SurfelBoxData> local;
+    bool const owns = pd::MyProc() == mapping[6];
+    if (owns)
+      local.push_back({6,
+                       {{boxes[6].atOffset(0).toArray(), 0., {}},
+                        {boxes[6].atOffset(3).toArray(), 0., {}}},
+                       {}});
+    OutputMask excluded;
+    excluded.AddLevel(0, geom, boxes, local);
+    SurfaceSamplingPlan::FrameSize direct, aa;
+    direct.Include(high, true, &excluded);
+    aa.Include(high, false, &excluded);
+    auto const shell_bytes = high.local_shell_cells * moment_bytes;
+    auto const bytes = owns ? sizeof(amrex::Long) : 0;
+    assert(direct.binding_scratch == 2 * bytes);
+    assert(aa.binding_scratch == bytes);
+    assert(direct.field_bytes == shell_bytes + 2 * bytes);
+    assert(aa.field_bytes ==
+           shell_bytes + bytes + high.grid->cells.size() * sizeof(int));
+    auto pending = aa.Total();
+    pending.Add({aa.binding_scratch});
+    MomentFrame::CheckAvailable(pending);
+    // Bind both layouts against the same source, including ranks without
+    // local patches. A change of source kind must replace the device map.
+    auto const& grid = *high.grid;
+    amrex::MultiFab shell(grid.patches, grid.mapping, 4, density_ghost_cells);
+    auto bind = [&](bool full) {
+      return BindShell(field, shell, grid, excluded, 0, full);
+    };
+    auto binding = bind(true);
+    assert(binding == bind(true) && binding->cells.empty());
+    assert(CapacityBytes(binding->excluded) == direct.binding_scratch);
+    binding = bind(false);
+    assert(binding == bind(false) &&
+           binding->cells.size() == grid.cells.size());
+    assert(CapacityBytes(binding->excluded) == aa.binding_scratch);
+    binding = bind(true);
+    assert(binding->cells.empty() &&
+           CapacityBytes(binding->excluded) == direct.binding_scratch);
+  }
   MomentFrame frame;
   MomentCost cost;
   auto check = [&](SurfaceSamplingPlan const& plan, int id, int step) {
@@ -553,6 +736,13 @@ void CheckSharedGrid() {
       for (int c = 0; c < 4; ++c)
         field[b](field[b].box().smallEnd(), c) = 10. * step + b;
     auto values = SampleRegionMoments(field, step, mask, 0, plan, cost, frame);
+    assert(frame.storage->checked_first_frame);
+    assert(frame.HasSource(true) && !frame.HasSource(false));
+    SurfaceSamplingPlan::FrameSize shared;
+    shared.Include(plan, true, &mask);
+    assert(shared.binding_host == 0 && shared.binding_scratch == 0);
+    assert(LocalFabBytes(frame.storage->field) ==
+           plan.local_shell_cells * moment_bytes);
     assert(values.size() == (mapping[id] == pd::MyProc() ? 4u : 0u));
     for (double v : values)
       assert(v == 10. * step + id);
@@ -568,6 +758,7 @@ void CheckSharedGrid() {
   };
   check(high, 6, 1);
   ShareMomentGrid({&high, &low}, boxes, mapping);
+  assert(high.local_shell_cells == low.local_shell_cells);
   check(high, 6, 2);
   check(low, 1, 2);
   check(high, 6, 3);
@@ -583,6 +774,10 @@ void CheckSharedGrid() {
   assert(high.grid->patches.size() == boxes.size());
   check(high, 6, 5);
   check(extra, 1, 5);
+  assert(frame.ReleaseShell());
+  assert(frame.ReleaseShell()); // A rejected switch may be retried.
+  assert(!frame.HasSource(true) && !frame.HasSource(false));
+  check(high, 6, 6);
 }
 
 void CheckSliceCounts() {
@@ -599,6 +794,70 @@ void CheckSliceCounts() {
   assert((kinds == std::array<std::uint8_t, 4>{1, 3, 3, 1}));
 }
 
+void CheckSamplingTransfers() {
+  using namespace lbm3d;
+  namespace pd = amrex::ParallelDescriptor;
+  assert(PointBuffers::Steps(PointBuffers::max_supports, 4) == 1);
+  assert(PointBuffers::Steps(65536, 4) == 4);
+  assert(PointBuffers::Elements(PointBuffers::max_supports, 1, 4) *
+             sizeof(amrex::Real) ==
+         (16u << 20));
+  assert(PointBuffers::Elements(0, 1, 4) == 0);
+
+  // Only exchange counts for this over-INT_MAX wire layout.
+  auto const rank = pd::MyProc();
+  int const other = pd::NProcs() - 1;
+  std::vector<amrex::Long> sizes(pd::NProcs());
+  constexpr amrex::Long words = 50LL * 42949673;
+  static_assert(words > INT_MAX);
+  if (!rank) {
+    sizes.front() = words;
+    if (other)
+      sizes.back() = 4;
+  } else if (rank == other) {
+    sizes.front() = 8;
+  }
+  surface::wall::Exchange geometry(std::move(sizes));
+  if (!rank) {
+    assert(geometry.recv.front() == words);
+    if (other) {
+      assert(geometry.from.back() == words && geometry.to.back() == words);
+      assert(geometry.recv.back() == 8);
+    }
+  } else {
+    assert(geometry.recv.front() == (rank == other ? 4 : 0));
+  }
+  if (!other)
+    return;
+
+  // Send two full chunks plus one panel. Empty ranks still take the tag.
+  PeerExchange plan;
+  constexpr int width = PeerChunks<double>::Width;
+  constexpr int count = 2 * width + 4;
+  std::vector<double> storage;
+  if (rank == 0 || rank == other) {
+    storage.assign(count + 8, -1.);
+    if (rank == 0) {
+      plan.sends.push_back({other, 4, count});
+      std::iota(storage.begin() + 4, storage.end() - 4, 0.);
+    } else {
+      plan.receives.push_back({0, 4, count});
+    }
+  }
+  surface::ReserveSurfaceExchange(plan);
+  assert(plan.sends.size() == (rank == 0 ? 3 : 0));
+  assert(plan.receives.size() == (rank == other ? 3 : 0));
+  auto const tag = plan.Begin(storage.data());
+  plan.Send(storage.data(), tag);
+  plan.WaitReceives();
+  plan.WaitSends();
+  if (rank == other) {
+    assert(storage[3] == -1. && storage[count + 4] == -1.);
+    for (int i = 0; i < count; ++i)
+      assert(storage[i + 4] == i);
+  }
+}
+
 int main(int argc, char** argv) {
   amrex::Initialize(argc, argv);
   reference::CheckVisibility();
@@ -609,6 +868,8 @@ int main(int argc, char** argv) {
   CheckReadback({1, 2, 1025, 0, 5, 6}, true);   // Three batches then one.
   CheckReadback({0, 0, 0, 0, 512, 512}, false); // Exactly 4096 values.
   CheckReadback({0, 0, 0, 0, 0, 1025}, false);  // One oversized box.
+  CheckShellCapacity();
+  CheckSamplingTransfers();
   CheckSharedGrid();
   CheckSliceCounts();
   {
@@ -673,6 +934,9 @@ int main(int argc, char** argv) {
       wide.weights = small.weights = {0.25, 0.25, 0.25, 0.25};
       auto bytes = 2 * sizeof(std::size_t) +
                    4 * (sizeof(double) + sizeof(std::uint16_t));
+      CentroidBudget protected_frame;
+      protected_frame.ProtectFrame(SampleStorage::limit);
+      assert(protected_frame.Cache(partial) == 0);
       assert(CacheCentroids(partial, bytes - 1) == 0);
       assert(CacheCentroids(partial, bytes) == bytes);
       assert(!wide.resident && wide.weights.size() == 4);

@@ -5,6 +5,7 @@
 #include "SampleStorage.H"
 
 #include <span>
+#include <string>
 
 namespace lbm3d::sample_point_detail {
 
@@ -26,12 +27,20 @@ public:
     std::vector<int> counts, offsets;
     int fields = 0, width = 0, extent = 0;
     std::array<double, 4> interpolated{};
+    int invalid_column = -1;
+    std::string failure;
+    // All ranks agree once, before accepting the written prefix.
+    void Check(std::string const& path) const;
   };
   void Collect(Drain& drain, PointBuffers& buffers,
                amrex::Gpu::DeviceVector<amrex::Real> const& device, int slots,
                int fields) const;
+  // An empty row signals the first invalid requested field on the writer.
   std::span<amrex::Real const> Values(Drain& drain, PointBuffers const& buffers,
-                                      int point, int slot) const;
+                                      int point, int slot,
+                                      amrex::GpuArray<int, 4> const& fields,
+                                      int step,
+                                      std::size_t point_offset = 0) const;
 
   void AddStorage(SampleStorage& bytes) const {
     m_layout.AddStorage(bytes);

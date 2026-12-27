@@ -16,6 +16,7 @@
 #include <AMReX_MFIter.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
+#include <AMReX_Print.H>
 
 #include <limits>
 #include <sstream>
@@ -145,7 +146,11 @@ int main(int argc, char* argv[]) {
     lbm3d::DiagnosticsConfig const config(mesh.geometry);
     lbm3d::PreparedDiagnostics inputs;
     lbm3d::StepObserver::Levels levels{&solver};
-    lbm3d::RunDiagnostics diagnostics(config, inputs, levels);
+    bool const probe_fault = mode == "probe_fault";
+    if (probe_fault)
+      inputs.Prepare(config,
+                     {{mesh.geometry, mesh.layout.boxes, mesh.layout.mapping}});
+    lbm3d::RunDiagnostics diagnostics(config, inputs, levels, probe_fault);
     if (mode == "valid") {
       CheckModelInputs();
       // Two plans in one process must preserve their own observer settings
@@ -189,7 +194,42 @@ int main(int argc, char* argv[]) {
                               config.metrics_interval);
     }
     solver.InitData();
-    if (mode == "valid_composite" || mode == "invalid_composite") {
+    if (probe_fault) {
+      namespace pd = amrex::ParallelDescriptor;
+      AMREX_ALWAYS_ASSERT(pd::NProcs() == 2 && config.probe_groups.size() == 2);
+      diagnostics.InitializeObservers();
+      solver.AdvanceOneStep();
+      diagnostics.AfterStep(solver);
+      diagnostics.PrepareCheckpoint();
+      solver.AdvanceOneStep();
+      // Damage only the non-writer after a valid authorized prefix. A
+      // negative rest population leaves velocity finite but density invalid.
+      if (pd::MyProc() == 1) {
+        auto& distribution =
+            const_cast<lbm3d::DistributionFab&>(solver.DistributionState());
+        auto const invalid =
+            config.probe_groups.front().linear
+                ? std::numeric_limits<lbm3d::Population>::quiet_NaN()
+                : lbm3d::EncodePopulation(-2., 1. / 3.);
+        for (amrex::MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
+          auto const state = distribution[mfi].array();
+          amrex::ParallelFor(mfi.validbox(), [=] AMREX_GPU_DEVICE(
+                                                 int i, int j, int k) noexcept {
+            state(i, j, k, 0) = invalid;
+          });
+        }
+      }
+      diagnostics.AfterStep(solver);
+      int rejected = 0;
+      try {
+        diagnostics.PrepareCheckpoint();
+      } catch (std::runtime_error const& e) {
+        amrex::Print() << e.what() << '\n';
+        rejected = 1;
+      }
+      pd::ReduceIntSum(rejected);
+      AMREX_ALWAYS_ASSERT(rejected == pd::NProcs());
+    } else if (mode == "valid_composite" || mode == "invalid_composite") {
       lbm3d::CaseDefinition second_definition;
       second_definition.initial_condition =
           [](lbm3d::InitialStateWriter& writer) {

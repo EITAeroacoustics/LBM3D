@@ -5,6 +5,7 @@ import runpy
 from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
+import os
 import struct
 from time import perf_counter
 import sys
@@ -23,6 +24,57 @@ FORMAT = "EXAFLOW_FWH_V1"
 DYNAMIC = ("density", "velocity", "pressure_fluctuation")
 STATIC = ("surfel_id", "centroid", "normal", "area")
 VECTORS = {"centroid", "normal", "velocity"}
+
+
+MIB = 1 << 20
+BASE = 96 * MIB
+POLYGON_BATCH = 8192
+MAX_POLYGON_VERTICES = 12
+ROW_BATCH = 65536
+
+
+class BudgetError(MemoryError):
+    """A forecast exceeded available resources before allocation."""
+
+
+def available():
+    """Leave operating headroom and respect enclosing cgroup v2 limits."""
+    pages = os.sysconf_names.get("SC_AVPHYS_PAGES", "SC_PHYS_PAGES")
+    free = os.sysconf(pages) * os.sysconf("SC_PAGE_SIZE")
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemAvailable:"):
+                free = int(line.split()[1]) * 1024
+        root = Path("/sys/fs/cgroup")
+        for line in Path("/proc/self/cgroup").read_text().splitlines():
+            if not line.startswith("0::/"):
+                continue
+            group = root / line[4:]
+            while group.is_relative_to(root):
+                if (group / "memory.max").exists():
+                    limit = (group / "memory.max").read_text().strip()
+                    if limit != "max":
+                        free = min(
+                            free,
+                            max(
+                                0,
+                                int(limit)
+                                - int((group / "memory.current").read_text()),
+                            ),
+                        )
+                group = group.parent
+    except (OSError, ValueError):
+        pass
+    return free * 3 // 4
+
+
+def guard(terms, limit):
+    needed = sum(terms.values())
+    if needed > limit:
+        raise BudgetError(
+            f"memory required={needed} limit={limit} bytes; largest={max(terms, key=terms.get)}; {terms}"
+        )
+    return needed
 
 
 @dataclass(frozen=True)
@@ -226,6 +278,67 @@ def read_motions(regions):
     return motions
 
 
+def surface_shapes(groups):
+    """Inspect the three independent V1 extents without reading payloads."""
+    for name in groups:
+        g = child(child(groups, name), "Geometry")
+        yield (
+            name,
+            len(dataset(g, "surfel_id", (None,), "<u8")),
+            len(dataset(g, "coordinates", (None, 3))),
+            len(dataset(g, "connectivity", (None,), "<i8")),
+        )
+
+
+def geometry_budget(groups, portable):
+    """All decoded geometry stays live. Validate one surface at a time."""
+    shapes = {}
+    storage = scratch = 0
+    for name, n, vertices, indices in surface_shapes(groups):
+        shapes[name] = n, vertices, indices
+        # Static attributes plus ordered solid cell/subcell identifiers.
+        ordered = "surfel_cell" in groups[name]["Geometry"]
+        storage += (96 if ordered else 64) * n + 24 * vertices + 8 * indices
+        scratch = max(scratch, 128 * n)  # identity sorting and validation
+        if ordered:
+            batch = min(n, POLYGON_BATCH)
+            active = min(vertices, MAX_POLYGON_VERTICES * batch)
+            # Counts, offsets, indices span the surface. For one batch allow
+            # 16 doubles per vertex for triangle vectors, weights, products
+            # and cross-product workspace, 32 per face for moments and checks.
+            scratch = max(scratch, 8 * (3 * n + 16 * active + 32 * batch))
+        # Portable fixtures hash one additional array and its byte copy.
+        if portable:
+            scratch = max(scratch, 2 * max(24 * vertices, 8 * indices))
+    return shapes, storage, scratch
+
+
+def check_replay(file, frames):
+    """Plan one streaming reader, excluding frames retained by its caller."""
+    groups = child(file, "Surfaces")
+    terms = dict(
+        runtime=BASE,
+        metadata=65536 * (len(groups) + len(child(file, "Regions"))),
+    )
+    limit = available()
+    guard(terms, limit)
+    portable = file["Metadata"].attrs.get("integrity") == PORTABLE
+    shapes, storage, scratch = geometry_budget(groups, portable)
+    # The previous field frame can still be live when the next one is read.
+    if frames:
+        panels = sum(shape[0] for shape in shapes.values())
+        largest = max((shape[0] for shape in shapes.values()), default=0)
+        # The previous expected pressure may survive into the next digest.
+        # A column view can retain the old packed block while rows() creates
+        # the next. Allow three U64 vectors for elementwise digest operations.
+        packed = 40 * min(largest, 2 * ROW_BATCH)
+        digest = 8 * largest + packed + 24 * min(largest, ROW_BATCH)
+        fields = min(frames, 2) * 40 * panels + max(64 * largest, digest)
+        scratch = max(scratch, fields)
+    terms.update(geometry=storage, validation=scratch)
+    return guard(terms, limit)
+
+
 def read_array(group, name, shape, dtype="<f8"):
     ds = dataset(group, name, shape, dtype)
     data = ds[:]
@@ -238,11 +351,12 @@ def check_polygons(group, result, offsets, counts):
     points = result["coordinates"]
     for size in np.unique(counts):
         indices = np.flatnonzero(counts == size)
-        for first in range(0, len(indices), 8192):
-            i = indices[first : first + 8192]
+        for first in range(0, len(indices), POLYGON_BATCH):
+            i = indices[first : first + POLYGON_BATCH]
             loop = points[offsets[i, None] + np.arange(size)]
             origin = loop.mean(axis=1)
             a = loop - origin[:, None]
+            del loop
             b = np.roll(a, -1, axis=1)
             weight = (np.cross(a, b) * result["normal"][i, None]).sum(axis=2)
             twice = weight.sum(axis=1)
@@ -258,6 +372,8 @@ def check_polygons(group, result, offsets, counts):
                 np.allclose(center, result["centroid"][i], rtol=1e-12, atol=1e-13),
                 f"{group.name}: inconsistent centroid",
             )
+            # Do not retain a batch or its index view into the next iteration.
+            del i, origin, a, b, weight, twice, center
 
 
 def geometry(group, ordered=False):
@@ -295,7 +411,8 @@ def geometry(group, ordered=False):
         if ordered:
             begin = cursor - 2 * (index + 1)
             require(
-                count <= 12 and np.array_equal(loop, np.arange(begin, begin + count)),
+                count <= MAX_POLYGON_VERTICES
+                and np.array_equal(loop, np.arange(begin, begin + count)),
                 label,
             )
             counts[index] = count
@@ -324,6 +441,7 @@ def geometry(group, ordered=False):
             f"{group.name}: invalid solid identity or order",
         )
         require(counts.sum() == len(points), f"{group.name}: unused vertices")
+        del order
         check_polygons(group, result, np.cumsum(counts) - counts, counts)
     return result
 
@@ -473,9 +591,9 @@ def rows(key, values, *columns):
     """Match the distributed writer. Return checkpoint and mixed content digests."""
     seed = digest(key.encode())
     raw = mixed = 0
-    for first in range(0, len(values), 65536):
+    for first in range(0, len(values), ROW_BATCH):
         # Keep row numbers global and interleave only the current field block.
-        part = slice(first, first + 65536)
+        part = slice(first, first + ROW_BATCH)
         if columns:
             block = np.column_stack([a[part] for a in (values, *columns)])
         else:
@@ -536,7 +654,10 @@ def integrity_context(file, info, meta, motions, surfaces):
         return portable_context(file), None
     solid = any(s["attributes"]["body_id"] for s in surfaces.values())
     profile = info["Integrity"]
-    require(profile in ORDERED if solid else profile == INTEGRITY, "inconsistent integrity profile")
+    require(
+        profile in ORDERED if solid else profile == INTEGRITY,
+        "inconsistent integrity profile",
+    )
     signature = unsigned(group, "sampling_signature")
     require(
         info.get("SamplingSignature") == str(signature), "sampling signature mismatch"
@@ -699,6 +820,7 @@ def _frames(entry, *, on_open, identify, timing, timeline):
         segments = dataset(clock, "segment_start", (None,), "<i8")
         require(len(segments) > 0 and segments[0] == 0, "invalid first segment")
         segment = 0
+        check_replay(file, 0 if timeline else count)
         regions = child(file, "Regions")
         motions = read_motions(regions)
         groups = child(file, "Surfaces")
@@ -864,6 +986,7 @@ if __name__ == "__main__":
             )
         )
     except (
+        MemoryError,
         OSError,
         ValueError,
         KeyError,

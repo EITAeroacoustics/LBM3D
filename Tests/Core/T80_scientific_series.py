@@ -1,25 +1,53 @@
-"""Run the T67 sphere through synchronized scientific frames and an HDF5 restart."""
+"""Run the T67 sphere through synchronized scientific frames and an AA restart."""
 
 import argparse
 import os
 from pathlib import Path
-import subprocess
+import shutil
 import sys
 import xml.etree.ElementTree as ET
 
-GPU = Path(__file__).resolve().parents[2] / "Benchmarks/TGV3D/rank_gpu.py"
+from T78_xdmf import GPU, fields, run_fields, snapshot
+
 sys.path.insert(0, str(GPU.parent))
 from rank_gpu import selected_devices  # noqa: E402
 
-FIELDS = """plane.output = center_y
-plane.axis = y
-plane.position = 16
-plane2.output = center_z
-plane2.axis = z
-plane2.position = 16
-surface.output = surface
-volume.output = volume
-"""
+
+def check_output_capacity(log, ranks):
+    rows = [
+        dict(pair.split("=", 1) for pair in line.split()[1:])
+        for line in log.splitlines()
+        if line.startswith("LBM_OUTPUT_CAPACITY ")
+    ]
+    assert len(rows) == 4 * ranks, rows
+    for rank in range(ranks):
+        local = [row for row in rows if int(row["rank"]) == rank]
+        assert [r["phase"] for r in local] == ["frame", "checkpoint", "run", "released"]
+        frame, saved, run, released = local
+        for row in local:
+            assert int(row["host_bytes"]) >= int(row["pinned_subset_bytes"])
+            for group in ("grid", "surface"):
+                for key in ("host_bytes", "pinned_subset_bytes", "device_bytes"):
+                    assert row[group + "_" + key] == frame[group + "_" + key]
+        assert int(frame["archive_host_bytes"]) == 0
+        assert int(released["archive_host_bytes"]) == 0
+        assert saved["archive_host_bytes"] == run["archive_host_bytes"]
+        assert int(run["host_bytes"]) - int(released["host_bytes"]) == int(
+            run["archive_host_bytes"]
+        )
+    if "LBM_CHECKPOINT_DRIVER requested=inherit driver=ifab" in log:
+        # A synchronous native checkpoint releases each batch before returning.
+        assert all(int(r["archive_host_bytes"]) == 0 for r in rows)
+        transfers = [
+            dict(pair.split("=", 1) for pair in line.split()[1:])
+            for line in log.splitlines()
+            if line.startswith("LBM_NATIVE_AA phase=write ")
+        ]
+        assert {int(r["rank"]) for r in transfers} == set(range(ranks))
+        assert all(int(r["batches"]) > 0 for r in transfers)
+        assert 0 < max(int(r["peak_payload_bytes"]) for r in transfers) <= 32 << 20
+    else:
+        assert any(int(r["archive_host_bytes"]) > 0 for r in rows)
 
 
 def main():
@@ -32,70 +60,37 @@ def main():
     parser.add_argument(
         "--two-gpu", action="store_true", help="Use at most two allocated GPUs"
     )
+    parser.add_argument(
+        "--with-t78", type=Path, help="Generate T78 volume cases in a new directory"
+    )
     args = parser.parse_args()
     devices = selected_devices(os.environ, 2 if args.two_gpu else 4, "0,1,2,3")
     root = args.output.resolve()
     root.mkdir(parents=True)
 
-    def run(name, ranks, last, interval=None, extra="", fields=FIELDS, reject=False):
+    if args.with_t78:
+        args.with_t78.mkdir(parents=True)
+
+    def run(name, ranks, last, interval, extra="", outputs=fields(), reject=False):
         directory = root / name
-        directory.mkdir()
-        inputs = (
-            f"package.directory = {args.package.resolve()}\nfluid.kinematic_viscosity = 0.02\nrun.max_steps = {last}\n"
-            + fields
-            + extra
+        inputs = outputs + extra + f"series.interval_steps = {interval}\n"
+        run_fields(args, directory, ranks, last, inputs, devices=devices, reject=reject)
+        if reject:
+            return
+        first = 3 if "restart.path" in extra else 0
+        expected = sorted(
+            {
+                first,
+                last,
+                *range((first // interval + 1) * interval, last + 1, interval),
+            }
         )
-        if interval is not None:
-            inputs += f"series.interval_steps = {interval}\n"
-        (directory / "run.inputs").write_text(inputs)
-        for option in ("--check-config", "--config"):
-            command = [
-                "mpirun",
-                "--bind-to",
-                "none",
-                "-np",
-                str(ranks),
-                sys.executable,
-                str(GPU),
-                str(args.solver.resolve()),
-                option,
-                "run.inputs",
-            ]
-            with (directory / f"{option[2:]}.log").open("w") as log:
-                completed = subprocess.run(
-                    command,
-                    cwd=directory,
-                    stdout=log,
-                    stderr=subprocess.STDOUT,
-                    env=dict(os.environ, LBM_GPU_MAP=",".join(devices[:ranks])),
-                    timeout=180,
-                )
-            if option == "--check-config":
-                assert not list(directory.glob("*.h5")) and not list(
-                    directory.glob("*.xdmf*")
-                )
-                if reject:
-                    assert completed.returncode != 0
-                    return
-            completed.check_returncode()
-        assert not list(directory.glob("*.tmp"))
-        if interval is not None:
-            first = 3 if "restart.path" in extra else 0
-            expected = sorted(
-                {
-                    first,
-                    last,
-                    *range((first // interval + 1) * interval, last + 1, interval),
-                }
-            )
-            assert len(list(directory.glob("*.h5"))) == 4
-            for field in ("center_y", "center_z", "surface", "volume"):
-                grids = ET.parse(directory / f"{field}.xdmf").findall(
-                    "Domain/Grid/Grid"
-                )
-                assert [
-                    float(g.find("Time").attrib["Value"]) for g in grids
-                ] == expected
+        assert len(list(directory.glob("*.h5"))) == 4
+        for field in ("center_y", "center_z", "surface", "volume"):
+            grids = ET.parse(directory / f"{field}.xdmf").findall("Domain/Grid/Grid")
+            assert [float(g.find("Time").attrib["Value"]) for g in grids] == expected
+        if name == "r2":
+            check_output_capacity((directory / "config.log").read_text(), ranks)
         print("PASS", name, flush=True)
 
     run(
@@ -103,7 +98,7 @@ def main():
         2,
         5,
         2,
-        "checkpoint.prefix = state\ncheckpoint.interval = 3\n",
+        "checkpoint.prefix = state\ncheckpoint.interval = 3\nlog.resource_usage = 1\n",
     )
     run(
         "restart",
@@ -119,9 +114,17 @@ def main():
         run("r4", 4, 4, 2)
     run("zero", 1, 0, 2)
     for step in range(6):
-        run(f"snapshot{step}", 1, step)
+        path = root / f"snapshot{step}"
+        snapshot(args, path, 1, step, devices=devices)
+        if args.with_t78 and step < 3:
+            # Share only this run's finished snapshots. Keep both readers independent.
+            shutil.copytree(path, args.with_t78 / f"s{step}-r1")
+            for ranks in (2,) if args.two_gpu else (2, 4):
+                target = args.with_t78 / f"s{step}-r{ranks}"
+                snapshot(args, target, ranks, step, devices=devices)
+        print("PASS", path.name, flush=True)
     run("invalid", 1, 1, 0, reject=True)
-    run("missing", 1, 1, 2, fields="", reject=True)
+    run("missing", 1, 1, 2, outputs="", reject=True)
 
 
 if __name__ == "__main__":

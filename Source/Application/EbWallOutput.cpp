@@ -126,14 +126,15 @@ void SurfelRunAdapter::WriteWallSample(
     }
   });
   constexpr auto fixed = FieldLifetime::Static;
-  FieldDescriptor const ijk{"ijk", H5T_NATIVE_INT32, 3, fixed};
+  FieldDescriptor const ijk{"ijk", series::Scalar::Int32, 3, fixed};
   file.Field(ijk, layout, [&](auto emit) {
     for (auto const& r : rows)
       emit(r.patch[0], r.patch[1], r.patch[2]);
   });
   auto vector = [&](char const* name, Vector Row::* member,
                     FieldLifetime lifetime = FieldLifetime::PerFrame) {
-    FieldDescriptor const descriptor{name, H5T_NATIVE_DOUBLE, 3, lifetime};
+    FieldDescriptor const descriptor{name, series::Scalar::Float64, 3,
+                                     lifetime};
     file.Field(descriptor, layout, [&](auto emit) {
       for (auto const& r : rows) {
         auto const& v = r.*member;
@@ -143,7 +144,8 @@ void SurfelRunAdapter::WriteWallSample(
   };
   auto scalar = [&](char const* name, double Row::* member,
                     FieldLifetime lifetime = FieldLifetime::PerFrame) {
-    FieldDescriptor const descriptor{name, H5T_NATIVE_DOUBLE, 1, lifetime};
+    FieldDescriptor const descriptor{name, series::Scalar::Float64, 1,
+                                     lifetime};
     file.Field(descriptor, layout, [&](auto emit) {
       for (auto const& r : rows)
         emit(r.*member);

@@ -14,6 +14,7 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_MultiFab.H>
 
+#include <cstdio>
 #include <istream>
 #include <vector>
 
@@ -23,7 +24,7 @@ namespace lbm3d {
 
 using namespace case_io::detail;
 
-LoadedCasePackage ReadCasePackage(std::string const& directory) {
+std::string case_io::detail::ReadCaseVersion(std::string const& directory) {
   std::string marker;
   {
     Vector<char> bytes;
@@ -32,6 +33,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
       throw std::runtime_error(
           "Missing or empty " + directory +
           "/Complete. This solver requires a published " + case_version_v24 +
+          " or " + case_version_vismf +
           " case. A transport-only package cannot supply "
           "synchronized region fields. Do not copy completion markers.");
     case_io::MemoryInputBuffer input_buffer(bytes.data(), bytes.size() - 1);
@@ -42,9 +44,15 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
         !(input >> extra), "Case package Complete has extra records.");
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      marker == case_version_v24,
-      std::string("Case package Complete requires ") + case_version_v24 + ": " +
-          directory + "/Complete. Regenerate the package with this release.");
+      SupportedCase(marker),
+      std::string("Case package Complete requires ") + case_version_v24 +
+          " or " + case_version_vismf + ": " + directory +
+          "/Complete. Regenerate the package with this release.");
+  return marker;
+}
+
+LoadedCasePackage ReadCasePackage(std::string const& directory) {
+  auto marker = ReadCaseVersion(directory);
   Vector<char> buffer;
   ParallelDescriptor::ReadAndBcastFile(directory + "/Header", buffer);
   case_io::MemoryInputBuffer header_buffer(buffer.data(), buffer.size() - 1);
@@ -286,25 +294,34 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   // Complete closes the layout. The manifest binds the package before mapping.
   // Do not silently fall back to an unsealed format if Manifest is lost.
   int verified = 0;
-  std::uint64_t wall[3]{};
+  std::array<std::uint64_t, 3> wall{};
   if (ParallelDescriptor::IOProcessor()) {
-    auto const expected = PackageManifest(
-        directory, LevelCount(package), package.has_surfels,
-        !package.sponge_layout.boxes.empty(), true, wall, wall + 1, wall + 2);
-    std::ifstream manifest(directory + "/Manifest", std::ios::binary);
-    std::string data(expected.size(), '\0');
-    manifest.read(data.data(), data.size());
-    verified = manifest && data == expected && manifest.peek() == EOF;
+    try {
+      auto const expected = PackageManifest(
+          directory, LevelCount(package), package.has_surfels,
+          !package.sponge_layout.boxes.empty(), version, &package, &wall);
+      std::ifstream manifest(directory + "/Manifest", std::ios::binary);
+      std::string data(expected.size(), '\0');
+      manifest.read(data.data(), data.size());
+      verified = manifest && data == expected && manifest.peek() == EOF;
+    } catch (std::exception const& error) {
+      std::fprintf(stderr, "Case Manifest: %s\n", error.what());
+    }
   }
   ParallelDescriptor::Bcast(&verified, 1,
                             ParallelDescriptor::IOProcessorNumber());
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      verified, "Missing or inconsistent Manifest (Header, algorithm, archive "
-                "Identity, SurfaceSupportV2, EbRoutes, EbSamples or EB2 "
-                "EbWork). V24 required. "
-                "Regenerate the case package.");
+      verified,
+      std::string(
+          "Missing or inconsistent Manifest (Header, algorithm, archive "
+          "Identity, SurfaceSupportV2, EbRoutes, EbSamples or EB2 "
+          "EbWork). ") +
+          (version == case_version_v24 ? "V24 required. "
+                                       : "VisMF required. ") +
+          "Regenerate the case package.");
   if (package.has_surfels) {
-    ParallelDescriptor::Bcast(wall, 3, ParallelDescriptor::IOProcessorNumber());
+    ParallelDescriptor::Bcast(wall.data(), wall.size(),
+                              ParallelDescriptor::IOProcessorNumber());
     package.has_native_support = wall[2] != 0;
     if (wall[0])
       package.facet_identity = std::to_string(wall[0]);
@@ -365,9 +382,7 @@ void ReadLevelInitialMacros(std::string const& directory, int level,
                             MultiFab& macro_field) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(level >= 0,
                                    "Case level index must be nonnegative.");
-  case_io::ReadField(directory + "/InitialMacros" +
-                         (level == 0 ? "" : "_" + std::to_string(level)),
-                     macro_field);
+  ReadPackageField(directory, InitialMacrosName(level), macro_field);
 }
 
 std::vector<SurfelFluidCellData>
@@ -389,7 +404,7 @@ case_io::ReadRefinedSurfelFacetBoxes(std::string const& directory,
                                      LoadedCasePackage const& package,
                                      RecordLayout const& layout) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      package.eb_subdivisions > 0 && package.version == case_version_v24 &&
+      package.eb_subdivisions > 0 && SupportedCase(package.version) &&
           package.has_surfels &&
           package.surfel_level == LevelCount(package) - 1,
       "Surfel facet geometry requires a finest-level Surfel package.");
@@ -411,8 +426,8 @@ case_io::ReadRefinedFluidBoxes(std::string const& directory,
                                RecordLayout const& layout) {
   BL_PROFILE("LBM.ReadRefinedFluidBoxes");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      package.version == case_version_v24 && package.has_surfels &&
-          level >= 0 && level < LevelCount(package),
+      SupportedCase(package.version) && package.has_surfels && level >= 0 &&
+          level < LevelCount(package),
       "Multilevel fluid-volume records require a sparse Surfel package.");
   auto const& boxes = LevelBoxes(package, level);
   auto local_boxes = ReadSurfelRecords(RefinedSurfelDirectory(directory, level),

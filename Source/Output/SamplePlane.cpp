@@ -7,7 +7,9 @@
 #include <limits>
 #include <GridQuery.H>
 #include <AMReX_BoxList.H>
-#include <AMReX_Loop.H>
+#include <AMReX_BoxIterator.H>
+#include <CollectiveCallback.H>
+#include <functional>
 
 namespace lbm3d {
 void WriteNativePlane(std::vector<LBM3D const*> const& levels,
@@ -20,13 +22,13 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
   // Append only the actual visible rows. Segmented storage avoids an
   // upper-bound allocation for solid tiles and a second pass over EB data.
   PlaneRows rows;
-  if (!plan.layout.faces.total) {
+  std::size_t capacity = 0, masked = 0, encoded = 0;
+  auto build = [&](std::vector<std::uint16_t>& offsets) {
     auto& cells = rows.emplace();
     auto const& fine = levels.back()->DomainGeometry();
     int fine_offset = index - fine.Domain().smallEnd(axis);
     constexpr std::size_t batch_limit = 64 * 1024;
-    std::size_t capacity = 0, samples = 0, visible_cells = 0, cached = 0;
-    std::vector<std::uint16_t> offsets;
+    std::size_t samples = 0, visible_cells = 0, cached = 0;
     std::vector<double> fractions;
     int const u = (axis + 1) % 3, v = (axis + 2) % 3;
     grid::Hits hits;
@@ -36,7 +38,6 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
       halo.grow(v, 1);
       grid::Intersections(covered[level], halo, hits);
     };
-    std::size_t masked = 0;
     auto append = [&](int level, int local, int id, amrex::Box const& valid,
                       amrex::Box const& box) {
       auto const n = std::size_t(box.numPts());
@@ -55,7 +56,7 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
         plan.tiles.pop_back();
         return;
       }
-      visible_cells += n - solid;
+      visible_cells = ArrayCapacity::Sum(visible_cells, n - solid);
       // One batch of offsets at most per time series (128 KiB/rank).
       // Larger or excess tiles keep the bounded upload path.
       if (first_step >= 0 && solid &&
@@ -99,10 +100,13 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
       // Larger mixed tiles use the volume writer's packed exclusions.
       bool const byte_offsets = tile.FitsByteOffsets();
       std::size_t offset = 0;
-      amrex::LoopOnCpu(box, [&](amrex::IntVect const& iv) {
+      // Appending a row can allocate. Let failures escape to the common
+      // preparation check without crossing a noexcept loop callback.
+      for (amrex::BoxIterator it(box); it.ok(); ++it) {
+        auto const& iv = it();
         auto const q = offset++;
         if (!kinds.empty() && kinds[q] == 1)
-          return;
+          continue;
         auto& cell =
             cells.emplace_back(PlaneCell{level, {iv[0], iv[1], iv[2]}, id});
         // At the low corner, all four incident cells lie in this local
@@ -127,7 +131,7 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
           else if (byte_offsets)
             kinds[row] = static_cast<std::uint8_t>(q);
         }
-      });
+      }
       if (visible_count || cells.size() - begin == std::size_t(box.numPts()))
         std::vector<std::uint8_t>().swap(kinds);
       else if (byte_offsets)
@@ -135,7 +139,7 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
       else
         kinds = FieldReadback::PackExclusions(kinds);
       masked = std::max(masked, kinds.size());
-      samples += tile.ReadCount();
+      samples = ArrayCapacity::Sum(samples, tile.ReadCount());
       capacity = std::max(capacity, tile.ReadCount());
     };
     views.reserve(levels.size());
@@ -190,14 +194,33 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
       }
     }
     AMREX_ALWAYS_ASSERT(visible_cells == cells.size());
-    if (cached) {
-      plan.visible.resize(cached, amrex::GrowthStrategy::Exact);
-      amrex::Gpu::copy(amrex::Gpu::hostToDevice, offsets.begin(), offsets.end(),
-                       plan.visible.begin());
-    }
     // At most 64K samples per batch unless a single tile is larger.
     plan.batch_size = std::max(capacity, std::min(samples, batch_limit));
-    readback.Prepare(capacity, plan.batch_size, masked);
+    // The first moment write encodes density and three velocity components.
+    // First-frame XYZ shares the encoder. At most eight corners per cell.
+    encoded = std::max(
+        std::clamp<std::size_t>(visible_cells, 1, batch_limit) * 4,
+        3 * std::clamp<std::size_t>(ArrayCapacity::Bytes(visible_cells, 8), 1,
+                                    mesh_array_capacity));
+  };
+  if (!plan.layout.faces.total) {
+    std::vector<std::uint16_t> offsets;
+    auto const step = levels.front()->Step();
+    detail::CollectiveCallback(amrex::ParallelDescriptor::Communicator(),
+                               "plane tiles", step, [&] { build(offsets); });
+    auto const cached = offsets.size();
+    auto upload = [&] {
+      if (cached) {
+        plan.visible.resize(cached, amrex::GrowthStrategy::Exact);
+        amrex::Gpu::copy(amrex::Gpu::hostToDevice, offsets.begin(),
+                         offsets.end(), plan.visible.begin());
+      }
+    };
+    readback.Prepare(
+        capacity, plan.batch_size, masked, encoded,
+        {CapacityBytes(offsets), 0,
+         ArrayCapacity::VectorBytes(cached, sizeof(std::uint16_t))},
+        step, upload);
   }
   std::size_t first = 0;
   auto next = [&]() -> std::span<Moments const> {
@@ -255,6 +278,7 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
                      index,
                      levels.front()->Time(),
                      levels.front()->Step()};
-  WritePlaneXdmf(path, mesh, next, plan.layout, first_step, readback.encoding);
+  WritePlaneXdmf(path, mesh, std::ref(next), plan.layout, first_step,
+                 readback.encoding);
 }
 } // namespace lbm3d

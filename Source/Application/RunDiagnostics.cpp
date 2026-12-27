@@ -296,15 +296,14 @@ public:
         m_segments(segments), m_report_storage(config.report_storage) {}
 
   void Initialize(Levels const& levels) override {
-    AMREX_ALWAYS_ASSERT(m_config.probe_groups.size() ==
-                        m_plans.group_input.size());
+    AMREX_ALWAYS_ASSERT(m_config.probe_groups.size() == m_plans.groups.size());
     SampleStorage bytes;
     std::vector<std::shared_ptr<ProbeSeries::Plan const>> plans(
         m_plans.inputs.size());
     m_series.reserve(m_config.probe_groups.size());
     for (std::size_t i = 0; i < m_config.probe_groups.size(); ++i) {
       auto const& group = m_config.probe_groups[i];
-      auto const input = m_plans.group_input[i];
+      auto const input = m_plans.groups[i].input;
       if (!plans[input])
         plans[input] =
             ProbeSeries::Bind(levels, std::move(m_plans.inputs[input]), bytes);
@@ -312,7 +311,7 @@ public:
           group.linear == m_config.sample_points_linear)
         m_final_points = plans[input];
       m_series.push_back(std::make_unique<ProbeSeries>(
-          plans[input], m_buffers, group.output, group.interval_steps,
+          plans[input], m_buffers, group.output, m_plans.groups[i],
           group.fields, m_protect_files));
     }
     ProbeSeries::PrepareBatches(m_series);
@@ -399,19 +398,24 @@ struct RunDiagnostics::FieldPlan {
       volume_plan.Write(volume, levels, covered, mask, readback, first);
   }
 
-  void ReportStorage() const {
+  // The first frame binds all immutable tile plans and uses the shared
+  // readback for every field. Later frames reuse these same allocations.
+  SampleStorage Storage(bool report) const {
     SampleStorage bytes;
-    bytes.host = CapacityBytes(planes) + readback.encoding.CapacityBytes();
+    bytes.host = ArrayCapacity::Sum(CapacityBytes(planes),
+                                    readback.encoding.CapacityBytes());
     bytes.pinned = CapacityBytes(readback.host);
     bytes.device = readback.DeviceCapacityBytes();
     for (auto const& plane : planes) {
-      bytes.host += CapacityBytes(plane.workspace.tiles);
-      bytes.device += CapacityBytes(plane.workspace.visible);
+      bytes.Add({CapacityBytes(plane.workspace.tiles)});
+      bytes.Add({0, 0, CapacityBytes(plane.workspace.visible)});
       for (auto const& tile : plane.workspace.tiles)
-        bytes.host += CapacityBytes(tile.kinds);
+        bytes.Add({CapacityBytes(tile.kinds)});
     }
     volume_plan.AddStorage(bytes);
-    bytes.Report("grid");
+    if (report)
+      bytes.Report("grid");
+    return bytes;
   }
   void Publish() const {
     for (auto const& plane : planes)
@@ -444,7 +448,11 @@ void PreparedDiagnostics::Prepare(DiagnosticsConfig const& config,
   // Each path and interpolation mode binds a distinct support plan.
   // All ranks visit these in first-use order, including empty owners.
   using Key = std::pair<std::string_view, bool>;
+  namespace pd = amrex::ParallelDescriptor;
   std::map<Key, std::size_t> inputs;
+  probes.report_storage = config.report_storage;
+  probes.groups.reserve(config.probe_groups.size());
+  ProbeBatch* owner = nullptr;
   for (auto const& group : config.probe_groups) {
     auto [it, inserted] = inputs.try_emplace(Key{group.input, group.linear},
                                              probes.inputs.size());
@@ -455,14 +463,73 @@ void PreparedDiagnostics::Prepare(DiagnosticsConfig const& config,
         located = probes.inputs[other->second].all;
       probes.inputs.push_back(ReadProbeGroup(group.input, group.name, levels,
                                              mask, group.linear, located));
+      auto& plan = probes.inputs.back();
       if (!located)
-        probes.location_bytes += CapacityBytes(*probes.inputs.back().all);
+        probes.location_bytes =
+            SampleStorage::Sum(probes.location_bytes, CapacityBytes(*plan.all));
+      auto const supports = plan.SupportCount();
+      AMREX_ALWAYS_ASSERT(plan.all->size() <= PointBuffers::max_points &&
+                          supports <= PointBuffers::max_supports);
+      plan.probe_linear = group.linear;
+      // All ranks, including empty owners, must drain the same slot count.
+      auto& shape = plan.probe_shape;
+      shape = {int(plan.all->size()), int(supports)};
+      pd::Bcast(shape.data(), 2, pd::IOProcessorNumber());
+      AMREX_ALWAYS_ASSERT(shape[0] > 0 && shape[1] > 0 &&
+                          plan.local.size() <= std::size_t(shape[1]));
     }
-    probes.group_input.push_back(it->second);
+    auto const [points, supports] = probes.inputs[it->second].probe_shape;
+    auto& batch = probes.groups.emplace_back(it->second, group.interval_steps,
+                                             group.linear ? supports : points,
+                                             group.fields);
+    if (!owner || !owner->Include(batch))
+      owner = &batch;
+    if (config.report_storage && pd::IOProcessor()) {
+      // Consecutive groups share the root drain, so these are not additive.
+      amrex::Print() << "PROBE_CAPACITY group=" << group.name
+                     << " supports=" << supports
+                     << " slots=" << batch.buffer_steps << " receive_bytes="
+                     << batch.Elements(supports) * sizeof(amrex::Real) << "\n";
+    }
   }
   if (config.sample_points_linear &&
       !inputs.contains(Key{config.sample_points_input, true}))
     ValidateLinearSamplePoints(config.sample_points_input, levels, mask);
+}
+
+SampleStorage PreparedDiagnostics::ProbePlans::PlannedStorage() const {
+  namespace pd = amrex::ParallelDescriptor;
+  SampleStorage bytes{location_bytes};
+  for (auto const& plan : inputs) {
+    // The fallback read layout remains live even if a surface can lend slots.
+    auto const slots = plan.frame ? plan.frame->slots.size() : 0;
+    bytes.Add(
+        {CapacityBytes(plan.stencils, plan.rows, plan.owner_counts), 0,
+         SampleStorage::VectorBytes(plan.local.size(), sizeof(amrex::Long))});
+    bytes.Add({0, 0, SampleStorage::VectorBytes(slots, sizeof(int))});
+  }
+  // Independent batches overlap on device. Sequential drains reuse the
+  // same local download and root gather storage, even at different widths.
+  SampleStorage drain;
+  for (std::size_t i = 0; i < groups.size();) {
+    auto const& batch = groups[i];
+    auto const& plan = inputs[batch.input];
+    auto const local = SampleStorage::VectorBytes(
+        batch.Elements(plan.local.size()), sizeof(amrex::Real));
+    auto const receive =
+        pd::IOProcessor() && pd::NProcs() > 1
+            ? batch.Elements(plan.probe_shape[1]) * sizeof(amrex::Real)
+            : 0;
+    drain.Peak({receive, local, 0});
+    auto const schedule = batch.buffer_steps * sizeof(ProbeBatch::SampleEvent);
+    auto const layout = pd::IOProcessor() && pd::NProcs() > 1
+                            ? 2 * std::size_t(pd::NProcs()) * sizeof(int)
+                            : 0;
+    bytes.Add({SampleStorage::Sum(schedule, layout), 0, local});
+    i += batch.output_count;
+  }
+  bytes.Add(drain);
+  return bytes;
 }
 
 void RunDiagnostics::InitializeObservers() {
@@ -568,8 +635,7 @@ RunDiagnostics::AfterStep(FixedHierarchyDriver const& hierarchy) {
 void RunDiagnostics::FinishFields(std::vector<amrex::BoxArray> const& covered) {
   if (m_fields && !SeriesEnabled()) {
     m_fields->Write(m_levels, covered, m_mask, -1);
-    if (m_config.report_storage)
-      m_fields->ReportStorage();
+    m_grid_storage = m_fields->Storage(m_config.report_storage);
     m_fields.reset();
   }
   if (!m_config.sample_points_input.empty())
@@ -585,8 +651,8 @@ int RunDiagnostics::WriteFrame(std::vector<amrex::BoxArray> const& covered) {
     m_first_frame = step;
   if (m_fields) {
     m_fields->Write(m_levels, covered, m_mask, m_first_frame);
-    if (m_config.report_storage && step == m_first_frame)
-      m_fields->ReportStorage();
+    if (step == m_first_frame)
+      m_grid_storage = m_fields->Storage(m_config.report_storage);
   }
   m_last_frame = step;
   amrex::Print() << std::setprecision(17) << "LBM_SERIES coarse_step=" << step

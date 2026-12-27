@@ -128,7 +128,7 @@ private:
   amrex::Gpu::DeviceVector<amrex::Long> m_cells;
 };
 
-constexpr std::size_t sample_points_per_batch = 65536;
+constexpr std::size_t sample_points_per_batch = PointBuffers::max_points;
 
 class PointCsvReader {
 public:

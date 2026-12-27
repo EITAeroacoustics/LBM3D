@@ -46,8 +46,9 @@ void WriteSamplePointBatch(std::vector<LBM3D const*> const& levels,
                            amrex::Gpu::DeviceVector<amrex::Real>& device_values,
                            std::vector<PointLocation> const& points,
                            PointGather const& gather, std::ofstream& output,
-                           std::size_t point_offset) {
-  auto const size = 4 * std::size_t(gather.LocalCount());
+                           std::size_t point_offset,
+                           std::string const& output_path) {
+  auto const size = PointBuffers::Elements(gather.LocalCount(), 1, 4);
   if (size > device_values.size()) {
     device_values.clear();
     device_values.resize(size, amrex::GrowthStrategy::Exact);
@@ -60,6 +61,10 @@ void WriteSamplePointBatch(std::vector<LBM3D const*> const& levels,
   PointGather::Drain drain;
   gather.Collect(drain, buffers, device_values, 1, 4);
   for (int position = 0; position < points.size(); ++position) {
+    auto const values = gather.Values(drain, buffers, position, 0, {0, 1, 2, 3},
+                                      levels.front()->Step(), point_offset);
+    if (values.empty())
+      break;
     auto const& point = points[position];
     auto const& geometry = levels[point.level]->DomainGeometry();
     output << point_offset + position;
@@ -74,10 +79,11 @@ void WriteSamplePointBatch(std::vector<LBM3D const*> const& levels,
       int const relative = point.cell[axis] - geometry.Domain().smallEnd(axis);
       output << ',' << geometry.CellCenter(relative, axis);
     }
-    for (auto value : gather.Values(drain, buffers, position, 0))
+    for (auto value : values)
       output << ',' << value;
     output << '\n';
   }
+  drain.Check(output_path);
 }
 
 } // namespace
@@ -150,7 +156,7 @@ void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
     }
     if (batch_count < 0) {
       WriteSamplePointBatch(levels, buffers, device_values, *plan->all_points,
-                            plan->gather, output, point_offset);
+                            plan->gather, output, point_offset, output_path);
     } else {
       if (grid.empty())
         grid = PointLevels(levels);
@@ -160,7 +166,7 @@ void WriteSamplePoints(std::vector<LBM3D const*> const& levels,
       PointGather gather;
       gather.Bind(levels, distributed);
       WriteSamplePointBatch(levels, buffers, device_values, *distributed.all,
-                            gather, output, point_offset);
+                            gather, output, point_offset, output_path);
     }
     point_offset += std::abs(batch_count);
   }

@@ -2,6 +2,7 @@
 #include "CapacityLimits.H"
 #include "EbGeometry.H"
 #include "EbSamplePlan.H"
+#include <GeneratedPackage.H>
 #include <InputSession.H>
 #include <OwnedBoxes.H>
 #include <SpongeData.H>
@@ -128,6 +129,9 @@ void CheckFieldCapacity(input::InputSession const& session,
                         amrex::AmrMesh const& mesh,
                         SpongeDefinition const& sponge,
                         std::string const& directory) {
+  bool const native = case_io::CheckGeneratedFieldLayout(mesh);
+  if (native && session.Enabled())
+    session.Report("# case_fields=vismf records=mpio");
   int const levels = mesh.finestLevel() + 1;
   // Reuse each archive count in the preflight report. Ordinary writes
   // need only the limit checks and allocate no reporting storage.
@@ -190,7 +194,10 @@ void CheckFieldCapacity(input::InputSession const& session,
     leaves += leaf;
   }
   // V24 stores six 64-bit Index words and six Boxes bounds per field patch.
-  auto const index = (boxes + patches) * 12 * sizeof(std::uint64_t);
+  // VisMF uses text headers with layout-dependent lengths. Count payload
+  // only for that lower bound, never the V24 binary index.
+  auto const index =
+      native ? 0 : (boxes + patches) * 12 * sizeof(std::uint64_t);
   auto const strength = global.Sponge() * sizeof(amrex::Real);
   auto const lower = TotalBytes(cells, strength + index);
   std::ostringstream line;
@@ -201,7 +208,7 @@ void CheckFieldCapacity(input::InputSession const& session,
        << " max_rank_sponge_bytes=" << rank.Sponge() * sizeof(amrex::Real)
        << " sponge_boxes=" << patches
        << " field_bytes=" << Format(TotalBytes(cells, strength))
-       << " field_index_bytes=" << index
+       << " field_index_bytes=" << (native ? "unknown" : std::to_string(index))
        << " field_archive_lower_bytes=" << Format(lower)
        << " peak_rank_field_bytes=" << rank.Peak() * sizeof(amrex::Real)
        << " peak_global_field_bytes=" << global.Peak() * sizeof(amrex::Real)

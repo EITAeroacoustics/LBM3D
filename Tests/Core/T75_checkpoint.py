@@ -93,9 +93,129 @@ def make_hdf5_v1(source, target):
     (target / "Complete").write_text(f"LBM3D_RESTART_HDF5_1 {checksum}\n")
 
 
+def aa_records(path: Path):
+    """Decode the small FP32 IArrayBox test fixtures independently of the solver."""
+    header = (path / "Header").read_bytes()
+    lines = header.splitlines()
+    magic, step, levels, driver, storage = lines[0].split()
+    if magic == b"LBM3D_RESTART_HDF5_2":
+        yield from checked_records(path)
+        return
+    if (magic, driver, storage) != (b"LBM3D_RESTART_IFAB_1", b"ifab", b"storage=1"):
+        raise ValueError(f"Unexpected AA format {path}")
+    assert (
+        path / "Complete"
+    ).read_bytes() == magic + f" {digest(header, 0)}\n".encode()
+    count = int(levels)
+    for level in sorted(range(count), key=str):
+        clock = int(step) << level
+        assert lines[1 + count + level] == f"{level} {clock}".encode()
+        directory = path / f"AA_{level}"
+        manifest = (directory / "Manifest").read_bytes()
+        assert int(lines[1 + level]) == digest(manifest)
+        rows = iter(manifest.splitlines())
+        tag, saved, blocks, budget, *params = next(rows).split()
+        assert int(saved) == clock and int(blocks) > 0
+        width = 1
+        if tag == b"LBM3D_IFAB_INDEX_3":
+            [param] = params
+            width = int(param)
+            assert width in (4, 8) and width <= int(blocks)
+            assert int(budget) == 128 << 20
+        else:
+            assert not params
+            assert (tag == b"LBM3D_IFAB_INDEX_1" and 0 < int(budget) <= 32 << 20) or (
+                tag == b"LBM3D_IFAB_INDEX_2" and 32 << 20 < int(budget) <= 128 << 20
+            )
+        # Derive the expected run boundaries independently of the archive's
+        # block IDs. Store only offsets for these small regression fixtures.
+        rows_per_run, extra = divmod(int(blocks), width)
+        starts = [0]
+        for i in range(width):
+            starts.append(starts[-1] + rows_per_run + (i < extra))
+        records = {}
+        index = batch = 0
+        while index < int(blocks):
+            number, first, end, expected = map(int, next(rows).split())
+            assert number == batch and first == index < end <= int(blocks)
+            assert end - first <= 1024
+            stem = f"Batch_{number}"
+            meta = (directory / (stem + "_H")).read_bytes()
+            assert digest(meta) == expected
+            refs = re.findall(r"^FabOnDisk: (\S+) (\d+)$", meta.decode(), re.M)
+            assert len(refs) == end - first
+            total = 0
+            for name, offset in refs:
+                assert re.fullmatch(stem + r"_D_\d+", name)
+                box, size, expected = map(int, next(rows).split())
+                row, lane = divmod(index, width)
+                assert box == starts[lane] + row and box not in records
+                assert 0 < size <= 256 << 20 and size % 4 == 0
+                assert size <= 32 << 20 or len(refs) == 1
+                records[box] = (directory / name, int(offset), size, expected)
+                total += size
+                index += 1
+            assert total <= int(budget) or len(refs) == 1
+            batch += 1
+        assert next(rows, None) is None
+        for box in range(int(blocks)):
+            file, offset, size, expected = records[box]
+            with file.open("rb") as data:
+                data.seek(offset)
+                assert (
+                    data.readline(128)
+                    == (
+                        f"IFAB (4,2)((0,{box},0) ({size // 4 - 1},{box},0) (0,0,0)) 1\n"
+                    ).encode()
+                )
+                raw = data.read(size)
+            assert len(raw) == size and digest(raw) == expected
+            yield Path(directory.name) / f"Box_{box}", raw
+
+
+def singleton_fixture(source, target, version):
+    """Repack the eight tiny periodic boxes independently of the writer."""
+    head = (source / "Header").read_bytes().splitlines(keepends=True)
+    assert head[0] == b"LBM3D_RESTART_IFAB_1 1 1 ifab storage=1\n"
+    level = target / "AA_0"
+    level.mkdir(parents=True)
+    # V1 accepts a window narrower than a single box. V3 records physical
+    # ordinals, with a global ID for the payload stored at each ordinal.
+    if version == 1:
+        rows = ["LBM3D_IFAB_INDEX_1 1 8 4096\n"]
+        order = range(8)
+    else:
+        assert version == 3
+        rows = ["LBM3D_IFAB_INDEX_3 1 8 134217728 4\n"]
+        order = (0, 2, 4, 6, 1, 3, 5, 7)
+    records = dict(aa_records(source))
+    assert len(records) == 8
+    for n, box in enumerate(order):
+        payload = records[Path("AA_0") / f"Box_{box}"]
+        assert len(payload) == 8**3 * 19 * 4
+        bounds = f"((0,{box},0) ({len(payload) // 4 - 1},{box},0) (0,0,0))"
+        stem = f"Batch_{n}"
+        name = f"{stem}_D_00000"
+        meta = (
+            "amrex::FabArray<amrex::IArrayBox> v1.0\n1\n(0,0,0)\n(1 0\n"
+            f"{bounds}\n)\n1\nFabOnDisk: {name} 0\n"
+        ).encode()
+        (level / name).write_bytes(f"IFAB (4,2){bounds} 1\n".encode() + payload)
+        (level / f"{stem}_H").write_bytes(meta)
+        rows.append(
+            f"{n} {n} {n + 1} {digest(meta)}\n{box} {len(payload)} {digest(payload)}\n"
+        )
+    index = "".join(rows).encode()
+    (level / "Manifest").write_bytes(index)
+    head[1] = f"{digest(index)}\n".encode()
+    header = b"".join(head)
+    (target / "Header").write_bytes(header)
+    (target / "Complete").write_text(f"LBM3D_RESTART_IFAB_1 {digest(header, 0)}\n")
+
+
 def compare_checkpoints(left: Path, right: Path):
     """Keep a single pair of checked AA blocks instead of two complete states."""
-    with closing(checked_records(left)) as a, closing(checked_records(right)) as b:
+    with closing(aa_records(left)) as a, closing(aa_records(right)) as b:
         count = 0
         for name, data in a:
             if next(b, None) != (name, data):
@@ -134,6 +254,7 @@ def check(
     core_only=False,
     two_gpu=False,
     sections=None,
+    native_aa=False,
 ):
     selected = sections or selected_sections(None, core_only)
     reader = 1 if two_gpu else 4
@@ -158,6 +279,48 @@ def check(
         if bool(result.returncode) != bool(reject) or reject not in result.stdout:
             raise RuntimeError(f"{command} {args}\n{result.stdout}")
         return result.stdout
+
+    if native_aa and not refined and "restart" in selected:
+        # 125 equal FABs fit in one distributed window but exceed 32 MiB
+        # on a single reader. Recovery must not allocate the whole window.
+        fixture = (ROOT / "Tests/Core/inputs_contract_16").read_text()
+        (root / "wide.inputs").write_text(
+            fixture.replace("16 16 16", "80 80 80")
+            + "\ncase.kind=tgv\ntgv.U0=0.02\npackage.path=wide_package\n"
+        )
+        run(2, "wide.inputs", cpu=True)
+        opts = (
+            "package.path=wide_package",
+            "physics.nu=0.06",
+            "max_step=2",
+            "amrex.the_arena_init_size=0",
+        )
+        log = run(2, *opts, "checkpoint.interval=1", "checkpoint.prefix=wide")
+        writes = re.findall(
+            r"^LBM_NATIVE_AA phase=write .*? batches=1 peak_payload_bytes=(\d+)",
+            log,
+            re.M,
+        )
+        assert len(writes) == 4 and max(map(int, writes)) <= 32 << 20, log
+        log = run(1, *opts, "restart.path=wide_1", "checkpoint.prefix=remapped")
+        assert re.search(
+            rf"^LBM_NATIVE_AA phase=read .*? batches=1 peak_payload_bytes={16**3 * 19 * 4} "
+            r".*? streamed_batches=1 ",
+            log,
+            re.M,
+        ), log
+        # A single writer needs two batches for the same 125 FABs.
+        # Group only their metadata and still verify every byte.
+        [rewrite] = [
+            dict(item.split("=", 1) for item in line.split()[1:])
+            for line in log.splitlines()
+            if line.startswith("LBM_NATIVE_AA phase=write ")
+        ]
+        assert int(rewrite["batches"]) == 2 and int(rewrite["sync_groups"]) == 1
+        assert int(rewrite["peak_payload_bytes"]) <= 32 << 20
+        assert int(rewrite["reread_bytes"]) == 80**3 * 19 * 4
+        compare_checkpoints(root / "wide_2", root / "remapped_2")
+        print("Distributed AA window restored one FAB at a time", flush=True)
 
     if refined:
         write_layout(root / "layout")
@@ -251,10 +414,21 @@ def check(
         ]
 
     base_log = solve(2, "base", 4, "checkpoint.interval=1", *extra)
-    assert "LBM_HDF5 write driver=mpio " in base_log
-    assert "LBM_CHECKPOINT_DRIVER requested=inherit driver=mpio" in base_log
+    driver = "ifab" if native_aa else "mpio"
+    tag = "LBM_NATIVE_AA phase=" if native_aa else "LBM_HDF5 "
+    assert (tag + "write " if native_aa else "LBM_HDF5 write driver=mpio ") in base_log
+    assert f"LBM_CHECKPOINT_DRIVER requested=inherit driver={driver}" in base_log
     reference = loads(base_log)
     if not refined and "restart" in selected:
+        if native_aa:
+            for version in (1, 3):
+                prefix = f"singletons_{version}"
+                singleton_fixture(root / "base_1", root / prefix, version)
+                compare("base_1", prefix)
+                solve(reader, prefix, 2, f"restart.path={prefix}")
+                compare("base_2", f"{prefix}_2")
+            print("Narrow V1 and interleaved V3 recovery exact", flush=True)
+
         # Verify periodic and final writes with different diagnostic cadence.
         spaced = solve(
             2, "spaced", 4, "checkpoint.interval=2", "lbm3d.metrics_interval=3"
@@ -293,12 +467,22 @@ def check(
         )
         assert re.findall(r"^LBM_METRICS step=(\d+) ", wall, re.M) == ["2"]
         compare("base_2", "wall_2")
-    assert (root / "base_1/AA_0/State.h5").exists()
-    for directory in (root / "base_1").glob("AA_*"):
-        assert [f.name for f in directory.iterdir()] == ["State.h5"], directory
+    magic = "LBM3D_RESTART_IFAB_1" if native_aa else "LBM3D_RESTART_HDF5_2"
     first_line = (root / "base_1/Header").read_text().splitlines()[0]
-    assert first_line.startswith("LBM3D_RESTART_HDF5_2 ")
-    assert first_line.endswith(" mpio storage=1")
+    assert first_line.startswith(magic + " ")
+    assert first_line.endswith(f" {driver} storage=1")
+    if not native_aa:
+        assert (root / "base_1/AA_0/State.h5").exists()
+        for directory in (root / "base_1").glob("AA_*"):
+            assert [f.name for f in directory.iterdir()] == ["State.h5"], directory
+    else:
+        # The same binary must still honour explicit MPIO requests.
+        solve(2, "legacy", 1, driver="mpio")
+        assert (root / "legacy_1/AA_0/State.h5").exists()
+        compare("base_1", "legacy_1")
+        solve(reader, "upgraded", 2, "restart.path=legacy_1")
+        assert (root / "upgraded_2/AA_0/Manifest").exists()
+        compare("base_2", "upgraded_2")
 
     def preflight(path, reject=""):
         (root / "restore.inputs").write_text(
@@ -309,9 +493,18 @@ def check(
         assert ("CONFIG_OK solve" in log) == (not reject), log
         assert not list(root.glob("not_written_*"))
         if not reject:
-            assert "read_driver=mpio" in log and "write_driver=mpio" in log
+            assert f"read_driver={driver}" in log and f"write_driver={driver}" in log
 
     def corrupt_payload(name):
+        if native_aa:
+            file = next((root / name / "AA_0").glob("Batch_0_D_*"))
+            with file.open("r+b") as stream:
+                stream.seek(-1, 2)
+                flipped = stream.read(1)[0] ^ 1
+                stream.seek(-1, 2)
+                stream.write(bytes([flipped]))
+            solve(2, "bad", 4, f"restart.path={name}", reject="payload checksum")
+            return file
         block = next(archives(root / name))
         file = block.file
         with open_archive(file) as archive:
@@ -326,6 +519,16 @@ def check(
 
     if "integrity" in selected:
         preflight("base_1")
+    if "integrity" in selected and native_aa:
+        index = root / "base_1/AA_0/Manifest"
+        held = index.rename(index.with_suffix(".held"))
+        try:
+            preflight("base_1", "missing file")
+            index.write_bytes(held.read_bytes()[:-1])
+            preflight("base_1", "manifest checksum")
+        finally:
+            held.replace(index)
+    if "integrity" in selected and not native_aa:
         level = "AA_2" if refined else "AA_0"
         state = root / "base_1" / level / "State.h5"
         held = state.rename(state.with_suffix(".held"))
@@ -348,7 +551,7 @@ def check(
                 stream.seek(0)
                 stream.write(prefix[:8])
         preflight("base_1")
-    if not refined and "integrity" in selected:
+    if not native_aa and not refined and "integrity" in selected:
         for removed in ("mpi_io", "hdf5"):
             solve(
                 1,
@@ -393,8 +596,11 @@ def check(
                 f"lbm3d.mapping={mode}",
                 "checkpoint.interval=1",
             )
-            assert "LBM_HDF5 read driver=mpio " in resumed
-            assert "LBM_HDF5 write driver=mpio " in resumed
+            if native_aa:
+                assert tag + "read " in resumed and tag + "write " in resumed
+            else:
+                assert "LBM_HDF5 read driver=mpio " in resumed
+                assert "LBM_HDF5 write driver=mpio " in resumed
             samples = loads(resumed)
             assert sorted(samples) == [i for i in sorted(reference) if i > step]
             for i, values in samples.items():
@@ -421,7 +627,9 @@ def check(
     contract = b" coarse_fine=chen2006_v1"
     assert (contract in header) == refined
     marker = (checkpoint / "Complete").read_bytes()
-    mutations = [(b" mpio storage=1\n", b" mpio\n", "Unsupported historical MPIO")]
+    mutations = []
+    if not native_aa:
+        mutations.append((b" mpio storage=1\n", b" mpio\n", "Unsupported historical MPIO"))
     if refined:
         mutations.extend(
             (contract, replacement, "coarse_fine=chen2006_v1")
@@ -433,7 +641,7 @@ def check(
             assert modified != header
             checksum = digest(modified, 0)
             (checkpoint / "Header").write_bytes(modified)
-            (checkpoint / "Complete").write_text(f"LBM3D_RESTART_HDF5_2 {checksum}\n")
+            (checkpoint / "Complete").write_text(f"{magic} {checksum}\n")
             solve(2, "incompatible", 2, "restart.path=base_1", reject=reject)
     finally:
         (checkpoint / "Header").write_bytes(header)
@@ -456,7 +664,11 @@ def check(
         "bad",
         4,
         "restart.path=base_1",
-        reject="Incompatible or incomplete checkpoint",
+        reject=(
+            "manifest checksum"
+            if native_aa
+            else "Incompatible or incomplete checkpoint"
+        ),
     )
     odd.rename(other)
     (root / "saved").rename(odd)
@@ -468,7 +680,11 @@ def check(
         "bad",
         4,
         "restart.path=base_1",
-        reject=f"Missing or empty HDF5 checkpoint {data_file.relative_to(root)}",
+        reject=(
+            "invalid IFAB extent"
+            if native_aa
+            else f"Missing or empty HDF5 checkpoint {data_file.relative_to(root)}"
+        ),
     )
     (root / "base_3/Complete").write_text("incomplete")
     solve(
@@ -498,6 +714,11 @@ def main():
         action="append",
         choices=("restart", "model", "integrity"),
     )
+    parser.add_argument(
+        "--native-aa",
+        action="store_true",
+        help="Require native FP32 AA and legacy MPIO recovery",
+    )
     args = parser.parse_args()
     try:
         selected = selected_sections(args.section, args.core_only)
@@ -516,6 +737,7 @@ def main():
                 core_only=args.core_only,
                 two_gpu=args.two_gpu,
                 sections=selected,
+                native_aa=args.native_aa,
             )
     if args.section:
         print(

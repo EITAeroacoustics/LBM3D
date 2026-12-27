@@ -115,12 +115,12 @@ void LBM3D::InitWithWorkspace(detail::PopulationStaging* workspace) {
   bool const local_sponge =
       m_sponge_strength && m_sponge_strength->local_size() != 0;
   if (local_sponge) {
-    m_sponge_reference.resize(d3q19::ndir);
+    m_sponge_reference.resize(d3q19::ndir, amrex::GrowthStrategy::Exact);
     FillSpongeReference(m_sponge_reference.data(), stencil,
                         m_equilibrium_sponge);
     m_equilibrium_sponge.reference_values = m_sponge_reference.data();
   }
-  m_stencil.resize(1);
+  m_stencil.resize(1, amrex::GrowthStrategy::Exact);
   Gpu::copy(Gpu::hostToDevice, &stencil, &stencil + 1, m_stencil.begin());
 
   DefineState(workspace);

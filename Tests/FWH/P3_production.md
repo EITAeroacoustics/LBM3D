@@ -6,7 +6,7 @@
 
 | 位置 | 约定 |
 |---|---|
-| [公共并行文件操作](../../Source/Output/ParallelSeries.H) | 科学场与采样共用 MPIO 打开、传输设置和关闭检查。支持固定行段、空选择和可扩展时间轴。复用既有文本暂存与无覆盖发布机制 |
+| [公共并行文件操作](../../Source/CaseIO/ParallelSeries.H) | 科学场与采样共用 MPIO 打开、传输设置和关闭检查。支持固定行段、空选择和可扩展时间轴。复用既有文本暂存与无覆盖发布机制 |
 | [生产输入](../../Source/Application/DiagnosticOptions.cpp) | 沿用统一配置读取和路径冲突检查，登记 H5、XDMF 及 XML 暂存路径。未配置时不创建采样计划 |
 | [采样装配](../../Source/Application/SurfacePlan.cpp) | 在实际分区、完整格掩码生成后和预检返回前装配。每个盒独立验证同层支撑，所有盒按同一绝对粗步时钟交付 |
 | [V1 时序](../../Source/Output/SurfaceSeries.cpp) | 仅文件创建和变长 UTF-8 属性采用主进程串行阶段。面元、共享顶点、拓扑和各帧字段分布式写入，不在根进程汇聚全场 |

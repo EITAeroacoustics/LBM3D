@@ -77,6 +77,32 @@ bool InRegions(amrex::BoxList const& regions, amrex::IntVect const& cell) {
 int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   {
+    // Complementary maxima belong to one owner, even across levels.
+    lbm3d::detail::PopulationStaging owner, borrower;
+    owner.Define(0, 0, nullptr);
+    auto& buffers = owner.Active();
+    auto const max_count = std::numeric_limits<amrex::Long>::max();
+    AMREX_ALWAYS_ASSERT(!buffers.Fits(-1, 0) && !buffers.Fits(0, -1));
+    AMREX_ALWAYS_ASSERT(!buffers.Fits(max_count, 0));
+    AMREX_ALWAYS_ASSERT(!buffers.Fits(0, max_count));
+    AMREX_ALWAYS_ASSERT(!owner.Capacity().device && !owner.Capacity().pinned);
+    owner.Define(3, 0, nullptr);
+    borrower.Define(1, 257, &owner);
+    AMREX_ALWAYS_ASSERT(&buffers == &borrower.Active());
+    AMREX_ALWAYS_ASSERT(!borrower.Capacity().device &&
+                        !borrower.Capacity().pinned);
+    constexpr auto width = sizeof(lbm3d::Population);
+    AMREX_ALWAYS_ASSERT(owner.DeviceBytes() == 257 * width);
+    AMREX_ALWAYS_ASSERT(owner.PinnedBytes() == 260 * width);
+    auto const retained = owner.Capacity();
+    AMREX_ALWAYS_ASSERT(retained.device == buffers.device.capacity() * width);
+    AMREX_ALWAYS_ASSERT(retained.pinned ==
+                        (buffers.send.capacity() + buffers.receive.capacity()) *
+                            width);
+    owner.Define(1, 1, nullptr);
+    AMREX_ALWAYS_ASSERT(owner.Capacity().pinned == retained.pinned &&
+                        owner.Capacity().device == retained.device);
+
     // Count-only plans exercise MPI int boundaries without allocating payloads.
     lbm3d::detail::PopulationMessages messages;
     constexpr amrex::Long limit = std::numeric_limits<int>::max();

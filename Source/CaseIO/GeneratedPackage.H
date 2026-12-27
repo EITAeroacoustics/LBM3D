@@ -19,6 +19,10 @@ using FillLevel = std::function<SurfelLayout(
     int, amrex::BoxArray const&, amrex::DistributionMapping const&,
     amrex::Geometry const&, amrex::BoxArray const*)>;
 
+// Collective. Return true for VisMF after checking the archive limits on
+// every level. The same policy applies to --check-config and normal writes.
+bool CheckGeneratedFieldLayout(amrex::AmrMesh const& mesh);
+
 // Both operations borrow the current mesh for the duration of the call.
 // Coarsening may replace boxes and ownership between calls.
 void ValidateGeneratedGrid(amrex::AmrMesh const& mesh,

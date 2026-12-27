@@ -96,6 +96,10 @@ FixedHierarchyDriver::InterfaceBytes(int parent) const {
           interface.OddLinkCount(), interface.OddLinkBytes()};
 }
 
+ArrayCapacity FixedHierarchyDriver::InterfaceCapacity(int parent) const {
+  return m_interfaces.at(parent)->ExchangeCapacity();
+}
+
 std::size_t FixedHierarchyDriver::InterfaceDeviceBytes(int parent) const {
   return m_interfaces.at(parent)->ExchangeDeviceBytes();
 }

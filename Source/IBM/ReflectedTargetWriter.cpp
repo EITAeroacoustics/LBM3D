@@ -121,7 +121,7 @@ ReflectedTargetWriter::ReflectedTargetWriter(
   if (!requests.empty())
     m_first_failure.Define();
   if (mode == Samples::Snapshot)
-    m_implicit_values.resize(requests.size());
+    m_implicit_values.resize(requests.size(), amrex::GrowthStrategy::Exact);
 }
 
 void ReflectedTargetWriter::PlanReturn(

@@ -76,7 +76,7 @@ public:
       int b = (a + 1) % 3, c = (a + 2) % 3;
       auto count = std::int64_t(n[b]) * n[c];
       double area = smallest[b] * smallest[c];
-      if (count > (INT_MAX / 32 - total) / 2 ||
+      if (count > (max_surface_panels - total) / 2 ||
           !(area > 0 && std::isfinite(largest[b] * largest[c])))
         throw std::invalid_argument(name + " invalid area or MPI count limit");
       total += 2 * count;

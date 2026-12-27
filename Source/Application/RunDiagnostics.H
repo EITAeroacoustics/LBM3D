@@ -5,6 +5,7 @@
 #include <CentroidBudget.H>
 #include "PointLayout.H"
 #include "StepObserver.H"
+#include <SampleStorage.H>
 #include <FilePlan.H>
 #include <CompositeMetrics.H>
 #include <array>
@@ -85,12 +86,15 @@ std::unique_ptr<StepObserver> MakePlanarProfile(int interval,
 // Prepared once with the same rank-local mask for preflight and execution.
 // Surface sampling borrows the mask. Keep this object at a stable address.
 struct PreparedDiagnostics {
+  SampleStorage sampling_capacity;
   CentroidBudget centroid_budget;
   OutputMask mask;
   struct ProbePlans {
     std::size_t location_bytes = 0;
+    bool report_storage = false;
     std::vector<DistributedPoints> inputs;
-    std::vector<std::size_t> group_input;
+    std::vector<ProbeBatch> groups;
+    SampleStorage PlannedStorage() const;
   } probes;
   std::vector<std::unique_ptr<StepObserver>> observers;
   void Prepare(DiagnosticsConfig const& config,
@@ -117,6 +121,9 @@ public:
            (m_last_frame < 0 || final || step % m_config.series_interval == 0);
   }
   int WriteFrame(std::vector<amrex::BoxArray> const& covered);
+  bool HasGridFields() const { return m_config.HasGridFields(); }
+  // A snapshot is released inside Finish. Preserve only its measured bytes.
+  SampleStorage GridStorage() const { return m_grid_storage; }
   void PublishFrames();
   void ValidateCheckpoint(std::vector<LBM3D const*> const& levels);
   std::string PrepareCheckpoint();
@@ -147,6 +154,7 @@ private:
   OutputMask& m_mask;
   struct FieldPlan;
   std::unique_ptr<FieldPlan> m_fields;
+  SampleStorage m_grid_storage;
   void FinishFields(std::vector<amrex::BoxArray> const& covered);
   int m_first_frame = -1, m_last_frame = -1;
   // Run all registered observers before deciding whether to publish metrics.

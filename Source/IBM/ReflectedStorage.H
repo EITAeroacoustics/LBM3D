@@ -1,6 +1,7 @@
 #ifndef LBM3D_IBM_REFLECTED_STORAGE_H_
 #define LBM3D_IBM_REFLECTED_STORAGE_H_
 
+#include <ArrayCapacity.H>
 #include <AMReX_GpuContainers.H>
 #include <cstddef>
 
@@ -12,8 +13,22 @@ template <class... Arrays> std::size_t PayloadBytes(Arrays const&... arrays) {
   return ((arrays.size() * sizeof(*arrays.data())) + ...);
 }
 
-struct ReflectedStorage {
-  std::size_t host = 0, device = 0, pinned = 0;
+// Traverse the same owned arrays for logical payload and retained capacity.
+struct ReflectedStorage : ArrayCapacity {
+  bool retained = false;
+
+  template <class... Arrays>
+  void Count(std::size_t& total, Arrays const&... arrays) {
+    total = Sum(total,
+                retained ? CapacityBytes(arrays...) : PayloadBytes(arrays...));
+  }
+
+  template <class Buffers> void Staging(Buffers const& buffers) {
+    if (retained)
+      Add(buffers.Capacity());
+    else
+      Add({0, buffers.PinnedBytes(), buffers.DeviceBytes()});
+  }
 };
 
 // A nonempty plan reports the lowest failure key via Atomic::Min. Reset,
@@ -24,8 +39,8 @@ template <class Key> class FirstFailure {
 
 public:
   void Define() {
-    device.resize(1);
-    host.resize(1);
+    device.resize(1, amrex::GrowthStrategy::Exact);
+    host.resize(1, amrex::GrowthStrategy::Exact);
   }
 
   Key* Reset(Key sentinel) {
@@ -43,8 +58,8 @@ public:
   }
 
   void AddStorage(ReflectedStorage& bytes) const {
-    bytes.device += PayloadBytes(device);
-    bytes.pinned += PayloadBytes(host);
+    bytes.Count(bytes.device, device);
+    bytes.Count(bytes.pinned, host);
   }
 };
 } // namespace lbm3d::ibm::detail

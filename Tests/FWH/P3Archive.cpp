@@ -50,11 +50,13 @@ void Produce(bool owner, std::string_view mode) {
 #ifndef FRAME_ONLY
 #include <AMReX.H>
 #include <AMReX_ParmParse.H>
+#include <AMReX_ParallelDescriptor.H>
 #include <SurfaceCollectives.H>
 #include <ParallelSeries.H>
 #include <SurfaceRows.H>
 #include <type_traits>
 #if defined(__linux__)
+#include <hdf5.h>
 // Only the isolated CPU contract links this wrapper. Fail before the
 // private child's schema exists, when cleanup must already own its inode.
 namespace {
@@ -81,6 +83,7 @@ extern "C" herr_t __wrap_H5Awrite(hid_t attr, hid_t type, void const* data) {
 int main(int argc, char** argv) {
   amrex::Initialize(argc, argv, false);
   using namespace lbm3d::series;
+  namespace mpi = amrex::ParallelDescriptor;
   static_assert(!std::is_copy_constructible_v<File> &&
                 !std::is_move_constructible_v<File>);
   assert(mpi::NProcs() == 2);
@@ -123,7 +126,8 @@ int main(int argc, char** argv) {
   f.WriteAxis("/step", 1, std::int64_t(8));
   f.End();
   f.Read("axis.h5", lbm3d::case_io::Driver::Mpio);
-  auto step = f.ReadAxis("/step", 1, std::int64_t(0));
+  std::int64_t step = 0;
+  f.ReadAxisBlock("/step", 1, 1, &step);
   assert(step == 8);
   f.End();
   std::string_view mode = argc > 1 ? argv[1] : "";

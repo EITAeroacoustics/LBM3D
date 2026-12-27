@@ -1,6 +1,7 @@
 #ifndef LBM3D_BLOCK_ARCHIVE_H_
 #define LBM3D_BLOCK_ARCHIVE_H_
 #include "ArchiveDriver.H"
+#include <ArchiveCollectives.H>
 #include "RecordView.H"
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_MultiFab.H>
@@ -34,7 +35,7 @@ std::uint64_t WriteStateArchive(StateStorage storage, std::string const& path,
 // block in archive order. The borrowed range expires on return. Throw on
 // failure; all ranks must finish the archive before publication.
 struct StatePacking {
-  std::vector<char>& scratch;
+  HostBuffer<char>& scratch;
   std::function<void(int, std::span<char>)> fill;
   // Optional single closed archive. The caller must join and agree on
   // success across ranks before publishing any restart marker.

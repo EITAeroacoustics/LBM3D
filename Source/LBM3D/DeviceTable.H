@@ -10,7 +10,7 @@ namespace lbm3d::detail {
 template <class T>
 void CopyToDevice(std::vector<T> const& host,
                   amrex::Gpu::DeviceVector<T>& device) {
-  device.resize(host.size());
+  device.resize(host.size(), amrex::GrowthStrategy::Exact);
   if (!host.empty())
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, host.begin(), host.end(),
                      device.begin());

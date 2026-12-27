@@ -1,13 +1,17 @@
 #ifndef LBM3D_POINT_LAYOUT_H_
 #define LBM3D_POINT_LAYOUT_H_
 
+#include <AMReX_Array.H>
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Geometry.H>
 #include "SampleStorage.H"
 #include <AMReX_REAL.H>
 
+#include <algorithm>
 #include <array>
+#include <limits>
+#include <numeric>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -70,6 +74,13 @@ struct DistributedPoints {
   };
   std::vector<Row> rows;
   std::vector<int> owner_counts; // Root only, from the original scatter.
+  // Root broadcasts the global shape before planning any online batches.
+  bool probe_linear = false;
+  std::array<int, 2> probe_shape{}; // row count, unique support count
+  std::size_t SupportCount() const {
+    return std::accumulate(owner_counts.begin(), owner_counts.end(),
+                           std::size_t(0));
+  }
 };
 
 // Collective preflight. All ranks use the same grid and group order.
@@ -83,11 +94,51 @@ DistributedPoints ReadProbeGroup(std::string const& path,
 // observers. Only the root needs the receive buffer in a multi-rank run.
 struct PointBuffers {
   static constexpr std::size_t target_bytes = 8u << 20;
+  static constexpr std::size_t max_points = 65536;
+  static constexpr std::size_t max_supports = max_points * 8;
+  static constexpr int max_steps = 64;
+  static_assert(max_supports * 4 * max_steps <=
+                std::numeric_limits<int>::max());
+
+  // One slot is indivisible. Linear mode may need eight distinct supports
+  // per point. The 8 MiB target limits temporal batching, not a single frame.
+  static int Steps(std::size_t rows, int fields) {
+    AMREX_ALWAYS_ASSERT(rows > 0);
+    auto const bytes = Elements(rows, 1, fields) * sizeof(amrex::Real);
+    return std::clamp(int(target_bytes / bytes), 1, max_steps);
+  }
+  static std::size_t Elements(std::size_t supports, int steps, int fields) {
+    AMREX_ALWAYS_ASSERT(supports <= max_supports && steps >= 1 &&
+                        steps <= max_steps && fields >= 1 && fields <= 4);
+    return supports * steps * fields;
+  }
 
   // Construct inside the active AMReX session, once per observer or final
   // output. Only the direct download buffer uses the pinned arena.
   PointBuffers();
   SampleHostBuffer<amrex::Real> local, received;
+};
+
+// One descriptor per CSV. Consecutive compatible outputs share a single
+// device allocation owned by their first descriptor, including on empty ranks.
+struct ProbeBatch {
+  struct SampleEvent {
+    int coarse_step;
+    double time;
+  };
+
+  std::size_t input, output_count = 1;
+  int interval_steps, buffer_steps;
+  int field_count, column_count;
+  std::array<int, 4> columns{0, 1, 2, 3};
+  amrex::GpuArray<int, 4> field_indices{};
+
+  ProbeBatch(std::size_t input_index, int interval, int points,
+             std::vector<std::string> const& fields);
+  bool Include(ProbeBatch& other);
+  std::size_t Elements(std::size_t count) const {
+    return PointBuffers::Elements(count, buffer_steps, field_count);
+  }
 };
 
 namespace sample_point_detail {

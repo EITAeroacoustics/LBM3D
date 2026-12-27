@@ -1,4 +1,9 @@
 #include <GridQuery.H>
+#include <ArrayCapacity.H>
+#include <CollectiveCallback.H>
+#include <ArchiveCollectives.H>
+#include <PeerLayout.H>
+#include <stdexcept>
 #include "ScientificOutput.H"
 #include <SurfelData.H>
 #include <AMReX_BoxArray.H>
@@ -33,29 +38,65 @@ void PublishSeries(std::string const& path) {
 namespace {
 using Count = std::int64_t;
 
-// The existing point-only and mixed meshes use different collective orders.
-// Keep their wire counts and ordering while sharing the range checks.
+void CheckMeshCapacity(bool failed) {
+  int const rank = case_io::FirstFailure(failed);
+  if (rank != mpi::NProcs())
+    throw std::overflow_error("Scientific mesh capacity exceeded on rank " +
+                              std::to_string(rank));
+}
+
+template <class Corners>
+Count ReserveCorners(Corners& corners, std::size_t n, std::size_t cells) {
+  auto const mixed = ArrayCapacity::Sum(n, ArrayCapacity::Bytes(cells, 2));
+  bool failed =
+      ArrayCapacity::Bytes(n, sizeof(*corners.data())) > ArrayCapacity::limit ||
+      mixed > ArrayCapacity::limit;
+  if (!failed) {
+    try {
+      corners.reserve(n, amrex::GrowthStrategy::Exact);
+    } catch (std::bad_alloc const&) {
+      failed = true;
+    }
+  }
+  CheckMeshCapacity(failed);
+  return static_cast<Count>(mixed);
+}
+
+// Validate the exact global dimensions before the signed prefix scan.
+// Each 32-bit column fits a Long for up to INT_MAX participants. A
+// negative local count also forces the high word out of range.
 template <int N>
 std::array<MeshRows, N> NumberRanges(std::array<Count, N> const& local) {
   static_assert(N == 1 || N == 3);
   static_assert(sizeof(amrex::Long) == sizeof(Count));
-  std::array<Count, N> offset{};
-  std::array<amrex::Long, N> total;
-  std::copy(local.begin(), local.end(), total.begin());
-  auto maximum = total;
+  std::array<Count, N> offset{}, total{};
+  std::array<amrex::Long, N> maximum;
+  std::array<amrex::Long, 2 * N> words;
+  constexpr auto mask = 0xffffffffULL;
+  for (int i = 0; i < N; ++i) {
+    auto n = static_cast<std::uint64_t>(local[i]);
+    words[2 * i] = n >> 32;
+    words[2 * i + 1] = n & mask;
+    maximum[i] = local[i];
+  }
+  if (mpi::NProcs() > 1)
+    mpi::ReduceLongSum(words.data(), 2 * N);
+  for (int i = 0; i < N; ++i) {
+    auto high = words[2 * i] + (words[2 * i + 1] >> 32);
+    if (high > (std::numeric_limits<Count>::max() >> 32))
+      throw std::overflow_error("Scientific mesh row count overflow");
+    total[i] = (high << 32) | (words[2 * i + 1] & mask);
+    // Vertex rows store three doubles. Connectivity uses one int64 per row.
+    auto const width = i == 0 ? 24 : 8;
+    if (total[i] > std::numeric_limits<MPI_Offset>::max() / width)
+      throw std::overflow_error(
+          "Scientific mesh dataset exceeds file offset range");
+  }
   if (mpi::NProcs() > 1) {
-    auto scan = [&] {
-      BL_MPI_REQUIRE(MPI_Exscan(local.data(), offset.data(), N, MPI_INT64_T,
-                                MPI_SUM, mpi::Communicator()));
-      if (mpi::MyProc() == 0)
-        offset.fill(0);
-    };
-    if constexpr (N == 3)
-      scan();
-    mpi::ReduceLongSum(total.data(), N);
+    // Only one small rank table resides on the I/O rank. Use the same
+    // checked prefix order as CaseIO, also for empty partitions.
+    offset = case_io::RankOffsets(local, total.data());
     mpi::ReduceLongMax(maximum.data(), N);
-    if constexpr (N == 1)
-      scan();
   }
   std::array<MeshRows, N> rows;
   for (int i = 0; i < N; ++i) {
@@ -80,20 +121,34 @@ template <class K> struct Vertex {
   Count block;
 };
 
+// Packet lengths are known before posting. Allocate exactly once and
+// keep the ordered map only for routing nonempty peers.
+template <class T> using Packets = std::map<int, case_io::HostBuffer<T>>;
+template <class T> auto& Packet(Packets<T>& packets, int peer, std::size_t n) {
+  auto& data =
+      packets.try_emplace(peer, case_io::HostStorage<T>()).first->second;
+  data.reserve(n, amrex::GrowthStrategy::Exact);
+  return data;
+}
+
 // Only candidate neighbours exchange keys. Reverse the same message order
 // to return file IDs, including -1 for vertices not owned by the responder.
-template <class T>
-void Exchange(std::map<int, std::vector<T>> const& outgoing,
-              std::map<int, std::vector<T>>& incoming) {
+template <class T, class Prepare>
+void Exchange(Packets<T> const& outgoing, Packets<T>& incoming,
+              char const* phase, int step, Prepare const& prepare) {
   static_assert(std::is_trivially_copyable_v<T>);
   constexpr std::size_t batch = 1 << 18;
   // Reserve before posting. Both maps stay alive and immutable in size
   // through completion, including on ranks with only one direction of traffic.
-  std::size_t count = 0;
-  for (auto const& entry : incoming)
-    count += entry.second.size() / batch + (entry.second.size() % batch != 0);
+  static_assert(batch <= std::numeric_limits<int>::max() / sizeof(T));
   std::vector<mpi::Message> requests;
-  requests.reserve(count);
+  detail::CollectiveCallback(mpi::Communicator(), phase, step, [&] {
+    prepare();
+    std::size_t count = 0;
+    for (auto const& entry : incoming)
+      count += entry.second.size() / batch + (entry.second.size() % batch != 0);
+    requests.reserve(count);
+  });
   int const tag = mpi::SeqNum();
   for (auto& [peer, values] : incoming)
     for (std::size_t i = 0; i < values.size(); i += batch) {
@@ -111,14 +166,17 @@ void Exchange(std::map<int, std::vector<T>> const& outgoing,
     request.wait();
 }
 
+// Pointers in the AMReX packets must name a type visible to CUDA's
+// generated code. Keep it local to this translation unit.
+struct PointEntry {
+  // Minimum local block until ownership is settled, then the file ID.
+  Count slot;
+  bool owned = true;
+  bool interior = false;
+};
+
 template <class Key> class SharedPoints {
-  struct Entry {
-    // Minimum local block until ownership is settled, then the file ID.
-    // Corner references bind to this same slot throughout both phases.
-    Count slot;
-    bool owned = true;
-    bool interior = false;
-  };
+  using Entry = PointEntry;
   using Nodes = std::map<Key, Entry>;
   using Node = typename Nodes::value_type;
   // Map nodes are stable through numbering. Only the immutable coordinate
@@ -164,70 +222,107 @@ public:
       Share(node, peer);
     return std::cref(entry.slot);
   }
-  void Number(MeshLayout& layout, Count indices, Count cells) {
+  template <class Collect>
+  void Number(MeshLayout& layout, Count indices, Count cells, int step,
+              Collect const& collect) {
+    peer_layout::CountBlocks<Count> counts;
+    auto build = [&] {
+      collect();
+      if (mpi::NProcs() > 1) {
+        counts.Prepare();
+        for (int peer = 0; peer < mpi::NProcs(); ++peer) {
+          auto it = m_peers.find(peer);
+          Count const n = it == m_peers.end() ? 0 : it->second.size();
+          counts.Set(peer, &n);
+        }
+      }
+    };
+    detail::CollectiveCallback(mpi::Communicator(), "mesh vertices", step,
+                               build);
     if (mpi::NProcs() == 1) {
       NumberRows(layout, m_entries.size(), indices, cells);
       AssignIds(layout.points.offset);
       return;
     }
     using Query = Vertex<Key>;
-    std::vector<Count> send(mpi::NProcs()), recv(send.size());
-    std::map<int, std::vector<Query>> queries, incoming;
-    std::map<int, std::vector<Count>> answers, returned;
+    Packets<Query> queries, incoming;
+    Packets<Count> answers, returned;
     // Local bindings follow wire order. Only keys and block IDs cross ranks.
-    std::map<int, std::vector<Entry*>> destinations;
-    for (auto& [peer, nodes] : m_peers) {
-      send[peer] = nodes.size();
-      auto& outgoing = queries[peer];
-      auto& targets = destinations[peer];
-      outgoing.reserve(nodes.size());
-      targets.reserve(nodes.size());
-      for (auto* node : nodes) {
-        outgoing.push_back({node->first, node->second.slot});
-        targets.push_back(&node->second);
-      }
-      nodes.clear();
+    Packets<Entry*> destinations;
+    counts.Exchange();
+    // Both directions coexist. Query is larger than the returned ID
+    // and the pointer to its stable local binding.
+    std::size_t bytes = 0;
+    auto charge = [&](std::size_t n) {
+      bytes = ArrayCapacity::Sum(
+          bytes, ArrayCapacity::Bytes(n, sizeof(Query) + sizeof(Entry*)));
+    };
+    for (auto const& [peer, nodes] : m_peers)
+      charge(nodes.size());
+    for (int peer = 0; peer < mpi::NProcs(); ++peer) {
+      Count n;
+      counts.Get(peer, &n);
+      charge(n);
     }
-    m_peers.clear();
-    BL_MPI_REQUIRE(MPI_Alltoall(send.data(), 1, MPI_INT64_T, recv.data(), 1,
-                                MPI_INT64_T, mpi::Communicator()));
-    for (int peer = 0; peer < mpi::NProcs(); ++peer)
-      if (recv[peer])
-        incoming[peer].resize(recv[peer]);
-    Exchange(queries, incoming);
+    CheckMeshCapacity(bytes > ArrayCapacity::limit);
+    auto prepare_queries = [&] {
+      for (auto& [peer, nodes] : m_peers) {
+        auto& outgoing = Packet(queries, peer, nodes.size());
+        auto& targets = Packet(destinations, peer, nodes.size());
+        for (auto* node : nodes) {
+          outgoing.push_back({node->first, node->second.slot});
+          targets.push_back(&node->second);
+        }
+        nodes.clear();
+      }
+      m_peers.clear();
+      for (int peer = 0; peer < mpi::NProcs(); ++peer) {
+        Count n;
+        counts.Get(peer, &n);
+        if (n)
+          Packet(incoming, peer, n).resize(n, amrex::GrowthStrategy::Exact);
+      }
+    };
+    Exchange(queries, incoming, "mesh queries", step, prepare_queries);
     queries.clear();
     // Resolve each incoming key once. AssignIds updates the same nodes
     // after all peers have contributed to the ownership decision.
-    std::map<int, std::vector<Entry const*>> sources;
-    for (auto& [peer, values] : incoming) {
-      auto& matches = sources[peer];
-      matches.reserve(values.size());
-      for (auto const& v : values) {
-        auto it = m_entries.find(v.key);
-        auto* entry = it == m_entries.end() ? nullptr : &it->second;
-        if (entry && v.block < entry->slot)
-          entry->owned = false;
-        matches.push_back(entry);
+    Packets<Entry const*> sources;
+    auto match = [&] {
+      for (auto& [peer, values] : incoming) {
+        auto& matches = Packet(sources, peer, values.size());
+        for (auto const& v : values) {
+          auto it = m_entries.find(v.key);
+          auto* entry = it == m_entries.end() ? nullptr : &it->second;
+          if (entry && v.block < entry->slot)
+            entry->owned = false;
+          matches.push_back(entry);
+        }
+        values = case_io::HostStorage<Query>();
       }
-      std::vector<Query>().swap(values);
-    }
-    incoming.clear();
+      incoming.clear();
+    };
+    detail::CollectiveCallback(mpi::Communicator(), "mesh matches", step,
+                               match);
     Count count = 0;
     for (auto const& item : m_entries)
       count += item.second.owned;
-    NumberRows(layout, count, indices, cells);
-    AssignIds(layout.points.offset);
-    for (auto& [peer, matches] : sources) {
-      auto& reply = answers[peer];
-      reply.reserve(matches.size());
-      for (auto const* entry : matches)
-        reply.push_back(entry ? entry->slot : -1);
-      std::vector<Entry const*>().swap(matches);
-    }
-    sources.clear();
-    for (auto const& [peer, targets] : destinations)
-      returned[peer].resize(targets.size());
-    Exchange(answers, returned);
+    MeshLayout numbered;
+    NumberRows(numbered, count, indices, cells);
+    AssignIds(numbered.points.offset);
+    auto prepare_answers = [&] {
+      for (auto& [peer, matches] : sources) {
+        auto& reply = Packet(answers, peer, matches.size());
+        for (auto const* entry : matches)
+          reply.push_back(entry ? entry->slot : -1);
+        matches = case_io::HostStorage<Entry const*>();
+      }
+      sources.clear();
+      for (auto const& [peer, targets] : destinations)
+        Packet(returned, peer, targets.size())
+            .resize(targets.size(), amrex::GrowthStrategy::Exact);
+    };
+    Exchange(answers, returned, "mesh replies", step, prepare_answers);
     for (auto const& [peer, values] : returned) {
       auto const& targets = destinations.at(peer);
       for (std::size_t i = 0; i < values.size(); ++i)
@@ -237,6 +332,7 @@ public:
           entry.slot = values[i];
         }
     }
+    layout = numbered;
   }
   static Count Id(Corner corner) {
     Count id = corner.get();
@@ -294,7 +390,7 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
   // even for a Y-normal plane whose corners wind in Z, X order.
   using Index = std::array<int, 2>;
   SharedPoints<Index> unique;
-  std::vector<SharedPoints<Index>::Corner> corners;
+  auto corners = case_io::HostStorage<SharedPoints<Index>::Corner>();
   int const u = (axis + 1) % 3, v = (axis + 2) % 3;
   int const iu = u > v, iv = 1 - iu;
   int normal = 0;
@@ -306,16 +402,9 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
     return xyz;
   };
   auto& [points, mixed, faces] = layout_plan;
-  if (!faces.total) {
-    BL_PROFILE("LBM.BuildPlaneTopology");
+  std::size_t corner_count = 0;
+  auto collect = [&] {
     auto const& cells = rows.value();
-    AMREX_ALWAYS_ASSERT(!levels.empty() && levels.size() <= 31);
-    normal = index - levels.back().geometry.Domain().smallEnd(axis);
-    std::size_t corner_count = 4 * cells.size();
-    if (!covered.empty())
-      for (auto const& cell : cells)
-        corner_count += std::popcount(cell.split_edges);
-    corners.reserve(corner_count);
     for (auto const& cell : cells) {
       int lev = cell.level;
       auto const& domain = levels[lev].geometry.Domain();
@@ -412,7 +501,19 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
         }
       });
     }
-    unique.Number(layout_plan, corners.size() + 2 * cells.size(), cells.size());
+  };
+  if (!faces.total) {
+    BL_PROFILE("LBM.BuildPlaneTopology");
+    auto const& cells = rows.value();
+    AMREX_ALWAYS_ASSERT(!levels.empty() && levels.size() <= 31);
+    normal = index - levels.back().geometry.Domain().smallEnd(axis);
+    corner_count = ArrayCapacity::Bytes(cells.size(), 4);
+    if (!covered.empty())
+      for (auto const& cell : cells)
+        corner_count =
+            ArrayCapacity::Sum(corner_count, std::popcount(cell.split_edges));
+    auto const indices = ReserveCorners(corners, corner_count, cells.size());
+    unique.Number(layout_plan, indices, cells.size(), step, collect);
   }
   MeshFile file(path, time, step, "Plane", first_step, encoding);
   file.Topology(mixed, faces.total, [&](auto emit) {
@@ -425,7 +526,7 @@ void WritePlaneXdmf(std::string const& path, PlaneMeshView mesh,
         emit(unique.Id(corners[start++]));
     }
   });
-  decltype(corners){}.swap(corners);
+  corners = case_io::HostStorage<typename decltype(corners)::value_type>();
   file.Points(points, [&](auto emit) {
     auto const& fine = levels.back().geometry;
     unique.Owned([&](Index ij) {
@@ -454,19 +555,9 @@ void WriteSurfaceXdmf(std::string const& path, SurfaceMeshView mesh,
   auto const& layout = mesh.layout;
   auto const& mapping = mesh.mapping;
   SharedPoints<XYZ> unique;
-  std::vector<SharedPoints<XYZ>::Corner> corners;
+  auto corners = case_io::HostStorage<SharedPoints<XYZ>::Corner>();
   auto& [points, mixed, faces] = layout_plan;
-  if (!faces.total) {
-    BL_PROFILE("LBM.BuildSurfaceTopology");
-    // Store one slot reference per vertex occurrence for the first frame only.
-    std::size_t corner_count = 0;
-    Count polygons = 0;
-    for (auto const& box : boxes) {
-      polygons += box.facets.size();
-      for (auto const& face : box.facets)
-        corner_count += face.vertices.size();
-    }
-    corners.reserve(corner_count);
+  auto collect = [&] {
     grid::Hits hits;
     std::vector<int> peers;
     for (std::size_t i = 0; i < boxes.size(); ++i) {
@@ -490,7 +581,19 @@ void WriteSurfaceXdmf(std::string const& path, SurfaceMeshView mesh,
           corners.push_back(unique.Add(key, box.box_id, false, peers));
       }
     }
-    unique.Number(layout_plan, Count(corners.size()) + 2 * polygons, polygons);
+  };
+  if (!faces.total) {
+    BL_PROFILE("LBM.BuildSurfaceTopology");
+    // Store one slot reference per vertex occurrence for the first frame only.
+    std::size_t corner_count = 0;
+    std::size_t polygons = 0;
+    for (auto const& box : boxes) {
+      polygons = ArrayCapacity::Sum(polygons, box.facets.size());
+      for (auto const& face : box.facets)
+        corner_count = ArrayCapacity::Sum(corner_count, face.vertices.size());
+    }
+    auto const indices = ReserveCorners(corners, corner_count, polygons);
+    unique.Number(layout_plan, indices, polygons, mesh.coarse_step, collect);
   }
   AMREX_ALWAYS_ASSERT(densities.size() == std::size_t(faces.local));
   MeshFile file(path, mesh.time, mesh.coarse_step, "Surface", first_step);
@@ -504,14 +607,14 @@ void WriteSurfaceXdmf(std::string const& path, SurfaceMeshView mesh,
           emit(unique.Id(corners[start++]));
       }
   });
-  decltype(corners){}.swap(corners);
+  corners = case_io::HostStorage<typename decltype(corners)::value_type>();
   file.Points(points, [&](auto emit) {
     unique.Owned([&](XYZ const& key) { emit(key[0], key[1], key[2]); });
   });
   unique = {};
-  file.ScalarField(
-      FieldDescriptor{"rho", H5T_NATIVE_DOUBLE, 1, FieldLifetime::PerFrame},
-      faces, densities);
+  file.ScalarField(FieldDescriptor{"rho", series::Scalar::Float64, 1,
+                                   FieldLifetime::PerFrame},
+                   faces, densities);
   file.Publish();
   amrex::Print() << "LBM_SURFEL_DENSITY path=" << path
                  << " sampling=fluid_side_affine_centroid\n";

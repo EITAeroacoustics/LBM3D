@@ -115,6 +115,34 @@ def check_accounting(log, ranks, levels, executing, sponge=False):
     assert len(payloads) == (levels * ranks if executing else 0), log
     totals = records("LBM_PAYLOAD")
     assert len(totals) == (2 * ranks if executing else 0), totals
+    combined = records("COMBINED_CAPACITY")
+    phases = ["layout"] + (["prebind", "initialize", "run"] if executing else [])
+    assert [row["phase"] for row in combined] == phases, combined
+    plans = records("LBM_PHASE_CAPACITY")
+    assert len(plans) == (3 * ranks if executing else 0), plans
+    for summary in combined[1:]:
+        rows = [r for r in plans if r["phase"] == summary["phase"]]
+        rows.sort(key=lambda r: int(r["rank"]))
+        assert [int(r["rank"]) for r in rows] == list(range(ranks)), rows
+        for name in ("host", "pinned_subset", "device"):
+            key = name + "_bytes"
+            values = [
+                int(r["solver_" + key]) + int(r["sampling_plan_" + key]) for r in rows
+            ]
+            assert int(summary[key]) == max(values), (summary, rows)
+            owner = "pinned" if name == "pinned_subset" else name
+            assert int(summary[owner + "_rank"]) == values.index(max(values))
+            assert int(summary["job_" + key]) == sum(values)
+    for row in combined:
+        size = int(row["device_bytes"])
+        assert size >= max(peak) and int(row["job_device_bytes"]) >= size, row
+        if row["phase"] in ("initialize", "run"):
+            for payload in totals:
+                if payload["phase"] == row["phase"]:
+                    assert size >= int(payload["device_bytes"]), (row, payload)
+                    assert int(row["pinned_subset_bytes"]) >= int(
+                        payload["pinned_bytes"]
+                    )
     if not executing:
         return
     assert any(int(row["ibm_device_bytes"]) for row in totals) == sponge, totals
@@ -247,6 +275,14 @@ def main():
                     raise AssertionError(log)
         print(folder.name, ranks, mode, expected, "bytes passed", flush=True)
 
+    def preprocess(folder):
+        subprocess.run(
+            [str(writer), "--config", "preprocess.inputs"],
+            cwd=folder,
+            check=True,
+            timeout=120,
+        )
+
     def check_sponge_layout(folder):
         # Allocating L0 sponge FABs before assigning finer levels can alter
         # AMReX's memory-based rank ordering. Compare the two entry points
@@ -259,9 +295,7 @@ def main():
                 if not line.startswith("sponge.") or line.startswith("sponge.x_min.")
             )
         )
-        subprocess.run(
-            [str(writer), "--config", path.name], cwd=folder, check=True, timeout=120
-        )
+        preprocess(folder)
         (folder / "budget.inputs").write_text(
             "package.directory = package\nfluid.kinematic_viscosity = 0.02\n"
             "run.max_steps = 1\nlog.resource_usage = 1\n"
@@ -292,25 +326,19 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         # UniformFlow uses 16 blocks of 32³. Both RefinedTGV levels use 8
         # blocks of 16³. Count the separate ghost layer of every FAB.
-        for name, ranks, mode, width, levels in (
-            ("UniformFlow", 2, "automatic", 32, 1),
-            ("RefinedTGV", 1, "weighted_sfc", 16, 2),
-            ("RefinedTGV", 2, "weighted_knapsack", 16, 2),
+        for name, width, levels, layouts in (
+            ("UniformFlow", 32, 1, ((2, "automatic"),)),
+            ("RefinedTGV", 16, 2, ((1, "weighted_sfc"), (2, "weighted_knapsack"))),
         ):
-            folder = Path(tmp) / f"{name}-{ranks}"
+            folder = Path(tmp) / name
             shutil.copytree(ROOT / "Examples" / name, folder)
-            path = folder / "preprocess.inputs"
-            subprocess.run(
-                [str(writer), "--config", path.name],
-                cwd=folder,
-                check=True,
-                timeout=120,
-            )
-            expected = (16 // ranks) * (width + 2) ** 3 * 19 * POPULATION_BYTES
-            macro_bytes = (16 // levels // ranks) * width**3 * 4 * 8
-            check(folder, ranks, mode, expected, levels - 1, macro_bytes)
-            if name == "UniformFlow":
-                check_reservation(folder, ranks, levels)
+            preprocess(folder)
+            for ranks, mode in layouts:
+                expected = (16 // ranks) * (width + 2) ** 3 * 19 * POPULATION_BYTES
+                macro_bytes = (16 // levels // ranks) * width**3 * 4 * 8
+                check(folder, ranks, mode, expected, levels - 1, macro_bytes)
+                if name == "UniformFlow":
+                    check_reservation(folder, ranks, levels)
 
         sphere = Path(tmp) / "RefinedSphere3D"
         shutil.copytree(ROOT / "Examples/RefinedSphere3D", sphere)

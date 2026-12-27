@@ -12,10 +12,11 @@ struct MachPeak;
 
 // Rank-local payloads are already included in arena accounting.
 struct LevelPayload {
-  std::size_t device = 0, pinned = 0;
+  std::size_t device = 0, pinned = 0, reserved_device = 0, reserved_pinned = 0;
 };
 LevelPayload PrintLevelStorage(LBM3D const& solver, int level,
-                               FixedHierarchyDriver const* hierarchy);
+                               FixedHierarchyDriver const* hierarchy,
+                               bool report);
 
 void PrintMachPeak(int step, double max_ma, MachPeak const& peak);
 

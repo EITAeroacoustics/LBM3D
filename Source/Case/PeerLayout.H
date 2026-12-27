@@ -3,7 +3,9 @@
 
 #include <AMReX_BLassert.H>
 #include <AMReX_ParallelDescriptor.H>
-#include <mpi.h>
+#include <AMReX_NonLocalBC.H>
+#include <cstring>
+#include <type_traits>
 
 #include <cstddef>
 #include <limits>
@@ -12,15 +14,48 @@
 
 namespace lbm3d::peer_layout {
 
-// Dense initialization plans use global AMReX rank order, including self
-// and empty peers. Each slot counts records before payload scaling.
+// Uniform metadata exchange in full-case rank order. The AMReX
+// communication arena exposes bytes, not necessarily aligned T objects.
+// Prepare before the collective so callers can coordinate allocation errors.
+template <class T> class CountBlocks {
+  static_assert(std::is_integral_v<T>);
+  amrex::NonLocalBC::CommData outgoing, incoming;
+  std::size_t block = 0;
+
+public:
+  void Prepare(int width = 1) {
+    AMREX_ALWAYS_ASSERT(width == 1 || width == 2);
+    AMREX_ALWAYS_ASSERT(amrex::The_Comms_Arena()->isHostAccessible());
+    block = width * sizeof(T);
+    for (auto* data : {&outgoing, &incoming})
+      amrex::NonLocalBC::PrepareCommBuffersUniform(
+          *data, {}, 1, sizeof(T), block,
+          amrex::ParallelDescriptor::Communicator());
+  }
+  void Set(std::size_t rank, T const* counts) {
+    std::memcpy(outgoing.the_data.get() + rank * block, counts, block);
+  }
+  void Exchange() {
+    amrex::NonLocalBC::Alltoall(outgoing, incoming, block,
+                                amrex::ParallelDescriptor::Communicator());
+  }
+  void Get(std::size_t rank, T* counts) const {
+    std::memcpy(counts, incoming.the_data.get() + rank * block, block);
+  }
+};
+
 inline void ExchangeCounts(std::span<int const> send, std::span<int> receive) {
-  namespace pd = amrex::ParallelDescriptor;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      send.size() == std::size_t(pd::NProcs()) && receive.size() == send.size(),
+      send.size() == std::size_t(amrex::ParallelDescriptor::NProcs()) &&
+          receive.size() == send.size(),
       "MPI count exchange requires one slot per rank.");
-  BL_MPI_REQUIRE(MPI_Alltoall(send.data(), 1, MPI_INT, receive.data(), 1,
-                              MPI_INT, pd::Communicator()));
+  CountBlocks<int> counts;
+  counts.Prepare();
+  for (std::size_t i = 0; i < send.size(); ++i)
+    counts.Set(i, &send[i]);
+  counts.Exchange();
+  for (std::size_t i = 0; i < receive.size(); ++i)
+    counts.Get(i, &receive[i]);
 }
 
 // Both prefix and count are in records. Bound the sum in MPI datatype

@@ -10,14 +10,14 @@
 #include <vector>
 namespace lbm3d::checkpoint_blocks {
 case_io::StateStorage Storage();
-std::function<void()> Restore(std::uint64_t identity, DistributionFab& state,
-                              std::string const& path,
-                              amrex::Geometry const& geom, int step,
-                              case_io::Driver driver,
-                              std::optional<int> report_level = std::nullopt);
+std::function<void()>
+Restore(std::uint64_t identity, DistributionFab& state, std::string const& path,
+        amrex::Geometry const& geom, int step, case_io::Driver driver,
+        std::optional<int> report_level = std::nullopt, bool native = false);
 std::uint64_t Write(LBM3D const& level, std::string const& path,
-                    amrex::Long& extra_bytes, std::vector<char>& buffer,
+                    amrex::Long& extra_bytes, case_io::HostBuffer<char>& buffer,
                     case_io::Driver driver,
                     std::optional<int> report_level = std::nullopt,
-                    std::future<bool>* persistence = nullptr);
+                    std::future<bool>* persistence = nullptr,
+                    bool native = false);
 } // namespace lbm3d::checkpoint_blocks

@@ -14,54 +14,23 @@ import sys
 import h5py
 import numpy as np
 
-from .replay import child, dataset, open_pair, require, read_motions, attributes
+from .replay import (
+    BASE,
+    MIB,
+    PORTABLE,
+    BudgetError,
+    attributes,
+    available as available,
+    child,
+    dataset,
+    geometry_budget,
+    guard,
+    open_pair,
+    read_motions,
+    require,
+)
 
-MIB = 1 << 20
-BASE = 96 * MIB
 LINE = 65536
-
-
-class BudgetError(MemoryError):
-    """A forecast exceeded available resources before allocation."""
-
-
-def available():
-    """Leave operating headroom and respect enclosing cgroup v2 limits."""
-    free = os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
-    try:
-        for line in Path("/proc/meminfo").read_text().splitlines():
-            if line.startswith("MemAvailable:"):
-                free = int(line.split()[1]) * 1024
-        root = Path("/sys/fs/cgroup")
-        for line in Path("/proc/self/cgroup").read_text().splitlines():
-            if not line.startswith("0::/"):
-                continue
-            group = root / line[4:]
-            while group.is_relative_to(root):
-                if (group / "memory.max").exists():
-                    limit = (group / "memory.max").read_text().strip()
-                    if limit != "max":
-                        free = min(
-                            free,
-                            max(
-                                0,
-                                int(limit)
-                                - int((group / "memory.current").read_text()),
-                            ),
-                        )
-                group = group.parent
-    except (OSError, ValueError):
-        pass
-    return free * 3 // 4
-
-
-def guard(terms, limit):
-    needed = sum(terms.values())
-    if needed > limit:
-        raise BudgetError(
-            f"memory required={needed} limit={limit} bytes; largest={max(terms, key=terms.get)}; {terms}"
-        )
-    return needed
 
 
 def lines(path, kind, digest):
@@ -464,13 +433,13 @@ def plan(path, pair, limit, target=None, *, workers=1, block_frames=None, amrex=
             metadata=65536 * (len(surfaces) + len(child(file, "Regions"))),
         )
         guard(terms, limit)
+        shapes, storage, scratch = geometry_budget(
+            surfaces, info["Integrity"] == PORTABLE
+        )
         topology = 0
-        for name in surfaces:
-            g = child(child(surfaces, name), "Geometry")
-            sizes[name] = len(dataset(g, "surfel_id", (None,), "<u8"))
-            topology += 128 * len(dataset(g, "coordinates", (None, 3))) + 512 * len(
-                dataset(g, "connectivity", (None,), "<i8")
-            )
+        for name, (panels, vertices, indices) in shapes.items():
+            sizes[name] = panels
+            topology += 128 * vertices + 512 * indices
         for name, names in estimates.items():
             for surface in names:
                 if surface not in sizes:
@@ -519,7 +488,7 @@ def plan(path, pair, limit, target=None, *, workers=1, block_frames=None, amrex=
         }
         n = sum(sizes.values())
         active = {s for names in estimates.values() for s in names}
-        groups = set(map(tuple, estimates.values()))
+        groups = dict.fromkeys(map(tuple, estimates.values()))
         selected = sum(sizes[s] for g in groups for s in g)
         windows = max(len(groups), len(active))
         terms["worker_stacks"] = (
@@ -530,7 +499,8 @@ def plan(path, pair, limit, target=None, *, workers=1, block_frames=None, amrex=
         # All surfaces are decoded. Cover old/new batches, per-observer
         # propagation/history, joint wall slices and one prior output.
         terms.update(
-            geometry=topology + 512 * n,
+            # Polygon checks finish before acoustic geometry work starts.
+            geometry=max(storage + scratch, topology + 512 * n),
             workspace=2048 * selected,
             rays_history=192 * selected * len(obs),
             traces_spectra=128
@@ -543,6 +513,12 @@ def plan(path, pair, limit, target=None, *, workers=1, block_frames=None, amrex=
             + 128 * min(n, 4096) * 8,
         )
         if amrex is not None:
+            from .native import WORKER_OVERHEAD, fixed_buffers, rotor_buffers
+
+            # Only install-time bindings carry a pinned digest.
+            expected = None
+            if isinstance(amrex, tuple):
+                amrex, expected = amrex
             executable = Path(amrex).resolve(strict=True)
             require(
                 executable.is_file() and os.access(executable, os.X_OK),
@@ -553,23 +529,33 @@ def plan(path, pair, limit, target=None, *, workers=1, block_frames=None, amrex=
             union, joint = grouping(estimates)
             joint = joint and all(kinds[s][1] for s in union)
             windows_native = [union] if joint else groups
-            native_bytes = 0
+            # Fixed traces run from zero to the exclusive stencil end, not
+            # just over the shorter interval eventually written to the CSV.
+            end = count - order // 2
+            pair.native_windows = {}
             for group in windows_native:
                 panels = sum(sizes[s] for s in group)
-                if any(kinds[s][1] for s in group):
-                    native_bytes += 112 * panels
-                else:
-                    native_bytes += (72 * panels + 8 * count) * len(obs) + 64 * panels
-            terms["native_arrays"] = native_bytes
-            # Planning does not run the executable. Budget the larger runtime
-            # (CUDA host context) plus the 1 MiB transfer window for either build.
-            terms["native_runtime"] = 641 * MIB * len(windows_native)
+                try:
+                    if any(kinds[s][1] for s in group):
+                        required = rotor_buffers(panels)
+                    else:
+                        required = fixed_buffers(panels, len(obs), end)
+                except ValueError as exc:
+                    raise ValueError(f"surfaces {group}: {exc}") from exc
+                pair.native_windows[tuple(group)] = required
+            terms["native_arrays"] = sum(map(sum, pair.native_windows.values()))
+            terms["native_runtime"] = WORKER_OVERHEAD * len(pair.native_windows)
             guard(terms, limit)
             digest = hashlib.sha256()
             with executable.open("rb") as binary:
                 for chunk in iter(lambda: binary.read(MIB), b""):
                     digest.update(chunk)
-            record["amrex"] = dict(executable=str(executable), sha256=digest.hexdigest())
+            checksum = digest.hexdigest()
+            require(
+                expected is None or expected == checksum,
+                f"installed AMReX worker changed: {executable}",
+            )
+            record["amrex"] = dict(executable=str(executable), sha256=checksum)
         while True:
             terms["frame_batches"] = (2 * block + 4) * (40 * n + 4096 * len(sizes))
             if sum(terms.values()) <= limit or block == 1 or block_frames is not None:

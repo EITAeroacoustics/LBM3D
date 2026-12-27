@@ -236,7 +236,7 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   m_cells.reserve(requested_values.size());
   for (auto const& request : requested_values)
     m_cells.push_back(request.cell);
-  m_values.resize(m_cells.size());
+  m_values.resize(m_cells.size(), amrex::GrowthStrategy::Exact);
 }
 
 amrex::Gpu::DeviceVector<PostCollisionCellValues> const&

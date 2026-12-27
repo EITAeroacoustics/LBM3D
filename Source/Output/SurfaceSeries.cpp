@@ -7,16 +7,21 @@
 #include <array>
 #include <span>
 #include <limits>
+#include <new>
 #include "SurfaceSeries.H"
-#include "ParallelSeries.H"
+#include <ParallelSeries.H>
+#include <ArchiveIO.H>
+#include <StagedTextFile.H>
+#include <AMReX_ParallelDescriptor.H>
+#include <AMReX_Print.H>
 #include <BlockArchive.H>
-#include "../CaseIO/Mpio.H"
 #include <iomanip>
 #include <cmath>
 #include <charconv>
 #include <sstream>
 #include <filesystem>
 #include <cstring>
+#include <cstdlib>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -40,34 +45,6 @@ std::string FrameKey(I i) {
   return key.append(digits, end);
 }
 
-hid_t OpenGroup(hid_t f, std::string const& name, bool create = false) {
-  if (create)
-    Group(f, name);
-  auto g = H5Gopen2(f, name.c_str(), H5P_DEFAULT);
-  Check(g >= 0, name);
-  return g;
-}
-void EndGroup(hid_t g) { Check(H5Gclose(g) >= 0, "close group"); }
-
-template <class T> T Get(hid_t g, std::string const& name) {
-  auto a = H5Aopen(g, name.c_str(), H5P_DEFAULT);
-  Check(a >= 0, name);
-  auto s = H5Aget_space(a), t = H5Aget_type(a);
-  T value{};
-  Check(H5Sget_simple_extent_type(s) == H5S_SCALAR, name);
-  if constexpr (std::is_same_v<T, std::string>) {
-    char* p = nullptr;
-    Check(H5Tis_variable_str(t) > 0 && H5Tget_cset(t) == H5T_CSET_UTF8 &&
-              H5Aread(a, t, &p) >= 0 && p,
-          name);
-    value = p;
-    Check(H5free_memory(p) >= 0, name);
-  } else
-    Check(H5Tequal(t, Type<T>()) > 0 && H5Aread(a, t, &value) >= 0, name);
-  Check(H5Tclose(t) >= 0 && H5Sclose(s) >= 0 && H5Aclose(a) >= 0, name);
-  return value;
-}
-
 // Keep variable-length UTF-8 attributes outside parallel HDF5 transfers.
 std::string MotionKey(Motion const& m) {
   std::string key = "rotation " + m.region;
@@ -81,27 +58,11 @@ std::string MotionKey(Motion const& m) {
   }
   return key;
 }
-void Triple(hid_t g, char const* key, Point const& value, bool read) {
-  hsize_t n = 3;
-  if (read) {
-    auto a = H5Aopen(g, key, H5P_DEFAULT);
-    Check(a >= 0, key);
-    auto t = H5Aget_type(a), space = H5Aget_space(a);
-    Point x;
-    Check(t >= 0 && H5Tequal(t, H5T_IEEE_F64LE) > 0 && space >= 0 &&
-              H5Sget_simple_extent_ndims(space) == 1 &&
-              H5Sget_simple_extent_npoints(space) == 3 &&
-              H5Aread(a, H5T_NATIVE_DOUBLE, x.data()) >= 0 && x == value,
-          key);
-    Check(H5Tclose(t) >= 0 && H5Sclose(space) >= 0 && H5Aclose(a) >= 0, key);
-  } else {
-    auto space = H5Screate_simple(1, &n, nullptr);
-    auto a =
-        H5Acreate2(g, key, H5T_IEEE_F64LE, space, H5P_DEFAULT, H5P_DEFAULT);
-    Check(a >= 0 && H5Awrite(a, H5T_NATIVE_DOUBLE, value.data()) >= 0 &&
-              H5Aclose(a) >= 0 && H5Sclose(space) >= 0,
-          key);
-  }
+void Triple(Location g, char const* key, Point const& value, bool read) {
+  if (read)
+    Check(Get<Point>(g, key) == value, key);
+  else
+    WriteTriple(g, key, value);
 }
 char const* Profile(SurfaceList const& list) {
   if (list.front().motion.region != "fixed")
@@ -176,40 +137,34 @@ void Schema(std::string const& path, SurfaceList const& boxes,
   if (pd::IOProcessor()) {
     if (!read)
       Check(!fs::exists(fs::symlink_status(path)), path);
-    auto const [f, closed] =
-        archive_io::OpenWith(path.c_str(), read ? H5F_ACC_RDONLY : H5F_ACC_EXCL,
-                             driver, MPI_COMM_SELF, [](bool ok) { return ok; });
+    LocalFile local(path, read, driver);
     // Pin the newly created private inode before any metadata error can
     // trigger the phase cleanup. Never claim a failed or existing file.
-    if (stage && f >= 0)
+    if (stage && local.Active())
       stage->Capture();
-    Check(closed && f >= 0, path);
-    Check(archive_io::Identify(f, !read),
-          path + " invalid MPIO storage marker");
-    auto text = [&](hid_t g, std::string const& key, std::string const& value) {
+    auto f = local.Identify();
+    auto text = [&](Location g, std::string const& key,
+                    std::string const& value) {
       if (read)
         Check(Get<std::string>(g, key) == value, path + " " + key);
       else
         Text(g, key, value);
     };
-    auto number = [&](hid_t g, std::string const& key, auto value) {
+    auto number = [&](Location g, std::string const& key, auto value) {
       if (read)
         Check(Get<decltype(value)>(g, key) == value, path + " " + key);
       else
-        Attribute(g, key, value);
+        Check(WriteScalar(g, key, value), key);
     };
     if (read) {
       for (auto key : {"/Metadata", "/Regions", "/Time", "/Surfaces"})
         CheckLinks(f, key);
-      H5G_info_t info{};
-      Check(H5Gget_info_by_name(f, "/Surfaces", &info, H5P_DEFAULT) >= 0 &&
-                info.nlinks == boxes.size(),
-            path + " surface set");
+      Check(LinkCount(f, "/Surfaces") == boxes.size(), path + " surface set");
     }
     auto m = OpenGroup(f, "/Metadata", !read);
     text(m, "format", "EXAFLOW_FWH_V1");
     if (read)
-      Check(H5Aexists(m, "integrity") > 0,
+      Check(HasAttribute(m, "integrity"),
             path + " missing integrity declaration");
     text(m, "integrity", Profile(boxes));
     number(m, "sampling_signature", signature);
@@ -250,7 +205,7 @@ void Schema(std::string const& path, SurfaceList const& boxes,
             path + " end_step");
     } else {
       for (auto key : {"committed_count", "end_step", "complete"})
-        Attribute(m, key, I(0));
+        Check(WriteScalar(m, key, I(0)), key);
       for (auto key : {"/Regions", "/Time", "/Surfaces"})
         Group(f, key);
     }
@@ -278,12 +233,8 @@ void Schema(std::string const& path, SurfaceList const& boxes,
       }
       EndGroup(motion);
     }
-    if (read) {
-      H5G_info_t info{};
-      Check(H5Gget_info_by_name(f, "/Regions", &info, H5P_DEFAULT) >= 0 &&
-                info.nlinks == regions.size(),
-            path + " region set");
-    }
+    if (read)
+      Check(LinkCount(f, "/Regions") == regions.size(), path + " region set");
     for (auto const& box : boxes) {
       if (read)
         CheckLinks(f, Base(box) + "/Motion");
@@ -295,23 +246,16 @@ void Schema(std::string const& path, SurfaceList const& boxes,
       text(g, "normal_convention", "outward");
       number(g, "ordering_version", I(box.polygons ? 2 : 1));
       if (!read) {
-        Check(H5Lcreate_hard(f, box.motion.Path().c_str(), g, "Motion",
-                             H5P_DEFAULT, H5P_DEFAULT) >= 0,
-              box.name);
+        LinkObject(f, box.motion.Path(), g, "Motion");
         Group(g, "Geometry");
         Group(g, "Fields");
       } else {
-        H5O_info_t a{}, b{};
-        Check(H5Oget_info_by_name(f, box.motion.Path().c_str(), &a,
-                                  H5O_INFO_BASIC, H5P_DEFAULT) >= 0 &&
-                  H5Oget_info_by_name(g, "Motion", &b, H5O_INFO_BASIC,
-                                      H5P_DEFAULT) >= 0 &&
-                  std::memcmp(&a.token, &b.token, sizeof(a.token)) == 0,
+        Check(SameObject(f, box.motion.Path(), g, "Motion"),
               box.name + " motion");
       }
       EndGroup(g);
     }
-    Check(H5Fclose(f) >= 0, path);
+    local.Close();
   }
   // The collective open must follow the root-only metadata close.
   pd::Barrier();
@@ -341,11 +285,11 @@ U Bits(double value) {
   return word;
 }
 void Seal(File const& f, std::string const& key, U value, bool read) {
-  auto group = OpenGroup(f.Id(), key);
+  auto group = OpenGroup(f.Root(), key);
   if (read)
     Check(Get<U>(group, "checksum") == value, key + " checksum mismatch");
   else
-    Attribute(group, "checksum", value);
+    Check(WriteScalar(group, "checksum", value), "checksum");
   EndGroup(group);
 }
 
@@ -360,7 +304,15 @@ U GeometryRows(File const& f, QuadSurface const& b, bool read, U context) {
     auto const range = SurfaceRows::Local(total);
     int start = offset < 0 ? range.first : offset,
         n = length < 0 ? range.Count() : length;
-    std::vector<T> values(n * width * scale);
+    // One pageable column stays alive through both synchronous I/O and
+    // hashing. No pinned or device storage is borrowed from the sampler.
+    SampleHostBuffer<T> values{SampleHostAllocator<T>()};
+    try {
+      values.resize(std::size_t(n) * width * scale,
+                    amrex::GrowthStrategy::Exact);
+    } catch (std::bad_alloc const&) {
+      Fail("insufficient memory for " + base + field, pd::MyProc());
+    }
     if (!read)
       for (int i = 0; i < n; ++i)
         for (int c = 0; c < width * scale; ++c)
@@ -551,7 +503,7 @@ U Fields(File const& f, QuadSurface const& b, I row, Columns values, bool read,
          Values const* direct = nullptr) {
   auto key = Base(b) + FrameKey(row);
   if (!read)
-    Group(f.Id(), key);
+    Group(f.Root(), key);
   auto const range = SurfaceRows::Local(b.panels);
   int start = range.first, n = range.Count();
   // Empty owners participate with a zero-length selection.
@@ -606,6 +558,7 @@ class Series final : public Receiver {
   double write_seconds = 0, flush_seconds = 0, payload_seconds = 0;
   double dt;
   SurfaceList boxes;
+  ArchiveSize archive_size;
   SaveRecord save_record;
   bool report_storage;
   I prefix = 0, segments = 0, count = 0;
@@ -668,9 +621,10 @@ class Series final : public Receiver {
     double split = pd::second();
     data_flush += split - started;
     flush_seconds += split - started;
-    auto m = OpenGroup(out.Id(), "/Metadata");
-    Attribute(m, "end_step", window.Step(frames - 1), true);
-    Attribute(m, "committed_count", frames, true);
+    auto m = OpenGroup(out.Root(), "/Metadata");
+    Check(WriteScalar(m, "end_step", window.Step(frames - 1), true),
+          "end_step");
+    Check(WriteScalar(m, "committed_count", frames, true), "committed_count");
     EndGroup(m);
     out.Flush();
     double end = pd::second();
@@ -916,15 +870,16 @@ public:
       : path(std::move(output)), window(schedule), initial(start), dt(delta),
         boxes(std::move(surfaces)), save_record(std::move(save)),
         report_storage(report) {
-    Check(window.interval > 0 && !boxes.empty(),
+    Check(window.interval > 0 && window.begin > 0 &&
+              window.end >= window.begin && !boxes.empty(),
           "surface_sampling configuration");
     std::ostringstream config;
     config << std::setprecision(17) << window.interval << " " << window.begin
            << " " << window.end << " " << dt;
-    U bytes = 0;
+    static_assert(ArchiveSize::header == archive_io::user_block);
     for (auto const& b : boxes) {
-      Check(b.panels > 0 && b.panels <= INT_MAX / 32 && b.nodes > 0 &&
-                b.nodes <= INT_MAX / 3 && b.panel && (b.node || b.polygons),
+      Check(archive_size.Add(b.panels, b.nodes, bool(b.polygons)) && b.panel &&
+                (b.node || b.polygons),
             "invalid surface geometry " + b.name);
       config << " " << b.name << " " << b.panels;
       for (int a = 0; a < 3; ++a)
@@ -945,8 +900,8 @@ public:
         Check(!b.region_binding.empty(), "missing rotor field binding");
         config << MotionKey(b.motion) << " " << b.region_binding;
       }
-      bytes += panel_bytes * b.panels;
     }
+    auto const bytes = archive_size.frame;
     signature = Digest(config.str());
 
     batch = std::clamp<U>((32ULL << 20) / bytes, 1, 8);
@@ -988,11 +943,11 @@ public:
     Check(!prepared, "duplicate surface_sampling history preparation");
     // Schema creation uses MPI_COMM_SELF, before the first collective open.
     case_io::ValidateDriver(driver);
+    Check(archive_size.Minimum(prefix, segments) >= 0,
+          "surface_sampling history exceeds file offset range");
     count = prefix;
-    std::size_t rows = 0;
-    for (auto const& b : boxes)
-      rows = std::max(rows, std::size_t(SurfaceRows::Local(b.panels).Count()));
-    storage.resize(Values{}.size() * rows, amrex::GrowthStrategy::Exact);
+    storage.resize(SurfaceRows::WorkspaceElements(boxes),
+                   amrex::GrowthStrategy::Exact);
     if (prefix)
       Restore(!check_only);
     prepared = !check_only;
@@ -1001,6 +956,10 @@ public:
              std::vector<RowView> const& views) override {
     // A restored prefix is private even before the first new row is valid.
     Phase phase([this] { stage.Discard(); });
+    auto const new_segment = count == prefix && !pending;
+    Check(archive_size.Minimum(count + pending + 1, segments + new_segment) >=
+              0,
+          "surface_sampling frame exceeds file offset range");
     bool valid = prepared && !published && window.Due(step) &&
                  views.size() == boxes.size() &&
                  step == window.Step(count + pending) && time == step * dt;
@@ -1046,8 +1005,8 @@ public:
       VerifyName();
       if (!out.Active())
         out.Append(path + ".h5", driver);
-      auto m = OpenGroup(out.Id(), "/Metadata");
-      Attribute(m, "complete", I(1), true);
+      auto m = OpenGroup(out.Root(), "/Metadata");
+      Check(WriteScalar(m, "complete", I(1), true), "complete");
       EndGroup(m);
       double close = pd::second();
       out.End();

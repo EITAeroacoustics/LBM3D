@@ -39,7 +39,7 @@ public:
   }
 
   void AddStorage(ReflectedStorage& bytes) const {
-    bytes.host += PayloadBytes(peers.sends, peers.receives, peers.messages);
+    bytes.Count(bytes.host, peers.sends, peers.receives, peers.messages);
   }
 
   std::size_t SendPeers() const { return peers.sends.size(); }

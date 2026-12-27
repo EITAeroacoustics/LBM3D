@@ -174,7 +174,7 @@ void ChannelWall::Define(DistributionFab& state, Geometry const& geometry,
                           m_send.IndexArray()[edge]);
     }
   }
-  m_failure.resize(1);
+  m_failure.resize(1, amrex::GrowthStrategy::Exact);
   int const clear = 0;
   Gpu::copy(Gpu::hostToDevice, &clear, &clear + 1, m_failure.begin());
 }

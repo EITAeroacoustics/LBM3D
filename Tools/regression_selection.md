@@ -154,7 +154,7 @@ FW-H P3 快速计划的具体命令见 JSON 的 `additional_commands.fwh-p3`，�
 - `fwh-p4@native` 的快速命令见 `additional_commands.fwh-p4`。`check_p4.py --native-only` 只跑固定单体两步动态工况，共用案例包、双进程布局和断点控制，追加一次关闭 FW-H 的求解。按唯一面元顶点集合精确比较原生密度，关闭时不得产生 FW-H 输出。与完整 P4 同时命中时只运行完整组，保留静止、粗细对比与组合体恢复检查。
 - 修改 `StepObserver.H` 时同时选中这两项。可用 `--build-for fwh-p3 fwh-p4` 生成两个生产入口及对应运行命令，按 `build_batch.fixture_commands` 各执行一次，另行核对 `remaining`。只有单独命中上述快速子项时支持此构建方式。复合命令或完整组仍须核对专用夹具与外部工具。
 - RefinedSphere3D 的输入与几何触发 P3 整箱检查，已包含几何和 LES 续算。联合 R0 覆盖整箱时只执行联合命令。Assembly 的输入和 STL 触发 P4 多体、混合及 P5 交付检查，按预处理输入与几何的实际读取范围补 R0、R2、R3。FixedSTL 的静止壁面还需 P4–P6 联验。具体命令以 `additional_commands` 为准，完整组、未结失败和人工补测优先。
-- 模块边界检查覆盖 Sampling 与 Output 直接调用 AA 推进，以及 CaseIO、Output 以外的模块直接引入常用 HDF5 头。静态检查不展开宏，间接调用及状态不变性仍由代码审查和运行对照验证。
+- 模块边界检查覆盖 Sampling 与 Output 直接调用 AA 推进。生产 C/C++ 代码通过 AMReX 协调进程，原生 HDF5 头、类型、常量和函数只允许出现在 [CaseIO 私有后端清单](check_module_boundaries.py) 内。离线断点校验器保留独立读端。静态检查不展开宏，间接调用及状态不变性仍由代码审查和运行对照验证。
 
 快速计划同时命中 R0 和 R1 时用 `check_p3_r1.py --with-p3-r0`，两者通过同一只读 L0 包依次完成断点和离线修复检查。仅需 P3 与 R0 时仍可用 `check_p3_r0.py --with-p3`。P3 先完成全部断言，R0 在同一进程内按前处理路径与完整输入匹配 L0 案例包，再按求解程序路径、MPI 进程数及完整控制文本匹配关闭采集和隔步采集两组结果。运行期间须固定制品和环境。包只读。密封断点记录绝对路径，P3 结束后将对应临时输出原地独占移交 R0，故障注入后禁止复用。未匹配项重新执行，不保存跨批缓存。
 
@@ -373,7 +373,7 @@ LBM_GPU_MAP=0 mpirun --bind-to none -np 1 python3 Benchmarks/TGV3D/rank_gpu.py \
 
 Linux 下，构建 `lbm3d_eb_package_contract` 会同时构建 [归档契约](../Tests/Preprocess/archive_contract.cpp)。T70 用三个 CPU 进程验证 64 位异或、空进程、变长记录偏移、跨分区回读，单秩读块、非根进程 MPIO 配置失败后的一致拒绝和恢复。复核访问属性、用户块和存储标记失败后未发布归档。另在空进程上模拟数据集关闭失败并保留活动对象，要求及时退出且不发布失败归档的 `Identity`。配置、标记和关闭拦截仅链接到测试程序。模块边界检查按源文件核对前处理直接 MPI 调用及共享归档中保留的调用点，不展开宏。共享归档的读写分支和后端范围仍需按实际构建复核。
 
-T69、T70 的 EB 验证程序和生产前处理在 AMReX 初始化前申请 `MPI_THREAD_FUNNELED`，并检查实际提供的线程级别。独立归档契约由 AMReX 初始化。修改 [EbTestRuntime.H](../Tests/Preprocess/EbTestRuntime.H) 后须重建两个程序。检查启动器返回码、计算结果和退出标记。单个进程的完成标记不能覆盖启动器失败。若只修改审计程序，T72 可在逐项确认输入、写包程序与静态包校验和后，单独复测 1／2／4 进程写包对应的 4／1／2 进程读取，保留新旧两套日志。
+生产前处理、T69、T70 和独立归档契约均由启用 `AMReX_MPI_THREAD_MULTIPLE` 的 CPU AMReX 管理 MPI 生命周期。变更入口时检查旧 CPU 依赖在配置阶段被拒绝，并核对新依赖下的启动线程级别和历史案例包。修改 [EbTestRuntime.H](../Tests/Preprocess/EbTestRuntime.H) 后须重建两个程序。检查启动器返回码、计算结果和退出标记。单个进程的完成标记不能覆盖启动器失败。若只修改审计程序，T72 可在逐项确认输入、写包程序与静态包校验和后，单独复测 1／2／4 进程写包对应的 4／1／2 进程读取，保留新旧两套日志。
 
 任一 CPU 或 CUDA 公开头文件变更会自动选择 `consumer`，同时保留功能回归。安装清单由[模块检查](check_module_boundaries.py)和选测工具共享。新增公开头若没有功能映射，仍会列入 `unmapped`。只改私有实现不因同名头已安装而追加 `consumer`。
 
@@ -427,6 +427,8 @@ python3 Tests/Core/T83_package_contract.py "$PREPROCESS" "$SOLVER" --only input 
 **分块归档。** `ArchiveDriver`、`BlockArchive`、`Hdf5Archive` 和 `Mpio` 同时影响宏观初态和稀疏强度场，需配对执行 T15 和 T62，并按选测结果检查断点和科学场。用 `--build-for 15 62` 核对构建入口。两项逐位检查需要字段管道，使用 CPU 的 `lbm3d_preprocess_contract` 和开启测试钩子的 TEST 目录下的 `lbm3d_solver_contract`。
 
 **驱动专项。** 省略驱动、显式 `auto` 或 `mpio` 均应通过同步 MPIO 为每个逻辑归档写一个 HDF5 文件。T75 的 `integrity` 检查退役驱动被拒绝且不产生输出。T77 使用 MPIO 对照相同算例和分区下的读写耗时、峰值 RSS 与文件数，跨分区恢复后核对逻辑块摘要。
+
+**T78 与 T80 联测。** 对同一 T67 包和求解器，运行 `python3 Tests/Core/T80_scientific_series.py <求解器> <T67包> <T80目录> --with-t78 <T78目录>`，双卡追加 `--two-gpu`。两个目录均须新建。联测复用本次生成的单秩 0～2 步快照，另跑其余秩数的 T78 体场，仍须分别执行回读。双卡序列回读同样追加 `--two-gpu`。体场回读前用 `cat <T78目录>/s*-r*/config.log > volume.log` 汇集质量记录，再运行 `pvpython Tests/Core/read_volume_paraview.py <T78目录> volume.log --package <T67包>`。自定义黏度、截面、步数或无体场的 T78 继续单独运行。
 
 **科学场专项。** 前缀或诊断声明调整后，运行 `python3 Tests/Core/installed_fields.py <安装目录>`。使用关闭测试钩子的安装程序，检查四种输出预检、错误输入、开关前后逐块 AA 状态、探针与载荷。截面脚本和独立网格预览需要 NumPy 与 h5py。T78 启动前须提供已分配的 `CUDA_VISIBLE_DEVICES` 或 `LBM_GPU_MAP`，设备数须覆盖最大本地进程数。T78 和 T80 直接使用已关闭的 MPIO 输出目录及原 T67 包。T78 在 T67 夹具上用 `pvpython Tests/Core/read_xdmf_paraview.py <输出目录> <T67包> --t67-reference` 核对固定摘要，其他几何省略最后一个参数。T80 用 `pvpython Tests/Core/read_series_paraview.py <输出目录> <T67包>` 核对时间序列和质心。常规回归归档摘要和日志后清理临时场、案例包与重复构建。
 

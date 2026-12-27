@@ -177,13 +177,10 @@ public:
 
   void AddStorage(detail::ReflectedStorage& bytes) const {
     m_exchange.AddStorage(bytes);
-    bytes.host +=
-        detail::PayloadBytes(m_source_routes, m_received_routes, m_send_indices,
-                             m_target_sources, m_target_masses);
-    bytes.device +=
-        detail::PayloadBytes(m_device_send_indices, m_device_target_sources);
-    bytes.device += m_staging.DeviceBytes();
-    bytes.pinned += m_staging.PinnedBytes();
+    bytes.Count(bytes.host, m_source_routes, m_received_routes, m_send_indices,
+                m_target_sources, m_target_masses);
+    bytes.Count(bytes.device, m_device_send_indices, m_device_target_sources);
+    bytes.Staging(m_staging);
   }
 
 private:

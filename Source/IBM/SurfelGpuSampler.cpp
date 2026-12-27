@@ -57,7 +57,7 @@ SurfelGpuSampler::SampleMassVelocity(PhysicalPopulationReader const& physical) {
     return m_samples;
   }
   m_samples.resize(m_cells.size());
-  m_device_samples.resize(m_cells.size());
+  m_device_samples.resize(m_cells.size(), amrex::GrowthStrategy::Exact);
   auto const fields = m_distribution.const_arrays();
   auto const values = m_device_samples.data();
   m_cells.Submit(

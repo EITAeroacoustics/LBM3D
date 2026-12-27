@@ -18,7 +18,7 @@ from contextlib import contextmanager
 import h5py
 import numpy as np
 from check_p6 import box, write_h5, xdmf
-from Postprocess.FWH import acoustic, job
+from Postprocess.FWH import acoustic, job, replay
 
 
 def limit():
@@ -320,6 +320,16 @@ runpy.run_module('Postprocess.FWH.acoustic',run_name='__main__')
         self.empty()
 
     def test_shape_guard(self):
+        with h5py.File(self.h) as h:
+            required = replay.check_replay(h, 128)
+        with patch.object(replay, "available", return_value=required):
+            self.assertEqual(replay.summarize(self.xml)["samples"], 128 * 6)
+        with (
+            patch.object(replay, "available", return_value=required - 1),
+            patch.object(replay, "read_array", side_effect=AssertionError),
+            self.assertRaisesRegex(job.BudgetError, "validation"),
+        ):
+            replay.summarize(self.xml)
         with h5py.File(self.h, "r+") as h:
             g = h["Surfaces/wall/Geometry"]
             del g["coordinates"]
@@ -331,7 +341,55 @@ runpy.run_module('Postprocess.FWH.acoustic',run_name='__main__')
             self.assertRaisesRegex(job.BudgetError, "geometry"),
         ):
             acoustic.publish(self.job, self.out, limit=256 * job.MIB)
+        with (
+            patch.object(replay, "available", return_value=256 * job.MIB),
+            patch.object(replay, "read_array", side_effect=AssertionError),
+            self.assertRaisesRegex(job.BudgetError, "geometry"),
+        ):
+            replay.summarize(self.xml)
         self.empty()
+
+    def test_ordered_geometry_budget(self):
+        # Unit circumradius, positive winding. Each 12-gon has area 3 and
+        # centroid (0, 0, face_id). Exercise both sides of the batch boundary.
+        angles = np.arange(12) * (np.pi / 6)
+        polygon = np.column_stack((np.cos(angles), np.sin(angles), np.zeros(12)))
+        scratch = []
+        for n in (8191, 8192, 8193):
+            with self.subTest(n=n), h5py.File(self.root / "ordered.h5", "w") as h:
+                h.create_group("Metadata").attrs["integrity"] = replay.ORDERED_PROFILE
+                h.create_group("Regions/fixed")
+                g = h.create_group("Surfaces/solid/Geometry")
+                ids = np.arange(n, dtype="<u8")
+                g["surfel_id"] = g["subcell_id"] = ids
+                cells = np.zeros((n, 3), dtype="<i8")
+                cells[:, 2] = ids
+                g["surfel_cell"] = cells
+                g["centroid"] = cells.astype("<f8")
+                g["normal"] = np.tile([0.0, 0.0, 1.0], (n, 1))
+                g["area"] = np.full(n, 3.0)
+                points = np.tile(polygon, (n, 1))
+                points[:, 2] = np.repeat(ids, 12)
+                g["coordinates"] = points
+                g["connectivity"] = np.column_stack(
+                    (np.tile([3, 12], (n, 1)), np.arange(n * 12).reshape(n, 12))
+                ).ravel()
+                required = replay.check_replay(h, 0)
+                retained = sum(dataset.nbytes for dataset in g.values())
+                scratch.append(required - retained - replay.BASE - 2 * 65536)
+                # At least two triangle vectors and their cross product.
+                self.assertGreaterEqual(scratch[-1], min(n, 8192) * 12 * 9 * 8)
+                with (
+                    patch.object(replay, "available", return_value=required - 1),
+                    self.assertRaisesRegex(replay.BudgetError, "validation"),
+                ):
+                    replay.check_replay(h, 128)
+                with patch.object(replay, "available", return_value=required):
+                    self.assertEqual(replay.check_replay(h, 128), required)
+                    replay.geometry(g, ordered=True)
+        self.assertGreater(scratch[1] - scratch[0], scratch[2] - scratch[1])
+        # Beyond the batch only counts, offsets and indices grow.
+        self.assertEqual(scratch[2] - scratch[1], 3 * 8)
 
     def test_disk(self):
         required = self.plan()["disk_required_bytes"]

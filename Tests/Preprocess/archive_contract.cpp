@@ -89,19 +89,24 @@ extern "C" herr_t __wrap_H5Pset_fapl_mpio(hid_t access, MPI_Comm comm,
 }
 
 namespace {
-template <class Operation> void RejectOnAllRanks(Fault mode, Operation run) {
-  bool rejected = false;
-  fault = pd::MyProc() == 1 ? mode : Fault::None;
-  injected = false;
+template <class Operation>
+void ExpectRejection(std::string_view reason, Operation run) {
   try {
     run();
   } catch (std::runtime_error const& e) {
-    rejected =
-        std::string_view(e.what()).find("MPIO") != std::string_view::npos;
+    LBM_TEST_CHECK(std::string_view(e.what()).find(reason) !=
+                   std::string_view::npos);
+    return;
   }
+  LBM_TEST_CHECK(false);
+}
+
+template <class Operation> void RejectOnAllRanks(Fault mode, Operation run) {
+  fault = pd::MyProc() == 1 ? mode : Fault::None;
+  injected = false;
+  ExpectRejection("MPIO", run);
   fault = Fault::None;
   LBM_TEST_CHECK(injected == (pd::MyProc() == 1));
-  LBM_TEST_CHECK(rejected);
 }
 
 std::string Record(int id) {
@@ -122,7 +127,7 @@ void CheckStateDriver(bool packed) {
       return sizeof(float);
     };
     if (packed) {
-      std::vector<char> scratch;
+      auto scratch = io::HostStorage<char>();
       io::StatePacking packing{scratch, [&](int, std::span<char> data) {
                                  touched = true;
                                  std::fill(data.begin(), data.end(), 0);
@@ -139,17 +144,12 @@ void CheckStateDriver(bool packed) {
     }
   };
   auto reject = [&](int value) {
-    bool rejected = false;
     touched = false;
-    try {
+    ExpectRejection("invalid archive driver on rank 1", [&] {
       write(pd::MyProc() == 1 ? static_cast<io::Driver>(value)
                               : io::Driver::Mpio);
-    } catch (std::runtime_error const& e) {
-      rejected =
-          std::string_view(e.what()).find("invalid archive driver on rank 1") !=
-          std::string_view::npos;
-    }
-    LBM_TEST_CHECK(rejected && !touched);
+    });
+    LBM_TEST_CHECK(!touched);
   };
   for (int value : {1, 99}) {
     reject(value);
@@ -165,6 +165,37 @@ void CheckStateDriver(bool packed) {
                         io::Driver::Mpio);
 }
 
+// A size callback runs only on the owner. Empty ranks must reject the
+// same error before opening the file, even for a non-standard exception.
+void CheckSizeFailure(io::RecordLayout const& layout) {
+  amrex::BoxArray boxes(amrex::Box(amrex::IntVect(0), amrex::IntVect(1)));
+  amrex::DistributionMapping owners(amrex::Vector<int>{1});
+  amrex::MultiFab field(boxes, owners, 1, 0);
+  auto scratch = io::HostStorage<char>();
+  ExpectRejection("index capacity on rank 1", [&] {
+    io::WritePackedState(
+        io::StateStorage::Hdf5Float, "bad-size", field,
+        [](int) -> std::uint64_t { throw Fault::Access; },
+        {scratch,
+         [](int, std::span<char>) { amrex::Abort("unexpected fill"); }},
+        io::Driver::Mpio);
+  });
+  LBM_TEST_CHECK(!fs::exists("bad-size/State.h5"));
+
+  // On rank two, record 2 is encoded by the second worker in a batch.
+  ExpectRejection("bad-record on rank 2", [&] {
+    io::WriteArchive(
+        "bad-record", layout,
+        [](int id) {
+          if (id == 2)
+            throw Fault::Access;
+          return Record(id);
+        },
+        2);
+  });
+  LBM_TEST_CHECK(!fs::exists("bad-record/Blocks.h5"));
+}
+
 void Verify(bool close_failure, bool marker_failure) {
   LBM_TEST_CHECK(pd::NProcs() == 3);
   int const rank = pd::MyProc();
@@ -172,13 +203,9 @@ void Verify(bool close_failure, bool marker_failure) {
   for (int value : {1, 99}) {
     auto invalid = static_cast<io::Driver>(value);
     LBM_TEST_CHECK(std::string_view(io::DriverName(invalid)) != "mpio");
-    bool rejected = false;
-    try {
+    ExpectRejection("MPIO", [&] {
       io::ValidateDriver(rank == 1 ? invalid : io::Driver::Mpio);
-    } catch (std::runtime_error const&) {
-      rejected = true;
-    }
-    LBM_TEST_CHECK(rejected);
+    });
   }
   io::ValidateDriver(io::Driver::Mpio);
   for (int bit = 0; bit < 64; ++bit) {
@@ -197,6 +224,7 @@ void Verify(bool close_failure, bool marker_failure) {
     io::WriteArchive("incomplete", layout, Record);
     amrex::Abort("Missed dataset failure");
   }
+  CheckSizeFailure(layout);
   CheckStateDriver(false);
   CheckStateDriver(true);
   auto validate = [] { io::ValidateDriver(io::Driver::Mpio); };

@@ -7,51 +7,8 @@
 #include <type_traits>
 namespace lbm3d {
 class MeshFile : public ScientificFile {
-  static constexpr std::int64_t array_capacity = 131072;
+  static constexpr std::int64_t array_capacity = mesh_array_capacity;
   FieldBuffer<double>* m_encoding = nullptr;
-
-  hid_t m_create = DatasetProperties();
-  class Dataset {
-    MeshFile& file;
-    hid_t space, dataset, type, memory = -1;
-    hsize_t previous = 0;
-    int components;
-
-  public:
-    Dataset(MeshFile& owner, std::string const& name,
-            std::span<hsize_t const> shape, hid_t kind)
-        : file(owner), type(kind),
-          components(shape.size() == 1 ? 1 : int(shape.back())) {
-      dataset = file.CreateDataset(file.m_frame, name.c_str(), type, shape,
-                                   file.m_create, space);
-    }
-    Dataset(Dataset const&) = delete;
-    Dataset& operator=(Dataset const&) = delete;
-    ~Dataset() {
-      if (memory >= 0)
-        file.Check(H5Sclose(memory) >= 0);
-      file.Check(H5Sclose(space) >= 0 && H5Dclose(dataset) >= 0);
-    }
-    void Write(std::int64_t offset, std::int64_t filled, void const* buffer) {
-      hsize_t start[] = {hsize_t(offset), 0},
-              count[] = {hsize_t(filled), hsize_t(components)};
-      hsize_t length = std::max<hsize_t>(1, count[0] * count[1]);
-      if (memory < 0 || previous != count[0]) {
-        if (memory >= 0)
-          file.Check(H5Sclose(memory) >= 0);
-        memory = H5Screate_simple(1, &length, nullptr);
-        file.Check(memory >= 0);
-        previous = count[0];
-      }
-      if (filled)
-        file.Check(H5Sselect_hyperslab(space, H5S_SELECT_SET, start, nullptr,
-                                       count, nullptr) >= 0);
-      else
-        file.Check(H5Sselect_none(space) >= 0 && H5Sselect_none(memory) >= 0);
-      file.Check(H5Dwrite(dataset, type, memory, space,
-                          file.m_archive.Transfer(), buffer) >= 0);
-    }
-  };
 
   // Only visible row counts determine the collective schedule. Pad shorter
   // owners with empty selections, independent of local readback boundaries.
@@ -91,7 +48,6 @@ class MeshFile : public ScientificFile {
 
 public:
   using ScientificFile::ScientificFile;
-  ~MeshFile() { Check(H5Pclose(m_create) >= 0); }
   MeshFile(MeshFile const&) = delete;
   MeshFile& operator=(MeshFile const&) = delete;
   MeshFile(std::string const& path, double time, int step,
@@ -102,12 +58,13 @@ public:
   // collective rounds.
   template <class T, class Generate>
   void Array(std::string const& name, MeshRows const& rows, int components,
-             hid_t type, Generate generate,
+             series::Scalar type, Generate generate,
              FieldLifetime lifetime = FieldLifetime::Static) {
-    hsize_t dims[] = {hsize_t(rows.total), hsize_t(components)};
-    std::span<hsize_t const> shape{dims, components == 1 ? 1u : 2u};
+    Dimension dims[] = {Dimension(rows.total), Dimension(components)};
+    std::span<Dimension const> shape{dims, components == 1 ? 1u : 2u};
     if (Writes(lifetime)) {
-      Dataset dataset(*this, name, shape, type);
+      series::Dataset dataset;
+      dataset.Create(m_archive, m_frame, name.c_str(), type, shape);
       FieldBuffer<T> temporary;
       auto* storage = &temporary;
       if constexpr (std::is_same_v<T, double>)
@@ -124,7 +81,8 @@ public:
             auto* dest = buffer + row * components;
             ((*dest++ = static_cast<T>(values)), ...);
           },
-          [&](auto offset, auto n) { dataset.Write(offset, n, buffer); });
+          [&](auto offset, auto n) { dataset.WriteRows(offset, n, buffer); });
+      dataset.Close();
     }
     if (m_write_xml) {
       DataItem(name, type, lifetime, shape);
@@ -141,20 +99,23 @@ public:
     Check(m_encoding != nullptr);
     auto* rho = m_encoding->ForWrite(size * 4);
     auto* velocity = rho + size;
-    auto open = [&](FieldDescriptor const& field, int components) {
-      Check(field.components == components && field.type == H5T_NATIVE_DOUBLE &&
+    auto open = [&](series::Dataset& dataset, FieldDescriptor const& field,
+                    int components) {
+      Check(field.components == components &&
+            field.type == series::Scalar::Float64 &&
             field.lifetime == FieldLifetime::PerFrame);
-      hsize_t dims[] = {hsize_t(rows.total), hsize_t(components)};
-      std::span<hsize_t const> shape{dims, components == 1 ? 1u : 2u};
+      Dimension dims[] = {Dimension(rows.total), Dimension(components)};
+      std::span<Dimension const> shape{dims, components == 1 ? 1u : 2u};
       BeginField(field);
       if (m_write_xml) {
         DataItem(field.name, field.type, field.lifetime, shape);
         m_grid << "\n</Attribute>\n";
       }
-      return Dataset(*this, field.name, shape, field.type);
+      dataset.Create(m_archive, m_frame, field.name, field.type, shape);
     };
-    auto scalar = open(fields.density, 1);
-    auto vector = open(fields.velocity, 3);
+    series::Dataset scalar, vector;
+    open(scalar, fields.density, 1);
+    open(vector, fields.velocity, 3);
     Batches(
         rows, capacity,
         [&](auto emit) {
@@ -171,16 +132,18 @@ public:
           });
         },
         [&](auto offset, auto count) {
-          scalar.Write(offset, count, rho);
-          vector.Write(offset, count, velocity);
+          scalar.WriteRows(offset, count, rho);
+          vector.WriteRows(offset, count, velocity);
         });
+    vector.Close();
+    scalar.Close();
   }
 
   template <class Generate>
   void Points(MeshRows const& rows, Generate generate) {
     if (m_write_xml)
       m_grid << "<Geometry GeometryType=\"XYZ\">";
-    Array<double>("points", rows, 3, H5T_NATIVE_DOUBLE, generate);
+    Array<double>("points", rows, 3, series::Scalar::Float64, generate);
     if (m_write_xml)
       m_grid << "</Geometry>\n";
   }
@@ -191,7 +154,8 @@ public:
       m_grid << "<Topology TopologyType=\"Mixed\" NumberOfElements=\"" << cells
              << "\">";
     }
-    Array<std::int64_t>("connectivity", rows, 1, H5T_NATIVE_INT64, generate);
+    Array<std::int64_t>("connectivity", rows, 1, series::Scalar::Int64,
+                        generate);
     if (m_write_xml)
       m_grid << "</Topology>\n";
   }
@@ -200,22 +164,24 @@ public:
   // collective writes finish, including padding rounds with no local rows.
   void ScalarField(FieldDescriptor const& field, MeshRows const& rows,
                    std::span<double const> values) {
-    Check(field.type == H5T_NATIVE_DOUBLE && field.components == 1 &&
+    Check(field.type == series::Scalar::Float64 && field.components == 1 &&
           rows.local >= 0 && rows.local <= rows.maximum &&
           values.size() == std::size_t(rows.local));
     BeginField(field);
-    hsize_t shape[] = {hsize_t(rows.total)};
+    Dimension shape[] = {Dimension(rows.total)};
     if (Writes(field.lifetime)) {
-      Dataset dataset(*this, field.name, shape, field.type);
+      series::Dataset dataset;
+      dataset.Create(m_archive, m_frame, field.name, field.type, shape);
       double const empty = 0.;
       std::int64_t written = 0;
       for (auto remaining = rows.maximum; remaining > 0;
            remaining -= array_capacity) {
         auto n = std::min(rows.local - written, array_capacity);
-        dataset.Write(rows.offset + written, n,
-                      n ? values.data() + written : &empty);
+        dataset.WriteRows(rows.offset + written, n,
+                          n ? values.data() + written : &empty);
         written += n;
       }
+      dataset.Close();
     }
     if (m_write_xml) {
       DataItem(field.name, field.type, field.lifetime, shape);
@@ -228,12 +194,12 @@ public:
              Generate generate) {
     auto const& [name, type, components, lifetime, association] = field;
     BeginField(field);
-    if (type == H5T_NATIVE_UINT8)
+    if (type == series::Scalar::UInt8)
       Array<std::uint8_t>(name, rows, components, type, generate, lifetime);
-    else if (type == H5T_NATIVE_INT32)
+    else if (type == series::Scalar::Int32)
       Array<std::int32_t>(name, rows, components, type, generate, lifetime);
     else {
-      Check(type == H5T_NATIVE_DOUBLE);
+      Check(type == series::Scalar::Float64);
       Array<double>(name, rows, components, type, generate, lifetime);
     }
     if (m_write_xml)

@@ -6,10 +6,11 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
 #include <AMReX_PODVector.H>
-#include "Mpio.H"
+#include "Hdf5Storage.H"
 #include <algorithm>
 #include <array>
 #include <climits>
+#include <cstdio>
 #include <cstring>
 #include <limits>
 #include <stdexcept>
@@ -21,6 +22,14 @@
 #include <AMReX_Gpu.H>
 
 namespace lbm3d::case_io {
+void ValidateDriver(Driver driver) {
+  int failed = !archive_io::Probe(driver);
+  amrex::ParallelDescriptor::ReduceIntMax(failed);
+  if (failed)
+    throw std::runtime_error(
+        "Invalid driver or cannot configure parallel HDF5 MPIO");
+}
+
 namespace {
 namespace mpi = amrex::ParallelDescriptor;
 using Word = std::uint64_t;
@@ -101,30 +110,25 @@ hid_t Open(std::string const& name, bool write, Driver driver,
   return file;
 }
 
-hid_t Dataset(hid_t file, char const* key, hid_t type, hsize_t length,
-              bool write, std::string const& name) {
-  if (write) {
-    auto space = H5Screate_simple(1, &length, nullptr);
-    auto create = H5Pcreate(H5P_DATASET_CREATE);
-    Require(space >= 0 && create >= 0 &&
-                H5Pset_fill_time(create, H5D_FILL_TIME_NEVER) >= 0,
-            name);
-    auto dataset =
-        H5Dcreate2(file, key, type, space, H5P_DEFAULT, create, H5P_DEFAULT);
-    Require(dataset >= 0 && H5Pclose(create) >= 0 && H5Sclose(space) >= 0,
-            name);
-    return dataset;
-  }
+using archive_io::Extent;
+hid_t Open1D(hid_t file, char const* key, hid_t type, hsize_t length,
+             Extent extent, std::string const& name) {
   auto dataset = H5Dopen2(file, key, H5P_DEFAULT);
   Require(dataset >= 0, name);
-  auto space = H5Dget_space(dataset);
-  auto stored = H5Dget_type(dataset);
-  hsize_t actual = 0;
-  Require(space >= 0 && stored >= 0 && H5Tequal(type, stored) > 0 &&
-              H5Sget_simple_extent_ndims(space) == 1 &&
-              H5Sget_simple_extent_dims(space, &actual, nullptr) == 1 &&
-              actual == length && H5Tclose(stored) >= 0 && H5Sclose(space) >= 0,
-          name);
+  archive_io::Space space(H5Dget_space(dataset));
+  bool const valid =
+      archive_io::Matches(dataset, space, type, length, 1, extent);
+  Require(space.Close() && valid, name);
+  return dataset;
+}
+
+hid_t Dataset(hid_t file, char const* key, hid_t type, hsize_t length,
+              bool write, std::string const& name) {
+  if (!write)
+    return Open1D(file, key, type, length, Extent::Exact, name);
+  auto dataset = archive_io::CreateDataset(file, key, type, {&length, 1},
+                                           archive_io::Layout::Complete);
+  Require(dataset >= 0, name);
   return dataset;
 }
 
@@ -133,32 +137,41 @@ hid_t Dataset(hid_t file, char const* key, hid_t type, hsize_t length,
 struct Transfers {
   hid_t dxpl;
   int failed = 0;
-  int calls = 0;
+  Word calls = 0;
   Word peak = 0;
-  std::string name;
+  std::string const& name;
 
   void Move(hid_t dataset, hid_t type, hid_t space, hsize_t count, void* data,
             bool write) {
     if (!count)
       return;
-    hid_t memory = H5Screate_simple(1, &count, nullptr);
+    archive_io::Space memory(archive_io::MemorySpace(count));
     Require(memory >= 0, name);
-    auto status = write ? H5Dwrite(dataset, type, memory, space, dxpl, data)
-                        : H5Dread(dataset, type, memory, space, dxpl, data);
-    failed |= status < 0;
+    archive_io::Selection selection{dataset, type, memory, space, dxpl};
+    failed |= !(write ? selection.Write(data) : selection.Read(data));
     ++calls;
-    failed |= H5Sclose(memory) < 0;
+    failed |= !memory.Close();
   }
 
-  void Index(hid_t dataset, std::vector<Entry>& entries, bool write,
+  void Index(hid_t dataset, std::span<Entry> entries, bool write,
              amrex::BoxArray const* boxes = nullptr, hid_t index = -1,
              bool verify_lengths = false) {
     auto rounds = (entries.size() + batch_boxes - 1) / batch_boxes;
-    auto space = H5Dget_space(dataset);
+    archive_io::Space space(H5Dget_space(dataset));
     Require(space >= 0, name);
-    std::vector<Word> expected;
-    if (verify_lengths)
-      expected.reserve(std::min(entries.size(), batch_boxes));
+    auto expected = HostStorage<Word>();
+    auto bounds = HostStorage<std::int64_t>();
+    try {
+      auto const count = std::min(entries.size(), batch_boxes);
+      if (verify_lengths)
+        expected.resize(count, amrex::GrowthStrategy::Exact);
+      if (boxes)
+        bounds.reserve(6 * count, amrex::GrowthStrategy::Exact);
+    } catch (...) {
+      // Continue to the shared close path, even on an empty peer.
+      std::fprintf(stderr, "Archive index buffers: %s\n", name.c_str());
+      failed = 1;
+    }
     for (int round = 0; !failed && round < rounds; ++round) {
       auto first = std::min(entries.size(), round * batch_boxes);
       auto end = std::min(entries.size(), first + batch_boxes);
@@ -175,7 +188,7 @@ struct Transfers {
       }
       if (boxes) {
         // The six signed bounds use the same global row selection as Index.
-        std::vector<std::int64_t> bounds((end - first) * 6);
+        bounds.resize((end - first) * 6, amrex::GrowthStrategy::Exact);
         auto check = [&](bool fill) {
           for (auto i = first; i < end; ++i) {
             auto const& box = (*boxes)[static_cast<int>(entries[i][0] - 1)];
@@ -202,9 +215,8 @@ struct Transfers {
       // On reads the shape and selection of Boxes and Index are identical.
       // Preserve independently computed lengths only for the current batch.
       if (verify_lengths) {
-        expected.clear();
         for (auto i = first; i < end; ++i)
-          expected.push_back(entries[i][3]);
+          expected[i - first] = entries[i][3];
       }
       Move(boxes ? index : dataset, H5T_NATIVE_UINT64, space, (end - first) * 6,
            entries[first].data(), write);
@@ -212,11 +224,11 @@ struct Transfers {
         for (auto i = first; i < end; ++i)
           failed |= entries[i][3] != expected[i - first];
     }
-    failed |= H5Sclose(space) < 0;
+    failed |= !space.Close();
   }
 };
 
-Word Identity(std::vector<Entry> const& entries) {
+Word Identity(std::span<Entry const> entries) {
   Word local = 0;
   for (auto const& row : entries)
     local ^= row[5];
@@ -314,22 +326,44 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
             name);
   }
 
-  std::vector<Entry> rows;
-  rows.reserve(ids.size());
+  auto rows = HostStorage<Entry>();
   Word local = 0, offset = 0;
   // The record writer measured lengths in this exact local AMReX order.
   bool const sized_records = write && kind == Payload::Records;
-  if (sized_records)
-    Require(lengths.size() == ids.size(), name);
-  for (int id : ids) {
-    auto length =
-        sized_records ? lengths[rows.size()] : (bytes ? bytes(id) : width);
-    Require(length > 0 && length % width == 0 &&
-                length <= std::numeric_limits<Word>::max() - local,
-            name);
-    rows.push_back({Word(id) + 1, 0, local, length, 0, 0});
-    local += length;
+  bool invalid =
+      (sized_records && lengths.size() != ids.size()) ||
+      ids.size() > std::numeric_limits<std::ptrdiff_t>::max() / sizeof(Entry);
+  if (!invalid) {
+    try {
+      rows.reserve(ids.size(), amrex::GrowthStrategy::Exact);
+      for (int id : ids) {
+        auto length =
+            sized_records ? lengths[rows.size()] : (bytes ? bytes(id) : width);
+        if (!length || length % width ||
+            length > std::numeric_limits<Word>::max() - local) {
+          invalid = true;
+          break;
+        }
+        rows.push_back({Word(id) + 1, 0, local, length, 0, 0});
+        local += length;
+      }
+    } catch (std::exception const& error) {
+      // Do not allocate a diagnostic string before all owners rendezvous.
+      std::fprintf(stderr, "Archive index %s: %s\n", name.c_str(),
+                   error.what());
+      invalid = true;
+    } catch (...) {
+      std::fprintf(stderr, "Archive index %s: unknown exception\n",
+                   name.c_str());
+      invalid = true;
+    }
   }
+  // All ranks, including empty owners, agree before opening any HDF5 object.
+  auto const failed_rank = FirstFailure(invalid);
+  if (failed_rank != mpi::NProcs())
+    throw std::runtime_error(
+        "Invalid HDF5 block length or index capacity on rank " +
+        std::to_string(failed_rank) + " for " + name);
   if (state || write)
     total = GlobalArchiveBytes(local, name);
   Require(total > 0 && total <= std::numeric_limits<MPI_Offset>::max(), name);
@@ -349,7 +383,7 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
   auto index = Dataset(file, "Index", H5T_NATIVE_UINT64,
                        Word(mapping.size()) * 6, write, name);
   auto data = Dataset(file, key, type, total / width, write, name);
-  auto dxpl = H5Pcreate(H5P_DATASET_XFER);
+  archive_io::Properties dxpl(H5Pcreate(H5P_DATASET_XFER));
   Require(dxpl >= 0, name);
   Require(H5Pset_dxpl_mpio(dxpl, H5FD_MPIO_INDEPENDENT) >= 0, name);
   Transfers io{dxpl, 0, 0, 0, name};
@@ -399,74 +433,141 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
   }
 
   // Bound the staging buffer even when a single FAB exceeds one batch.
-  std::vector<std::pair<std::size_t, Word>> batches;
+  struct Batch {
+    std::size_t first;
+    Word skip;
+  };
+  auto batches = HostStorage<Batch>();
   Word const group_limit =
       batch == RecordBatch::SurfaceSupport ? 1024 * 1024 : batch_bytes;
-  Word staging_bytes = 0;
-  for (std::size_t i = 0; i < rows.size();) {
-    auto first = i;
-    Word length = 0;
-    while (i < rows.size() && i - first < batch_boxes &&
-           rows[i][3] <= group_limit - length)
-      length += rows[i++][3];
-    if (i == first) {
-      if (write_field)
-        staging_bytes = batch_bytes;
-      for (Word begin = 0; begin < rows[i][3]; begin += batch_bytes)
-        batches.emplace_back(i, begin);
-      ++i;
-    } else {
-      batches.emplace_back(first, 0);
-      if (write_field || i - first > 1)
-        staging_bytes = std::max(staging_bytes, length);
-    }
-  }
-  // For contiguous AA writes, share a short tail with its predecessor.
-  // Move whole blocks only when the larger payload strictly decreases.
-  // Never split a block, add a transfer or disturb oversized block rounds.
-  if (packing) {
-    staging_bytes = 0;
-    auto offset_of = [&](std::size_t i) {
-      return i == rows.size() ? offset + local : rows[i][2];
-    };
-    auto end = rows.size();
-    for (auto i = batches.size(); i > 0; --i) {
-      auto& first = batches[i - 1].first;
-      if (rows[first][3] <= batch_bytes) {
-        if (i > 1) {
-          auto prev = batches[i - 2].first;
-          while (first > prev + 1 && end - first < batch_boxes &&
-                 offset_of(end) - offset_of(first - 1) <
-                     offset_of(first) - offset_of(prev))
-            --first;
+  Word staging_bytes = 0, contiguous = 0, max_block = 0;
+  std::string block;
+  constexpr auto max_rounds = std::min<std::size_t>(
+      INT_MAX, std::numeric_limits<std::ptrdiff_t>::max() / sizeof(Batch));
+  // Refuse an unrepresentable run before materializing its first slice.
+  // Each local block may require many independent transfers.
+  try {
+    // Count first. A single large block can span many rounds and most
+    // small blocks share a round, so neither estimate is a safe reserve.
+    auto plan = [&](bool fill) {
+      std::size_t rounds = 0;
+      for (std::size_t i = 0; i < rows.size();) {
+        auto first = i;
+        Word length = 0;
+        while (i < rows.size() && i - first < batch_boxes &&
+               rows[i][3] <= group_limit - length) {
+          max_block = std::max(max_block, rows[i][3]);
+          length += rows[i++][3];
         }
-        staging_bytes =
-            std::max(staging_bytes, offset_of(end) - offset_of(first));
+        if (i == first) {
+          if (1 + (rows[i][3] - 1) / batch_bytes > max_rounds - rounds)
+            throw std::length_error("HDF5 archive batch count exceeds limit");
+          max_block = std::max(max_block, rows[i][3]);
+          if (write_field)
+            staging_bytes = batch_bytes;
+          else
+            contiguous = std::max(contiguous, rows[i][3]);
+          auto const chunks = 1 + (rows[i][3] - 1) / batch_bytes;
+          if (fill)
+            for (Word n = 0; n < chunks; ++n)
+              batches[rounds + n] = {i, n * batch_bytes};
+          rounds += chunks;
+          ++i;
+        } else {
+          if (rounds == max_rounds)
+            throw std::length_error("HDF5 archive batch count exceeds limit");
+          if (!write_field && !packing && i - first == 1)
+            contiguous = std::max(contiguous, length);
+          if (fill)
+            batches[rounds] = {first, 0};
+          ++rounds;
+          if (write_field || i - first > 1)
+            staging_bytes = std::max(staging_bytes, length);
+        }
       }
-      end = first;
+      return rounds;
+    };
+    batches.resize(plan(false), amrex::GrowthStrategy::Exact);
+    auto const filled = plan(true);
+    AMREX_ALWAYS_ASSERT(filled == batches.size());
+    // For contiguous AA writes, share a short tail with its predecessor.
+    // Move whole blocks only when the larger payload strictly decreases.
+    // Never split a block, add a transfer or disturb oversized block rounds.
+    if (packing) {
+      staging_bytes = 0;
+      auto offset_of = [&](std::size_t i) {
+        return i == rows.size() ? offset + local : rows[i][2];
+      };
+      auto end = rows.size();
+      for (auto i = batches.size(); i > 0; --i) {
+        auto& first = batches[i - 1].first;
+        if (rows[first][3] <= batch_bytes) {
+          if (i > 1) {
+            auto prev = batches[i - 2].first;
+            while (first > prev + 1 && end - first < batch_boxes &&
+                   offset_of(end) - offset_of(first - 1) <
+                       offset_of(first) - offset_of(prev))
+              --first;
+          }
+          staging_bytes =
+              std::max(staging_bytes, offset_of(end) - offset_of(first));
+        }
+        end = first;
+      }
     }
+  } catch (std::exception const& error) {
+    amrex::AllPrint() << error.what() << " for " << name << '\n';
+    io.failed = 1;
   }
-  Require(batches.size() <= INT_MAX, name);
+  if (!write_field && !packing && !view)
+    contiguous = max_block; // Legacy callbacks always consume whole blocks.
+  // A direct block and a retained caller batch can coexist on the same rank.
+  // Account for their payload and table capacities, not allocator overhead.
+  Word const staging =
+      packing ? std::max<Word>(packing->scratch.capacity(), staging_bytes)
+              : staging_bytes;
+  Word available = std::numeric_limits<std::ptrdiff_t>::max();
+  auto charge = [&](Word count, Word size) {
+    if (count > available / size)
+      return false;
+    available -= count * size;
+    return true;
+  };
+  if (contiguous > block.max_size() ||
+      !charge(rows.capacity(), sizeof(Entry)) ||
+      !charge(batches.capacity(), sizeof(Batch)) || !charge(staging, 1) ||
+      !charge(contiguous, 1))
+    io.failed = 1;
+  // Round counts differ across ranks. Preserve the common close path.
+  mpi::ReduceIntMax(io.failed);
+  Word const managed = std::numeric_limits<std::ptrdiff_t>::max() - available;
+
   int rounds = static_cast<int>(batches.size());
-  auto space = H5Dget_space(data);
+  archive_io::Space space(H5Dget_space(data));
   Require(space >= 0, name);
   // One bounded host allocation. Each byte is supplied by HDF5 or the
   // producer before use. Packed state retains its caller-owned scratch.
-  amrex::PODVector<char> temporary;
+  auto temporary = HostStorage<char>();
   std::span<char> buffer;
-  if (!packing) {
-    temporary.resize(staging_bytes, amrex::GrowthStrategy::Exact);
-    buffer = {temporary.data(), temporary.size()};
-  } else {
-    auto& scratch = packing->scratch;
-    if (scratch.size() < staging_bytes) {
-      if (scratch.capacity() < staging_bytes)
-        std::vector<char>().swap(scratch);
-      scratch.resize(staging_bytes);
+  try {
+    if (!io.failed) {
+      if (!packing) {
+        temporary.resize(staging_bytes, amrex::GrowthStrategy::Exact);
+        buffer = {temporary.data(), temporary.size()};
+      } else {
+        auto& scratch = packing->scratch;
+        if (scratch.size() < staging_bytes) {
+          if (scratch.capacity() < staging_bytes)
+            scratch = HostStorage<char>();
+          scratch.resize(staging_bytes, amrex::GrowthStrategy::Exact);
+        }
+        buffer = {scratch.data(), scratch.size()};
+      }
     }
-    buffer = scratch;
+  } catch (std::exception const& error) {
+    amrex::AllPrint() << error.what() << " for " << name << '\n';
+    io.failed = 1;
   }
-  std::string block;
   FieldBatch field_batch;
   // Payload transfers are independent. Stop locally on the first error,
   // but keep the metadata, identity and close sequence common to all ranks.
@@ -493,7 +594,7 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
       i = j;
     }
     Require(length <= batch_bytes &&
-                H5Sget_select_npoints(space) == length / width,
+                archive_io::Selected(space, length / width),
             name);
     // Legacy callbacks and oversized AA blocks own contiguous block storage.
     // Other packed blocks go directly into the writer's reusable batch.
@@ -583,8 +684,8 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
     io.Index(index, rows, true);
     identity = Identity(rows);
   }
-  io.failed |= H5Sclose(space) < 0;
-  io.failed |= H5Pclose(dxpl) < 0;
+  io.failed |= !space.Close();
+  io.failed |= !dxpl.Close();
   close_dataset(index, "Index");
   close_dataset(data, key);
   // A V24 MPIO file is written once. Its checked final close follows all
@@ -596,22 +697,31 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
   if (io.failed)
     throw std::runtime_error("Parallel HDF5 transfer failed for " + name);
   if (write && state) {
-    auto persist = [name, rank = mpi::MyProc()] {
-      return archive_io::Persist(name, rank);
-    };
+    int const rank = mpi::MyProc();
     if (packing && packing->persistence) {
-      // No HDF5, MPI, device or borrowed packing state on the worker.
-      if (mpi::MyProc() != 0) {
-        // Only rank zero syncs the single file. Peers can vote immediately.
-        std::promise<bool> done;
-        done.set_value(true);
-        *packing->persistence = done.get_future();
-      } else {
-        *packing->persistence =
-            std::async(std::launch::async | std::launch::deferred, persist);
+      // A failed launch must still reach the same statistics and publication
+      // votes. An invalid future is a failed local persistence result.
+      auto& task = *packing->persistence;
+      try {
+        if (rank == 0) {
+          task = std::async(
+              std::launch::async | std::launch::deferred,
+              [name, rank] { return archive_io::Persist(name, rank); });
+        } else {
+          std::promise<bool> done;
+          done.set_value(true);
+          task = done.get_future();
+        }
+      } catch (...) {
+        task = {};
       }
     } else {
-      int failed = !persist();
+      int failed = 0;
+      try {
+        failed = !archive_io::Persist(name, rank);
+      } catch (...) {
+        failed = 1;
+      }
       mpi::ReduceIntMax(failed);
       Require(!failed, name);
     }
@@ -633,21 +743,19 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
   }
   // A single packed FAB may span multiple transfer batches. Report its
   // separate payload bound without introducing an additional reduction.
-  Word max_block = 0;
-  for (auto const& row : rows)
-    max_block = std::max(max_block, row[3]);
   Word stats[] = {
       io.peak,
       Word(io.calls),
       Word(rows.size()),
       local,
       max_block,
-      Word(packing ? packing->scratch.capacity() : temporary.capacity())};
-  Word maxima[6] = {};
-  auto const gathered = GatherRankValues(stats, 6);
+      Word(packing ? packing->scratch.capacity() : temporary.capacity()),
+      managed};
+  Word maxima[7] = {};
+  auto const gathered = GatherRankValues(stats, 7);
   if (mpi::IOProcessor())
     for (std::size_t i = 0; i < gathered.size(); ++i)
-      maxima[i % 6] = std::max(maxima[i % 6], gathered[i]);
+      maxima[i % 7] = std::max(maxima[i % 7], gathered[i]);
   amrex::Print() << "LBM_HDF5 " << (write ? "write" : "read")
                  << " driver=" << DriverName(driver)
                  << " max_batch_bytes=" << maxima[0]
@@ -656,6 +764,7 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
                  << " max_calls=" << maxima[1]
                  << " max_local_boxes=" << maxima[2]
                  << " max_local_bytes=" << maxima[3] << " bytes=" << total
+                 << " max_planned_host_bytes=" << maxima[6]
                  << " seconds=" << mpi::second() - start_time << '\n';
   return identity;
 }
@@ -709,19 +818,10 @@ void CheckStateArchive(StateStorage storage, std::string const& path,
       Dataset(file, "Index", H5T_NATIVE_UINT64, boxes * 6, false, name);
   Require(H5Dclose(index) >= 0, name);
   // Odd-step off-box links add a variable tail to the valid populations.
-  auto aa = H5Dopen2(file, "AA", H5P_DEFAULT);
-  Require(aa >= 0, name);
-  auto space = H5Dget_space(aa);
-  auto stored = H5Dget_type(aa);
   auto type =
       storage == StateStorage::Hdf5Float ? H5T_NATIVE_FLOAT : H5T_NATIVE_DOUBLE;
-  hsize_t length = 0;
-  Require(space >= 0 && stored >= 0 && H5Tequal(type, stored) > 0 &&
-              H5Sget_simple_extent_ndims(space) == 1 &&
-              H5Sget_simple_extent_dims(space, &length, nullptr) == 1 &&
-              length >= minimum_values && H5Tclose(stored) >= 0 &&
-              H5Sclose(space) >= 0 && H5Dclose(aa) >= 0 && H5Fclose(file) >= 0,
-          name);
+  auto aa = Open1D(file, "AA", type, minimum_values, Extent::Minimum, name);
+  Require(H5Dclose(aa) >= 0 && H5Fclose(file) >= 0, name);
 }
 
 namespace {
@@ -801,7 +901,7 @@ void WriteArchive(std::string const& path, RecordLayout const& layout,
   auto const& ids = layout.Ids();
   // Only retain lengths between sizing and packing. Worker threads never call
   // MPI.
-  amrex::PODVector<Word> lengths;
+  auto lengths = HostStorage<Word>();
   int failed = 0;
   try {
     lengths.reserve(ids.size(), amrex::GrowthStrategy::Exact);
@@ -818,12 +918,17 @@ void WriteArchive(std::string const& path, RecordLayout const& layout,
         lengths.push_back(item.get());
     }
   } catch (std::exception const& error) {
-    amrex::AllPrint() << error.what() << '\n';
+    std::fprintf(stderr, "Archive record %s: %s\n", path.c_str(), error.what());
+    failed = 1;
+  } catch (...) {
+    std::fprintf(stderr, "Archive record %s: unknown exception\n",
+                 path.c_str());
     failed = 1;
   }
-  mpi::ReduceIntMax(failed);
-  if (failed)
-    throw std::runtime_error("Cannot encode " + path);
+  auto const owner = FirstFailure(failed);
+  if (owner != mpi::NProcs())
+    throw std::runtime_error("Cannot encode " + path + " on rank " +
+                             std::to_string(owner));
   TransferArchive(path, Payload::Records, H5T_NATIVE_UCHAR, layout.mapping, ids,
                   {}, encode, {}, 0, nullptr, nullptr, {},
                   RecordBatch::Standard, Driver::Mpio,
@@ -860,28 +965,35 @@ std::string ReadBlock(std::string const& path, int id, Word expected_bytes) {
   Require(id >= 0 && H5Fget_filesize(file, &size) >= 0, name);
   auto read = [&](char const* key, hid_t type, hsize_t start, hsize_t count,
                   void* output) {
-    auto dataset = H5Dopen2(file, key, H5P_DEFAULT);
-    auto space = H5Dget_space(dataset);
-    auto memory = H5Screate_simple(1, &count, nullptr);
-    auto stored = H5Dget_type(dataset);
-    Require(dataset >= 0 && space >= 0 && memory >= 0 &&
-                H5Tequal(stored, type) > 0 &&
-                H5Sget_simple_extent_ndims(space) == 1 &&
-                H5Sselect_hyperslab(space, H5S_SELECT_SET, &start, nullptr,
-                                    &count, nullptr) >= 0 &&
-                H5Dread(dataset, type, memory, space, H5P_DEFAULT, output) >=
-                    0 &&
-                H5Tclose(stored) >= 0 && H5Sclose(memory) >= 0 &&
-                H5Sclose(space) >= 0 && H5Dclose(dataset) >= 0,
-            name);
+    Require(start <= std::numeric_limits<hsize_t>::max() - count, name);
+    auto dataset =
+        Open1D(file, key, type, start + count, Extent::Minimum, name);
+    archive_io::Space space(H5Dget_space(dataset));
+    archive_io::Space memory(archive_io::MemorySpace(count));
+    archive_io::Selection selection{dataset, type, memory, space, H5P_DEFAULT};
+    bool ok = space >= 0 && memory >= 0 &&
+              archive_io::SelectRows(space, start, count, 1) &&
+              selection.Read(output);
+    ok &= memory.Close();
+    ok &= space.Close();
+    ok &= H5Dclose(dataset) >= 0;
+    Require(ok, name);
   };
   Entry row{};
   read("Index", H5T_NATIVE_UINT64, Word(id) * 6, 6, row.data());
   Require(row[0] == Word(id) + 1 && !row[1] && row[3] &&
               row[5] == Checksum(row) &&
-              (!expected_bytes || row[3] == expected_bytes) && row[3] <= size,
+              (!expected_bytes || row[3] == expected_bytes) && row[2] <= size &&
+              row[3] <= size - row[2],
           name);
-  std::string data(row[3], '\0');
+  std::string data;
+  try {
+    data.resize(row[3]);
+  } catch (...) {
+    // SELF only. There is no matching world operation for this box.
+    Require(H5Fclose(file) >= 0, name);
+    throw;
+  }
   read("Records", H5T_NATIVE_UCHAR, row[2], row[3], data.data());
   Require(H5Fclose(file) >= 0 && Digest(data.data(), data.size()) == row[4],
           name);

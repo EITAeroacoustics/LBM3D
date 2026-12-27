@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shlex
 import shutil
@@ -10,7 +11,11 @@ import sys
 
 
 def fingerprint(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while block := stream.read(1 << 20):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def checked(root, files):
@@ -25,14 +30,16 @@ def checked(root, files):
             raise SystemExit(f"missing or modified file: {path}")
 
 
-def launcher(module):
+def launcher(module, worker=None):
     # Isolated mode ignores cwd, user packages and PYTHONPATH.
-    code = (
-        """import runpy,sys
+    code = """import runpy,sys
 from pathlib import Path
-sys.path.insert(0,str(Path(sys.argv.pop(1)).resolve().parents[1]/'lib'))
-runpy.run_module('Postprocess.FWH.%s',run_name='__main__')"""
-        % module
+bin_dir = Path(sys.argv.pop(1)).resolve().parent
+sys.path.insert(0,str(bin_dir.parent/'lib'))
+defaults = dict(_worker_dir=bin_dir, _installed_worker=%r)
+runpy.run_module('Postprocess.FWH.%s',init_globals=defaults,run_name='__main__')""" % (
+        worker,
+        module,
     )
     return f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -IB -c {shlex.quote(code)} "$0" "$@"\n'
 
@@ -41,7 +48,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("prefix", type=Path)
     parser.add_argument("--with-repair", action="store_true")
-    parser.add_argument("--uninstall", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--uninstall", action="store_true")
+    mode.add_argument("--amrex", type=Path, help="bind an external AMReX kernel to fwh")
     args = parser.parse_args()
     source = Path(__file__).resolve().parent
     kit = json.loads((source / "manifest.json").read_text())
@@ -84,6 +93,12 @@ def main():
     commands = {"fwh": "acoustic", "fwh-replay": "replay"}
     if args.with_repair:
         commands["fwh-repair"] = "repair"
+    worker = None
+    if args.amrex is not None:
+        path = args.amrex.resolve()
+        if not path.is_file() or not os.access(path, os.X_OK):
+            parser.error(f"not an executable AMReX worker: {path}")
+        worker = (str(path), fingerprint(path))
     root.mkdir()
     try:
         for key in kit["files"]:
@@ -97,7 +112,7 @@ def main():
         (root / "bin").mkdir()
         for name, module in commands.items():
             cmd = root / "bin" / name
-            cmd.write_text(launcher(module))
+            cmd.write_text(launcher(module, worker if name == "fwh" else None))
             cmd.chmod(0o755)
         files = {
             str(p.relative_to(root)): fingerprint(p)

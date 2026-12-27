@@ -221,6 +221,7 @@ def check(args, root):
         stop=12,
     )
     batches = {}
+    bound_device = {}
     overlap = {}
     wire_bytes = logical_bytes = 0
     peers = {}
@@ -236,6 +237,7 @@ def check(args, root):
             if line.startswith("FWH_BATCH "):
                 assert rank not in batches and int(values["surfaces"]) == 3
                 batches[rank] = int(values["reads"])
+                bound_device[rank] = int(values["device_bytes"])
                 overlap[rank] = int(values["local_rows"]), int(values["local_runs"])
                 wire_bytes += int(values["remote_bytes"])
                 sends = int(values["send_peers"])
@@ -251,6 +253,18 @@ def check(args, root):
                     logical_bytes += int(values["remote"]) * 4 * 8
                     requested[rank] = requested.get(rank, 0) + int(values["reads"])
     assert batches.keys() == requested.keys() == {0, 1}
+    # Affine surfaces have one device layout and one reading per batch.
+    # Their separate arena allocations can both exceed the logical payload.
+    (capacity,) = [
+        dict(pair.split("=", 1) for pair in line.split()[1:])
+        for line in log.splitlines()
+        if line.startswith("SAMPLING_CAPACITY ")
+    ]
+    assert int(capacity["device_bytes"]) == max(bound_device.values())
+    assert int(capacity["job_device_bytes"]) == sum(bound_device.values())
+    assert int(capacity["device_rank"]) == max(
+        sorted(bound_device), key=bound_device.get
+    )
     assert peers[0] == peers[1][::-1]
     # The duplicate surface must not increase the per-frame payload.
     assert 0 < wire_bytes <= logical_bytes
