@@ -4,6 +4,8 @@
 #include <BlockArchive.H>
 
 #include <AMReX.H>
+#include <AMReX_MultiFab.H>
+#include <algorithm>
 #include <AMReX_ParallelDescriptor.H>
 
 #include <hdf5.h>
@@ -106,6 +108,63 @@ std::string Record(int id) {
   return std::string(id + 1, '\0') + std::to_string(id);
 }
 
+void CheckStateDriver(bool packed) {
+  // Only the empty rank supplies a retired or unknown driver.
+  amrex::BoxArray boxes(amrex::Box(amrex::IntVect(0), amrex::IntVect(1)));
+  amrex::DistributionMapping owners(amrex::Vector<int>{0});
+  amrex::MultiFab field(boxes, owners, 1, 0);
+  std::string const path = packed ? "packed" : "encoded";
+  bool touched = false;
+  auto write = [&](io::Driver driver) {
+    constexpr auto storage = io::StateStorage::Hdf5Float;
+    auto bytes = [&](int) {
+      touched = true;
+      return sizeof(float);
+    };
+    if (packed) {
+      std::vector<char> scratch;
+      io::StatePacking packing{scratch, [&](int, std::span<char> data) {
+                                 touched = true;
+                                 std::fill(data.begin(), data.end(), 0);
+                               }};
+      io::WritePackedState(storage, path, field, bytes, packing, driver);
+    } else {
+      io::WriteStateArchive(
+          storage, path, field, bytes,
+          [&](int) {
+            touched = true;
+            return std::string(sizeof(float), 0);
+          },
+          driver);
+    }
+  };
+  auto reject = [&](int value) {
+    bool rejected = false;
+    touched = false;
+    try {
+      write(pd::MyProc() == 1 ? static_cast<io::Driver>(value)
+                              : io::Driver::Mpio);
+    } catch (std::runtime_error const& e) {
+      rejected =
+          std::string_view(e.what()).find("invalid archive driver on rank 1") !=
+          std::string_view::npos;
+    }
+    LBM_TEST_CHECK(rejected && !touched);
+  };
+  for (int value : {1, 99}) {
+    reject(value);
+    LBM_TEST_CHECK(!std::filesystem::exists(path));
+    pd::Barrier();
+  }
+  write(io::Driver::Mpio);
+  auto const archive = path + "/State.h5";
+  auto const size = std::filesystem::file_size(archive);
+  reject(1);
+  LBM_TEST_CHECK(size > 0 && std::filesystem::file_size(archive) == size);
+  io::CheckStateArchive(io::StateStorage::Hdf5Float, path, 1, 1,
+                        io::Driver::Mpio);
+}
+
 void Verify(bool close_failure, bool marker_failure) {
   LBM_TEST_CHECK(pd::NProcs() == 3);
   int const rank = pd::MyProc();
@@ -138,6 +197,8 @@ void Verify(bool close_failure, bool marker_failure) {
     io::WriteArchive("incomplete", layout, Record);
     amrex::Abort("Missed dataset failure");
   }
+  CheckStateDriver(false);
+  CheckStateDriver(true);
   auto validate = [] { io::ValidateDriver(io::Driver::Mpio); };
   validate();
   for (int i = 0; i < 2; ++i) {

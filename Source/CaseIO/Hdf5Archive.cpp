@@ -664,6 +664,16 @@ void CreateDirectory(std::string const& path) {
   Require(TryCreateArchiveDirectory(path), path);
 }
 
+// Empty ranks must also reject invalid values before the I/O rank
+// reserves the path. Never remove a directory to recover from rejection.
+void CreateStateDirectory(std::string const& path, Driver driver) {
+  int const rank = FirstFailure(driver != Driver::Mpio);
+  if (rank != mpi::NProcs())
+    throw std::runtime_error("invalid archive driver on rank " +
+                             std::to_string(rank) + ": " + path);
+  CreateDirectory(path);
+}
+
 amrex::Vector<int> Owned(amrex::DistributionMapping const& mapping) {
   amrex::Vector<int> ids;
   for (int id = 0; id < mapping.size(); ++id)
@@ -750,7 +760,7 @@ Word WriteStateArchive(StateStorage storage, std::string const& path,
                        BlockBytes const& bytes, Encode const& encode,
                        Driver driver) {
   AMREX_ALWAYS_ASSERT(encode);
-  CreateDirectory(path);
+  CreateStateDirectory(path, driver);
   return Hdf5Archive(storage, driver, path, layout, bytes, encode, {}, 0);
 }
 
@@ -759,7 +769,7 @@ Word WritePackedState(StateStorage storage, std::string const& path,
                       BlockBytes const& bytes, StatePacking const& packing,
                       Driver driver) {
   AMREX_ALWAYS_ASSERT(packing.fill);
-  CreateDirectory(path);
+  CreateStateDirectory(path, driver);
   return Hdf5Archive(storage, driver, path, layout, bytes, {}, {}, 0, &packing);
 }
 
