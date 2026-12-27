@@ -19,6 +19,5 @@ std::uint64_t Write(LBM3D const& level, std::string const& path,
                     amrex::Long& extra_bytes, std::vector<char>& buffer,
                     case_io::Driver driver,
                     std::optional<int> report_level = std::nullopt,
-                    std::future<bool>* persistence = nullptr,
-                    bool writeback = false);
+                    std::future<bool>* persistence = nullptr);
 } // namespace lbm3d::checkpoint_blocks

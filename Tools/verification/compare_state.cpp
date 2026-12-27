@@ -1,7 +1,7 @@
 // Offline verifier for a pair of completed HDF5 checkpoints. Compare the
 // stored bytes, including boundary slots, without interpreting AA parity.
 #include "ArchiveDigest.H"
-#include "../../Source/CaseIO/Subfiling.H"
+#include "../../Source/CaseIO/Mpio.H"
 
 #include <algorithm>
 #include <array>
@@ -141,28 +141,27 @@ int main(int argc, char** argv) {
     std::cerr << "Expected two State.h5 files and their level identities\n";
     return 2;
   }
-  int provided = MPI_THREAD_SINGLE;
-  if (MPI_Init_thread(&argc, &argv, MPI_THREAD_MULTIPLE, &provided) !=
-      MPI_SUCCESS)
+  if (MPI_Init(&argc, &argv) != MPI_SUCCESS)
     return 1;
   std::string summary;
   try {
     namespace io = lbm3d::archive_io;
-    auto open = [](char const* path, lbm3d::case_io::Driver driver) {
-      Handle<H5Pclose> access(H5Pcreate(H5P_FILE_ACCESS));
-      if (!io::Ready(path, driver) ||
-          !io::Configure(access, MPI_COMM_SELF, driver))
+    auto open = [](char const* path) {
+      auto const [file, valid] = io::OpenLocal(path, false);
+      if (file < 0)
         throw std::runtime_error(
             std::string("Incomplete or unsupported checkpoint: ") + path);
-      return Handle<H5Fclose>(H5Fopen(path, H5F_ACC_RDONLY, access));
+      if (!valid) {
+        Handle<H5Fclose> rejected(file);
+        throw std::runtime_error(
+            std::string("Checkpoint storage identity mismatch or property "
+                        "close failure: ") +
+            path);
+      }
+      return Handle<H5Fclose>(file);
     };
-    auto const left = io::Detect(argv[1]);
-    auto const right = io::Detect(argv[2]);
-    auto first = open(argv[1], left);
-    auto second = open(argv[2], right);
-    if (!io::Identify(first, left, false, MPI_COMM_SELF) ||
-        !io::Identify(second, right, false, MPI_COMM_SELF))
-      throw std::runtime_error("Checkpoint storage identity mismatch");
+    auto first = open(argv[1]);
+    auto second = open(argv[2]);
     summary =
         Compare(first, second, ParseIdentity(argv[3]), ParseIdentity(argv[4]));
   } catch (std::exception const& error) {

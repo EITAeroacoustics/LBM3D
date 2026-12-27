@@ -20,13 +20,19 @@ namespace pd = amrex::ParallelDescriptor;
 namespace io = lbm3d::case_io;
 namespace fs = std::filesystem;
 
-// The linker redirects only this test executable. Background workers,
-// startup and shutdown always see the real level.
+// Inject one local HDF5 error on a rank that owns no records.
+enum class Fault { None, Access, UserBlock, CloseAccess, MarkerSpace };
+thread_local Fault fault = Fault::None;
+thread_local bool leave_attribute_open = false;
 thread_local bool leave_dataset_open = false;
-thread_local bool weak = false;
-thread_local bool fail_mpio = false;
 thread_local bool injected = false;
+thread_local hid_t access_to_fail = -1;
 } // namespace
+
+extern "C" herr_t __real_H5Aclose(hid_t);
+extern "C" herr_t __wrap_H5Aclose(hid_t attr) {
+  return leave_attribute_open ? -1 : __real_H5Aclose(attr);
+}
 
 extern "C" herr_t __real_H5Dclose(hid_t);
 extern "C" herr_t __wrap_H5Dclose(hid_t dataset) {
@@ -37,12 +43,31 @@ extern "C" herr_t __wrap_H5Dclose(hid_t dataset) {
   return __real_H5Dclose(dataset);
 }
 
-extern "C" int __real_MPI_Query_thread(int*);
-extern "C" int __wrap_MPI_Query_thread(int* level) {
-  int const status = __real_MPI_Query_thread(level);
-  if (weak && status == MPI_SUCCESS && *level == MPI_THREAD_MULTIPLE) {
-    *level = MPI_THREAD_SERIALIZED;
+extern "C" herr_t __real_H5Pset_userblock(hid_t, hsize_t);
+extern "C" herr_t __wrap_H5Pset_userblock(hid_t props, hsize_t size) {
+  if (fault == Fault::UserBlock) {
     injected = true;
+    return -1;
+  }
+  return __real_H5Pset_userblock(props, size);
+}
+
+extern "C" hid_t __real_H5Screate(H5S_class_t);
+extern "C" hid_t __wrap_H5Screate(H5S_class_t type) {
+  if (fault == Fault::MarkerSpace && type == H5S_SCALAR) {
+    injected = true;
+    return -1;
+  }
+  return __real_H5Screate(type);
+}
+
+extern "C" herr_t __real_H5Pclose(hid_t);
+extern "C" herr_t __wrap_H5Pclose(hid_t props) {
+  auto const status = __real_H5Pclose(props);
+  if (props >= 0 && props == access_to_fail && status >= 0) {
+    access_to_fail = -1;
+    injected = true;
+    return -1;
   }
   return status;
 }
@@ -52,7 +77,9 @@ extern "C" herr_t __wrap_H5Pset_fapl_mpio(hid_t access, MPI_Comm comm,
                                           MPI_Info info) {
   // The real setup can duplicate a communicator. All ranks must enter.
   auto const status = __real_H5Pset_fapl_mpio(access, comm, info);
-  if (fail_mpio && status >= 0) {
+  if (fault == Fault::CloseAccess && status >= 0)
+    access_to_fail = access;
+  if (fault == Fault::Access && status >= 0) {
     injected = true;
     return -1;
   }
@@ -60,20 +87,17 @@ extern "C" herr_t __wrap_H5Pset_fapl_mpio(hid_t access, MPI_Comm comm,
 }
 
 namespace {
-template <class Operation>
-void RejectOnAllRanks(io::Driver driver, Operation run) {
+template <class Operation> void RejectOnAllRanks(Fault mode, Operation run) {
   bool rejected = false;
-  weak = driver == io::Driver::Subfiling && pd::MyProc() == 1;
-  fail_mpio = driver == io::Driver::Mpio && pd::MyProc() == 1;
+  fault = pd::MyProc() == 1 ? mode : Fault::None;
   injected = false;
   try {
     run();
   } catch (std::runtime_error const& e) {
-    auto const text =
-        driver == io::Driver::Mpio ? "MPIO" : "MPI_THREAD_MULTIPLE";
-    rejected = std::string_view(e.what()).find(text) != std::string_view::npos;
+    rejected =
+        std::string_view(e.what()).find("MPIO") != std::string_view::npos;
   }
-  weak = fail_mpio = false;
+  fault = Fault::None;
   LBM_TEST_CHECK(injected == (pd::MyProc() == 1));
   LBM_TEST_CHECK(rejected);
 }
@@ -82,9 +106,22 @@ std::string Record(int id) {
   return std::string(id + 1, '\0') + std::to_string(id);
 }
 
-void Verify(bool close_failure) {
+void Verify(bool close_failure, bool marker_failure) {
   LBM_TEST_CHECK(pd::NProcs() == 3);
   int const rank = pd::MyProc();
+  // A retired or unknown numeric driver on just one rank must fail everywhere.
+  for (int value : {1, 99}) {
+    auto invalid = static_cast<io::Driver>(value);
+    LBM_TEST_CHECK(std::string_view(io::DriverName(invalid)) != "mpio");
+    bool rejected = false;
+    try {
+      io::ValidateDriver(rank == 1 ? invalid : io::Driver::Mpio);
+    } catch (std::runtime_error const&) {
+      rejected = true;
+    }
+    LBM_TEST_CHECK(rejected);
+  }
+  io::ValidateDriver(io::Driver::Mpio);
   for (int bit = 0; bit < 64; ++bit) {
     auto const mask = std::uint64_t{1} << bit;
     // One copy of the bit and two copies of every complementary bit.
@@ -95,38 +132,34 @@ void Verify(bool close_failure) {
   // Rank one has no rows to write but must veto the collective open.
   amrex::DistributionMapping const owners(amrex::Vector<int>{2, 0, 2, 0, 2, 0});
   io::RecordLayout const layout(owners);
-  if (close_failure) {
-    leave_dataset_open = rank == 1;
+  if (close_failure || marker_failure) {
+    leave_dataset_open = close_failure && rank == 1;
+    leave_attribute_open = marker_failure && rank == 1;
     io::WriteArchive("incomplete", layout, Record);
     amrex::Abort("Missed dataset failure");
   }
   auto validate = [] { io::ValidateDriver(io::Driver::Mpio); };
   validate();
-  bool mixed = false;
-  try {
-    io::ValidateDriver(rank == 1 ? io::Driver::Subfiling : io::Driver::Mpio);
-  } catch (std::runtime_error const& error) {
-    mixed = std::string_view(error.what()).find("Inconsistent") !=
-            std::string_view::npos;
-  }
-  LBM_TEST_CHECK(mixed);
-#if defined(H5_HAVE_SUBFILING_VFD) && !defined(LBM_DISABLE_SUBFILING)
-  auto const validate_split = [] { io::ValidateDriver(io::Driver::Subfiling); };
-  validate_split();
-  for (int i = 0; i < 2; ++i)
-    RejectOnAllRanks(io::Driver::Subfiling, validate_split);
-#endif
   for (int i = 0; i < 2; ++i) {
-    RejectOnAllRanks(io::Driver::Mpio, validate);
-    auto const path = fs::absolute("rejected" + std::to_string(i));
-    RejectOnAllRanks(io::Driver::Mpio,
-                     [&] { io::WriteArchive(path.string(), layout, Record); });
-    if (pd::IOProcessor())
-      LBM_TEST_CHECK(fs::is_directory(path) && fs::is_empty(path));
+    RejectOnAllRanks(Fault::Access, validate);
+    for (auto mode : {Fault::Access, Fault::UserBlock, Fault::CloseAccess,
+                      Fault::MarkerSpace}) {
+      auto const path = fs::absolute("rejected" + std::to_string(i) + "-" +
+                                     std::to_string(static_cast<int>(mode)));
+      RejectOnAllRanks(
+          mode, [&] { io::WriteArchive(path.string(), layout, Record); });
+      LBM_TEST_CHECK(H5Fget_obj_count(H5F_OBJ_ALL, H5F_OBJ_FILE) == 0);
+      if (pd::IOProcessor()) {
+        LBM_TEST_CHECK(fs::is_directory(path) &&
+                       !fs::exists(path / "Identity"));
+        if (mode == Fault::CloseAccess || mode == Fault::MarkerSpace)
+          LBM_TEST_CHECK(fs::is_regular_file(path / "Blocks.h5"));
+        else
+          LBM_TEST_CHECK(fs::is_empty(path));
+      }
+    }
   }
 
-  // No direct query from either the MPIO preflight or its read/write paths.
-  weak = true;
   injected = false;
   validate();
   auto const path = fs::absolute("recovered").string();
@@ -144,7 +177,6 @@ void Verify(bool close_failure) {
   LBM_TEST_CHECK(rows == 2);
   if (rank == 1)
     LBM_TEST_CHECK(io::ReadBlock(path, 0) == Record(0));
-  weak = false;
   LBM_TEST_CHECK(!injected);
 }
 } // namespace
@@ -152,10 +184,12 @@ void Verify(bool close_failure) {
 int main(int argc, char** argv) {
   bool const close_failure =
       argc == 2 && std::string_view(argv[1]) == "--fail-close";
+  bool const marker_failure =
+      argc == 2 && std::string_view(argv[1]) == "--fail-marker";
   amrex::Initialize(argc, argv, false);
   bool const report = pd::IOProcessor();
   try {
-    Verify(close_failure);
+    Verify(close_failure, marker_failure);
   } catch (std::exception const& e) {
     amrex::Abort(e.what());
   }

@@ -285,29 +285,24 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
 
   // Complete closes the layout. The manifest binds the package before mapping.
   // Do not silently fall back to an unsealed format if Manifest is lost.
-  int verified[2]{};
+  int verified = 0;
   std::uint64_t wall[3]{};
   if (ParallelDescriptor::IOProcessor()) {
-    auto const [expected, storage] = PackageManifest(
+    auto const expected = PackageManifest(
         directory, LevelCount(package), package.has_surfels,
         !package.sponge_layout.boxes.empty(), true, wall, wall + 1, wall + 2);
     std::ifstream manifest(directory + "/Manifest", std::ios::binary);
     std::string data(expected.size(), '\0');
     manifest.read(data.data(), data.size());
-    verified[0] = manifest && data == expected && manifest.peek() == EOF;
-    verified[1] = static_cast<int>(storage);
+    verified = manifest && data == expected && manifest.peek() == EOF;
   }
-  ParallelDescriptor::Bcast(verified, 2,
+  ParallelDescriptor::Bcast(&verified, 1,
                             ParallelDescriptor::IOProcessorNumber());
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      verified[0],
-      "Missing or inconsistent Manifest (Header, algorithm, archive "
-      "Identity, SurfaceSupportV2, EbRoutes, EbSamples or EB2 "
-      "EbWork). V24 required. "
-      "Regenerate the case package.");
-  // A check-only run must reject a valid striped package on an MPIO-only build.
-  if (verified[1] == static_cast<int>(case_io::Driver::Subfiling))
-    case_io::ValidateDriver(case_io::Driver::Subfiling);
+      verified, "Missing or inconsistent Manifest (Header, algorithm, archive "
+                "Identity, SurfaceSupportV2, EbRoutes, EbSamples or EB2 "
+                "EbWork). V24 required. "
+                "Regenerate the case package.");
   if (package.has_surfels) {
     ParallelDescriptor::Bcast(wall, 3, ParallelDescriptor::IOProcessorNumber());
     package.has_native_support = wall[2] != 0;

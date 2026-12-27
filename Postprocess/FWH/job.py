@@ -586,7 +586,7 @@ def plan(path, pair, limit, target=None, *, workers=1, block_frames=None, amrex=
                     "acoustic.py",
                     "job.py",
                     "replay.py",
-                    "subfiles.py",
+                    "mpio.py",
                     "motion.py",
                     "native.py",
                     "rotating.py",

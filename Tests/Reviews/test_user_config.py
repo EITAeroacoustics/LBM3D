@@ -148,8 +148,8 @@ class UserConfigSelectionTest(unittest.TestCase):
             self.assertEqual(
                 matches, [(2, True), (2, False)] * (2 if target == "busy_1" else 1)
             )
-        # Unknown global and checkpoint driver names must be rejected.
-        self.assertEqual(errors.count("select auto, mpio or subfiling"), 2)
+        # Unknown global and retired checkpoint driver names must be rejected.
+        self.assertEqual(errors.count("select auto or mpio"), 2)
         self.assertEqual(calls[-1], ("solve", "restart.inputs", 1, False, None))
 
     def test_two_gpu_probe_records_match_selected_runs(self):

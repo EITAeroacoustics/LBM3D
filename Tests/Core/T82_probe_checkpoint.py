@@ -40,12 +40,12 @@ probe.slow.interval_steps = 3
 
 
 open_archive = runpy.run_path(
-    str(Path(__file__).resolve().parents[2] / "Postprocess/FWH/subfiles.py")
+    str(Path(__file__).resolve().parents[2] / "Postprocess/FWH/mpio.py")
 )["archive"]
 
 
 def checkpoint_snapshot(directory):
-    """Compare a small test checkpoint including subfiles and empty directories."""
+    """Compare a small test checkpoint including all files and empty directories."""
     contents = {}
     for path in directory.rglob("*"):
         name = path.relative_to(directory)

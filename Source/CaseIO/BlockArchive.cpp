@@ -1,5 +1,5 @@
 #include "BlockArchive.H"
-#include "Subfiling.H"
+#include "Mpio.H"
 #include <AMReX_ParmParse.H>
 #include <AMReX_ParallelDescriptor.H>
 
@@ -10,24 +10,17 @@ Driver OutputDriver() {
   return ResolveDriver(request);
 }
 void ValidateDriver(Driver driver) {
-#ifndef AMREX_USE_GPU
-  // Probe only SELF before agreeing on the application communicator.
+  // Probe SELF so a local property-list failure cannot strand peers in HDF5.
   auto access = H5Pcreate(H5P_FILE_ACCESS);
-  bool ok = access >= 0 && archive_io::Configure(access, MPI_COMM_SELF, driver);
+  bool ok = driver == Driver::Mpio && access >= 0 &&
+            archive_io::Configure(access, MPI_COMM_SELF);
   if (access >= 0)
     ok &= H5Pclose(access) >= 0;
-  int flags[]{int(!ok), int(driver == Driver::Mpio),
-              int(driver == Driver::Subfiling)};
-  amrex::ParallelDescriptor::ReduceIntMax(flags, 3);
-  if (flags[0] && !flags[2])
-    throw std::runtime_error("Cannot configure parallel HDF5 MPIO");
-  if (flags[0] || (flags[1] && flags[2]))
-#else
-  if (!archive_io::Agreed(amrex::ParallelDescriptor::Communicator(), driver))
-#endif
+  int failed = !ok;
+  amrex::ParallelDescriptor::ReduceIntMax(failed);
+  if (failed)
     throw std::runtime_error(
-        "Inconsistent HDF5 driver or unavailable Subfiling (requires Subfiling "
-        "VFD and MPI_THREAD_MULTIPLE)");
+        "Invalid driver or cannot configure parallel HDF5 MPIO");
 }
 std::uint64_t Digest(char const* data, std::size_t size, std::uint64_t seed) {
   for (std::size_t i = 0; i < size; ++i)

@@ -29,28 +29,18 @@ SPEC = "6.25 6.5 6.75 9.75 9.5 9.25 1"
 replay = runpy.run_path(str(ROOT / "Postprocess/FWH/replay.py"))
 read_frames = replay["read_frames"]
 open_archive = replay["open_archive"]
-
-
-subfiles = runpy.run_path(str(ROOT / "Postprocess/FWH/subfiles.py"))
-
-
-def fixture_payload(path):
-    if subfiles["storage_driver"](path) == "mpio":
-        return path
-    with subfiles["Stripes"](path) as layout:
-        (payload,) = layout.paths
-    return payload
+storage_driver = replay["storage_driver"]
 
 
 @contextmanager
 def archive_fixture(path, mode="r"):
-    """Single-node fault injection targets the payload, never the VFD stub."""
+    """Use the production reader for validation and h5py for fault injection."""
     if mode == "r":
         with open_archive(path) as data:
             yield data
         return
     assert mode == "r+"
-    with h5py.File(fixture_payload(path), "r+") as data:
+    with h5py.File(path, "r+") as data:
         yield data
 
 

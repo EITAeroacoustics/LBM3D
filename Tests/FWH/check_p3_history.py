@@ -12,7 +12,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1] / "Postprocess/FWH")]
-from check_p3 import fixture_payload, archive_fixture, CORE, run  # noqa: E402
+from check_p3 import archive_fixture, CORE, run  # noqa: E402
 from check_p3_r0 import marker  # noqa: E402
 from check_p3_r3 import build_trace, control  # noqa: E402
 from replay import digest, read_frames  # noqa: E402
@@ -72,9 +72,9 @@ def exercise(args, root):
             + f"restart.path = {state}\n"
             + control(1, "out")
         )
-        before = hashlib.sha256(fixture_payload(archive).read_bytes()).digest()
+        before = hashlib.sha256(archive.read_bytes()).digest()
         log = run(exe, work, inputs, 2, check=check, reject=error)
-        assert hashlib.sha256(fixture_payload(archive).read_bytes()).digest() == before
+        assert hashlib.sha256(archive.read_bytes()).digest() == before
         assert not list(work.glob(".fwh-history-*")), log
         if check or error or stop == 257:
             assert not list(work.glob("out.*")), log

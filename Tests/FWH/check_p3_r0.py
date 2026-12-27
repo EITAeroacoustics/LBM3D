@@ -9,7 +9,6 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_p3 import (
-    fixture_payload,
     archive_fixture,
     CORE,
     SPEC,
@@ -123,7 +122,20 @@ def check(args, root, prepared=None):
     )
 
     parent = original / "fwh.h5"
-    pristine = fixture_payload(parent).read_bytes()
+    pristine = parent.read_bytes()
+    # Place an HDF5 signature at offset zero. Both readers must reject this
+    # foreign layout before opening the otherwise intact MPIO archive.
+    foreign = pristine[512:520] + pristine[8:]
+    parent.write_bytes(foreign)
+    job("layout", original, preflight=True, reason="invalid surface archive", ranks=2)
+    try:
+        list(read_frames(parent.with_suffix(".xdmf")))
+    except ValueError as exc:
+        assert "512-byte MPIO user block" in str(exc), exc
+    else:
+        raise AssertionError("foreign archive layout accepted")
+    assert parent.read_bytes() == foreign
+    parent.write_bytes(pristine)
     # Preserve the user block and value while invalidating only the tag type.
     # Both readers must reject before authorizing a copy.
     with archive_fixture(parent, "r+") as f:
@@ -152,13 +164,13 @@ def check(args, root, prepared=None):
         ("future", "format", "EXAFLOW_FWH_V2"),
         ("semantics", "pressure_definition", "absolute"),
     ):
-        fixture_payload(parent).write_bytes(pristine)
+        parent.write_bytes(pristine)
         with archive_fixture(parent, "r+") as f:
             attrs = f["Metadata"].attrs
             del attrs[key]
             if value is not None:
                 attrs[key] = value
-        before = fixture_payload(parent).read_bytes()
+        before = parent.read_bytes()
         job(
             name,
             original,
@@ -166,12 +178,12 @@ def check(args, root, prepared=None):
             reason=key,
             ranks=2 if name == "unexpected" else 1,
         )
-        assert fixture_payload(parent).read_bytes() == before
+        assert parent.read_bytes() == before
     print(
         "PASS storage marker and 11 parent guards, no output, parent unchanged",
         flush=True,
     )
-    fixture_payload(parent).write_bytes(pristine)
+    parent.write_bytes(pristine)
     with archive_fixture(parent, "r+") as f:
         f["Metadata"].attrs.modify("solver_version", "exaflow-0.1.1")
     compare(job("patch", original, ranks=2))
@@ -185,13 +197,13 @@ def check(args, root, prepared=None):
         assert "/Metadata@complete" in str(exc), exc
     else:
         raise AssertionError("incomplete archive accepted by offline reader")
-    before = fixture_payload(parent).read_bytes()
+    before = parent.read_bytes()
     compare(job("partial", original))
-    assert fixture_payload(parent).read_bytes() == before
+    assert parent.read_bytes() == before
     print("PASS simulated patch version and valid incomplete prefix", flush=True)
 
     # R1 must reject the same modified value in both readers.
-    fixture_payload(parent).write_bytes(pristine)
+    parent.write_bytes(pristine)
     entry = parent.with_suffix(".xdmf")
     with archive_fixture(parent, "r+") as f:
         velocity = f["Surfaces/envelope/Fields/00000000/velocity"]
@@ -205,14 +217,11 @@ def check(args, root, prepared=None):
         raise AssertionError("modified velocity passed offline verification")
 
     # Recreate the state after an XML conflict, without racing the file system.
-    fixture_payload(parent).write_bytes(pristine)
+    parent.write_bytes(pristine)
     xml = entry.read_bytes()
     entry.write_bytes(b"protected")
     same = job("same_step", original, step=4)
-    assert (
-        entry.read_bytes() == b"protected"
-        and fixture_payload(parent).read_bytes() == pristine
-    )
+    assert entry.read_bytes() == b"protected" and parent.read_bytes() == pristine
     assert not list(same.glob("fwh.*"))
     print(
         "PASS sealed replay and no-step restart preserves conflict",

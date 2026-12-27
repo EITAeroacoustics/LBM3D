@@ -1,8 +1,13 @@
 #ifndef LBM3D_SOLID_SURFACE_H_
 #define LBM3D_SOLID_SURFACE_H_
 #include "SurfaceData.H"
+#include <ArchiveCollectives.H>
+#include <SurfaceRows.H>
+#include <SurfaceCollectives.H>
+#include "SampleStorage.H"
 #include <PeerExchange.H>
 #include <PeerLayout.H>
+#include <PeerPayload.H>
 #include "SurfaceSupport.H"
 #include "SurfelSampler.H"
 #include <RefinementBoxLimits.H>
@@ -69,19 +74,33 @@ inline amrex::Box CheckedSubcellDomain(amrex::Box const& domain,
 namespace wall {
 namespace pd = amrex::ParallelDescriptor;
 using I = std::int64_t;
+enum class Direction { Forward, Reverse };
 struct Exchange {
   std::vector<int> send, recv, from, to;
+  amrex::Vector<pd::Message> messages;
   explicit Exchange(std::vector<int> counts)
       : send(std::move(counts)), recv(send.size()) {
-    peer_layout::ExchangeCounts(send, recv);
+    ExchangeSurfaceCounts(send, recv);
     peer_layout::ScaleCounts(send, from, 1);
     peer_layout::ScaleCounts(recv, to, 1);
   }
-  // Blocking exchange of disjoint double ranges in precomputed peer order.
-  void Transfer(double const* data, double* result) const {
-    BL_MPI_REQUIRE(MPI_Alltoallv(data, send.data(), from.data(), MPI_DOUBLE,
-                                 result, recv.data(), to.data(), MPI_DOUBLE,
-                                 pd::Communicator()));
+  // Preserve the original rank segments, including the local copy. Return
+  // cell bases through the inverse layout without reordering the keys.
+  template <class T>
+  void Transfer(T const* data, T* result,
+                Direction direction = Direction::Forward) {
+    bool const reverse = direction == Direction::Reverse;
+    auto const& outgoing = reverse ? recv : send;
+    auto const& incoming = reverse ? send : recv;
+    auto const& source = reverse ? to : from;
+    auto const& target = reverse ? from : to;
+    ExchangePeerPayloads(result, messages, [&](auto visit) {
+      for (int r = 0; r < int(send.size()); ++r) {
+        if (outgoing[r] || incoming[r])
+          visit(r, outgoing[r] ? data + source[r] : nullptr, outgoing[r],
+                target[r], incoming[r]);
+      }
+    });
   }
 };
 // A flow cell belongs to exactly one block. Partition the ordered cell keys
@@ -89,7 +108,6 @@ struct Exchange {
 // the small splitter sample is replicated, never the global panel list.
 inline std::vector<I> CellBases(std::vector<I> const& cells,
                                 std::vector<I> const& counts) {
-  auto comm = pd::Communicator();
   int ranks = pd::NProcs();
   AMREX_ALWAYS_ASSERT(ranks > 1);
   constexpr int samples = 16;
@@ -98,8 +116,10 @@ inline std::vector<I> CellBases(std::vector<I> const& cells,
     sample[i] =
         cells.empty() ? -1 : cells[cells.size() * (2 * i + 1) / (2 * samples)];
   std::vector<I> split(samples * size_t(ranks));
-  BL_MPI_REQUIRE(MPI_Allgather(sample.data(), samples, MPI_INT64_T,
-                               split.data(), samples, MPI_INT64_T, comm));
+  // Keep checked AMReX collectives and the rank order of split samples.
+  int const root = pd::IOProcessorNumber();
+  pd::Gather(sample.data(), samples, split.data(), samples, root);
+  pd::Bcast(split.data(), split.size(), root);
   std::sort(split.begin(), split.end());
   auto first = std::lower_bound(split.begin(), split.end(), I(0));
   std::vector<int> sizes(ranks);
@@ -116,30 +136,21 @@ inline std::vector<I> CellBases(std::vector<I> const& cells,
   }
   Exchange x(std::move(sizes));
   std::vector<I> keys(x.to.back() + x.recv.back()), lengths(keys.size());
-  auto transfer = [&](auto const& in, auto& out) {
-    BL_MPI_REQUIRE(MPI_Alltoallv(in.data(), x.send.data(), x.from.data(),
-                                 MPI_INT64_T, out.data(), x.recv.data(),
-                                 x.to.data(), MPI_INT64_T, comm));
-  };
-  transfer(cells, keys);
-  transfer(counts, lengths);
+  x.Transfer(cells.data(), keys.data());
+  x.Transfer(counts.data(), lengths.data());
   std::vector<int> sorted(keys.size());
   std::iota(sorted.begin(), sorted.end(), 0);
   std::sort(sorted.begin(), sorted.end(),
             [&](int i, int j) { return keys[i] < keys[j]; });
-  I size = std::accumulate(lengths.begin(), lengths.end(), I(0)), base = 0;
-  BL_MPI_REQUIRE(MPI_Exscan(&size, &base, 1, MPI_INT64_T, MPI_SUM, comm));
-  if (!pd::MyProc())
-    base = 0;
+  I base = case_io::RankBase<I>(
+      std::accumulate(lengths.begin(), lengths.end(), I(0)));
   for (int i : sorted) {
     I n = lengths[i];
     lengths[i] = base;
     base += n;
   }
   std::vector<I> result(cells.size());
-  BL_MPI_REQUIRE(MPI_Alltoallv(lengths.data(), x.recv.data(), x.to.data(),
-                               MPI_INT64_T, result.data(), x.send.data(),
-                               x.from.data(), MPI_INT64_T, comm));
+  x.Transfer(lengths.data(), result.data(), Direction::Reverse);
   return result;
 }
 } // namespace wall
@@ -158,7 +169,7 @@ class SolidSurface {
   std::size_t local_send = 0, local_recv = 0, local_count = 0;
   // Describe bounds both facet counts and geometry word offsets by INT_MAX.
   std::vector<int> receive_order, send_order;
-  std::vector<Values> rows;
+  SampleHostBuffer<Values> rows{SampleHostAllocator<Values>()};
   I first = 0;
   // Solid vertices and connectivity belong to PolygonRows. Archive rows
   // are contiguous, so only the reference frame data need to be stored.
@@ -176,7 +187,6 @@ public:
         projections(std::move(projected)) {}
   QuadSurface Describe(std::string const& body, amrex::Box const& domain) {
     namespace pd = amrex::ParallelDescriptor;
-    auto comm = pd::Communicator();
     int ranks = pd::NProcs();
     struct Ref {
       I key;
@@ -215,8 +225,9 @@ public:
       return a.key == b.key ? a.facet->subcell_id < b.facet->subcell_id
                             : a.key < b.key;
     });
-    first = total * pd::MyProc() / ranks;
-    rows.resize(total * (pd::MyProc() + 1) / ranks - first);
+    auto const range = SurfaceRows::Local(total);
+    first = range.first;
+    rows.resize(range.Count(), amrex::GrowthStrategy::Exact);
     send_order.reserve(refs.size());
     auto poly = std::make_shared<PolygonRows>();
     poly->body = body;
@@ -270,7 +281,7 @@ public:
           ++slot;
         // Replace the consumed cell key with the global archive row.
         ref.key = offsets[slot]++;
-        int owner = ((ref.key + 1) * ranks - 1) / total;
+        int owner = SurfaceRows::Owner(ref.key, total, ranks);
         values[owner] += 4;
         if (owner != self)
           sizes[owner] += words(1, ref.facet->vertices.size());
@@ -355,11 +366,7 @@ public:
       AMREX_ALWAYS_ASSERT(remote + local_count == rows.size() &&
                           words(remote, local_nodes - direct_nodes) ==
                               input.size());
-      I begin = 0;
-      BL_MPI_REQUIRE(
-          MPI_Exscan(&local_nodes, &begin, 1, MPI_INT64_T, MPI_SUM, comm));
-      if (!pd::MyProc())
-        begin = 0;
+      I begin = case_io::RankBase<I>(local_nodes);
       poly->first_node = begin;
       nodes = local_nodes;
       pd::ReduceLongSum(nodes);

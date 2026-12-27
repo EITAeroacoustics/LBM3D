@@ -48,7 +48,7 @@ def verify(runtime, temp):
         "SHA256SUMS",
         "repair.py",
         "replay.py",
-        "subfiles.py",
+        "mpio.py",
     }
 
     def replay(work, name):

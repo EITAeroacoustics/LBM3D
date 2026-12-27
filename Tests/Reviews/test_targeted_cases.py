@@ -237,21 +237,21 @@ class TargetedCases(unittest.TestCase):
 
     def test_checkpoint_sections(self):
         self.assertEqual(
-            checkpoint.selected_sections(None, False, False),
+            checkpoint.selected_sections(None, False),
             {"model", "restart", "integrity"},
         )
         self.assertEqual(
-            checkpoint.selected_sections(None, True, True),
-            {"restart", "integrity", "subfiling"},
+            checkpoint.selected_sections(None, True),
+            {"restart", "integrity"},
         )
         self.assertEqual(
-            checkpoint.selected_sections(["restart", "restart", "model"], False, True),
-            {"restart", "model", "subfiling"},
+            checkpoint.selected_sections(["restart", "restart", "model"], False),
+            {"restart", "model"},
         )
         with self.assertRaises(ValueError):
-            checkpoint.selected_sections(["model"], True, False)
+            checkpoint.selected_sections(["model"], True)
 
-    def test_checkpoint_selects_layout_and_preserves_driver(self):
+    def test_checkpoint_selects_layout_and_checks_integrity(self):
         for options, expected in (
             ([], [False, True]),
             (["--only", "refined"], [True]),
@@ -260,15 +260,13 @@ class TargetedCases(unittest.TestCase):
             (["--two-gpu"], [False, True]),
         ):
             with (
-                patch.object(
-                    sys, "argv", ["T75", __file__, __file__, "--subfiling", *options]
-                ),
+                patch.object(sys, "argv", ["T75", __file__, __file__, *options]),
                 patch.object(checkpoint, "check") as check,
             ):
                 checkpoint.main()
                 self.assertEqual([c.args[3] for c in check.call_args_list], expected)
-                self.assertTrue(all(c.args[4] for c in check.call_args_list))
                 for call in check.call_args_list:
+                    self.assertIn("integrity", call.kwargs["sections"])
                     self.assertEqual(call.kwargs["core_only"], "--core-only" in options)
                     self.assertEqual(call.kwargs["two_gpu"], "--two-gpu" in options)
 

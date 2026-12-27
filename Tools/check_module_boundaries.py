@@ -21,23 +21,12 @@ NON_CODE = re.compile(
 )
 ADVANCE = re.compile(r"(?:\.|->|::)\s*(?:AdvanceOneStep|AdvanceAA)\s*\(")
 MPI_CALL = re.compile(r"\b(P?MPI_\w+)\s*\(")
-# The process owns MPI startup and shutdown. Shared archives also support
-# standalone MPI tools and checkpoints. Allow each reviewed site once.
+# Only the preprocessor entry owns its MPI startup and shutdown.
 DIRECT_MPI = {
     "Source/Preprocess/preprocess.cpp": (
-        ("MPI_Init_thread", r"&argc,&argv,MPI_THREAD_MULTIPLE,&mpi_thread_level\)"),
+        ("MPI_Init_thread", r"&argc,&argv,MPI_THREAD_FUNNELED,&mpi_thread_level\)"),
         ("MPI_Abort", r"MPI_COMM_WORLD,1\)"),
         ("MPI_Finalize", r"\)"),
-    ),
-    "Source/CaseIO/Subfiling.H": (
-        ("MPI_Query_thread", r"&level\)"),
-        ("MPI_Allreduce", r"&local,&mask,1,MPI_INT,MPI_BOR,comm\)"),
-        ("MPI_Allreduce", r"MPI_IN_PLACE,&failed,1,MPI_INT,MPI_MAX,comm\)"),
-    ),
-    "Source/Case/ArchiveCollectives.H": (("MPI_Allreduce", r"&word\b"),),
-    "Source/CaseIO/Hdf5Archive.cpp": (
-        ("MPI_Exscan", r"&local\b"),  # GPU offsets
-        ("MPI_Reduce", r"stats\b"),  # checkpoint statistics
     ),
 }
 HDF5_HEADERS = {"hdf5.h", "hdf5_hl.h", "h5cpp.h"}
@@ -85,7 +74,10 @@ MODULE_TARGETS = {
     "Application": "exaflow",
 }
 # Exact cross-module contracts only. The CPU writer consumes the host support API.
-SUPPORT_IMPORT = ("Source/Preprocess/preprocess.cpp", "Source/Sampling/SurfaceSupport.H")
+SUPPORT_IMPORT = (
+    "Source/Preprocess/preprocess.cpp",
+    "Source/Sampling/SurfaceSupport.H",
+)
 PUBLIC_IMPORTS = {
     SUPPORT_IMPORT,
     ("Source/Solver/MultiRegionDriver.H", "Source/Model/CaseRegion.H"),
@@ -124,6 +116,8 @@ SPLIT_COMPONENTS = {
     "Source/Sampling/SampleStorage": "lbm3d_fwh",
     "Source/Sampling/SolidSurface": "lbm3d_fwh",
     "Source/Sampling/SurfaceData": "lbm3d_fwh",
+    "Source/Sampling/SurfaceCollectives": "lbm3d_fwh",
+    "Source/Sampling/SurfaceRows": "lbm3d_fwh",
     "Source/Solver/FixedHierarchyDriver": "lbm3d_hierarchy",
     "Source/Solver/CompositeMetrics": "lbm3d_hierarchy",
     "Source/Solver/CompositeMetricsPlan": "lbm3d_hierarchy",
@@ -346,10 +340,14 @@ def scan_source(path: Path, source: str) -> tuple[list[str], list[str]]:
 
     code = NON_CODE.sub(mask, source)
     findings = []
-    if path.parts[1] in {"Input", "Preprocess", "CaseIO"} or path.as_posix() in {
-        "Source/Sampling/SurfaceSupport.H",
-        "Source/Sampling/SurfaceSupport.cpp",
-        "Source/Sampling/OutputMask.H",
+    if path.parts[1] in {
+        "Input",
+        "Preprocess",
+        "CaseIO",
+        "Sampling",
+    } or path.as_posix() in {
+        "Source/Output/SurfaceSeries.cpp",
+        "Source/Output/ParallelSeries.H",
         "Source/Case/GridQuery.H",
         "Source/Case/BlockCellLookup.H",
         "Source/Case/OwnedBoxes.H",
@@ -364,13 +362,7 @@ def scan_source(path: Path, source: str) -> tuple[list[str], list[str]]:
             site = next(
                 (s for s in allowed if s[0] == call[1] and re.match(s[1], args)), None
             )
-            gpu = path.name == "ArchiveCollectives.H" or call[1] == "MPI_Exscan"
-            if site and (
-                not gpu
-                or re.search(
-                    r"#\s*ifdef\s+AMREX_USE_GPU\b[^#]*\Z", code[: call.start()]
-                )
-            ):
+            if site:
                 allowed.remove(site)
                 continue
             line = source.count("\n", 0, call.start()) + 1

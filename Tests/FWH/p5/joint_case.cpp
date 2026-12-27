@@ -11,7 +11,6 @@
 #include <filesystem>
 #include <AMReX.H>
 #include <AMReX_Print.H>
-#include <AMReX_ParmParse.H>
 #include <iomanip>
 #include <sstream>
 #include <set>
@@ -153,19 +152,17 @@ void Online(std::string const& label, std::string const& mode) {
   std::vector<int> ids;
   for (auto const& item : fixture.domains)
     ids.push_back(item.first);
-  bool const to_subfiling = mode == "live-to-subfiling";
-  bool const to_mpio = mode == "live-to-mpio";
-  if (to_subfiling)
-    amrex::ParmParse("io").add("hdf5_driver", std::string("subfiling"));
+  bool const remap = mode == "live-remap";
+  bool const resume = mode == "live-resume";
   std::string restart;
   if (mode == "live-child")
     restart = "state_3";
-  else if (mode == "live-first" || to_subfiling)
+  else if (mode == "live-first" || remap)
     restart = "state_1";
   else if (mode == "live-even")
     restart = "state_2";
-  else if (to_mpio)
-    restart = "legacy_3";
+  else if (resume)
+    restart = "remapped_3";
   if (mode == "live-invalid" && pd::MyProc() == 1)
     ids.push_back(0);
   bool const seed = mode == "live-seed";
@@ -227,10 +224,10 @@ void Online(std::string const& label, std::string const& mode) {
         path = "state_" + std::to_string(step);
       if (seed && step % 2 == 0)
         path = "run_" + std::to_string(step);
-      if (to_subfiling && step == 3)
-        path = "legacy_3";
-      if (to_mpio && step == 4)
-        path = "migrated_4";
+      if (remap && step == 3)
+        path = "remapped_3";
+      if (resume && step == 4)
+        path = "resumed_4";
       // Damage a completed state on one rank. Reject before writing either
       // the non-sample background checkpoint or the sample-step rotor frame.
       if ((mode == "live-bad-base" && step == 1) ||

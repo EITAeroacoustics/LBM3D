@@ -55,7 +55,8 @@ def header_checksum(data):
 def check_snapshot(directory, step, package_header, driver="mpio"):
     # Pin the installed sphere's unit coarse spacing and 2:1 subcycling.
     # Keep the embedded case header opaque, including its final newline.
-    tag = {"mpio": "mpio storage=1", "subfiling": "subfiling"}[driver]
+    if driver != "mpio":
+        raise ValueError("Expected MPIO checkpoint")
     marker = (directory / "Complete").read_text().split()
     data = (directory / "Header").read_bytes()
     header = data.decode().split("\n", 14)
@@ -65,7 +66,7 @@ def check_snapshot(directory, step, package_header, driver="mpio"):
         or marker[1] != header_checksum(data)
         or len(header) != 15
         or header[5:9] != [f"{level} {step << level}" for level in range(4)]
-        or header[0] != f"{marker[0]} {step} 4 {tag}"
+        or header[0] != f"{marker[0]} {step} 4 mpio storage=1"
     ):
         raise ValueError(f"Unexpected four-level checkpoint in {directory}")
     methods = [token for token in header[9].split() if token.startswith("coarse_fine=")]
@@ -79,6 +80,8 @@ def check_snapshot(directory, step, package_header, driver="mpio"):
 
 
 def check_restart(solver, directory, config, ranks, step, log, env, driver="mpio"):
+    if driver != "mpio":
+        raise ValueError("Expected MPIO checkpoint")
     # Let the production reader validate its full metadata and HDF5 contract.
     # One rank suffices for preflight, which neither restores nor advances AA.
     path = f"../r{ranks}/state_{step}"

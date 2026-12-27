@@ -8,19 +8,6 @@
 
 namespace lbm3d::sample_point_detail {
 
-// One writable slot, independently packed in each group's field order.
-struct PointTarget {
-  amrex::Real* values;
-  int count;
-  amrex::GpuArray<int, 4> fields;
-
-  AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
-  Store(int position, amrex::Real const* moments) const noexcept {
-    for (int component = 0; component < count; ++component)
-      values[position * count + component] = moments[fields[component]];
-  }
-};
-
 // Collective on the case communicator. Bind once after scattering, including
 // ranks with no cells. Collect completed samples in [slot, local point, field]
 // order without changing units. Only root reads CSV rows, before the next
@@ -30,7 +17,7 @@ class PointGather {
 public:
   // Consume owned points and scatter counts. Keep root CSV metadata intact.
   void Bind(std::vector<LBM3D const*> const& levels, DistributedPoints& points);
-  int LocalCount() const { return static_cast<int>(m_cells.size()); }
+  int LocalCount() const { return m_layout.LocalCount(); }
   // The caller synchronizes AA producers and completes reads before advancing.
   void Launch(std::vector<LBM3D const*> const& levels, PointTarget first,
               PointTarget second = {}) const;
@@ -47,10 +34,9 @@ public:
                                       int point, int slot) const;
 
   void AddStorage(SampleStorage& bytes) const {
-    bytes.device += CapacityBytes(m_cells, m_slots);
-    bytes.host += CapacityBytes(m_rows, m_stencils, m_points, m_batches);
-    for (auto const& level : m_batches)
-      bytes.host += CapacityBytes(level);
+    m_layout.AddStorage(bytes);
+    bytes.device += CapacityBytes(m_slots);
+    bytes.host += CapacityBytes(m_rows, m_stencils, m_points);
   }
 
 private:
@@ -60,8 +46,7 @@ private:
   std::vector<LinearStencil> m_stencils;
   std::vector<int> m_points;
   int m_direct_stride = 0;
-  std::vector<std::vector<BoxBatch>> m_batches;
-  amrex::Gpu::DeviceVector<amrex::Long> m_cells;
+  PointReadLayout m_layout;
 };
 
 // Static layout shared across groups and, if still identical, final output.

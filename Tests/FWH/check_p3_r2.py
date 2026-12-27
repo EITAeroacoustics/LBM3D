@@ -14,8 +14,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 from check_p3 import (  # noqa: E402
     locked_build,
-    fixture_payload,
-    subfiles,
+    storage_driver,
     archive_fixture,
     CORE,
     SPEC,
@@ -97,33 +96,35 @@ def cpu(args, work):
     assert [f.step for f in frames] == [1, 2]
     for name in ("a", "b"):
         assert [f.fields[name]["velocity"][0, 0] for f in frames] == [2, 7]
-    mismatch = work / "mixed-drivers"
-    mismatch.mkdir()
-    mpi(mismatch, [exe, "mixed-drivers"], env, "Inconsistent HDF5 driver")
-    assert not list(mismatch.glob("pair.*"))
-    modes = ["restart"]
-    if args.subfiling:
-        modes.extend(("from-subfiling", "to-subfiling"))
-    for mode in modes:
-        resume = work / mode
-        resume.mkdir()
-        mpi(resume, [exe, mode], env)
-        for name, split in (("pair", "from-subfiling"), ("child", "to-subfiling")):
-            path = resume / f"{name}.h5"
-            driver = "subfiling" if mode == split else "mpio"
-            assert subfiles["storage_driver"](path) == driver
-            assert bool(list(resume.glob(path.name + ".subfile_*"))) == (mode == split)
-        assert not list(resume.glob(".fwh-history-*"))
-        child = list(read_frames(resume / "child.xdmf"))
-        assert [(f.step, f.segment_start) for f in child] == [(1, True), (2, True)]
-        for frame, ref in zip(child, frames, strict=True):
-            for name in ("a", "b"):
-                for key, data in ref.fields[name].items():
-                    assert frame.fields[name][key].tobytes() == data.tobytes()
-    for mode, rank in (("missing", 1), ("restart-missing", 1), ("late", 0)):
+    invalid = work / "invalid-driver"
+    invalid.mkdir()
+    mpi(invalid, [exe, "invalid-driver"], env, "hdf5_driver must be auto or mpio")
+    assert not list(invalid.glob("pair.*"))
+    resume = work / "restart"
+    resume.mkdir()
+    mpi(resume, [exe, "restart"], env)
+    for name in ("pair", "child"):
+        assert storage_driver(resume / f"{name}.h5") == "mpio"
+    assert not list(resume.glob(".fwh-history-*"))
+    child = list(read_frames(resume / "child.xdmf"))
+    assert [(f.step, f.segment_start) for f in child] == [(1, True), (2, True)]
+    for frame, ref in zip(child, frames, strict=True):
+        for name in ("a", "b"):
+            for key, data in ref.fields[name].items():
+                assert frame.fields[name][key].tobytes() == data.tobytes()
+    failures = {
+        "missing": "rank=1: surface_sampling incomplete",
+        "restart-missing": "rank=1: surface_sampling incomplete",
+        "late": "rank=0: surface_sampling incomplete",
+    }
+    if sys.platform.startswith("linux"):
+        failures["restart-attribute"] = "invalid MPIO storage marker"
+    for mode, reason in failures.items():
         bad = work / mode
         bad.mkdir()
-        mpi(bad, [exe, mode], env, f"rank={rank}: surface_sampling incomplete")
+        log, _ = mpi(bad, [exe, mode], env, reason)
+        if mode == "restart-attribute":
+            assert "P3_INJECT stage-attribute" in log and "rank=0:" in log, log
         assert not (bad / "pair.xdmf").exists()
         assert not list(bad.glob("child.*")) and not list(bad.glob(".fwh-history-*"))
         with archive_fixture(bad / "pair.h5") as f:
@@ -131,9 +132,15 @@ def cpu(args, work):
                 f["Metadata"].attrs["complete"] == 0
                 and f["Metadata"].attrs["committed_count"] == 1
             )
+            for name, fields in frames[0].fields.items():
+                group = f[f"/Surfaces/{name}/Fields/00000000"]
+                for key, expected in fields.items():
+                    assert group[key][...].tobytes() == expected.tobytes()
+    if "restart-attribute" in failures:
+        print("PASS restart attribute failure")
     print(
         "PASS CPU writer, empty owner, borrowed views, repeated close, missing surface, "
-        "restart cleanup and sampling window",
+        "cleanup and sampling window",
         flush=True,
     )
 
@@ -151,9 +158,10 @@ def gpu(args, root):
     control = (
         CORE["BASE"].format(stop=4) + CORE["SAVE"].format(checkpoint=2) + options(SPEC)
     )
-    for case in ("selection", "write", "flush", "close", "full"):
+    for case in ("selection", "write", "flush", "commit", "close", "full"):
         full = case == "full"
         point = "flush" if full else case
+        operation = "flush" if point == "commit" else point
         first = 8 if full else 2
         inputs = control
         if full:
@@ -174,7 +182,7 @@ def gpu(args, root):
                 work,
                 [sys.executable, CORE["RANK_WRAPPER"], exe, "--config", "case.inputs"],
                 fault,
-                f"rank={rank}: {point} ",
+                f"rank={rank}: {operation} ",
             )
             assert "P3_INJECT " + point in log and "FWH_FINISH" not in log, log
             assert (work / f"state_{first}/Complete").is_file()
@@ -182,10 +190,14 @@ def gpu(args, root):
                 not (work / f"state_{2 * first}/Complete").exists()
                 and not (work / "fwh.xdmf").exists()
             )
+            assert not list(work.glob(".fwh-history-*"))
+            # The real second flush or close succeeded before injection. The
+            # disk count can be ahead of the authorized prefix used by repair.
+            committed = 4 if point in ("commit", "close") else first
             with archive_fixture(work / "fwh.h5") as f:
                 attrs = f["Metadata"].attrs
                 assert attrs["complete"] == 0
-                assert attrs["committed_count"] == (4 if point == "close" else first)
+                assert attrs["committed_count"] == committed
             subprocess.run(
                 [
                     sys.executable,
@@ -204,7 +216,7 @@ def gpu(args, root):
                 range(1, first + 1)
             )
             print(
-                f"PASS {case} rank={rank} exit={seconds:.3f}s recovered={first}",
+                f"PASS {case} rank={rank} exit={seconds:.3f}s committed={committed} recovered={first}",
                 flush=True,
             )
 
@@ -222,7 +234,7 @@ def gpu(args, root):
     assert not (work / "fwh.xdmf").exists() and "FWH_FINISH" not in log
     print(f"PASS competing checkpoint marker protected exit={seconds:.3f}s", flush=True)
     # A truncated parent must not be published or silently treated as legacy.
-    data = fixture_payload(work / "fwh.h5")
+    data = work / "fwh.h5"
     with data.open("r+b") as file:
         file.truncate(data.stat().st_size // 2)
     (work / "case.inputs").write_text(
@@ -252,9 +264,6 @@ if __name__ == "__main__":
         parser.add_argument(
             "--" + name, type=lambda p: Path(p).resolve(), required=True
         )
-    parser.add_argument(
-        "--subfiling", action="store_true", help="also verify both CPU VFD transitions"
-    )
     parser.add_argument(
         "--reuse-cpu",
         action="store_true",

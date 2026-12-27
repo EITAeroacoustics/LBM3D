@@ -2,6 +2,7 @@
 #define LBM3D_SAMPLE_POINT_PLAN_H_
 
 #include "PointLayout.H"
+#include "SampleStorage.H"
 #include <GridQuery.H>
 
 #include <AMReX_GpuContainers.H>
@@ -88,6 +89,45 @@ struct BoxBatch {
   amrex::BoxIndexerND<4> indexer;
 };
 
+// One writable slot, independently packed in each group's field order.
+struct PointTarget {
+  amrex::Real* values;
+  int count;
+  amrex::GpuArray<int, 4> fields;
+
+  AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
+  Store(int position, amrex::Real const* moments) const noexcept {
+    for (int component = 0; component < count; ++component)
+      values[position * count + component] = moments[fields[component]];
+  }
+};
+
+// One fixed AMReX partition owns the offsets and their matching indexers.
+// The caller owns the output slots and fences reads before advancing AA.
+class PointReadLayout {
+public:
+  PointReadLayout() = default;
+  PointReadLayout(PointReadLayout const&) = delete;
+  PointReadLayout& operator=(PointReadLayout const&) = delete;
+
+  void Bind(std::vector<LBM3D const*> const& levels,
+            std::vector<OwnedPoint> owned);
+  int LocalCount() const { return static_cast<int>(m_cells.size()); }
+  std::size_t LevelCount() const { return m_batches.size(); }
+  void Launch(std::size_t level, LBM3D const& solver, PointTarget first,
+              PointTarget second = {}) const;
+  void AddStorage(SampleStorage& bytes) const {
+    bytes.device += CapacityBytes(m_cells);
+    bytes.host += CapacityBytes(m_batches);
+    for (auto const& level : m_batches)
+      bytes.host += CapacityBytes(level);
+  }
+
+private:
+  std::vector<std::vector<BoxBatch>> m_batches;
+  amrex::Gpu::DeviceVector<amrex::Long> m_cells;
+};
+
 constexpr std::size_t sample_points_per_batch = 65536;
 
 class PointCsvReader {
@@ -115,18 +155,6 @@ DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
                                    OutputMask& mask, std::string const& label,
                                    std::size_t point_offset, PointMode mode,
                                    PointLocations located = {});
-// Upload valid-box offsets once, independent of ghosts and AA parity.
-// Preserve the caller's slots, including interleaved FABs in surface
-// request order. Each encoded offset identifies its own local FAB.
-std::vector<std::vector<BoxBatch>>
-BuildPointBatches(std::vector<LBM3D const*> const& levels,
-                  std::vector<OwnedPoint> owned,
-                  amrex::Gpu::DeviceVector<amrex::Long>& cells);
-void LaunchPointSampling(LBM3D const& solver,
-                         std::vector<BoxBatch> const& batches,
-                         amrex::Long const* cells, amrex::Real* values,
-                         int slot, int local_point_count, int field_count,
-                         amrex::GpuArray<int, 4> fields);
 
 } // namespace sample_point_detail
 } // namespace lbm3d

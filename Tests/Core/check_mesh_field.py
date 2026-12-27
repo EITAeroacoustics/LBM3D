@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 
 
 open_archive = runpy.run_path(
-    str(Path(__file__).resolve().parents[2] / "Postprocess/FWH/subfiles.py")
+    str(Path(__file__).resolve().parents[2] / "Postprocess/FWH/mpio.py")
 )["archive"]
 
 

@@ -37,7 +37,7 @@ def test(args, folder):
                 assert [f.step for f in frames] == [2, 4, 6]
                 starts = [f.step for f in frames if f.segment_start]
                 assert starts == (
-                    [2, 4] if mode in ("child", "even", "to-mpio") else [2]
+                    [2, 4] if mode in ("child", "even", "resume") else [2]
                 )
                 return frames
         print("PASS", tag, reject or mode, flush=True)
@@ -75,35 +75,36 @@ def test(args, folder):
     header = path / "Header"
     original = header.read_bytes()
     assert original.startswith(b"LBM3D_JOINT_2 mpio ")
-    if args.subfiling:
-        # Remap complete odd AA states and the sealed surface prefix together.
-        same(full, run("striped", "to-subfiling", 2))
-        legacy = folder / "legacy_3"
-        assert (legacy / "Header").read_bytes().startswith(b"LBM3D_JOINT_1 ")
-        same(full, run("migrated", "to-mpio"))
-        migrated = folder / "migrated_4"
-        assert (migrated / "Header").read_bytes().startswith(b"LBM3D_JOINT_2 mpio ")
+    # Remap complete odd AA states and the sealed surface prefix together.
+    same(full, run("remapped", "remap", 2))
+    remapped = folder / "remapped_3"
+    same(full, run("resumed", "resume"))
+    resumed = folder / "resumed_4"
+    for checkpoint in (remapped, resumed):
+        assert (checkpoint / "Header").read_bytes().startswith(b"LBM3D_JOINT_2 mpio ")
         for domain in ("Domain_0", "Domain_2", "Domain_7"):
-            # Physical offsets vary across writers, logical records do not.
-            assert [(b.length, b.digest) for b in blocks(path / domain)] == [
-                (b.length, b.digest) for b in blocks(legacy / domain)
-            ]
-            assert list((legacy / domain).glob("State.h5.subfile_*.config"))
-            with archive_fixture(migrated / domain / "State.h5") as archive:
+            with archive_fixture(checkpoint / domain / "State.h5") as archive:
                 assert archive.attrs["exaflow_mpio"] == 1
-        print("PASS joint 1->2->1 MPIO/Subfiling/MPIO", flush=True)
+    for domain in ("Domain_0", "Domain_2", "Domain_7"):
+        # Physical offsets vary across writers, logical records do not.
+        assert [(b.length, b.digest) for b in blocks(path / domain)] == [
+            (b.length, b.digest) for b in blocks(remapped / domain)
+        ]
+    print("PASS joint 1->2->1 MPIO", flush=True)
     # Reseal the outer marker to exercise the version and driver contract.
     complete = path / "Complete"
     marker = complete.read_bytes()
     try:
-        for prefix, reject in (
-            (b"LBM3D_JOINT_1 mpio ", "invalid joint header"),
-            (b"LBM3D_JOINT_2 ", "unsupported joint checkpoint version or driver"),
-        ):
+        for prefix in (b"LBM3D_JOINT_1 ", b"LBM3D_JOINT_2 ", b"LBM3D_JOINT_2 bad "):
             damaged = original.replace(b"LBM3D_JOINT_2 mpio ", prefix, 1)
             header.write_bytes(damaged)
             complete.write_text(f"{digest(damaged)}\n")
-            run("badversion", "child", 1, reject)
+            run(
+                "badversion",
+                "child",
+                1,
+                "unsupported joint checkpoint version or driver",
+            )
     finally:
         header.write_bytes(original)
         complete.write_bytes(marker)
@@ -131,11 +132,6 @@ if __name__ == "__main__":
         "--with-joint",
         action="store_true",
         help="reuse both blade packages for the four-rank restart checks",
-    )
-    parser.add_argument(
-        "--subfiling",
-        action="store_true",
-        help="also restore MPIO into legacy Subfiling and back",
     )
     if not __debug__:
         parser.error("enable assertions")

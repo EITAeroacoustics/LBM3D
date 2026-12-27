@@ -8,7 +8,7 @@
 
 产品命令为 `exaflow_preprocess` 和 `exaflow`。对应的 CMake 目标与命令同名，数值核心与安装开发包保留 LBM3D 名称。
 
-[安装后验证](../Examples/README.md#安装后验证)复用生产程序和独立的 T16 验证构建。启用测试钩子后，构建目标 `exaflow` 同时生成离线 HDF5 比较工具。开发者可用 `python3 Tests/Core/verify_state_contract.py <验证构建>/Tools/verification/lbm3d_compare_state` 复测 HDF5 索引、数据损坏与块重排，构造测试文件需 h5py，并将同一版本 CPU 构建的 `exaflow_fwh_pack` 所在目录加入 `PATH`。具备分片能力时可追加 `--subfiling` 做跨驱动对照。Linux 上 T72 的 MPI 统计库由 CPU 构建目标 `lbm3d_eb_package_contract` 一并生成。
+[安装后验证](../Examples/README.md#安装后验证)复用生产程序和独立的 T16 验证构建。启用测试钩子后，构建目标 `exaflow` 同时生成离线 HDF5 比较工具。开发者可用 `python3 Tests/Core/verify_state_contract.py <验证构建>/Tools/verification/lbm3d_compare_state` 复测 HDF5 索引、数据损坏与块重排，构造测试文件需 h5py，并将同一版本 CPU 构建的 `exaflow_fwh_pack` 所在目录加入 `PATH`。Linux 上 T72 的 MPI 统计库由 CPU 构建目标 `lbm3d_eb_package_contract` 一并生成。
 
 固定浸入边界的几何来源已确定为 CPU 前处理的 [AMReX EB2](../LBM3D实施任务.md#p2-ibm-eb2)。前处理写出 V24，`ReadRefinedFluidBoxes` 读取各层流体记录，`ReadEbBlocks` 读取最细层边界、梯度和输运计划。固定边界只接受 V24，早于 V24 的包须重新前处理。[GPU 反射和载荷](../Tests/IBM/eb_gpu_20261212.md)已接入，含 EB2 面片的 V24 支持 `lbm3d.surfel_density_path`。求解器继续从案例包获取几何，不在 GPU 端二次重建。
 
@@ -113,7 +113,7 @@ if (package.has_surfels) {
 
 应用层始终由 AMReX 按本次 MPI rank 数分配各层网格块，默认日志输出 `CASE PACKAGE mapping=weighted_sfc`，可选 `automatic`、通信感知 SFC 与背包分区。前处理 rank 归属只用于并行写包，不进入案例包。当前映射按同等 rank 容量工作；异构 GPU 的容量或算力权重尚未实现。`SurfelRunAdapter` 持有推进必需的反射修正器，并管理球体载荷采样、流体质量修正和终态面密度输出，不向通用驱动器增加问题选项。
 
-前处理的功能、职责边界、CPU/OpenMP 构建、输入选项和案例包使用方法集中在[前处理说明](Preprocess/README.md)。它生成初始宏观场和静态几何，求解器读取案例包后独立解析黏度与停止条件。前处理各 rank 只写自己拥有的网格块；标准二进制 STL 通过 MPI-IO 分片读取，并按本地网格需要分发 Surfel 面片及切格体积支撑平面。ASCII STL 输入会被拒绝。
+前处理的功能、职责边界、CPU/OpenMP 构建、输入选项和案例包使用方法集中在[前处理说明](Preprocess/README.md)。它生成初始宏观场和静态几何，求解器读取案例包后独立解析黏度与停止条件。前处理各 rank 只写自己拥有的网格块；标准二进制 STL 通过 AMReX `NFilesIter` 按秩分段读取，并按本地网格需要分发 Surfel 面片及切格体积支撑平面。ASCII STL 输入会被拒绝。
 
 前处理后端、阶段计时、写盘和内存试验保存在 [RefinedSphere3D 测试记录](../Benchmarks/RefinedSphere3D/README.md)及同目录的 JSON 记录中。历史单节点对照确定当前采用 MPI+OpenMP CPU 前处理；多节点共享文件系统和更大几何规模仍需验收。
 
@@ -190,7 +190,7 @@ cmake --build build/lbm3d --parallel 4
 
 ## V24 算例包与单层逐面边界
 
-单层、分层和 EB2 包共用 `LBM3D_CASE_V24`。只接受同版本的 `Complete`、`Header` 和 `Manifest`。兼容的 V24 分片包可继续读取。清单绑定包头、层数、EB2、海绵、分层算法标识、各归档的 Identity、EB2 的 EbWork、成对发布的 EbRoutes 和 EbSamples，以及已生成的 SurfaceSupportV2/Identity。前处理关闭所有归档并写入清单后发布 Complete。求解在分区前检查元数据和归档文件是否非空，实际读取时按所有权校验各块。
+单层、分层和 EB2 包共用 `LBM3D_CASE_V24`。只接受同版本的 `Complete`、`Header` 和 `Manifest`。历史分片包须重新生成。清单绑定包头、层数、EB2、海绵、分层算法标识、各归档的 Identity、EB2 的 EbWork、成对发布的 EbRoutes 和 EbSamples，以及已生成的 SurfaceSupportV2/Identity。前处理关闭所有归档并写入清单后发布 Complete。求解在分区前检查元数据和归档文件是否非空，实际读取时按所有权校验各块。
 
 包头依次写入版本、`dimensionless`、六个边界类型、体积力和三个布尔标志（逐面状态、分层、EB2）。随后是一个共享状态或六个逐面状态，每行 `rho ux uy uz`，面序为 x、y、z 各轴的低端和高端。有 EB2 时写重建参数。其后为海绵区域数（0～6）和相应记录，再写物理域、分块参数、AMReX BoxArray、必须为零的映射占位和可选分层数据。逐面状态仅用于无海绵的单层均匀流，EB2 要求分层。初始场独立保存在 InitialMacros。详见[六面边界](../Examples/InputNames.md#六面边界)。
 
@@ -392,11 +392,11 @@ ctest --test-dir /path/to/consumer-build --output-on-failure
 
 ## 并行读写与续算
 
-固定边界包采用 V24，存储布局单独标为 `LBM3D_HDF5_1`。每个初态、缓冲、EB2、流体或面片归档包含 `Blocks.h5` 与 `Identity`。后者记录布局、数据集名、块数、总字节数与索引摘要。所有归档成功关闭、摘要及包头写完后才发布 `Complete`。MPIO 包在 `Manifest` 首行末尾加 `storage=mpio`，分片包沿用原 V24 清单。封包和读包时检查全部块归档使用同一驱动。构包期间单块读取仅在 `MPI_COMM_SELF` 上打开目标归档，无需等待 `Complete`。
+固定边界包采用 V24，存储布局单独标为 `LBM3D_HDF5_1`。每个初态、缓冲、EB2、流体或面片归档包含 `Blocks.h5` 与 `Identity`。后者记录布局、数据集名、块数、总字节数与索引摘要。所有归档成功关闭、摘要及包头写完后才发布 `Complete`。`Manifest` 首行末尾须有 `storage=mpio`。封包和读包时检查块归档的 MPIO 身份。构包期间单块读取仅在 `MPI_COMM_SELF` 上打开目标归档，无需等待 `Complete`。
 
 - `Values` 按 FAB 的分量顺序保存 FP64 有效区，`Boxes` 按全局块号存放三维闭区间下界与上界。`Records` 按字节保存现有变长几何和输运记录，保留原编码和字节序限制。
 - `Index` 每行六个 uint64，依次为全局块号加一、零、字节偏移、长度、FNV-1a 数据摘要及行摘要。各 rank 仅读写所持有的行。传输按最多 1024 块和 32 MiB 分批，超大单块分批传输，编解码另需单块暂存。空 rank 参与集体调用。
-- 新算例统一要求 V24 和 Parallel HDF5。已有 V24 分片包按[归档要求](#subfiling-归档)保留原件，其他旧格式按[迁移步骤](../Examples/README.md#升级旧算例包)处理。
+- 新算例统一要求 V24 和 Parallel HDF5。已有 V24 分片包和其他旧格式按[迁移步骤](../Examples/README.md#升级旧算例包)处理。
 
 按[配置手册](../Examples/InputNames.md)准备两段计算。假定当前目录已有案例包 `case`，输出目录 `state_50`、`state_100` 尚不存在。
 
@@ -451,7 +451,7 @@ mpirun -np 4 exaflow --config resume.inputs
 
 #### 其他分区与断点
 
-多层 `weighted_sfc` 使用 AMReX 加权分段并关闭各层独立的负载重排序，以减少粗细层间的远程交换。单层也使用 AMReX 加权 SFC，分段后按负载排序。按[实测分区](../Benchmarks/Refinement/m45_20261213.md)核对通信和单步时间后选择。开发接口用 `lbm3d.mapping` 和 `lbm3d.mapping_weights`，其余断点键与配置文件相同。默认不保存，纯计时禁止读写断点。每层默认通过并行 HDF5 写一个包含数据和索引的文件。开启后在同步的整粗步保存各层有效区 19 个原始 AA 存储分量，保持偏差编码、精度及奇偶相位。奇数步另存物理边界上位于本块有效区外的入射槽。粗细限制可能改变开放边界外推用的内层值，恢复时在 Halo 重建之后回填这些槽。普通 ghost 和界面暂存不入档。探针和载荷历史分段保留。启用探针时，应用在断点发布前汇集并刷新各组的 CSV 缓存，在 `ProbeSegments` 记录有效前缀。该清单独立于 AA 恢复状态，不改变断点格式。恢复操作见[用户输入说明](../Examples/InputNames.md)。
+多层 `weighted_sfc` 使用 AMReX 加权分段并关闭各层独立的负载重排序，以减少粗细层间的远程交换。单层也使用 AMReX 加权 SFC，分段后按负载排序。按[实测分区](../Benchmarks/Refinement/m45_20261213.md)核对通信和单步时间后选择。开发接口用 `lbm3d.mapping` 和 `lbm3d.mapping_weights`，其余断点键与配置文件相同。默认不保存，纯计时禁止读写断点。每层通过并行 HDF5 写一个包含数据和索引的文件。开启后在同步的整粗步保存各层有效区 19 个原始 AA 存储分量，保持偏差编码、精度及奇偶相位。奇数步另存物理边界上位于本块有效区外的入射槽。粗细限制可能改变开放边界外推用的内层值，恢复时在 Halo 重建之后回填这些槽。普通 ghost 和界面暂存不入档。探针和载荷历史分段保留。启用探针时，应用在断点发布前汇集并刷新各组的 CSV 缓存，在 `ProbeSegments` 记录有效前缀。该清单独立于 AA 恢复状态，不改变断点格式。恢复操作见[用户输入说明](../Examples/InputNames.md)。
 
 `Header` 绑定案例包头、静态几何及缓冲数据标识、黏度、格式、步号和各层时间尺度。`Complete` 最后发布并绑定头与各层索引。需保留原案例包，支持更换 rank 数和块归属，禁止改变分块和时间步。写入失败应从前一次完整目录恢复，文件系统故障下不保证断电持久性。
 
@@ -463,7 +463,7 @@ mpirun -np 4 exaflow --config resume.inputs
 export HDF5_ROOT=/path/to/parallel-hdf5
 cmake -S "$AMREX_SRC" -B build-amrex-h5 -DCMAKE_INSTALL_PREFIX="$PWD/amrex-h5" \
   -DAMReX_SPACEDIM=3 -DAMReX_MPI=ON -DAMReX_GPU_BACKEND=CUDA \
-  -DAMReX_PRECISION=DOUBLE -DAMReX_HDF5=ON -DAMReX_MPI_THREAD_MULTIPLE=ON -DAMReX_FORTRAN=OFF \
+  -DAMReX_PRECISION=DOUBLE -DAMReX_HDF5=ON -DAMReX_FORTRAN=OFF \
   -DCMAKE_CUDA_ARCHITECTURES=70 -DCMAKE_BUILD_TYPE=Release
 cmake --build build-amrex-h5 --target install
 cmake -S . -B build-lbm-h5 -DAMReX_DIR="$PWD/amrex-h5/lib/cmake/AMReX" \
@@ -471,7 +471,7 @@ cmake -S . -B build-lbm-h5 -DAMReX_DIR="$PWD/amrex-h5/lib/cmake/AMReX" \
 cmake --build build-lbm-h5 --target lbm3d
 ```
 
-断点默认使用 Parallel HDF5 的 MPIO 驱动。上例启用 `AMReX_MPI_THREAD_MULTIPLE`，可供有条件的分片读写和 FW-H 后台刷新使用。删除旧配置中的 `checkpoint.format`。二进制 STL 继续使用 MPI 分片读取。
+断点使用 Parallel HDF5 的同步 MPIO 驱动。各进程在主线程进入 HDF5，存储层不要求 MPI 多线程并发调用。删除旧配置中的 `checkpoint.format`。二进制 STL 仍由各秩按记录区间独立读取。
 
 若在其他存储中找到以 `LBM3D_RESTART_2` 开头的断点，保留原案例包和完整断点目录。用默认写入 HDF5 的 HF23 双格式求解器，保持原构建存储精度、黏度和分块，将停止步设为断点步号并写入新目录。例如原步号为 100 时使用以下开发输入，`original_nu` 取该算例的原始黏度。
 
@@ -492,15 +492,14 @@ mpirun -np 1 "$hf23_solver" package.path=case physics.nu="$original_nu" \
 | --- | --- |
 | 省略 | 继承 `io.hdf5_driver`。两项都省略时使用 MPIO。 |
 | `auto` 或 `mpio` | 使用 MPIO，覆盖全局写出设置。 |
-| `subfiling` | 使用 [Subfiling](#subfiling-归档)，驱动或线程条件不满足时拒绝写出。 |
 
-`LBM_CHECKPOINT_DRIVER` 的 `requested` 记录显式值或 `inherit`，`driver` 为实际写出驱动。普通断点头首行末尾使用 `mpio storage=1` 或原有的 `subfiling`。未带 `storage=1` 的旧版 `mpio` 头不能用于本版续算。恢复始终按原档驱动读取，预检分别报告 `read_driver` 和 `write_driver`。例如可以从分片断点恢复后另存到 MPIO。联合断点的标识见[多域发布](SurfaceSampling.md#核心独立多域步末发布)。平行板统计工具的独立 `Complete` 第三字段为 `mpio_v1` 或原分片标识 `1`。
+`LBM_CHECKPOINT_DRIVER` 的 `requested` 记录显式值或 `inherit`，实际写出记录 `driver=mpio`。普通断点头首行末尾须有 `mpio storage=1`。历史分片和无存储版本的旧断点不能用于本版续算。预检分别报告 `read_driver` 和 `write_driver`。联合断点的标识见[多域发布](SurfaceSampling.md#核心独立多域步末发布)。平行板统计工具的独立 `Complete` 第三字段为 `mpio_v1`，日志记录 `driver=mpio`。
 
 `LBM_HDF5` 记录每层最大本地块数、字节数、批次大小及调用数。单批上限不代表进程总峰值。写入秒数见 `LBM_CHECKPOINT`，读取秒数见 `LBM_RESTART_LEVEL`，后者包含每层读回和解码，不含其后的 Halo 重建与边界回填。
 
-使用 Subfiling 的单层普通求解每步写断点、未启用探针和断点扩展时，CaseIO 可在每批 AA 写入后请求内核提前回写分片。每个秩至多额外持有一个分片描述符，提交请求本身可能阻塞。该优化需要系统提供 `sync_file_range` 的写回提示。缺少该能力时沿用原有最终同步。提前回写不授予恢复权限，仍须在 HDF5 关闭后完成全部文件同步并通过跨秩检查，最后以 `Complete` 为准。非周期末次写出、多层、联合域和 FW-H 断点不启用此提示。
+所有秩先同步完成 HDF5 写入、刷新和关闭。单层普通求解在非终步、断点间隔大于一步、无探针且无断点扩展时，秩 0 可在后台对已关闭的文件执行 `fsync`，后台任务不调用 MPI 或 HDF5。各秩主线程在独立通信域上通过非阻塞归约核对同步结果，归约成功后由 I/O 秩发布断点，并通过非阻塞广播通知各秩。其余场景同步完成发布。恢复以 `Complete` 为准。
 
-T75 和 T77 默认检查 MPIO。具备分片读写能力时，T75 追加 `--subfiling` 检查跨驱动恢复与缺片拒绝，T77 追加 `--driver both` 交错对照两种驱动的逻辑块、峰值 RSS 和读写耗时。普通关闭耗时不能代表掉电持久化吞吐。
+T75 用 `--section restart`、`--section integrity`、`--section model` 分别检查逐位恢复、完整性和模型身份。完整性检查包含拒绝退役驱动配置且不生成断点。T77 对照 MPIO 的逻辑块、峰值 RSS 和读写耗时。普通关闭耗时不能代表掉电持久化吞吐。
 
 ```sh
 python3 Tests/Core/T75_checkpoint.py "$writer" "$solver"
@@ -564,7 +563,7 @@ python3 Tests/Core/T76_d96_mapping.py /path/to/test/lbm3d_solver_contract /path/
 
 在终态文件名之外设置 `lbm3d.series_interval_steps=N`，或在普通输入中写 `series.interval_steps = N`。N 为正整数。单层按完整步，多层在各层同步后按绝对粗步取样，包含起始状态、每个 N 的倍数和实际终态。恢复时保持物理时钟，为新段选择新文件名。该选项与纯推进计时互斥。
 
-每项使用一对文件。HDF5 根属性 `layout_version=3`，每帧分组 `/Step_<绝对粗步>` 保存 `coarse_step`、`time`，体场再分区域。首帧保存几何、连通表、层级、格宽及遮罩，后续 XDMF 直接引用首帧静态数据。每帧按当前物理方向重新采样 `rho`、`velocity`，表面只重构面元质心密度。同一段使用固定网格和分区。每帧先关闭该帧的 HDF5 子对象。MPIO 通过集体关闭刷新数据，Subfiling 在关闭前还显式刷新。所有进程确认关闭成功后，I/O rank 顺序追加临时 XML，运行结束后发布 Temporal 集合。文件数量不随帧数或 rank 数增长，元数据与帧数和每帧区域数成正比。每个采样时刻仍需重新遍历几何并建立采样和所有权关系。
+每项使用一对文件。HDF5 根属性 `layout_version=3`，每帧分组 `/Step_<绝对粗步>` 保存 `coarse_step`、`time`，体场再分区域。首帧保存几何、连通表、层级、格宽及遮罩，后续 XDMF 直接引用首帧静态数据。每帧按当前物理方向重新采样 `rho`、`velocity`，表面只重构面元质心密度。同一段使用固定网格和分区。每帧先关闭该帧的 HDF5 子对象。MPIO 通过集体关闭刷新数据。所有进程确认关闭成功后，I/O rank 顺序追加临时 XML，运行结束后发布 Temporal 集合。文件数量不随帧数或 rank 数增长，元数据与帧数和每帧区域数成正比。每个采样时刻仍需重新遍历几何并建立采样和所有权关系。
 
 [输入示例](../Examples/InputNames.md)与[单机验收记录](../Tests/Reviews/hf14_20261213.md)。
 
@@ -576,20 +575,16 @@ python3 Tests/Core/T76_d96_mapping.py /path/to/test/lbm3d_solver_contract /path/
 
 ## 并行 HDF5 归档
 
-[项目存储原则](../Docs/LBM-project-constraints.md#统一存储路线)适用于案例包、AA 断点、科学场和 FW-H。前处理与求解各自读取 `io.hdf5_driver`。省略、`auto` 和 `mpio` 都选择 MPIO，`subfiling` 需显式请求。断点写出可[单独指定](#并行-hdf5-断点)。读入按各归档的实际驱动，缺少能力、身份不符或 I/O 失败时停止，禁止自动切换。
+[项目存储原则](../Docs/LBM-project-constraints.md#统一存储路线)适用于案例包、AA 断点、科学场和 FW-H。前处理与求解分别读取 `io.hdf5_driver`，断点写出可[单独指定](#并行-hdf5-断点)。省略或填写 `auto`、`mpio` 都使用同步 MPIO。其他配置值在启动时拒绝。各秩主线程串行调用 HDF5，按所有权独立传输数据，空秩仍参加必要的集体操作。
 
-MPIO 每个逻辑归档写一个 HDF5 文件。文件保留 512 字节用户块，HDF5 签名位于偏移 512，根属性 `exaflow_mpio` 为值 1 的 `uint8` 标量。读端先识别文件布局，打开后核对属性与业务协议。缺片不能作为单文件依据。此标记不恢复已退役的独立 MPI-IO 断点或历史单文件布局。科学场和 FW-H 另有同名 XDMF 入口，写出结束后可直接打开。
+MPIO 每个逻辑归档写一个 HDF5 文件。文件保留 512 字节用户块，HDF5 签名位于偏移 512，根属性 `exaflow_mpio` 为值 1 的 `uint8` 标量。读端先识别文件布局，打开后核对属性与业务协议。历史分片不再支持。此标记不恢复已退役的独立 MPI-IO 断点或历史单文件布局。科学场和 FW-H 另有同名 XDMF 入口，写出结束后可直接打开。
 
-FW-H 逐批先刷新数据再刷新提交计数。断点授权前完成在途工作，等待相关文件同步成功。该顺序不提供跨文件掉电原子性。保留完整案例包与断点目录，断点引用的 FW-H 父档须保持原绝对路径。
+FW-H 逐批先刷新数据再刷新提交计数。断点授权前关闭对应归档，等待相关文件同步成功。该顺序不提供跨文件掉电原子性。保留完整案例包与断点目录，断点引用的 FW-H 父档须保持原绝对路径。
 
-### Subfiling 归档
+### 归档迁移与存储限制
 
-读写原生分片要求 Parallel HDF5 构建启用 `HDF5_ENABLE_SUBFILING_VFD=ON`，应用允许该驱动，MPI 运行时提供 `MPI_THREAD_MULTIPLE`。ExaFlow 的 `LBM_ENABLE_SUBFILING` 默认开启，仅允许使用依赖实际具备的能力。用 `-DLBM_ENABLE_SUBFILING=OFF` 可在同一依赖上模拟无分片能力的构建。显式请求不可用的驱动应报错。
+所有秩须能访问同一目录。FW-H 回放与修复使用 [mpio.py](../Postprocess/FWH/mpio.py) 核验生产归档。保留配套的 XDMF 和 HDF5 文件即可使用通用阅读器查看。
 
-所有秩须能访问同一目录。每个逻辑归档包括入口、同目录下以入口 inode 命名的配置和所有分片，必须保留原路径与入口 inode。直接复制目录也可能使配置失效。可用 `H5FD_SUBFILING_IOC_PER_NODE` 调整每节点 I/O 进程数。
-
-FW-H 回放可直接读取已关闭的原生分片。供通用 XDMF 阅读器查看时，先导出独立副本。执行 `python3 Postprocess/FWH/subfiles.py results/fwh.h5 visualization`，再打开 `visualization/fwh.xdmf`。按每个输出前缀分别执行。导出目录不得覆盖源，需预留一份完整数据的空间。导出副本只用于可视化。
-
-断点与案例包的配置和分片须为普通文件，分片编号按清单顺序连续。两种驱动写入案例包和 AA 归档前均按进程的单文件大小上限检查已知载荷。还需为索引和元数据预留空间。这个检查无法预测磁盘耗尽、配额变化或设备故障。
+案例包和 AA 归档写入前按进程的单文件大小上限检查已知载荷。还需为索引和元数据预留空间。这个检查无法预测磁盘耗尽、配额变化或设备故障。
 
 回退时先停止新作业，保留原始归档目录。在独立前缀安装旧程序，使用该版本生成的案例包、断点和对应采样历史，另选空目录写出。两个版本之间不共用续算输入。只有新格式断点时，旧程序须从原始输入重新前处理并重算。

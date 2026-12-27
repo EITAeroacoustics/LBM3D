@@ -67,9 +67,7 @@ inline void Save(lbm3d::LBM3D const& solver, std::string const& path,
       },
       driver);
   std::ostringstream header;
-  bool const subfiling = driver == io::Driver::Subfiling;
-  header << step << ' ' << id << ' ' << (subfiling ? "1" : "mpio_v1") << ' '
-         << config;
+  header << step << ' ' << id << ' ' << "mpio_v1" << ' ' << config;
   auto const text = header.str();
   auto const key = io::Digest(text.data(), text.size());
   int failed = 0;
@@ -87,7 +85,7 @@ inline void Save(lbm3d::LBM3D const& solver, std::string const& path,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!failed,
                                    "Cannot publish channel checkpoint");
   amrex::Print() << "CHANNEL_SAVE step=" << step << " key=" << key
-                 << " state=" << id << " subfiling=" << int(subfiling) << "\n";
+                 << " state=" << id << " driver=mpio" << "\n";
 }
 
 inline void Resume(lbm3d::CaseDefinition& problem, std::string const& path,
@@ -111,9 +109,9 @@ inline void Resume(lbm3d::CaseDefinition& problem, std::string const& path,
           actual == config && io::Digest(header.data(), header.size()) == key &&
           step > 0 && step < end && step % 2 == 0 && step % interval == 0,
       "Invalid channel checkpoint identity, statistics interval or final step");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(token == "1" || token == "mpio_v1",
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(token == "mpio_v1",
                                    "Unknown channel checkpoint driver");
-  auto const driver = token == "1" ? io::Driver::Subfiling : io::Driver::Mpio;
+  auto const driver = io::Driver::Mpio;
   io::ValidateDriver(driver);
   problem.initial_condition = [=](lbm3d::InitialStateWriter& writer) {
     writer.RestoreRaw(step, [&](DistributionFab& field) {

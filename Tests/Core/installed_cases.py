@@ -197,15 +197,12 @@ def check(
         assert (folder / "Complete").exists()
 
     def contents(folder):
-        # Compare each native archive once. Companion names depend on the stub inode.
+        # Compare logical datasets and hash the remaining files verbatim.
         result = {}
         files = {p for p in folder.rglob("*") if p.is_file()}
         for path in sorted(p for p in files if p.suffix == ".h5"):
             with open_archive(path) as archive:
-                layout = archive.subfiles
                 files.remove(path)
-                if layout is not None:
-                    files.difference_update((layout.config, *layout.paths))
                 result[path.relative_to(folder)] = {
                     k: dataset_digest(v) for k, v in archive.items()
                 }

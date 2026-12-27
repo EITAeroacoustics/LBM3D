@@ -58,15 +58,15 @@ STL 分片和局部拓扑点由 AMReX PODVector 持有。解码与平移通过 C
 
 几何包按双精度元素计数，记录流按字节计数，两者共用 `PeerPayload.H` 的 AMReX 发送、接收和等待过程。每条消息上限为 16 MiB，分块不改变发送方次序，空进程仍同步推进标签。写包使用本地块顺序的长度表和有界主机暂存。CPU 写包先校验全局总量和文件偏移上限，再由 AMReX 按进程顺序汇集每秩一个长度。I/O 进程用 `Scan::ExclusiveSum` 计算起始偏移，向各秩散发各自的偏移。长度和偏移两个数组合计占用 16 × 进程数 字节，仅 I/O 进程临时持有。数据仍按原分区并行写出。全局 64 位异或通过一次 `ReduceIntSum` 统计各位的置位次数，按奇偶性重建，包含最高位。
 
-新 V24 包默认使用同步 Parallel HDF5 MPIO，每个归档写一个完整的 `Blocks.h5`，保留 512 字节用户块和标量属性 `exaflow_mpio=1`。显式选择分片时须满足驱动及线程要求。读取端按文件身份和清单核对原驱动，拒绝混合归档，不根据写出偏好切换驱动。旧版只读分片的程序不能读取 MPIO 包。
+V24 包通过同步 Parallel HDF5 MPIO 写出，每个归档生成一个完整的 `Blocks.h5`，保留 512 字节用户块和标量属性 `exaflow_mpio=1`。读取端核对文件身份和清单，不读取历史分片归档。
 
 CPU 预检在构网前试配 MPIO 并汇总失败，不创建测试文件。创建 MPIO 归档前，各进程先准备访问属性表、文件创建属性表和用户块，统一检查成功后再绑定通信域。绑定结果再次汇总，任一进程失败则不创建文件。各进程独立传输本地数据，空进程仍参与集体元数据操作和关档。
 
-一次写完的 MPIO 案例归档逐个检查数据集关闭结果。关闭失败时立即终止，避免残留对象使其他进程阻塞在集体关档。文件通过最终集体关闭完成刷新，不另做一次全局刷新。写入与文件关闭状态经全体确认成功后才能发布该归档的 `Identity`，全部归档通过后才发布 `Manifest` 和 `Complete`。完成标记不承诺掉电持久性。写出前以用户块、载荷和索引下界检查单文件上限，实际 HDF5 元数据及配额仍可能导致写入失败。读取分片需要启用原驱动并逐次检查线程能力，可通过 `-DLBM_ENABLE_SUBFILING=OFF` 构建禁用分片读写的 CPU 版本。
+一次写完的 MPIO 案例归档逐个检查数据集关闭结果。关闭失败时立即终止，避免残留对象使其他进程阻塞在集体关档。文件通过最终集体关闭完成刷新，不另做一次全局刷新。写入与文件关闭状态经全体确认成功后才能发布该归档的 `Identity`，全部归档通过后才发布 `Manifest` 和 `Complete`。完成标记不承诺掉电持久性。写出前以用户块、载荷和索引下界检查单文件上限，实际 HDF5 元数据及配额仍可能导致写入失败。
 
 ## 固定边界的几何来源
 
-固定边界统一由 CPU AMReX EB2 重建。前处理构建和导出安装包都要求三维 MPI/OpenMP、DOUBLE、EB。STL 只提供输入和校验依据。所有算例的 Header、Manifest 和 Complete 统一使用 **V24**，独立 CPU 读取程序可以按新的 MPI 分区回读。CUDA 求解器按本次 MPI 分区读 V24，执行最细层 AA 反射和载荷归约。早于 V24 的固定边界包须重新生成。已有 V24 分片包可用具备原驱动的程序读取。请求表面密度输出时，早期缺少面片的 V24 也须重新生成。
+固定边界统一由 CPU AMReX EB2 重建。前处理构建和导出安装包都要求三维 MPI/OpenMP、DOUBLE、EB。STL 只提供输入和校验依据。所有算例的 Header、Manifest 和 Complete 统一使用 **V24**，独立 CPU 读取程序可以按新的 MPI 分区回读。CUDA 求解器按本次 MPI 分区读 V24，执行最细层 AA 反射和载荷归约。早于 V24 的固定边界包和 V24 分片包须重新生成。请求表面密度输出时，早期缺少面片的 V24 也须重新生成。
 
 `surface.eb_subdivisions` 指定最细输运格每轴的 EB2 子格数，默认 4，允许 2、4、8。提高分辨率会增加内存和时间。每个输运格的子格数为 N³，每条路径最多执行 N 个子步。一次输入只使用一套分辨率。固定 `eb2.small_volfrac=1e-12`、`eb2.cover_multiple_cuts=false`，不接受旧切割容差。原始面片 ID 只标识输入文件，不承担 EB2 边界编号。
 
@@ -113,9 +113,9 @@ STL 顶点须直接使用本案例的无量纲物理坐标。`sphere.radius` 与
 ## 数据流与并行方式
 
 1. 无稀疏布局时，AMReX 根据输入构建 L0 网格块；指定 `refinement.layout_file` 时，文件中的 L0 块为准，前处理检查其无重叠且完整覆盖基础域，再为并行写入临时分配本次 rank。`refinement.n_levels` 和逐层矩形区域定义固定加密。
-2. MPI rank 只生成并写入自己拥有的网格块。初始宏观场由 rank 内 OpenMP 线程填充，通过 Parallel HDF5 按层并行写出并释放暂存场。`preprocess.inputs` 的 `io.hdf5_driver` 对整个包生效，默认 `auto` 选择 MPIO。使用 `subfiling` 前先核对[构建与运行条件](../README.md#并行-hdf5-归档)。
+2. MPI rank 只生成并写入自己拥有的网格块。初始宏观场由 rank 内 OpenMP 线程填充，通过 Parallel HDF5 按层并行写出并释放暂存场。`preprocess.inputs` 的 `io.hdf5_driver` 对整个包生效，省略或指定 `auto`、`mpio` 均使用[同步 MPIO](../README.md#并行-hdf5-归档)。
 3. 固定 STL 的有效格流体记录按层写入 `LevelN/Surfels/Blocks.h5`。最细层的边界、开口、多次反射路线和梯度写入 `EB2/Blocks.h5`，用文件内的 `Index` 定位 `Records`。可视化多边形单独写入最细层的 `SurfelFacets/Blocks.h5`，不参与反射权重计算。空块保留版本和块身份。
-4. 所有归档关闭、状态归约、`Header` 与绑定各档案身份及 `EbWork` 分区代价表的 V24 `Manifest` 写入都成功后才发布 `Complete`。读取时由 `ReadRefinedFluidBoxes` 和 `ReadEbBlocks` 按本次映射分工。MPIO 包的清单首行追加 `storage=mpio`，已有 V24 分片清单保持原样。禁止在同一包内混用驱动或混入旧流体、反射记录。
+4. 所有归档关闭、状态归约、`Header` 与绑定各档案身份及 `EbWork` 分区代价表的 V24 `Manifest` 写入都成功后才发布 `Complete`。读取时由 `ReadRefinedFluidBoxes` 和 `ReadEbBlocks` 按本次映射分工。清单首行末尾须有 `storage=mpio`。禁止在包内混入旧流体、反射记录。
 
 求解器按本次 MPI 作业中的 rank 数调用 AMReX `DistributionMapping`；MPI 启动配置决定每个节点启用多少 rank/GPU。当前映射按同等 rank 容量工作，不按异构 GPU 的显存或算力设置权重。
 
@@ -131,7 +131,7 @@ STL 顶点须直接使用本案例的无量纲物理坐标。`sphere.radius` 与
 
 ## 构建与运行
 
-为 EB2 迁移准备三维、MPI、OpenMP、DOUBLE 的 CPU AMReX。配置 AMReX 本身时使用与求解器相同 MPI 的并行 HDF5，传入 `-DAMReX_EB=ON -DAMReX_HDF5=ON`，确认安装的 `AMReXConfig.cmake` 中 `AMReX_EB` 为 `ON`。随后在项目根目录构建前处理程序。 前处理在 AMReX 初始化前申请 `MPI_THREAD_MULTIPLE`。MPIO 最低需要 `MPI_THREAD_FUNNELED`，分片需要实际提供 `MPI_THREAD_MULTIPLE`。程序正常结束时先结束 AMReX，再结束 MPI。
+为 EB2 迁移准备三维、MPI、OpenMP、DOUBLE 的 CPU AMReX。配置 AMReX 本身时使用与求解器相同 MPI 的并行 HDF5，传入 `-DAMReX_EB=ON -DAMReX_HDF5=ON`，确认安装的 `AMReXConfig.cmake` 中 `AMReX_EB` 为 `ON`。随后在项目根目录构建前处理程序。前处理在 AMReX 初始化前申请 `MPI_THREAD_FUNNELED`，检查 MPI 实际提供的级别。各秩主线程串行调用 HDF5，多秩独立传输本地数据。程序正常结束时先结束 AMReX，再结束 MPI。
 
 ```sh
 cmake -S . -B build-preprocess-cpu -DCMAKE_BUILD_TYPE=Release \
@@ -181,7 +181,7 @@ sponge.z_max.thickness_cells = 12
 
 ### CPU 快速回归与规模验证
 
-对照同一输入、相同全局分块及初态、含原生表面支撑表的 V24 EB2 包时，可使用[逐块比较工具](../../Tests/Preprocess/compare_spatial.py)。保留历史包原件及其全部分片，候选包写入新目录。先确认参考包的输入、布局、读回记录和版本可追溯。仅存索引或日志时，用对应基线补生成一次参考包。以下命令在源码根目录执行，`CPU` 指向本次可信的 CPU 构建，`REF` 和 `NEW` 指向两个完整的案例包。
+对照同一输入、相同全局分块及初态、含原生表面支撑表的 V24 EB2 包时，可使用[逐块比较工具](../../Tests/Preprocess/compare_spatial.py)。参考包和候选包均使用 V24 MPIO，保留参考包原件，候选包写入新目录。先确认参考包的输入、布局、读回记录和版本可追溯。仅存索引或日志时，用对应基线补生成一次参考包。以下命令在源码根目录执行，`CPU` 指向本次可信的 CPU 构建，`REF` 和 `NEW` 指向两个完整的案例包。
 
 ```sh
 set -e
@@ -199,7 +199,7 @@ cmp "$REF/Complete" "$NEW/Complete"
 python3 -B Tests/Preprocess/compare_spatial.py "$REF" "$NEW" --build "$CPU"
 ```
 
-CPU 读回检查发布标记、包清单绑定及 EB 输运，核对启动器退出码和唯一的 `EB_TEST_MPI_FINALIZED` 标记。已验证且未变化的参考包可复用读回证据。比较工具需要 Python 3.10 及以上和 h5py，逐层按全局块号核对 `InitialMacros` 四分量和可选的 `SpongeStrength` 单分量，保留正负零差异。工具还检查 EB 记录、面片、支撑表及三张 EB 表。各包分别验证索引和载荷，允许物理偏移及分片方式不同。可一次传入多个候选目录。省略 `--build` 时使用 Python 校验，指定时可复用可信构建中的 `liblbm3d_eb_profile.so`。仅比较几何的测试仍按原专项判据执行。
+CPU 读回检查发布标记、包清单绑定及 EB 输运，核对启动器退出码和唯一的 `EB_TEST_MPI_FINALIZED` 标记。已验证且未变化的参考包可复用读回证据。比较工具需要 Python 3.10 及以上和 h5py，逐层按全局块号核对 `InitialMacros` 四分量和可选的 `SpongeStrength` 单分量，保留正负零差异。工具还检查 EB 记录、面片、支撑表及三张 EB 表。各包分别验证索引和载荷，允许物理偏移不同。可一次传入多个候选目录。省略 `--build` 时使用 Python 校验，指定时可复用可信构建中的 `liblbm3d_eb_profile.so`。仅比较几何的测试仍按原专项判据执行。
 
 单工作站按需使用 [T72](../../Tests/Preprocess/T72_eb_scale.py) 的五层 D96 案例验证写包、重映射回读和 PMPI。不传 `--solver` 时只运行 CPU 路径，两卡推进需另行选择。见[选测与规模上限](../../Tools/regression_selection.md#球体规模)。[旧 D192 记录](../../Tests/IBM/eb_delivery_20261212.md)仅供追溯。
 

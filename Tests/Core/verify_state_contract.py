@@ -15,7 +15,7 @@ sys.path.insert(
 from block_archive import blocks as read_index, digest  # noqa: E402
 
 
-def write(path, *, driver="mpio", reverse=False, fault=None):
+def write(path, *, reverse=False, fault=None):
     # Keep the last element just beyond the comparator's first chunk.
     blocks = [[1.0] * (1 << 18) + [-0.0 if fault == "sign" else 0.0], [3.0]]
     offsets = [4, 0] if reverse else [0, len(blocks[0]) * 4]
@@ -40,10 +40,8 @@ def write(path, *, driver="mpio", reverse=False, fault=None):
         archive.create_dataset(
             "AA", data=values, dtype="<f8" if fault == "type" else "<f4"
         )
-    for old in path.parent.glob(path.name + ".subfile_*"):
-        old.unlink()
     path.unlink(missing_ok=True)
-    subprocess.run(["exaflow_fwh_pack", scratch, path, driver], check=True)
+    subprocess.run(["exaflow_fwh_pack", scratch, path, "mpio"], check=True)
     scratch.unlink()
     return str(identity ^ int(fault == "identity"))
 
@@ -59,9 +57,9 @@ def compare(program, first, second, expected, actual, message, *, reject=False):
         raise ValueError(f"{message}: {result}")
 
 
-def check(program, directory, driver="mpio"):
+def check(program, directory):
     first, second = directory / "a.h5", directory / "State.h5"
-    expected = write(first, driver=driver)
+    expected = write(first)
     cases = {
         None: "AA identical",
         "sign": "AA mismatch at box 0 element 262144",
@@ -75,7 +73,7 @@ def check(program, directory, driver="mpio"):
         "truncated": "AA length mismatch",
     }
     for fault, message in cases.items():
-        actual = write(second, driver=driver, reverse=fault is None, fault=fault)
+        actual = write(second, reverse=fault is None, fault=fault)
         # Exercise the analysis reader on the same synthetic index, including
         # a valid reversed storage order. Payload and identity are separate.
         try:
@@ -88,40 +86,28 @@ def check(program, directory, driver="mpio"):
         compare(
             program, first, second, expected, actual, message, reject=fault is not None
         )
-        print(f"{driver} {fault or 'reordered'} passed")
+        print(f"mpio {fault or 'reordered'} passed")
 
     actual = write(second, reverse=True)
-    if driver == "mpio":
-        # A user block at the expected offset alone is insufficient.
-        with h5py.File(second, "r+") as archive:
-            del archive.attrs["exaflow_mpio"]
-        compare(
-            program,
-            first,
-            second,
-            expected,
-            actual,
-            "Checkpoint storage identity mismatch",
-            reject=True,
-        )
-        print("missing MPIO marker rejected")
-    else:
-        compare(program, first, second, expected, actual, "AA identical")
-        compare(program, second, first, actual, expected, "AA identical")
-        print("both cross-driver comparisons passed")
+    # A user block at the expected offset alone is insufficient.
+    with h5py.File(second, "r+") as archive:
+        del archive.attrs["exaflow_mpio"]
+    compare(
+        program,
+        first,
+        second,
+        expected,
+        actual,
+        "Checkpoint storage identity mismatch",
+        reject=True,
+    )
+    print("missing MPIO marker rejected")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("program", type=Path)
-    parser.add_argument(
-        "--subfiling",
-        action="store_true",
-        help="Include Subfiling faults and bidirectional cross-driver comparisons",
-    )
     args = parser.parse_args()
     program = args.program.resolve(strict=True)
     with tempfile.TemporaryDirectory() as work:
         check(program, Path(work))
-        if args.subfiling:
-            check(program, Path(work), "subfiling")

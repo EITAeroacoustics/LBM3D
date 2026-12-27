@@ -61,7 +61,7 @@ def build(output):
             "motion",
             "native",
             "repair",
-            "subfiles",
+            "mpio",
         ):
             shutil.copyfile(ROOT / f"Postprocess/FWH/{name}.py", lib / f"{name}.py")
         for source, name in [

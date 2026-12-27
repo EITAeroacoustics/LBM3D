@@ -1,6 +1,5 @@
-"""Exercise V24 field comparisons with small striped HDF5 images."""
+"""Exercise V24 field comparisons with small single-file MPIO archives."""
 
-import io
 from math import nextafter
 from pathlib import Path
 import struct
@@ -29,27 +28,15 @@ def write_field(folder, components, last, reverse):
         identity ^= checksum
         index.extend([*row, checksum])
     data = second + first if reverse else first + second
-    image = io.BytesIO()
-    with h5py.File(image, "w") as archive:
+    folder.mkdir()
+    with h5py.File(folder / "Blocks.h5", "w", userblock_size=512) as archive:
+        archive.attrs.create("exaflow_mpio", 1, dtype="uint8")
         archive.create_dataset("Values", data=data, dtype="float64")
         archive.create_dataset("Index", data=index, dtype="uint64")
         bounds = [0, 0, 0, 0, 0, 0, 2, 0, 0, 3, 0, 0]
         archive.create_dataset("Boxes", data=bounds, dtype="int64")
-    folder.mkdir()
     (folder / "Identity").write_text(
         f"LBM3D_HDF5_1 Values 2 {8 * len(data)} {identity}\n"
-    )
-    stub = folder / "Blocks.h5"
-    stub.touch()
-    prefix = f"Blocks.h5.subfile_{stub.stat().st_ino}"
-    count = 2 if reverse else 1
-    names = [f"{prefix}_{i + 1}_of_{count}" for i in range(count)]
-    image.seek(0)
-    parts = list(iter(lambda: image.read(64), b""))
-    for i, name in enumerate(names):
-        (folder / name).write_bytes(b"".join(parts[i::count]))
-    (folder / f"{prefix}.config").write_text(
-        f"stripe_size=64\nsubfile_count={count}\n" + "\n".join(names) + "\n"
     )
     return folder
 

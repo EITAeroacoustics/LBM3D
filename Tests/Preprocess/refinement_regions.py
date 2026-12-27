@@ -67,7 +67,7 @@ checkpoint.hdf5_driver = auto
 
 
 open_archive = runpy.run_path(
-    str(Path(__file__).resolve().parents[2] / "Postprocess/FWH/subfiles.py")
+    str(Path(__file__).resolve().parents[2] / "Postprocess/FWH/mpio.py")
 )["archive"]
 
 

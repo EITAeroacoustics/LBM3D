@@ -17,27 +17,14 @@ class TunnelDesign(unittest.TestCase):
         self.examples = HERE.parents[1] / "Examples"
         self.body = self.examples / "NonconvexSTL/body.stl"
 
-    def test_archive_members(self):
+    def test_single_archive_digest(self):
         with tempfile.TemporaryDirectory() as directory:
             stub = Path(directory) / "case.h5"
-            stub.touch()
-            prefix = f"{stub.name}.subfile_{stub.stat().st_ino}"
-            config = stub.with_name(prefix + ".config")
-            part = stub.with_name(prefix + "_1_of_1")
-            part.write_bytes(b"payload")
-            layout = f"stripe_size=4\nsubfile_count=1\n{part.name}\n"
-            config.write_text(layout)
-            original = sha(stub)
-            stub.with_name(prefix + "9_1_of_1").write_bytes(b"unrelated")
-            self.assertEqual(original, sha(stub))
-            part.write_bytes(b"changed")
-            self.assertNotEqual(original, sha(stub))
-            for key in ("stripe_size", "subfile_count"):
-                config.write_text(f"{key}=2\n" + layout)
-                with self.assertRaisesRegex(ValueError, key):
-                    sha(stub)
-            config.write_text(layout)
-            part.unlink()
+            stub.write_bytes(bytes(512) + b"\x89HDF\r\n\x1a\n")
+            before = sha(stub)
+            stub.write_bytes(stub.read_bytes() + b"append")
+            self.assertNotEqual(before, sha(stub))
+            stub.write_bytes(b"invalid")
             with self.assertRaises(ValueError):
                 sha(stub)
 

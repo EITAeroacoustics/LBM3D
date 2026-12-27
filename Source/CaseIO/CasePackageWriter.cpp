@@ -64,12 +64,10 @@ void WriteHeaderPrefix(std::ostream& header, BoundaryConditions const& boundary,
 }
 
 void WriteCompleteMarker(std::string const& directory, int levels, bool eb,
-                         bool sponge, case_io::Driver expected) {
+                         bool sponge) {
   auto const data = PackageManifest(directory, levels, eb, sponge, false);
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(data.driver == expected,
-                                   "Unexpected case package storage driver.");
   std::ofstream manifest(directory + "/Manifest", std::ios::binary);
-  manifest << data.contents;
+  manifest << data;
   manifest.close();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(manifest.good(),
                                    "Could not publish case Manifest.");
@@ -200,7 +198,7 @@ void WriteCasePackage(std::string const& directory, Geometry const& geom,
     header.close();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         header.good(), "Could not finish writing case package Header.");
-    WriteCompleteMarker(directory, 1, false, sparse_sponge, output_driver);
+    WriteCompleteMarker(directory, 1, false, sparse_sponge);
   }
   ParallelDescriptor::Barrier();
 }
@@ -463,7 +461,7 @@ void WriteLevels(std::string const& directory, Geometry const& coarse_geometry,
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         header.good(), "Could not finish writing case package Header.");
     WriteCompleteMarker(directory, 1 + static_cast<int>(refined_levels.size()),
-                        has_surfels, sparse_sponge, output_driver);
+                        has_surfels, sparse_sponge);
   }
   ParallelDescriptor::Barrier();
   ParallelDescriptor::ReduceRealMax(phase_seconds, 4);

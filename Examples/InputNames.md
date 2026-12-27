@@ -59,7 +59,7 @@ boundary.z_max.type = periodic
 
 `case.type = uniform` 且不加密时，按上例逐面配置。初始流场与面值各自独立。六面独立状态采用 V24 Header 布局。只要有开放面，`force.density_x` 就必须为零或省略。
 
-**[算例包升级与 EB2 说明](README.md#升级旧算例包)**　前处理和求解程序必须配套使用。所有算例统一为 V24，早于 V24 的包均须[重新前处理](README.md#第一次运行)。有效的 V24 分片包可用具备分片能力的程序读取。`Header`、`Manifest`、`Complete` 的版本须一致，固定几何还会校验 `EbWork` 分区代价表。MPIO 包可整目录复制。Subfiling 包须保留入口文件的原路径、inode、配置和全部分片。更改运行步数、黏度或求解进程数可以复用同一个 V24 包。
+**[算例包升级与 EB2 说明](README.md#升级旧算例包)**　前处理和求解程序必须配套使用。仅支持 V24 MPIO 算例包。早于 V24 的包和 V24 分片包均须[重新前处理](README.md#第一次运行)。`Header`、`Manifest`、`Complete` 的版本须一致，固定几何还会校验 `EbWork` 分区代价表。完整的 MPIO 包可整目录复制。更改运行步数、黏度或求解进程数可以复用同一个 V24 包。
 
 `boundary.<面>.type` 必须写齐六项。面名为 `x_min`、`x_max`、`y_min`、`y_max`、`z_min`、`z_max`。每个面的参数紧跟其类型，只填写下表要求的字段。即使两面数值相同，也要分别填写。
 
@@ -337,9 +337,9 @@ volume.output = volume
 
 单层可用上一节的 `cell_index`。分层用物理坐标 `position`，取包含该位置的最细网格格心，不能同时指定索引。截面仍按各层实际格宽输出。表面要求含 EB2 面片的分层包。
 
-四个 `.output` 键都填不带扩展名的独立前缀。程序自动添加 `.h5` 和 `.xdmf`。请在案例包外已有目录选用新名称，同名 `.xdmf.tmp` 也须空出。写完后通过同目录硬链接发布 `.xdmf`，遇到同名文件会停止。若写入中断，单独留下的 `.h5` 或 `.xdmf.tmp` 都不能视为完整结果。请先确认写入作业已经结束，重新运行时另选文件名。MPIO 输出可成对移动。Subfiling 输出须保留原档和全部分片，先导出单文件副本。用 ParaView 打开 `.xdmf` 并选择 XDMF 3 读取器。截面密度与速度选 Cell Data，表面密度也选 Cell Data，每个面元的 rho 为质心处直接重构值。科学输出与下节的续算配置相互独立。
+四个 `.output` 键都填不带扩展名的独立前缀。程序自动添加 `.h5` 和 `.xdmf`。请在案例包外已有目录选用新名称，同名 `.xdmf.tmp` 也须空出。写完后通过同目录硬链接发布 `.xdmf`，遇到同名文件会停止。若写入中断，单独留下的 `.h5` 或 `.xdmf.tmp` 都不能视为完整结果。请先确认写入作业已经结束，重新运行时另选文件名。已发布的 `.h5` 与 `.xdmf` 可成对移动。用 ParaView 打开 `.xdmf` 并选择 XDMF 3 读取器。截面密度与速度选 Cell Data，表面密度也选 Cell Data，每个面元的 rho 为质心处直接重构值。科学输出与下节的续算配置相互独立。
 
-默认 MPIO 输出可直接打开 `volume.xdmf`，分片输出先[导出可视化副本](#并行-hdf5)。选择 XDMF 3 读取器并 Apply，在 Threshold 中选择单元字段 `fluid_valid`，上下限都填 1，Apply 后再按 `rho` 或 `velocity` 着色。原始块包含被更细层覆盖的格子和全固体格，其密度及速度为 NaN。截面已经剔除这些格子。切格保留整格形状，真实壁面由 `surface.xdmf` 提供。积分权重使用 `fluid_fraction` 乘格体积。
+查看体场时直接打开 `volume.xdmf`。选择 XDMF 3 读取器并 Apply，在 Threshold 中选择单元字段 `fluid_valid`，上下限都填 1，Apply 后再按 `rho` 或 `velocity` 着色。原始块包含被更细层覆盖的格子和全固体格，其密度及速度为 NaN。截面已经剔除这些格子。切格保留整格形状，真实壁面由 `surface.xdmf` 提供。积分权重使用 `fluid_fraction` 乘格体积。
 
 ### 科学场时间序列　追加到 run.inputs
 
@@ -362,7 +362,7 @@ series.interval_steps = 100
 | --- | --- |
 | `checkpoint.prefix` | 输出目录前缀，例如 `state`。启用后在终态写 `state_步号`，父目录须已存在并位于案例包外，同名目录受保护。 |
 | `checkpoint.interval` | 可选正整数，额外按基础网格步数间隔保存。 |
-| `checkpoint.hdf5_driver` | 指定 `checkpoint.prefix` 后可选。省略时继承 `io.hdf5_driver`，显式 `auto` 或 `mpio` 均使用 MPIO，显式 `subfiling` 需要分片能力。仅控制新断点。 |
+| `checkpoint.hdf5_driver` | 指定 `checkpoint.prefix` 后可选。省略时继承 `io.hdf5_driver`，仅接受 `auto` 和 `mpio`，均使用同步 MPIO。仅控制新断点。 |
 | `restart.path` | 已完成的断点目录。保留原案例包与黏度，可更改进程数。停止步和时间均为绝对值，不能早于恢复步和恢复时间。等于恢复时刻时允许零步结束。 |
 | `run.mapping` | 默认 `weighted_sfc`，单层和多层均使用 AMReX 加权空间填充曲线分区。多层保留各层的分段顺序。可选 `automatic`（沿用原默认分区）、`weighted_knapsack`（按负载分配）或 `locality_sfc`（另估算跨 rank 通信）。 |
 | `run.mapping_weights` | 依次为界面格、缓冲格、反射源和到达路线的额外成本，四个非负有限数，默认均为 1。省略 `run.mapping` 时权重用于 `weighted_sfc`。显式选择 `automatic` 时不得设置权重。 |
@@ -381,15 +381,15 @@ checkpoint.prefix = state
 checkpoint.interval = 50
 ```
 
-首段完成后使用 [restart.inputs](UniformFlow/restart.inputs)，从第 100 步续算至第 150 步。该文件已更换探针输出名和断点前缀。先用 `exaflow --check-config` 加文件名核对元数据，再用 `exaflow --config` 加文件名运行。预检逐层检查 `AA_<层号>/State.h5` 是否存在且非空，用断点的实际 HDF5 驱动打开档案，核对 AA 类型、长度下限和内置索引长度。Subfiling 通过原驱动访问关联文件。遇到缺层请恢复完整目录再预检，不要新建空文件。各块内容及校验和在实际续算读入时检查。需要继续保存时可指定新前缀。请保留完整的断点目录。分片归档的入口 inode 和同目录配置须保持有效，直接复制可能无法恢复。
+首段完成后使用 [restart.inputs](UniformFlow/restart.inputs)，从第 100 步续算至第 150 步。该文件已更换探针输出名和断点前缀。先用 `exaflow --check-config` 加文件名核对元数据，再用 `exaflow --config` 加文件名运行。预检逐层检查 `AA_<层号>/State.h5` 是否存在且非空，按 MPIO 打开档案，核对 AA 类型、长度下限和内置索引长度。遇到缺层请恢复完整目录再预检，不要新建空文件。各块内容及校验和在实际续算读入时检查。需要继续保存时可指定新前缀。请保留完整的断点目录。
 
 #### 并行 HDF5
 
-`io.hdf5_driver` 在前处理和求解配置中分别设置，控制本次写出的案例包、科学场、FW-H 和未单独指定驱动的断点。省略或设为 `auto`、`mpio` 均使用 MPIO，每个逻辑归档生成一个 HDF5 文件。已完成的科学场及 FW-H 归档可直接从同目录 `.xdmf` 打开。原档按自身驱动读取，写出设置不会改变输入文件的读法。
+`io.hdf5_driver` 在前处理和求解配置中分别设置，控制本次写出的案例包、科学场、FW-H 和未单独指定驱动的断点。省略或设为 `auto`、`mpio` 均使用同步 MPIO，每个逻辑归档生成一个 HDF5 文件。已完成的科学场及 FW-H 归档可直接从同目录 `.xdmf` 打开。其他驱动值会在启动时被拒绝。
 
-可在确认分片有收益时设置 `io.hdf5_driver = subfiling`。读写原生分片要求程序与 Parallel HDF5 支持 Subfiling，且 MPI 提供 `MPI_THREAD_MULTIPLE`。保留原路径、入口 inode、配置及所有分片。缺少能力或文件损坏时停止，不自动改用另一驱动。
+当前程序不读取历史分片归档。若需继续使用分片断点，请保留原程序、原案例包和配套归档。切换到当前版本时，请重新生成案例包并从初态运行。
 
-指定 `checkpoint.prefix` 后，每个断点目录的每层默认生成 `State.h5`，V2 索引位于文件内。分片模式还会生成配置和子文件，不能单独复制主文件。保留整个目录和原案例包。续算只需填写 `restart.path = state_100`，程序从头文件识别 HDF5 版本及驱动。只接受与当前存储标识和模型兼容的 HDF5 V2 断点。新 MPIO 断点头使用 `mpio storage=1`，分片断点沿用 `subfiling`。V1、独立 MPI-IO 和无存储版本标识的旧 MPIO 断点请保留原程序和原案例包续算。HF23 双格式程序的默认转存结果仅供历史程序核验和续算，当前程序不能直接读取。不得手工补写存储标识。
+指定 `checkpoint.prefix` 后，每个断点目录的每层生成一个 `State.h5`，V2 索引位于文件内。保留整个目录和原案例包。续算只需填写 `restart.path = state_100`，程序从头文件识别 HDF5 版本及驱动。只接受与当前存储标识和模型兼容的 HDF5 V2 断点。普通断点头使用 `mpio storage=1`。V1、独立 MPI-IO 和无存储版本标识的旧 MPIO 断点请保留原程序和原案例包续算。HF23 双格式程序的默认转存结果仅供历史程序核验和续算，当前程序不能直接读取。不得手工补写存储标识。
 
 **历史分层断点。** 分层精确续算要求断点头包含 `coarse_fine=chen2006_v1`，且模型、精度和案例包等与原计算一致。旧断点缺少该标识时，即使原程序使用了 Chen 2006，也无法只凭文件证明这一点。请保留原程序继续计算，或删除配置中的 `restart.path` 并使用新的输出名从重新生成的算例包开始。不要手工修改断点头。转换 HDF5 容器不会补充算法来源。单层断点不要求该标识。
 
@@ -401,16 +401,14 @@ checkpoint.interval = 50
 2. 对每组只保留清单指定的前缀字节，包含表头。旧进程可能已写入更多记录。文件短于该长度时不能确认该段完整。
 3. 使用新的输出文件名从该断点续算。保持点表、插值模式、字段顺序和间隔不变。拼接时只保留第一份表头，按绝对粗步号核对时间轴。CSV 文件不嵌入断点，拷贝算例时应一起保留。
 
-若科学场和 FW-H 需要分片，但新断点仍用 MPIO，可在 `run.inputs` 中按下例设置。
+下例每 100 个粗步保存一次断点。两个驱动键都可省略，省略后写出格式相同。
 
 ```ini
-io.hdf5_driver = subfiling
+io.hdf5_driver = auto
 checkpoint.prefix = state
 checkpoint.interval = 100
 checkpoint.hdf5_driver = mpio
 ```
-
-如需以通用 XDMF 阅读器查看分片输出，可在作业结束后使用完整安装包执行 `python3 "$PREFIX/verification/share/exaflow/benchmarks/TGV3D/subfiles.py" flow.h5 viz` 导出可视化副本。将 `PREFIX` 设为安装根目录，文件名改为实际输出。打开 `viz/flow.xdmf`。导出副本只用于可视化，保留原档用于续算。
 
 ### 资源统计　前处理和求解均可选
 
@@ -429,11 +427,10 @@ log.resource_usage = 1
 - `LBM_LAYOUT` 按层和实际进程显示有效区格数、子步数、累计 AA 字节数和每粗步累计格点更新量。后者按各层实际格数乘 1、2、4、8 等子步数累加，包括会被细层覆盖的父格。
 - `LBM_LOAD` 汇总无格点任务的进程数、更新量最多的进程，以及更新量和 AA 存储的最大值与均值之比。比值 1 表示该项均衡。诊断时还要考虑跨层通信和边界工作的分布。
 - `FWH_BATCH` 按进程和积分面批次列出层号、面数、去重后的本地读格数、每次向其他进程发送的 FP64 字节数及主要常驻主机和设备数组容量。逐面 `FWH_PLAN` 用于定位支撑点，不能相加估算合批后通信量。
-- `FWH_QUEUE` 报告每进程后续帧容量和额外字节数。仅在启用后台刷新且批长大于一时保留一个槽位，其他情况为零。与 `FWH_BUFFER` 的单面工作区分别核算。`FWH_OVERLAP` 报告实际后台刷新次数和主线程等待及结果协调的累计秒数。等待与后台刷新时间有重叠。
 - `FWH_IO` 在资源诊断开启时也报告固定面积分的累计数据刷新、提交标记刷新及关闭耗时（秒）。各项分别取进程最大值，不能相加估算总耗时。
 - `FWH_BUFFER` 在历史恢复或写出时列出本进程单面字段工作区和独立分量区的容量，单位为字节。`row_bytes` 包含本地行数最多的积分面对应的五个 FP64 分量，无需独立分量工作区，保留 `component_bytes=0` 便于对照。上述容量不含完整进程、分配器或 HDF5 内部开销。
 - `LBM_STORAGE rank=…` 仅在正式求解初始化后列出各进程、各层的实际 AA、海绵、Halo 缓冲、层间暂存场、层间通信缓冲及奇数步边界链接数和字节。接口记在父层，设备缓冲与主机页锁定缓冲分列。所列为有效存储量，不含全部索引、几何和分配器开销，不能再与内存池数值相加。
-- 启用资源日志后，`LBM_OUTPUT_STORAGE` 在探针组绑定后或首帧写完时按进程报告一次。按 `probes`、`grid`、`surface` 区分探针组、截面与体场、曲面。普通主机、锁页和设备数组容量分别用 `host_bytes`、`pinned_bytes`、`device_bytes` 表示。共用读回区及探针汇集缓冲只计一次。统计范围为采样、读回、编码及主要计划数组，不含文件库、短时暂存及分配器余量。FW-H 保留独立的 `FWH_BATCH`、`FWH_BUFFER` 和 `FWH_QUEUE`，其批次的锁页容量已包括在主机合计中。各阶段容量不能与内存池观测值相加。
+- 启用资源日志后，`LBM_OUTPUT_STORAGE` 在探针组绑定后或首帧写完时按进程报告一次。按 `probes`、`grid`、`surface` 区分探针组、截面与体场、曲面。普通主机、锁页和设备数组容量分别用 `host_bytes`、`pinned_bytes`、`device_bytes` 表示。共用读回区及探针汇集缓冲只计一次。统计范围为采样、读回、编码及主要计划数组，不含文件库、短时暂存及分配器余量。FW-H 保留独立的 `FWH_BATCH` 和 `FWH_BUFFER`，其批次的锁页容量已包括在主机合计中。各阶段容量不能与内存池观测值相加。
 - `LBM_PAYLOAD` 在初始化或恢复完成后和推进结束时各报告一次。每个 rank 的 `device_bytes` 汇总上述分层数据、AA 和 Halo 计划、边界工作区与 IBM 反射输运设备数组，`pinned_bytes` 汇总 Halo、层间和 IBM 锁页缓冲。按需建立的奇偶步计划在建立后才计入。`ibm_host_bytes` 单列 IBM 反射输运普通主机数组。各分项已纳入对应合计。这里统计有效载荷，未计入分配余量、临时对象、全部诊断及 I/O 缓冲。`run.population_budget_mib` 仍只约束含 ghost 的 AA 分布函数。
 - 固定 STL 求解可比较 `surface_read`、`before_ibm`、`ibm_plan` 三个时点的内存池变化。断点日志 `LBM_HDF5` 的 `max_batch_bytes` 是单批传输上限内的实测值，`max_block_bytes` 是最大整块载荷。一个大块可以跨多批，规划主机和设备空间时要另计整块打包。
 - `LBM_RESOURCE` 按进程记录阶段耗时及累计主机峰值 `peak_rss_kib`。CPU 前处理记录几何准备、按需粗化和重建、输运审计及写包等阶段。求解按需记录初始化或恢复、运行、断点、科学场帧及末态输出。

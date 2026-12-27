@@ -15,8 +15,10 @@ import numpy as np
 
 if __package__:
     from . import replay as v1
+    from .mpio import publish
 else:
     import replay as v1
+    from mpio import publish
 
 require = v1.require
 
@@ -32,7 +34,7 @@ def authorization(checkpoint):
     )
     first = header.partition(b"\n")[0].split()
     require(
-        first[3:] in ([b"subfiling"], [b"mpio", b"storage=1"])
+        first[3:] == [b"mpio", b"storage=1"]
         and first[1].isdigit()
         and first[2].isdigit(),
         "invalid checkpoint header",
@@ -269,7 +271,7 @@ def write_entry(file, entry):
 
 
 def repair(checkpoint, prefix, driver="mpio"):
-    require(driver in ("mpio", "subfiling"), "invalid output driver")
+    require(driver == "mpio", "invalid output driver")
     parent, step, signature, count, segments, expected = authorization(checkpoint)
     require(
         re.fullmatch(r"[a-zA-Z0-9_.-]+", prefix.name)
@@ -298,7 +300,7 @@ def repair(checkpoint, prefix, driver="mpio"):
                 for name in sorted(dst["Surfaces"]):
                     seal = v1.unsigned(dst["Surfaces"][name]["Geometry"], "checksum")
                     checksum = v1.digest(struct.pack("<Q", seal), checksum)
-        # AA storage, the authorized parent and the repaired output are independent.
+        # Keep the repaired archive private until its frame digests match.
         subprocess.run([pack, scratch, data, driver], check=True)
         require(v1.storage_driver(data) == driver, "unexpected repair driver")
         scratch.unlink()
@@ -316,32 +318,7 @@ def repair(checkpoint, prefix, driver="mpio"):
             starts == segments and checksum == expected,
             "authorized prefix checksum mismatch",
         )
-        # Link without replacing concurrent outputs. Publish the entry last.
-        members = [data, entry]
-        if driver == "subfiling":
-            with v1.Stripes(data) as stripes:
-                config = stripes.config
-                members = [*stripes.paths, config, data, entry]
-            config.write_text(
-                config.read_text().replace(
-                    str(data.parent.resolve()), str(h5.parent.resolve())
-                )
-            )
-        linked = []
-        try:
-            for source in members:
-                target = prefix.parent / source.name
-                os.link(source, target)
-                linked.append((source, target))
-        except BaseException:
-            for source, target in reversed(linked):
-                if (
-                    target.exists()
-                    and not target.is_symlink()
-                    and source.samefile(target)
-                ):
-                    target.unlink()
-            raise
+        publish(prefix.parent, data, entry)
     return xml
 
 
@@ -353,7 +330,7 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--hdf5-driver",
-        choices=("mpio", "subfiling"),
+        choices=("mpio",),
         default="mpio",
         help="storage for the new pair only (default: mpio)",
     )

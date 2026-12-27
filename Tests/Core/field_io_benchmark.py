@@ -60,7 +60,7 @@ def sync_outputs(path):
     start = time.monotonic()
     allocated = 0
     for entry in sorted(path.iterdir()):
-        if entry.suffix not in (".h5", ".xdmf") and ".h5.subfile_" not in entry.name:
+        if entry.suffix not in (".h5", ".xdmf"):
             continue
         with entry.open("r+b") as stream:
             os.fsync(stream.fileno())
@@ -140,7 +140,7 @@ def measure(
 ):
     import h5py
 
-    reader = runpy.run_path(str(ROOT / "Postprocess/FWH/subfiles.py"))["archive"]
+    reader = runpy.run_path(str(ROOT / "Postprocess/FWH/mpio.py"))["archive"]
 
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         path = Path(tmp)

@@ -2,12 +2,17 @@
 #define LBM3D_INTEGRATION_SURFACE_OBSERVER_H_
 
 #include "IntegrationBox.H"
+#include <SurfaceRows.H>
+#include <SurfaceCollectives.H>
 #include <PeerExchange.H>
 #include <PeerLayout.H>
+#include <PeerPayload.H>
+#include <cstdio>
+#include <cstdlib>
 #include "SamplePointPlan.H"
+#include "SampleStorage.H"
 #include <LBM3D.H>
 #include <AMReX_ParallelDescriptor.H>
-#include <mpi.h>
 #include <algorithm>
 #include <ArchiveCollectives.H>
 #include <array>
@@ -55,18 +60,16 @@ class IntegrationSurfaceSampler {
   // Negative send indices similarly select a source-side stencil.
   std::vector<int> row_index;
   std::vector<Stencil> source_terms;
-  std::vector<Values> rows;
+  SampleHostBuffer<Values> rows{SampleHostAllocator<Values>()};
   PeerExchange peers;
   int local_offset = 0;
   std::vector<int> send_index;
   std::vector<OwnedPoint> owned;
   std::vector<std::shared_ptr<PointFrame>> frames_out;
-  std::vector<std::vector<points::BoxBatch>> batches;
-  amrex::Gpu::DeviceVector<amrex::Long> cells;
+  points::PointReadLayout layout;
   amrex::Gpu::DeviceVector<amrex::Real> device;
-  using HostAllocator = amrex::PolymorphicArenaAllocator<double>;
-  std::optional<amrex::PODVector<double, HostAllocator>> incoming;
-  std::vector<double> outgoing;
+  std::optional<SampleHostBuffer<double>> incoming;
+  SampleHostBuffer<double> outgoing{SampleHostAllocator<double>()};
 
   std::span<double> Incoming() { return {incoming->data(), incoming->size()}; }
 
@@ -196,8 +199,7 @@ public:
       segments.reserve(faces.size());
       std::size_t count = 0;
       for (auto const& entry : faces)
-        count += entry.second.panels * (pd::MyProc() + 1) / pd::NProcs() -
-                 entry.second.panels * pd::MyProc() / pd::NProcs();
+        count += SurfaceRows::Local(entry.second.panels).Count();
       terms.reserve(count);
       {
         points::PointLookup lookup(grid);
@@ -276,7 +278,7 @@ public:
     if (pd::NProcs() > 1 && frames > 0)
       Compact(frames);
     send_index.shrink_to_fit();
-    rows.resize(row_count);
+    rows.resize(row_count, amrex::GrowthStrategy::Exact);
     // Keep a single receive prefix and download tail. Pin the whole range
     // only when the tail is at least half and the batch fits the shared cap.
     auto const download = 4 * owned.size();
@@ -284,12 +286,11 @@ public:
     bool const pin = frames > 0 && download != 0 &&
                      download >= static_cast<std::size_t>(local_offset) &&
                      total <= pinned_left / sizeof(double);
-    auto& buffer = incoming.emplace(HostAllocator{
-        pin ? amrex::The_Pinned_Arena() : amrex::The_Cpu_Arena()});
+    auto& buffer = incoming.emplace(SampleHostAllocator<double>(pin));
     buffer.resize(total, amrex::GrowthStrategy::Exact);
     if (pin)
       pinned_left -= total * sizeof(double);
-    outgoing.resize(4 * send_index.size());
+    outgoing.resize(4 * send_index.size(), amrex::GrowthStrategy::Exact);
     PlanOverlap();
     Validate(faces, counts, grid[level].geometry, window);
   }
@@ -303,8 +304,7 @@ private:
     std::vector<int> requests_per_rank(pd::NProcs()),
         supplies_per_rank(pd::NProcs()), request_offsets, supply_offsets;
     int rank = pd::MyProc(), nr = pd::NProcs();
-    int first = box.panels * rank / nr;
-    int end = box.panels * (rank + 1) / nr;
+    auto const [first, end] = SurfaceRows::ForRank(box.panels, rank, nr);
     segments.push_back({box.name, first, int(terms.size()), end - first});
     auto const& face = segments.back();
     terms.resize(face.offset + face.count);
@@ -395,7 +395,7 @@ private:
     int const local_words = requests_per_rank[rank];
     requests_per_rank[rank] = 0;
     if (nr > 1) {
-      peer_layout::ExchangeCounts(requests_per_rank, supplies_per_rank);
+      ExchangeSurfaceCounts(requests_per_rank, supplies_per_rank);
       int const ni =
           peer_layout::ScaleCounts(requests_per_rank, request_offsets, 1);
       int const no =
@@ -422,10 +422,17 @@ private:
       // Reuse the request storage for the local prefix and incoming tail.
       cells.resize(local_words + no);
       auto const received = std::span(cells).subspan(local_words);
-      BL_MPI_REQUIRE(MPI_Alltoallv(
-          request.data(), requests_per_rank.data(), request_offsets.data(),
-          MPI_INT, received.data(), supplies_per_rank.data(),
-          supply_offsets.data(), MPI_INT, pd::Communicator()));
+      // Receive directly into the rank-ordered tail. Self stays in cells.
+      amrex::Vector<pd::Message> transfers;
+      ExchangePeerPayloads(received.data(), transfers, [&](auto visit) {
+        for (int r = 0; r < nr; ++r)
+          if (requests_per_rank[r] || supplies_per_rank[r])
+            visit(r,
+                  requests_per_rank[r] ? request.data() + request_offsets[r]
+                                       : nullptr,
+                  requests_per_rank[r], supply_offsets[r],
+                  supplies_per_rank[r]);
+      });
     }
     int reads = 0;
     int const face_id = int(segments.size());
@@ -587,19 +594,47 @@ private:
   void PrepareSends(std::span<double> plan, std::vector<int> const& offsets,
                     int tag) {
     auto comm = pd::Communicator();
-    for (std::size_t i = 0; i < peers.receives.size(); ++i)
-      peers.messages.push_back(pd::Asend(plan.data() + offsets[i],
-                                         offsets[i + 1] - offsets[i],
-                                         peers.receives[i].rank, tag, comm));
+    // Same source and tag preserve header/payload order. Keep headers
+    // alive through send completion and reuse one payload buffer per rank.
+    std::vector<pd::Message> descriptions;
+    std::vector<int> lengths;
+    int next = 0;
+    // plan and lengths must outlive every Asend, even if receiving or
+    // decoding another peer's payload runs out of memory. Do not wait for
+    // peers that may be blocked on a receive we can no longer satisfy.
+    try {
+      descriptions.reserve(2 * peers.receives.size());
+      lengths.resize(peers.receives.size());
+      for (std::size_t i = 0; i < peers.receives.size(); ++i) {
+        int const rank = peers.receives[i].rank;
+        lengths[i] = offsets[i + 1] - offsets[i];
+        descriptions.push_back(pd::Asend(&lengths[i], 1, rank, tag, comm));
+        descriptions.push_back(
+            pd::Asend(plan.data() + offsets[i], lengths[i], rank, tag, comm));
+      }
+      next = ConsumeDescriptions(tag);
+      for (auto& message : descriptions)
+        message.wait();
+    } catch (...) {
+      std::fprintf(stderr, "FW-H plan exchange failed on rank %d\n",
+                   pd::MyProc());
+      pd::Abort(1, false);
+      std::abort();
+    }
+    source_terms.shrink_to_fit();
+    send_index.resize(next);
+  }
+
+  int ConsumeDescriptions(int tag) {
+    auto comm = pd::Communicator();
     std::vector<double> received;
     int next = 0;
     for (auto& peer : peers.sends) {
       int const first = peer.offset / 4, count = peer.count / 4;
       peer.offset = next * 4;
-      MPI_Status status;
-      BL_MPI_REQUIRE(MPI_Probe(peer.rank, tag, comm, &status));
       int end = 0;
-      BL_MPI_REQUIRE(MPI_Get_count(&status, MPI_DOUBLE, &end));
+      pd::Recv(&end, 1, peer.rank, tag, comm);
+      AMREX_ALWAYS_ASSERT(end > 0);
       received.resize(end);
       pd::Recv(received.data(), end, peer.rank, tag, comm);
       if (received.front() < 0) {
@@ -630,11 +665,7 @@ private:
       AMREX_ALWAYS_ASSERT(next < first + count);
       peer.count = next * 4 - peer.offset;
     }
-    for (auto& message : peers.messages)
-      message.wait();
-    peers.messages.clear();
-    source_terms.shrink_to_fit();
-    send_index.resize(next);
+    return next;
   }
 
   // Remote entries occupy the prefix. Local entries go directly to their
@@ -680,7 +711,8 @@ private:
     for (std::size_t j = 0; j < segments.size(); ++j) {
       auto const& face = segments[j];
       auto const& box = faces[j].second;
-      auto data = std::span(rows).subspan(face.offset, face.count);
+      auto data =
+          std::span(rows.data(), rows.size()).subspan(face.offset, face.count);
       double residual = 0;
       for (int i = 0; i < int(data.size()); ++i) {
         auto x = box.panel(face.first + i).center;
@@ -731,35 +763,30 @@ public:
                   bool report_storage) {
     // The affine preflight, send lists and borrowed probe slots all use
     // this same first-read order, even across split batches.
-    batches = points::BuildPointBatches(levels, std::move(owned), cells);
-    device.resize(4 * cells.size());
+    layout.Bind(levels, std::move(owned));
+    device.resize(4 * std::size_t(layout.LocalCount()));
     for (auto& frame : frames_out)
       frame->values = device.data();
     if (report_storage) {
       int local_rows = peers.receives.empty() ? int(rows.size()) : 0;
       for (auto run : local_runs)
         local_rows += run.end - run.begin;
-      std::size_t layout_bytes = segments.capacity() * sizeof(Segment) +
-                                 batches.capacity() * sizeof(batches.front());
-      for (auto const& b : batches)
-        layout_bytes += b.capacity() * sizeof(points::BoxBatch);
+      SampleStorage bytes;
+      layout.AddStorage(bytes);
       // Vector capacity only. Pinned storage is a subset of host bytes.
       auto const host_bytes =
-          layout_bytes +
-          (incoming->capacity() + outgoing.capacity()) * sizeof(double) +
-          local_runs.capacity() * sizeof(Run) +
-          rows.capacity() * sizeof(Values) +
+          bytes.host +
+          CapacityBytes(segments, *incoming, outgoing, local_runs, rows) +
           (terms.capacity() + source_terms.capacity()) * sizeof(terms.front()) +
           row_index.capacity() * sizeof(int) +
           send_index.capacity() * sizeof(int) +
           (peers.receives.capacity() + peers.sends.capacity()) *
               sizeof(PeerExchange::Peer) +
           peers.messages.capacity() * sizeof(pd::Message);
-      auto const device_bytes = cells.capacity() * sizeof(amrex::Long) +
-                                device.capacity() * sizeof(amrex::Real);
+      auto const device_bytes = bytes.device + CapacityBytes(device);
       amrex::AllPrint() << "FWH_BATCH rank=" << pd::MyProc()
                         << " level=" << level << " surfaces=" << segments.size()
-                        << " reads=" << cells.size()
+                        << " reads=" << layout.LocalCount()
                         << " send_peers=" << peers.sends.size()
                         << " recv_peers=" << peers.receives.size()
                         << " pinned_bytes="
@@ -777,7 +804,8 @@ public:
   int Level() const { return level; }
   template <typename Bind> void BindRows(Bind bind) const {
     for (auto const& face : segments) {
-      auto data = std::span(rows).subspan(face.offset, face.count);
+      auto data =
+          std::span(rows.data(), rows.size()).subspan(face.offset, face.count);
       bind(RowView{face.name, face.first, data.size(), data.data()});
     }
   }
@@ -788,14 +816,10 @@ public:
       throw std::runtime_error(segments.front().name + " unsynchronized level");
     // The synchronous device-to-host copy fences the same stream as the
     // read kernels. No sampler may return a view of the exchange buffers.
-    points::LaunchPointSampling(field, batches[level], cells.data(),
-                                device.data(), 0, int(cells.size()), 4,
-                                {0, 1, 2, 3});
+    layout.Launch(level, field, {device.data(), 4, {0, 1, 2, 3}});
     // MPI receives only touch the prefix, never the download range.
     int const tag = peers.Begin(incoming->data());
-    if (!device.empty())
-      amrex::Gpu::copy(amrex::Gpu::deviceToHost, device.begin(), device.end(),
-                       incoming->begin() + local_offset);
+    DownloadSamples(device, device.size(), *incoming, local_offset);
     Exchange(tag);
     for (auto& frame : frames_out) {
       frame->owner = &field;

@@ -229,7 +229,7 @@ def main() -> None:
                     raise ValueError(f"Unexpected mapping selection: {result['log']}")
             del baseline
         # Corrupt a single bound, index word or FP64 value independently.
-        files = runpy.run_path(str(HERE.parents[1] / "Postprocess/FWH/subfiles.py"))
+        files = runpy.run_path(str(HERE.parents[1] / "Postprocess/FWH/mpio.py"))
 
         check_uniform_blocks(
             args.preprocess,
@@ -242,13 +242,8 @@ def main() -> None:
         assert not (package / "InitialMacros_H").exists()
         for key in ("Boxes", "Index", "Values"):
             with files["archive"](field) as archive:
-                offset = archive[key].id.get_offset()
-                shard, position = (
-                    archive.subfiles.locate(offset)
-                    if archive.subfiles
-                    else (field, offset)
-                )
-            with shard.open("r+b") as stream:
+                position = archive[key].id.get_offset()
+            with field.open("r+b") as stream:
                 stream.seek(position)
                 original = stream.read(1)
                 stream.seek(position)
@@ -263,7 +258,7 @@ def main() -> None:
                     else "invalid HDF5 Index",
                 )
             finally:
-                with shard.open("r+b") as stream:
+                with field.open("r+b") as stream:
                     stream.seek(position)
                     stream.write(original)
         header_path = package / "Header"

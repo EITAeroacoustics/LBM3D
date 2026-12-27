@@ -12,20 +12,11 @@ from T77_checkpoint_io import (
     checkpoint_writes,
     restart_time,
     signature,
-    trial_order,
 )  # noqa: E402
 from resource_summary import summarize  # noqa: E402
 
 
 class CheckpointSummaryTest(unittest.TestCase):
-    def test_interleaved_trials(self):
-        self.assertEqual(
-            list(trial_order("both", 2)),
-            [(0, "mpio"), (0, "subfiling"), (1, "subfiling"), (1, "mpio")],
-        )
-        for driver in ("mpio", "subfiling"):
-            self.assertEqual(list(trial_order(driver, 2)), [(0, driver), (1, driver)])
-
     def test_historical_mpio_and_wrong_driver_rejected(self):
         from block_archive import digest
 
@@ -34,6 +25,7 @@ class CheckpointSummaryTest(unittest.TestCase):
             for tag, expected in (
                 ("mpio", None),
                 ("mpio storage=2", None),
+                ("subfiling", None),
                 ("subfiling", "mpio"),
                 ("mpio storage=1", "subfiling"),
             ):
@@ -57,11 +49,10 @@ class CheckpointSummaryTest(unittest.TestCase):
                     restart_time(bad, state)
 
     def test_publication_must_match_measured_step(self):
-        line = "LBM_CHECKPOINT path=resumed_2 step=2 format=hdf5 driver=subfiling bytes=20 seconds=0.5"
+        line = "LBM_CHECKPOINT path=resumed_2 step=2 format=hdf5 driver=mpio bytes=20 seconds=0.5"
         self.assertEqual(checkpoint_writes(line, True), [(20, 0.5)])
-        mpio = line.replace("subfiling", "mpio")
-        self.assertEqual(checkpoint_writes(mpio, True, "mpio"), [(20, 0.5)])
-        for bad in (line, mpio + "\n" + line):
+        wrong = line.replace("mpio", "unknown")
+        for bad in (wrong, line + "\n" + wrong):
             with self.assertRaises(ValueError):
                 checkpoint_writes(bad, True, "mpio")
         for bad in (line.replace("step=2", "step=1"), line.replace("0.5", "nan")):
@@ -70,13 +61,14 @@ class CheckpointSummaryTest(unittest.TestCase):
 
     def test_staging_and_oversized_fab(self):
         limit = 32 * 2**20
-        line = f"LBM_HDF5 write driver=subfiling max_batch_bytes={limit} max_block_bytes={limit + 4}"
+        line = f"LBM_HDF5 write driver=mpio max_batch_bytes={limit} max_block_bytes={limit + 4}"
         direct = line + " max_staging_bytes=0"
         other = line + " max_staging_bytes=64"
-        mpio = direct.replace("subfiling", "mpio")
-        self.assertEqual(archive_buffers(mpio, "write", "mpio")["max_staging_bytes"], 0)
+        self.assertEqual(
+            archive_buffers(direct, "write", "mpio")["max_staging_bytes"], 0
+        )
         with self.assertRaises(ValueError):
-            archive_buffers(direct, "write", "mpio")
+            archive_buffers(direct.replace("mpio", "unknown"), "write")
         self.assertEqual(
             archive_buffers(other + "\n" + direct, "write")["max_staging_bytes"], 64
         )
@@ -101,14 +93,12 @@ class CheckpointSummaryTest(unittest.TestCase):
                 "read": {"read_s": 2, "peak_rss_kib": {"0": 70}},
             }
 
-        summary = io_summary(
-            [trial("synthetic", 2_000_000), trial("subfiling", 4_000_000)]
-        )
+        summary = io_summary([trial("synthetic", 2_000_000), trial("mpio", 4_000_000)])
         self.assertEqual(summary["synthetic"]["max_rank_rss_kib"], 70)
         self.assertEqual(summary["synthetic"]["write"]["median_MB_per_second"], 2.5)
         self.assertEqual(summary["synthetic"]["read"]["median_MB_per_second"], 1)
-        self.assertEqual(summary["subfiling"]["read"]["median_MB_per_second"], 2)
-        self.assertEqual(summary["subfiling"]["write"]["max_seconds"], 3)
+        self.assertEqual(summary["mpio"]["read"]["median_MB_per_second"], 2)
+        self.assertEqual(summary["mpio"]["write"]["max_seconds"], 3)
         for elapsed in (0, float("inf"), float("nan")):
             invalid = trial("synthetic", 2_000_000)
             invalid["read"]["read_s"] = elapsed

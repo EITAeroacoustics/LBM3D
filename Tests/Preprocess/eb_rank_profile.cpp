@@ -16,7 +16,7 @@ extern "C" std::uint64_t EbDigest(unsigned char const* data, std::size_t size) {
 }
 
 namespace {
-// Subfiling pairs nonblocking requests with blocking calls on IOC threads.
+// Count blocking and nonblocking traffic separately.
 std::atomic<long long> blocking_sent{0}, blocking_received{0};
 std::atomic<long long> sent{0}, received{0};
 std::atomic<long long> wait_ns{0}, stl_ns{0};

@@ -212,13 +212,14 @@ SOURCE = {
         "RunPlan run": "08 10 17 22 27 34 75 80 81 82 83 user installed T84 verify@sphere fwh-p3 fwh-p4 fwh-planar",
     },
     "Sampling": {
-        "SampleStorage": f"{FIELDS} {PROBE_SERIES} 67 82@probes field-io fwh-p4 fwh-p5",
+        "SampleStorage": f"{FIELDS} {PROBE_SERIES} 67 82@probes field-io fwh-p3 fwh-p4 fwh-p5",
         "SurfelSampler CentroidFit SurfaceSupport CentroidBudget": "67 73 78 80 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
         # Keep selection for the old header when a baseline diff deletes it.
         "SurfaceExchange": SURFACE_EXCHANGE,
         "SolidSurface": "67 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
         "IntegrationBox IntegrationCylinder IntegrationSurfaceObserver": "82@probes fwh-p3 fwh-p4",
         "SurfaceData": "82@probes fwh-p3 fwh-p4 fwh-p4-r4",
+        "SurfaceRows SurfaceCollectives": "82@probes fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4 fwh-p5",
         "PointGather": "17@probes 22 82@segments user@probes",
         "PointLayout SamplePointPlan": "17@probes 22 82@segments user@probes fwh-p3 fwh-p4",
         "OutputMask": f"{FIELDS} 82@probes user@fields fwh-p4-r0 fwh-p4-r4",
@@ -313,7 +314,7 @@ SOURCE = {
         "EbPackage EbPackageWriter": "33 34 58 70 71 83@manifest T76",
         "EbBlockCodec SurfelBoxWriter SurfelPackage SurfelPackagePrivate": "33 34 58 70 71 83@manifest",
         "MemoryInputBuffer": "15 33 34 67 70 83 fwh-p4@native",
-        "ArchiveDriver BlockArchive Hdf5Archive Subfiles Subfiling": f"15 33 34 62 70 83 {RESTART} {FIELDS}",
+        "ArchiveDriver BlockArchive Hdf5Archive Mpio": f"15 33 34 62 70 83 {RESTART} {FIELDS}",
     },
     "Case": {
         # SurfaceSupport also builds geometry for the CPU package writer.
@@ -324,7 +325,7 @@ SOURCE = {
         "PeerExchange": f"{REFLECTED_EXCHANGE} {SURFACE_EXCHANGE}",
         "PeerLayout": f"{REFLECTED_EXCHANGE} {SURFACE_EXCHANGE} layout-limits fwh-p5 17@probes 22 82@segments user@probes",
         "PeerCounts PeerPayload": (
-            "stl-contract 33 34 58 67 69 70 71 72 73 78 80 "
+            "stl-contract 33 34 58 67 69 70 71 72 73 78 80 82@probes fwh-p3 "
             "fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4 fwh-p5"
         ),
         "GridQuery": (
@@ -799,7 +800,7 @@ if any((ROOT / path).exists() for path in ACOUSTIC_RULES):
     ):
         SCRIPTS[path] += " fwh-native"
     SCRIPTS["Postprocess/FWH/repair.py"] += " fwh-p6-delivery"
-    SCRIPTS["Postprocess/FWH/subfiles.py"] = (
+    SCRIPTS["Postprocess/FWH/mpio.py"] = (
         " ".join(
             SCRIPTS[path]
             for path in (
@@ -934,8 +935,17 @@ def example_jobs(template: str, name: str) -> str | None:
     return jobs
 
 
+# --no-renames also reports the deleted side of the MPIO migration.
+RETIRED_ARCHIVES = {
+    "Source/CaseIO/Subfiles.H": "Source/CaseIO/Mpio.H",
+    "Source/CaseIO/Subfiling.H": "Source/CaseIO/Mpio.H",
+    "Postprocess/FWH/subfiles.py": "Postprocess/FWH/mpio.py",
+}
+
+
 def affected(path: str) -> str | None:
     """An empty selection means local checks. None means manual review."""
+    path = RETIRED_ARCHIVES.get(path, path)
     file = PurePosixPath(path)
     if (
         path.startswith("Benchmarks/ChannelWMLES/high_re_20261216/")
@@ -1022,10 +1032,9 @@ def affected(path: str) -> str | None:
         for names, jobs in SOURCE.get(file.parts[1], {}).items():
             if file.stem in names.split():
                 if path in {
-                    "Source/CaseIO/Subfiling.H",
+                    "Source/CaseIO/Mpio.H",
                     "Source/CaseIO/ArchiveDriver.H",
                     "Source/CaseIO/BlockArchive.cpp",
-                    "Source/CaseIO/Subfiles.H",
                 }:
                     for consumer in (
                         "Tools/verification/compare_state.cpp",
@@ -1311,7 +1320,6 @@ def plan(
     full: bool = False,
     *,
     core_only: bool = False,
-    mpio_only: bool = False,
     review: dict | None = None,
 ) -> dict:
     if review is not None and (full or core_only):
@@ -1470,28 +1478,6 @@ def plan(
                 if not targets["installed"]:
                     del reasons["installed"]
                     del targets["installed"]
-    # Request only the driver transitions supported by each selected fixture.
-    shared_drivers = {
-        "Source/CaseIO/ArchiveDriver.H",
-        "Source/CaseIO/BlockArchive.cpp",
-        "Source/CaseIO/Subfiling.H",
-        "Source/CaseIO/Subfiles.H",
-    }
-    all_drivers = full or bool(unknown)
-    dual_output = not mpio_only and (
-        all_drivers
-        or set(changes).intersection(
-            shared_drivers
-            | {
-                "Source/Output/ParallelSeries.H",
-                "Source/Output/SurfaceSeries.cpp",
-                "Source/Application/JointSurfacePlan.cpp",
-                "Postprocess/FWH/Pack.cpp",
-                "Postprocess/FWH/repair.py",
-                "Postprocess/FWH/subfiles.py",
-            }
-        )
-    )
     commands = {}
     p4 = targets.pop("fwh-p4", None)
     if p4 and "fwh-p4" in reasons and not (full or unknown):
@@ -1507,10 +1493,6 @@ def plan(
         if p5 != {"delivery"}:
             raise ValueError(f"未知 P5 子任务 {p5}")
         commands["fwh-p5"] = P5_DELIVERY
-    elif dual_output and "fwh-p5" in reasons:
-        commands["fwh-p5"] = EXTRA["fwh-p5"].replace(
-            "--with-joint", "--with-joint --subfiling"
-        )
     selected = targets.pop("fwh-p3", None)
     if "fwh-p3" in reasons:
         if full or unknown:
@@ -1538,10 +1520,6 @@ def plan(
                 selected.difference_update(("r0", "r1"))
             steps.extend(cmd for name, cmd in P3_COMMANDS.items() if name in selected)
             commands["fwh-p3"] = " && ".join(steps)
-        if dual_output:
-            for name in ("r1", "r2"):
-                cmd = P3_COMMANDS[name]
-                commands["fwh-p3"] = commands["fwh-p3"].replace(cmd, cmd + " --subfiling")
     for job in ("smaginput", "channel"):
         if full or unknown or job not in reasons:
             targets.pop(job, None)
@@ -1557,19 +1535,6 @@ def plan(
     if core_only and "aa" in reasons:
         arguments["aa"] = ["test.core_only=1"]
         excluded.append("aa@smagorinsky")
-    if "75" in reasons and mpio_only:
-        arguments.setdefault("75", []).append("--mpio-only")
-    elif "75" in reasons and (
-        all_drivers
-        or set(changes).intersection(
-            shared_drivers
-            | {
-                "Source/CaseIO/Hdf5Archive.cpp",
-                "Tests/Core/T75_checkpoint.py",
-            }
-        )
-    ):
-        arguments.setdefault("75", []).append("--subfiling")
     if core_only and "75" in reasons:
         arguments.setdefault("75", []).append("--core-only")
         excluded.append("75@smagorinsky")
@@ -1815,7 +1780,6 @@ FOCUS = {
     "restart-time": ("user",),
     "model": ("75",),
     "integrity": ("75",),
-    "subfiling": ("75",),
     "segments": ("82",),
     "restart-paths": ("82",),
 }
@@ -1831,14 +1795,7 @@ def first_pass(result: dict, focus: str) -> dict:
         if job == "75":
             if focus == "model" and result["core_only"]:
                 continue
-            section = (
-                "mpio-only"
-                if focus == "subfiling" and "--mpio-only" in original
-                else focus
-            )
-            args[job] = [
-                arg for arg in original if arg not in ("--subfiling", "--mpio-only")
-            ] + ["--section", section]
+            args[job] = [*original, "--section", focus]
         elif (
             not original
             or focus in original
@@ -1913,10 +1870,6 @@ def show(result: dict, explain: bool) -> None:
             print(f"  执行命令 {job}  {command}")
         if batch["remaining"]:
             print("  其余待核对任务  " + " ".join(batch["remaining"]))
-    if "--mpio-only" in result["arguments"].get("75", ()):
-        print(
-            "  T75 仅 MPIO，验证显式分片请求被拒绝。双驱动恢复及缺片校验须在支持分片的环境另验。"
-        )
     if result["core_only"]:
         print("核心专项仅用静态网格、laminar 和 resolved，安装验证同样限制范围。")
         if result["excluded"]:
@@ -1970,11 +1923,6 @@ def main() -> int:
         "--core-only", action="store_true", help="静态网格、层流和无壁面函数的核心专项"
     )
     parser.add_argument(
-        "--mpio-only",
-        action="store_true",
-        help="仅 MPIO 构建，T75 验证分片请求被拒绝，FW-H 不追加跨驱动试验",
-    )
-    parser.add_argument(
         "--review",
         type=Path,
         help="快速回归选测记录 JSON，含补测、失败、待验证、复用及可选的批量验证与拆查",
@@ -2006,7 +1954,6 @@ def main() -> int:
             paths,
             args.full,
             core_only=args.core_only,
-            mpio_only=args.mpio_only,
             review=review,
         )
         if args.focus:

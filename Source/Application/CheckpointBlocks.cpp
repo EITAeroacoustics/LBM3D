@@ -162,7 +162,7 @@ std::function<void()> Restore(std::uint64_t identity, DistributionFab& state,
 std::uint64_t Write(LBM3D const& level, std::string const& path,
                     amrex::Long& extra_bytes, std::vector<char>& buffer,
                     case_io::Driver driver, std::optional<int> report_level,
-                    std::future<bool>* persistence, bool writeback) {
+                    std::future<bool>* persistence) {
   auto const& state = level.DistributionState();
   Workspace work(Workspace::Operation::Write);
   std::vector<Segment> segments;
@@ -189,7 +189,7 @@ std::uint64_t Write(LBM3D const& level, std::string const& path,
          amrex::Gpu::dtoh_memcpy(data.data(), packed, data.size());
          CheckRaw(data);
        },
-       persistence, writeback},
+       persistence},
       driver);
   if (report_level)
     work.Report("write", *report_level, level.Step(),

@@ -183,7 +183,7 @@ class D96Scale(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_loads("LBM_IBM_LOAD step=1 force=1,2 torque=3,4,5,6", IBM_LOAD, 1)
 
-    def test_subfiling_mixed_transfers(self):
+    def test_mixed_blocking_nonblocking_transfers(self):
         log = self.root / "solve.log"
         lines = [
             "EB_PROFILE rank=0 rss_kib=42 isend=100 irecv=4 rchar=1 wchar=1 send=0 recv=0",

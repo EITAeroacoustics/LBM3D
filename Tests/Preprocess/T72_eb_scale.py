@@ -215,9 +215,7 @@ def profile(log: Path, count: int, *, solver: bool = False) -> dict:
                 rows[int(i)][name] = float(value) if name.endswith("_s") else int(value)
     if any(row.get("mpi_invalid", 0) for row in rows):
         raise ValueError("Invalid MPI transfer or byte count")
-    # T72 posts exact-size Irecv buffers. IOC blocking receives may have
-    # spare capacity, so recv counts actual bytes from their MPI status.
-    # Archived runs before Subfiling recorded only nonblocking calls.
+    # Older profiles recorded only nonblocking calls.
     balance = sum(row["isend"] - row["irecv"] for row in rows)
     if any("send" in row or "recv" in row for row in rows):
         if not all("send" in row and "recv" in row for row in rows):

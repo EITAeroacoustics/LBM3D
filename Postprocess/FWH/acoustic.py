@@ -193,15 +193,12 @@ class InputPair:
         self.record = {}
 
     def identify(self, source, archive):
-        files = getattr(archive, "subfiles", None)
-        current = {Path(source.name).absolute(): stamp(os.fstat(source.fileno()))}
-        if files is None:
-            current[Path(archive.filename).absolute()] = stamp(
+        current = {
+            Path(source.name).absolute(): stamp(os.fstat(source.fileno())),
+            Path(archive.filename).absolute(): stamp(
                 os.fstat(archive.id.get_vfd_handle())
-            )
-        else:
-            for path in (files.stub, files.config, *files.paths):
-                current[path.absolute()] = stamp(path.stat())
+            ),
+        }
         if self.files:
             require(self.files == current, f"input changed: {source.name}")
         else:

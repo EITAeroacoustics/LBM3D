@@ -38,7 +38,6 @@ def summarize(lines, ranks):
     defaults = {
         "LBM_STORAGE": "resident",
         "LBM_LAYOUT": "layout",
-        "FWH_QUEUE": "write",
         "FWH_BATCH": "sampling",
     }
     for line in lines:
@@ -51,7 +50,6 @@ def summarize(lines, ranks):
                 "LBM_LAYOUT ",
                 "LBM_STORAGE rank=",
                 "FWH_BUFFER ",
-                "FWH_QUEUE ",
                 "FWH_BATCH ",
             )
         ):

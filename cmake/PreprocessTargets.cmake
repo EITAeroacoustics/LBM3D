@@ -162,13 +162,14 @@ add_executable(lbm3d_eb_package_contract EXCLUDE_FROM_ALL
     Source/Preprocess/EbTransport.cpp)
 target_link_libraries(lbm3d_eb_package_contract PRIVATE lbm3d_caseio lbm3d_distributed_records)
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    # Only the T70 contract wraps driver setup, thread queries and dataset
+    # Only the T70 contract wraps driver and metadata setup and dataset
     # closes. Keep fault injection out of production and installed libraries.
     add_executable(lbm3d_archive_contract EXCLUDE_FROM_ALL
         Tests/Preprocess/archive_contract.cpp)
     target_link_libraries(lbm3d_archive_contract PRIVATE lbm3d_caseio)
     target_link_options(lbm3d_archive_contract PRIVATE
-        "LINKER:--wrap=MPI_Query_thread" "LINKER:--wrap=H5Pset_fapl_mpio"
+        "LINKER:--wrap=H5Pset_userblock" "LINKER:--wrap=H5Pset_fapl_mpio"
+        "LINKER:--wrap=H5Screate" "LINKER:--wrap=H5Pclose" "LINKER:--wrap=H5Aclose"
         "LINKER:--wrap=H5Dclose")
     add_dependencies(lbm3d_eb_package_contract lbm3d_archive_contract)
 

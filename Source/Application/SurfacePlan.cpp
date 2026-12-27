@@ -1,4 +1,5 @@
 #include "SurfacePlan.H"
+#include <SurfaceRows.H>
 #include <StepObserver.H>
 #include "Checkpoint.H"
 #include "RunDiagnostics.H"
@@ -396,8 +397,10 @@ SurfaceHints SurfacePlacement(LoadedCasePackage const& package) {
     // boxes and ranks, even when a surface has many more panels.
     auto const quota = 1 + (boxes.size() - 1) / ranks;
     for (int r = 0; r < ranks; ++r) {
-      auto first = face.panels * r / ranks;
-      auto end = face.panels * (r + 1) / ranks;
+      auto const rows = surface::SurfaceRows::ForRank(face.panels, r, ranks);
+      std::int64_t const first = rows.first, end = rows.end;
+      if (first == end)
+        continue;
       auto stride = 1 + (end - first - 1) / quota;
       for (auto j = first; j < end; j += stride) {
         auto n = std::min(stride, end - j);
@@ -745,7 +748,7 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
       [&checkpoint, key](std::string text) {
         checkpoint.UpdateExtension(key, std::move(text));
       },
-      run.report_storage, run.exclusive_archive && !moving ? run.stop : 0);
+      run.report_storage);
   if (run.verify_only) {
     observer->sink->Prepare(true);
     return;

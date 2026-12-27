@@ -27,19 +27,16 @@ def require(condition, reason):
 
 @lru_cache(maxsize=1)
 def archive_tools():
-    return runpy.run_path(str(HERE.parents[1] / "Postprocess/FWH/subfiles.py"))
+    return runpy.run_path(str(HERE.parents[1] / "Postprocess/FWH/mpio.py"))
 
 
 def sha(path):
     digest = hashlib.sha256()
-    paths = [path]
-    if path.suffix == ".h5" and archive_tools()["storage_driver"](path) == "subfiling":
-        with archive_tools()["Stripes"](path) as stripes:
-            paths.extend([stripes.config, *stripes.paths])
-    for part in paths:
-        with part.open("rb") as file:
-            for block in iter(lambda: file.read(1048576), b""):
-                digest.update(block)
+    if path.suffix == ".h5":
+        archive_tools()["storage_driver"](path)
+    with path.open("rb") as file:
+        for block in iter(lambda: file.read(1048576), b""):
+            digest.update(block)
     return digest.hexdigest()
 
 

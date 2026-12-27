@@ -116,17 +116,17 @@ surface_sampling.envelope.lower_corner = 6.25 6.5 6.75
 surface_sampling.envelope.upper_corner = 9.75 9.5 9.25
 ```
 
-先执行 `exaflow --check-config run.inputs`，通过后执行 `exaflow --config run.inputs`。默认 MPIO 可直接打开 `fwh.xdmf`。使用 Subfiling 时，先运行 `python3 Postprocess/FWH/subfiles.py fwh.h5 viz`，再打开 `viz/fwh.xdmf`。回放入口为 `python3 -B Postprocess/FWH/replay.py /path/to/fwh.xdmf`。
+先执行 `exaflow --check-config run.inputs`，通过后执行 `exaflow --config run.inputs`。`io.hdf5_driver` 仅接受 `auto` 和 `mpio`，均使用同步 MPIO。保留配套的 `fwh.h5`，直接打开 `fwh.xdmf`。回放入口为 `python3 -B Postprocess/FWH/replay.py /path/to/fwh.xdmf`。
 
 - 未声明任何 `surface_sampling.*` 键时关闭。启用后必须指定无扩展名的输出前缀和至少一组具名包络参数。面名仅用字母、数字和下划线。复制最后四项并更改名字和几何即可添加第二个盒。所有面共用一组归档，禁止覆盖旧输出或与其他输出重名。
 - `interval_steps` 默认为 1。`start_step` 默认为 1，`end_step` 默认不限制。均为正绝对粗步，闭区间内只采间隔的整数倍。例中采步 2、4、6、8。窗口内没有到期步的配置会被拒绝。若仿真在首个到期步前结束，不生成空归档。
 - 长方体六面和圆柱两端盖就近对齐当地网格面。旧 `spacing` 输入必须被拒绝。每张面全部质心及八点支撑须在同一有效层。不同包络可位于不同层。预检核对掩码、跨层、边界、支撑和路径，输出行号、远端请求、批长及每帧字节数。预检不发布采样文件。
 - 从上例步 3 恢复时，在新配置中加入 `restart.path = state_3`，将 `checkpoint.prefix` 改成 `next`，将 `surface_sampling.output` 改成 `continued`。其他采样参数保持一致。执行相同预检和运行命令。新文件先复制第 2 步，再重新生成第 4、6、8 步。即便旧作业已完成也不使用旧尾段。
-- 断点记录父 H5 的绝对路径。恢复前保留它并保证所有进程可读。两种驱动均保留父档原路径，分片档另须保留入口 inode、配置及所有分片。AA 断点、父 H5 和新子档分别判定驱动，`FWH_BOX 1` 授权格式保持不变。可视化副本不能用于恢复。当前阶段不支持续算时改变采样配置、增删盒面或停用原有采样。普通未启用采样的断点沿用原格式。带 FW-H 授权的断点需使用支持该记录的求解器。
+- 断点记录父 H5 的绝对路径。恢复前保留它并保证所有进程可读。AA 断点、父 H5 和新子档均使用 MPIO，不读取旧分片。`FWH_BOX 1` 授权格式保持不变。可视化副本不能用于恢复。当前阶段不支持续算时改变采样配置、增删盒面或停用原有采样。普通未启用采样的断点沿用原格式。带 FW-H 授权的断点需使用支持该记录的求解器。
 
 ### 归档校验与独立修复
 
-固定盒新文件在回放时自动核验内容。修复要求同版 `exaflow_fwh_pack` 在 PATH 中。遇到终点 XML 冲突时，停止原作业，保留断点及父 H5，执行 `python3 -B Postprocess/FWH/repair.py /case/state_16 --output /case/recovered`。只复制授权范围，禁止覆盖。默认写 MPIO，可用 `--hdf5-driver subfiling` 写分片，须具备[分片驱动和线程能力](../../Source/README.md#subfiling-归档)。见[使用要求和实测](P3_R1.md)。
+固定盒新文件在回放时自动核验内容。修复要求同版 `exaflow_fwh_pack` 在 PATH 中。遇到终点 XML 冲突时，停止原作业，保留断点及父 H5，执行 `python3 -B Postprocess/FWH/repair.py /case/state_16 --output /case/recovered`。只复制授权范围，禁止覆盖。修复输出使用同步 MPIO，详见[安装与修复说明](../../Docs/FWH-install.md#仅恢复已获授权的归档)。历史试验记录见 [P3 R1](P3_R1.md)。
 
 ### 生产回归
 
@@ -146,9 +146,11 @@ python3 -B Tests/FWH/check_p3_history.py --preprocess "$PREPROCESS" --build "$BU
 
 第三条覆盖校验声明残缺或完全缺失时的拒收。第四条用独立脚本校验修复结果。
 
-第四条可追加 `--conflict` 验证真实发布冲突。具备分片能力时，第四、五条可追加 `--subfiling` 检查两种驱动间的双向恢复。
+第四条可追加 `--conflict` 验证真实发布冲突。
 
 第五条使用已构建 `exaflow` 的 CUDA 目录 `BUILD`、CPU 版 AMReX 安装前缀 `CPU_AMREX` 及并行 HDF5 安装前缀 `HDF5_ROOT`。测试需要 C++20、Open MPI 和 GNU ld。默认在 `BUILD/fwh-cpu` 独立配置 CPU 夹具，故障副本在 CUDA 构建目录单独链接，生产程序保持不变。见[归档与异常退出验收](P3_R2.md)。
+
+R2 在双进程 CPU 恢复时注入私有子档标识属性写入失败，检查父档提交状态、子档和暂存目录。双卡测试分别在两个进程模拟数据刷新和提交标记刷新失败。第二次刷新实际完成后才返回错误，要求磁盘上虽有 4 帧，仍只能按旧断点授权恢复 2 帧，且无新完成标记或 XDMF 入口。
 
 仅当 R2 与主 CPU 构建要求相同，才在[运行包候选](../../Tools/regression_selection.md#运行包候选)的 CPU 命令中使用 `build --with-r2 -j 8`。将 `PREPROCESS` 指向该构建目录中的 `exaflow_preprocess`，第五条命令追加 `--reuse-cpu`。复用前核对候选身份、两个依赖前缀及夹具摘要，不匹配即退出。夹具不安装进运行包。需要默认隔离配置时省略这两个选项。
 
@@ -165,7 +167,7 @@ python3 -B Tests/FWH/check_p3_archive.py --preprocess "$PREPROCESS" --solver "$S
 CUDA_VISIBLE_DEVICES=0,1,2,3 python3 -B Tests/FWH/check_p3.py --preprocess "$PREPROCESS" --solver "$SOLVER" --restart-four
 ```
 
-常规安装提供求解器。独立恢复需另取同版 `Postprocess/FWH/repair.py` 与 `replay.py`、`subfiles.py`，放在同一目录。另需同版 CPU 安装的 `exaflow_fwh_pack`，参见[安装与修复](../../Docs/FWH-install.md#仅恢复已获授权的归档)。P2-G 文件协议示例包不含求解器与断点修复工具。工作站复验清单及限制见 [R4 集成记录](P3_R4.md)。
+常规安装提供求解器。独立恢复需另取同版 `Postprocess/FWH/repair.py` 与 `replay.py`、`mpio.py`，放在同一目录。另需同版 CPU 安装的 `exaflow_fwh_pack`，参见[安装与修复](../../Docs/FWH-install.md#仅恢复已获授权的归档)。P2-G 文件协议示例包不含求解器与断点修复工具。工作站复验清单及限制见 [R4 集成记录](P3_R4.md)。
 
 ### P4 静止固壁
 

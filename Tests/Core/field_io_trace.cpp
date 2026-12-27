@@ -36,7 +36,7 @@ void Segment(unsigned long long bytes) {
 }
 
 // Count contiguous logical dataset spans within one successful H5Dwrite.
-// No physical file offsets, subfile stripe sizes or disk requests are inferred.
+// No physical file offsets or disk requests are inferred.
 void TraceSelection(hid_t set, hid_t type, hid_t memory, hid_t file) {
   hid_t const space = file == H5S_ALL ? H5Dget_space(set) : file;
   Check(space >= 0);

@@ -6,6 +6,7 @@
 #include <cstring>
 namespace {
 bool armed = false;
+bool data_flushed = false, count_written = false;
 herr_t Result(char const* point, herr_t status) {
   if (armed && status >= 0 &&
       !std::strcmp(std::getenv("P3_TEST_POINT"), point)) {
@@ -18,6 +19,19 @@ herr_t Result(char const* point, herr_t status) {
 }
 } // namespace
 extern "C" {
+// Track the actual marker write so a third flush (e.g. final seal) cannot
+// accidentally stand in for the second flush of a batch.
+herr_t __real_H5Awrite(hid_t, hid_t, void const*);
+herr_t __wrap_H5Awrite(hid_t a, hid_t type, void const* value) {
+  auto status = __real_H5Awrite(a, type, value);
+  if (armed && data_flushed && status >= 0) {
+    char name[32]{};
+    if (H5Aget_name(a, sizeof(name), name) > 0 &&
+        !std::strcmp(name, "committed_count"))
+      count_written = true;
+  }
+  return status;
+}
 hid_t __real_H5Dcreate2(hid_t, char const*, hid_t, hid_t, hid_t, hid_t, hid_t);
 hid_t __wrap_H5Dcreate2(hid_t f, char const* name, hid_t t, hid_t s, hid_t lc,
                         hid_t dc, hid_t da) {
@@ -59,7 +73,17 @@ herr_t __wrap_H5Fflush(hid_t f, H5F_scope_t scope) {
     }
     armed = false;
   }
-  return Result("flush", __real_H5Fflush(f, scope));
+  auto status = __real_H5Fflush(f, scope);
+  if (armed && status >= 0 &&
+      !std::strcmp(std::getenv("P3_TEST_POINT"), "commit")) {
+    if (data_flushed) {
+      if (count_written)
+        return Result("commit", status);
+      armed = false;
+    }
+    data_flushed = true;
+  }
+  return Result("flush", status);
 }
 herr_t __real_H5Fclose(hid_t);
 herr_t __wrap_H5Fclose(hid_t f) { return Result("close", __real_H5Fclose(f)); }

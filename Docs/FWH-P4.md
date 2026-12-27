@@ -16,7 +16,7 @@ exaflow --config run.inputs
 python3 -B ../replay.py fwh.xdmf
 ```
 
-预检完成实体绑定、几何和支撑检查。正式运行推进两个粗步，得到 fwh.xdmf 与 fwh.h5。默认 MPIO 可直接在 ParaView 打开 `fwh.xdmf`。显式使用 Subfiling 时保留原路径、入口 inode、配置及全部数据分片，运行 `python3 ../subfiles.py fwh.h5 viz` 导出后打开 `viz/fwh.xdmf`。回放摘要应显示首末步 1、2。samples 是全部帧的面元记录数。检查完整性标记 P4_ROWS_2。
+预检完成实体绑定、几何和支撑检查。正式运行推进两个粗步，得到 fwh.xdmf 与 fwh.h5。采样归档和断点统一通过同步 MPIO 写出。保留同目录的 `fwh.h5`，用 ParaView 直接打开 `fwh.xdmf`。回放与修复依赖配套的 `mpio.py`，不读取历史分片归档。回放摘要应显示首末步 1、2。samples 是全部帧的面元记录数。检查完整性标记 P4_ROWS_2。
 
 | 示例 | 输入几何 | 输出面 |
 |---|---|---|

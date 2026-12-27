@@ -48,7 +48,6 @@ public:
 private:
   friend class CheckpointWriter;
   std::string m_prefix, m_restart, m_metadata;
-  // A restart may publish its next checkpoint with a different driver.
   case_io::Driver m_read_driver = case_io::Driver::Mpio;
   case_io::Driver m_write_driver = case_io::Driver::Mpio;
   struct Extension {

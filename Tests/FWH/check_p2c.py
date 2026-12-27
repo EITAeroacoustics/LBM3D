@@ -18,7 +18,7 @@ from write_p2b import xdmf
 HERE = Path(__file__).resolve().parent
 MODULE = HERE.parents[1] / "Postprocess/FWH/replay.py"
 sys.path.insert(0, str(MODULE.parent))
-from replay import read_frames, summarize  # noqa: E402
+from replay import open_archive, read_frames, summarize  # noqa: E402
 
 
 def require(ok, detail):
@@ -220,14 +220,40 @@ def reject(entry, reason):
         raise ValueError(f"accepted corruption: {reason}")
 
 
+def storage_cases(root):
+    # A production reader must check both the physical layout and exact
+    # scalar marker. Portable fixtures remain restricted to example replay.
+    for label, block, marker, reason in (
+        ("valid", 512, np.uint8(1), None),
+        ("plain", None, np.uint8(1), "user block"),
+        ("wrong-offset", 1024, np.uint8(1), "user block"),
+        ("missing", 512, None, "storage marker"),
+        ("wrong-type", 512, np.int32(1), "storage marker"),
+        ("wrong-shape", 512, np.array([1], dtype=np.uint8), "storage marker"),
+        ("wrong-value", 512, np.uint8(0), "storage marker"),
+    ):
+        path = root / f"{label}.h5"
+        with h5py.File(path, "x", userblock_size=block) as data:
+            if marker is not None:
+                data.attrs["exaflow_mpio"] = marker
+        try:
+            with open_archive(path, "mpio"):
+                pass
+        except ValueError as exc:
+            require(reason is not None and reason in str(exc), (label, str(exc)))
+        else:
+            require(reason is None, f"accepted invalid archive: {label}")
+
+
 def main():
     baseline = summarize(HERE / "sample/fwh.xdmf")
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
+        storage_cases(root)
         work = root / "unrelated"
         work.mkdir()
         script = Path(shutil.copyfile(MODULE, root / "replay.py"))
-        shutil.copyfile(MODULE.with_name("subfiles.py"), root / "subfiles.py")
+        shutil.copyfile(MODULE.with_name("mpio.py"), root / "mpio.py")
         for mode in ("relocated", "regions", "surfaces", "xml", "combined"):
             folder = root / "staging"
             shutil.copytree(HERE / "sample", folder)

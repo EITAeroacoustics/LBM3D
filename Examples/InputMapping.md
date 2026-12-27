@@ -5,10 +5,10 @@
 | 新版用户键 | 当前程序键 | 处理规则 |
 | --- | --- | --- |
 | `package.directory` | `package.path` | 两个阶段共用 |
-| `io.hdf5_driver` | 同名 | 前处理和求解分别指定写出驱动，默认 MPIO。断点可用 `checkpoint.hdf5_driver` 覆盖，读取按原档标识 |
+| `io.hdf5_driver` | 同名 | 前处理和求解均可省略。仅接受 `auto` 和 `mpio`，均使用同步 MPIO，不读取历史分片 |
 | `run.mapping`、`run.mapping_weights` | `lbm3d.mapping`、`lbm3d.mapping_weights` | 默认 weighted_sfc，四项权重均为 1。显式 automatic 不接受权重 |
 | `run.population_budget_mib` | `lbm3d.population_budget_mib` | 限制各 rank 所有层的 AA 数组有效区和 ghost 总字节数 |
-| `checkpoint.prefix`、`checkpoint.interval`、`checkpoint.hdf5_driver` | 同名 | 终态和指定整粗步保存 |
+| `checkpoint.prefix`、`checkpoint.interval`、`checkpoint.hdf5_driver` | 同名 | 终态和指定整粗步保存。驱动选项需配合前缀使用，取值限 `auto` 和 `mpio` |
 | `restart.path` | 同名 | 原案例包和已完成的独立断点共同启动 |
 | `case.type` | `case.kind` | uniform、channel_wmles、tgv、square_duct、sphere_static 同名，fixed_stl 采用 uniform 初态和 STL |
 | `surface.stl_file`、`surface.eb_subdivisions`、`sponge.*` | 同名 | 按分层模式及面名限定 |

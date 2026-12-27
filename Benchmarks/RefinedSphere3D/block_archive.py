@@ -1,4 +1,4 @@
-"""Read V24 indexed records in analysis scripts without loading entire shards."""
+"""Read V24 indexed records in analysis scripts without loading entire archives."""
 
 from __future__ import annotations
 
@@ -10,13 +10,13 @@ from functools import lru_cache
 
 
 @lru_cache(maxsize=1)
-def subfiles():
-    module = Path(__file__).resolve().parents[2] / "Postprocess/FWH/subfiles.py"
-    return runpy.run_path(str(module))
+def _reader():
+    module = Path(__file__).resolve().parents[2] / "Postprocess/FWH/mpio.py"
+    return runpy.run_path(str(module))["archive"]
 
 
 def open_archive(path):
-    return subfiles()["archive"](path)
+    return _reader()(path)
 
 
 ENTRY = struct.Struct("=6Q")

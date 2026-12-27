@@ -49,7 +49,7 @@ checkpoint.prefix = state
 - 启动记录 `EB_WMLES` 列出版本和参数来源，`# model_level` 列出格宽、分子松弛时间和 SGS 系数，`WALL_SAMPLING` 列出距离和偏移。PGE 另报 `PGE_PLAN` 的跨分区请求数、计算次数和模板误差。
 - 常规指标记录最小密度、最小分布和最大 Ma 及其位置。开放边界可选 `log.open_mass_balance = 1`。独立球体验证另有全域质量与动量收支。诊断不反馈给推进。
 - `log.wall_interval_steps` 以粗步计，0 关闭。启用后 `INCIDENT_CHECK` 给出从本次初始化或恢复起的细步数、J 附加项零阶和一阶矩误差峰值及最大增量，均按最细格体积归一。`EB_WALL_SAMPLE` 取该粗步最后一个细步的壁面响应，记录面积、y⁺ 极值和面积均值、逆压面积占比、压力梯度范围、求根残差、目标与实加剪切误差及各分量合力。
-- `wall.output` 需要正的壁面诊断间隔和不带扩展名的新前缀。省略时只写壁面摘要。指定后生成并行 HDF5 数据和 XDMF 点集。默认使用 MPIO，满足条件时可显式选用 Subfiling。每个面元一行，静态字段在首帧，读者按最细层 `ijk` 匹配不同分区。多帧时组名为 `Step_粗步号`。
+- `wall.output` 需要正的壁面诊断间隔和不带扩展名的新前缀。省略时只写壁面摘要。指定后生成并行 HDF5 数据和 XDMF 点集。使用同步 MPIO 单文件归档。每个面元一行，静态字段在首帧，读者按最细层 `ijk` 匹配不同分区。多帧时组名为 `Step_粗步号`。
 - [面元输出](../../Source/Application/EbWallOutput.cpp)中 `points` 为 EB2 质心，`normal` 指向固体，`area` 是分担后汇总的物理面积，`distance_over_h` 为实际法向格距。动态字段含 `sample_velocity`、`rho`、`u_tau_ref`、`yplus_ref`、`u_tau`、`yplus`。PGE 量 `dp_ds` 为格子单位沿切向速度的压强梯度，`beta`、`pge_blend` 与 `root_residual` 分别为生效的逆压参数、混合权重与根残差。纯 Spalding 时这四项为零。
 - `normal_force` 为扣除单位密度静止参考后的法向动量交换力，`static_pressure_force` 为 (ρ−1)A n/3。`target_shear_force` 和 `shear_force` 是目标与实际施加的切向力。`force` 是实际离散反力，包含离散各向同性压力的贡献。各项方向均按固体受力。静压积分和法向动量交换可分别核对，不能简单相加。比较每个粗步的总反力与力矩使用 `loads.interval_steps` 的 `LBM_IBM_LOAD`，它平均该粗步内全部细步，与最后细步瞬时量有不同时间口径。
 

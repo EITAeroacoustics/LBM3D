@@ -8,9 +8,9 @@ def plane_rows(path):
 
     if not path.is_file():
         raise FileNotFoundError(path)
-    module = Path(__file__).with_name("subfiles.py")
+    module = Path(__file__).with_name("mpio.py")
     if not module.exists():
-        module = module.resolve().parents[2] / "Postprocess/FWH/subfiles.py"
+        module = module.resolve().parents[2] / "Postprocess/FWH/mpio.py"
     reader = runpy.run_path(str(module))["archive"]
     with reader(path.with_suffix(".h5")) as field:
         faces = field["connectivity"][:].reshape(-1, 6)

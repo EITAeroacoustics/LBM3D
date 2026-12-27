@@ -234,12 +234,6 @@ struct RunPlan {
     reuse_surface = series && sampling.stop > start;
     if (sampling.enabled) {
       sampling.report_storage = resources.Enabled();
-#if !LBM_ENABLE_TEST_HOOKS
-      // No other HDF5 client may run between samples. Checkpoint output
-      // is ordered after PrepareCheckpoint drains the surface observer.
-      sampling.exclusive_archive =
-          !diagnostics.HasScientificFields() && diagnostics.wall_path.empty();
-#endif
       if (diagnostics.timing)
         throw std::runtime_error("surface_sampling incompatible with timing");
       surface_options.check_points = true;

@@ -7,7 +7,6 @@ import tempfile
 import subprocess
 import numpy as np
 from check_p3 import (
-    fixture_payload,
     archive_fixture,
     CORE,
     ROOT,
@@ -148,7 +147,7 @@ surface_sampling.bodies = lower upper
             assert proc.returncode == 0, proc.stderr
             compare(prefix.with_suffix(".xdmf"), ref[:2], [0])
 
-    original = fixture_payload(src).read_bytes()
+    original = src.read_bytes()
     with archive_fixture(src, "r+") as h:
         h["Surfaces/lower/Fields/00000002/density"][0] = -1.0
     stamp = digest(src)
@@ -167,7 +166,7 @@ surface_sampling.bodies = lower upper
         ("pressure", "pressure-density mismatch"),
         ("shift", "authorized prefix checksum mismatch"),
     ]:
-        fixture_payload(src).write_bytes(original)
+        src.write_bytes(original)
         with archive_fixture(src, "r+") as h:
             wall = h["Surfaces/lower"]
             geo = wall["Geometry"]
@@ -221,7 +220,7 @@ surface_sampling.bodies = lower upper
         print("PASS reject", mode, flush=True)
 
     # Simulate the old schema only, without claiming old executable compatibility.
-    fixture_payload(src).write_bytes(original)
+    src.write_bytes(original)
     xml = src.with_suffix(".xdmf")
     xml.write_text(xml.read_text().replace("P4_ROWS_2", "P4_ROWS_1"))
     with archive_fixture(src, "r+") as h:

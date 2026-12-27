@@ -3,23 +3,25 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
 import sys
+from unittest.mock import patch
 
 import numpy as np
 import h5py
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_p3 import subfiles, archive_fixture, CORE, SPEC, options, read_frames, run  # noqa: E402
+from check_p3 import archive_fixture, CORE, ROOT, SPEC, options, read_frames, run  # noqa: E402
+
+sys.path.insert(0, str(ROOT / "Postprocess/FWH"))
+from mpio import export  # noqa: E402
 
 
 def digest(path):
-    digest = hashlib.sha256()
-    for part in sorted(path.parent.glob(path.name + "*")):
-        digest.update(part.read_bytes())
-    return digest.hexdigest()
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def verify_pair(path, reference, starts, steps=(2, 4, 6, 8)):
@@ -38,10 +40,56 @@ def verify_pair(path, reference, starts, steps=(2, 4, 6, 8)):
     return frames
 
 
+def check_export(source, folder):
+    folder.mkdir()
+    entry = source.with_suffix(".xdmf")
+    data, xml = folder / source.name, folder / entry.name
+    before = digest(source), digest(entry)
+
+    def interrupt(src, dst, length):
+        dst.write(src.read(17))
+        raise OSError("interrupted export")
+
+    with patch("shutil.copyfileobj", interrupt):
+        with np.testing.assert_raises_regex(OSError, "interrupted export"):
+            export(source, folder)
+    assert not list(folder.iterdir())
+    xml.write_bytes(b"reserved")
+    with np.testing.assert_raises(FileExistsError):
+        export(source, folder)
+    assert list(folder.iterdir()) == [xml] and xml.read_bytes() == b"reserved"
+
+    link = os.link
+
+    def replace(src, dst):
+        if dst == xml:
+            data.unlink()
+            data.write_bytes(b"foreign")
+        link(src, dst)
+
+    with patch("os.link", replace), np.testing.assert_raises(FileExistsError):
+        export(source, folder)
+    assert data.read_bytes() == b"foreign"
+    xml.unlink()
+    with np.testing.assert_raises(FileExistsError):
+        export(source, folder)
+    assert not xml.exists() and data.read_bytes() == b"foreign"
+    data.unlink()
+    export(source, folder)
+    assert set(folder.iterdir()) == {data, xml}
+    assert before == (digest(data), digest(xml)) == (digest(source), digest(entry))
+    xml.unlink()
+    export(data, folder / "solo")
+    assert list((folder / "solo").iterdir()) == [folder / "solo" / data.name]
+    print("PASS export interruption, conflict, replacement, retry and HDF5 only")
+
+
 def paraview(exe, entry, frames):
-    export = entry.parent / "viz"
-    subfiles["export"](entry.with_suffix(".h5"), export)
-    entry = export / entry.name
+    folder = entry.parent / "viz"
+    source = entry.with_suffix(".h5")
+    export(source, folder)
+    assert digest(source) == digest(folder / source.name)
+    entry = folder / entry.name
     output = entry.with_suffix(".json")
     subprocess.run(
         [exe, Path(__file__).with_name("read_p3_paraview.py"), entry, output],
@@ -107,6 +155,7 @@ def check(args, root):
     assert "FWH_QUEUE " not in original
     assert "phase=sampling_plan " not in original
     parent = root / "original/fwh.h5"
+    check_export(parent, root / "export")
     reference = list(read_frames(parent.with_suffix(".xdmf")))
     verify_pair(parent.with_suffix(".xdmf"), reference, [0])
     with archive_fixture(parent, "r+") as data:
@@ -161,13 +210,12 @@ def check(args, root):
         for key, array in replay[0].fields["outer"].items():
             np.testing.assert_array_equal(array, reference[1].fields["outer"][key])
     defaults = sample.replace("surface_sampling.interval_steps = 2\n", "")
-    # Checkpoint the first frame after the full batch while it can still
-    # be queued. Restart must preserve that frame exactly once.
-    drain_step = 9
+    # The first frame after a full batch must survive a partial batch commit.
+    checkpoint_step = 9
     alias = options(SPEC, "alias", "")
     log = job(
         "default",
-        "log.resource_usage = 1\n" + CORE["SAVE"].format(checkpoint=drain_step),
+        "log.resource_usage = 1\n" + CORE["SAVE"].format(checkpoint=checkpoint_step),
         ranks=2,
         control=defaults + alias,
         stop=12,
@@ -180,11 +228,9 @@ def check(args, root):
     rows = {}
     buffers = {}
     frame_rows = {}
-    queues = {}
+    assert "FWH_QUEUE " not in log and "FWH_OVERLAP " not in log
     for line in log.splitlines():
-        if line.startswith(
-            ("FWH_BATCH ", "FWH_PLAN ", "FWH_BUFFER phase=write ", "FWH_QUEUE ")
-        ):
+        if line.startswith(("FWH_BATCH ", "FWH_PLAN ", "FWH_BUFFER phase=write ")):
             values = dict(pair.split("=", 1) for pair in line.split() if "=" in pair)
             rank = int(values["rank"])
             if line.startswith("FWH_BATCH "):
@@ -195,9 +241,6 @@ def check(args, root):
                 sends = int(values["send_peers"])
                 peers[rank] = (sends, int(values["recv_peers"]))
                 assert sends == int(int(values["remote_bytes"]) > 0)
-            elif line.startswith("FWH_QUEUE "):
-                assert rank not in queues
-                queues[rank] = int(values["slots"]), int(values["bytes"])
             elif line.startswith("FWH_BUFFER "):
                 assert rank not in buffers and int(values["component_bytes"]) == 0
                 buffers[rank] = int(values["row_bytes"])
@@ -216,16 +259,14 @@ def check(args, root):
         local, runs = overlap[rank]
         assert 0 <= runs <= local <= frame_rows[rank]
         assert bool(runs) == bool(local and peers[rank][1])
-        slots, size = queues[rank]
-        assert slots in (0, 1) and size == slots * frame_rows[rank] * 5 * 8
-    assert queues.keys() == batches.keys()
-    assert queues[0][0] == queues[1][0]
     assert "FWH_COST frames=12 " in log
     assert all(batches[r] <= requested[r] for r in batches)
     assert buffers.keys() == rows.keys() == batches.keys()
-    # One panel workspace across all surfaces and both full and partial batches.
-    assert all(buffers[r] == rows[r] * 5 * 8 for r in rows)
+    # All surfaces reuse one exact-capacity buffer for the largest local slice.
+    for rank, maximum in rows.items():
+        assert buffers[rank] == maximum * 5 * 8
     with archive_fixture(root / "default/fwh.h5") as archive:
+        assert archive.attrs["exaflow_mpio"] == 1
         for surface in archive["Surfaces"].values():
             for frame in surface["Fields"].values():
                 for field in frame.values():
@@ -235,13 +276,13 @@ def check(args, root):
     default_frames = list(read_frames(root / "default/fwh.xdmf"))
     assert [f.step for f in default_frames] == list(range(1, 13))
     job(
-        "drained",
-        f"restart.path = {root}/default/state_{drain_step}\n",
+        "partial",
+        f"restart.path = {root}/default/state_{checkpoint_step}\n",
         control=defaults + alias,
         stop=12,
     )
-    resumed = list(read_frames(root / "drained/fwh.xdmf"))
-    assert [f.row for f in resumed if f.segment_start] == [0, drain_step]
+    resumed = list(read_frames(root / "partial/fwh.xdmf"))
+    assert [f.row for f in resumed if f.segment_start] == [0, checkpoint_step]
     assert [f.field_digest for f in resumed] == [f.field_digest for f in default_frames]
     for frame in default_frames:
         for field, data in frame.fields["envelope"].items():

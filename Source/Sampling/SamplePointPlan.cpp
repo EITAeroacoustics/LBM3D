@@ -11,8 +11,6 @@
 #include <AMReX_GpuLaunch.H>
 #include <AMReX_ParallelDescriptor.H>
 
-#include <mpi.h>
-
 #include <array>
 #include <algorithm>
 #include <tuple>
@@ -51,10 +49,8 @@ amrex::Box CellSupport(amrex::Geometry const& g, std::array<double, 3> const& x,
     auto const cube = amrex::Box(lo, lo + amrex::IntVect(1));
     amrex::Array4<double const> const data(basis.data(), amrex::lbound(cube),
                                            amrex::end(cube), 8);
-    amrex::IntVect const cell_centered(0);
-    amrex::linear_interpolate_to_particle(p, {0., 0., 0.}, {1., 1., 1.}, &data,
-                                          weights->data(), &cell_centered, 0, 8,
-                                          1);
+    amrex::cic_interpolate_cc(p, {0., 0., 0.}, {1., 1., 1.}, data,
+                              weights->data(), 8);
   }
   lo += g.Domain().smallEnd();
   return amrex::Box(lo, lo + amrex::IntVect(1));
@@ -396,18 +392,35 @@ DistributedPoints DistributePoints(std::vector<PointLocation> root_points,
   if (ranks == 1) {
     points.local = std::move(outgoing);
   } else {
-    std::vector<int> byte_counts, byte_offsets;
-    if (rank == root) {
-      byte_counts = counts;
-      peer_layout::ScaleCounts(byte_counts, byte_offsets, record_bytes);
-    }
+    namespace pd = amrex::ParallelDescriptor;
     int local_count = 0;
-    amrex::ParallelDescriptor::Scatter(&local_count, 1, counts.data(), 1, root);
+    pd::Scatter(&local_count, 1, counts.data(), 1, root);
     points.local.resize(local_count);
-    BL_MPI_REQUIRE(MPI_Scatterv(
-        outgoing.data(), byte_counts.data(), byte_offsets.data(), MPI_BYTE,
-        points.local.data(), local_count * record_bytes, MPI_BYTE, root,
-        amrex::ParallelDescriptor::Communicator()));
+    int const tag = pd::SeqNum();
+    if (rank == root) {
+      // Counts refer to the sorted, deduplicated owner ranges above.
+      std::vector<pd::Message> sends;
+      sends.reserve(std::count_if(counts.begin(), counts.end(),
+                                  [](int n) { return n > 0; }));
+      std::size_t offset = 0;
+      for (int r = 0; r < ranks; ++r) {
+        if (!counts[r])
+          continue;
+        auto const* first = outgoing.data() + offset;
+        if (r == root)
+          std::copy_n(first, local_count, points.local.begin());
+        else
+          sends.push_back(pd::Asend(reinterpret_cast<char const*>(first),
+                                    counts[r] * record_bytes, r, tag));
+        offset += counts[r];
+      }
+      AMREX_ALWAYS_ASSERT(offset == outgoing.size());
+      for (auto& send : sends)
+        send.wait();
+    } else if (local_count) {
+      pd::Recv(reinterpret_cast<char*>(points.local.data()),
+               local_count * record_bytes, root, tag);
+    }
   }
   if (mask.Enabled()) {
     // Only the owning rank looks up geometry. Reduce a single index once
@@ -444,10 +457,9 @@ namespace lbm3d {
 // A single-rank download already has the final row storage. The multi-rank
 // root gathers into ordinary CPU memory after downloading its own part.
 PointBuffers::PointBuffers()
-    : local(Allocator{amrex::The_Pinned_Arena()}),
-      received(Allocator{amrex::ParallelDescriptor::NProcs() == 1
-                             ? amrex::The_Pinned_Arena()
-                             : amrex::The_Cpu_Arena()}) {
+    : local(SampleHostAllocator<amrex::Real>(true)),
+      received(SampleHostAllocator<amrex::Real>(
+          amrex::ParallelDescriptor::NProcs() == 1)) {
   static_assert(4 * sample_point_detail::sample_points_per_batch *
                     sizeof(amrex::Real) <=
                 target_bytes);
@@ -486,11 +498,12 @@ DistributedPoints ReadProbeGroup(std::string const& path,
 namespace lbm3d::sample_point_detail {
 void PointGather::Bind(std::vector<LBM3D const*> const& levels,
                        DistributedPoints& points) {
-  m_batches = BuildPointBatches(levels, std::move(points.local), m_cells);
+  m_layout.Bind(levels, std::move(points.local));
   // Surface observers initialize before probe plans on this rank.
   if (points.frame) {
     auto& slots = points.frame->slots;
-    AMREX_ALWAYS_ASSERT(points.frame->values && slots.size() == m_cells.size());
+    AMREX_ALWAYS_ASSERT(points.frame->values &&
+                        slots.size() == std::size_t(LocalCount()));
     m_slots.resize(slots.size());
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, slots.begin(), slots.end(),
                      m_slots.begin());
@@ -522,14 +535,11 @@ void PointGather::Collect(Drain& drain, PointBuffers& buffers,
   int const width = slots * fields;
   AMREX_ALWAYS_ASSERT(peer_layout::Fits(0, LocalCount(), width));
   int const local = width * LocalCount();
-  AMREX_ALWAYS_ASSERT(local <= device.size());
   bool const serial = pd::NProcs() == 1;
   auto& host = serial ? buffers.received : buffers.local;
   if (local > host.size())
     host.resize(local, amrex::GrowthStrategy::Exact);
-  if (local)
-    amrex::Gpu::copy(amrex::Gpu::deviceToHost, device.begin(),
-                     device.begin() + local, host.begin());
+  DownloadSamples(device, local, host);
   if (serial)
     return;
   // The last drain can have fewer time slots than earlier ones.
@@ -580,18 +590,19 @@ static bool FitsPointBatch(amrex::BoxND<4> const& box) {
   return true;
 }
 
-std::vector<std::vector<BoxBatch>>
-BuildPointBatches(std::vector<LBM3D const*> const& levels,
-                  std::vector<OwnedPoint> owned,
-                  amrex::Gpu::DeviceVector<amrex::Long>& cells) {
-  std::vector<std::vector<BoxBatch>> batches(levels.size());
-  using Allocator = amrex::PolymorphicArenaAllocator<amrex::Long>;
-  amrex::PODVector<amrex::Long, Allocator> offsets{
-      Allocator{amrex::The_Cpu_Arena()}};
+// Preserve the caller's slot order, including interleaved FABs in surface
+// requests. Each valid-cell offset is independent of ghosts and AA parity.
+void PointReadLayout::Bind(std::vector<LBM3D const*> const& levels,
+                           std::vector<OwnedPoint> owned) {
+  AMREX_ALWAYS_ASSERT(m_batches.empty() && !levels.empty() &&
+                      owned.size() <= std::numeric_limits<int>::max());
+  m_batches.resize(levels.size());
+  SampleHostBuffer<amrex::Long> offsets{SampleHostAllocator<amrex::Long>()};
   offsets.resize(owned.size(), amrex::GrowthStrategy::Exact);
   int position = 0;
   while (position < owned.size()) {
     int const first = position, level = owned[first].level;
+    AMREX_ALWAYS_ASSERT(level >= 0 && std::size_t(level) < levels.size());
     auto const& state = levels[level]->DistributionState();
     amrex::BoxND<4> extent;
     int previous_box = -1, local = -1;
@@ -615,24 +626,24 @@ BuildPointBatches(std::vector<LBM3D const*> const& levels,
       // Consume the global FAB id in place. Slot order stays unchanged.
       point.box = local;
     }
-    batches[level].push_back(
+    m_batches[level].push_back(
         {first, position - first, amrex::BoxIndexerND<4>(extent)});
     for (int i = first; i < position; ++i) {
       auto const& p = owned[i];
       offsets[i] = extent.index(amrex::IntVect(p.cell).expand<4>(p.box));
     }
   }
-  cells.resize(offsets.size());
+  m_cells.resize(offsets.size());
   if (!offsets.empty())
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, offsets.begin(), offsets.end(),
-                     cells.begin());
-  return batches;
+                     m_cells.begin());
 }
 
-void LaunchPointTargets(LBM3D const& solver,
-                        std::vector<BoxBatch> const& batches,
-                        amrex::Long const* cells, PointTarget first,
-                        PointTarget second) {
+void PointReadLayout::Launch(std::size_t level, LBM3D const& solver,
+                             PointTarget first, PointTarget second) const {
+  AMREX_ASSERT(level < m_batches.size());
+  auto const& batches = m_batches[level];
+  auto const* cells = m_cells.data();
   if (batches.empty())
     return;
   auto const fields = solver.DistributionState().const_arrays();
@@ -651,22 +662,9 @@ void LaunchPointTargets(LBM3D const& solver,
   }
 }
 
-void LaunchPointSampling(LBM3D const& solver,
-                         std::vector<BoxBatch> const& batches,
-                         amrex::Long const* cells, amrex::Real* values,
-                         int slot, int local_point_count, int field_count,
-                         amrex::GpuArray<int, 4> fields) {
-  if (batches.empty())
-    return;
-  LaunchPointTargets(
-      solver, batches, cells,
-      {values + slot * local_point_count * field_count, field_count, fields},
-      {});
-}
-
 void PointGather::Launch(std::vector<LBM3D const*> const& levels,
                          PointTarget first, PointTarget second) const {
-  AMREX_ASSERT(levels.size() == m_batches.size());
+  AMREX_ASSERT(levels.size() == m_layout.LevelCount());
   // The surface may have a different cadence or end before the probes.
   if (auto frame = m_frame.lock(); frame && frame->owner &&
                                    levels[frame->level] == frame->owner &&
@@ -681,10 +679,8 @@ void PointGather::Launch(std::vector<LBM3D const*> const& levels,
     });
     return;
   }
-  for (std::size_t level = 0; level < levels.size(); ++level) {
-    LaunchPointTargets(*levels[level], m_batches[level], m_cells.data(), first,
-                       second);
-  }
+  for (std::size_t level = 0; level < levels.size(); ++level)
+    m_layout.Launch(level, *levels[level], first, second);
 }
 
 } // namespace lbm3d::sample_point_detail

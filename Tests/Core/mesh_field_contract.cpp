@@ -1,18 +1,9 @@
 // Independent consumer: two frames, empty ranks, no solver or IBM dependency.
 #include <AMReX.H>
-#include <mpi.h>
 #include <span>
 #include "MeshFile.H"
 
 int main(int argc, char** argv) {
-  int provided = MPI_THREAD_SINGLE;
-  if (MPI_Init_thread(&argc, &argv, MPI_THREAD_MULTIPLE, &provided) !=
-      MPI_SUCCESS)
-    return 1;
-  if (provided < MPI_THREAD_FUNNELED) {
-    MPI_Finalize();
-    return 1;
-  }
   amrex::Initialize(argc, argv);
   {
     using namespace lbm3d;
@@ -78,5 +69,5 @@ int main(int argc, char** argv) {
       AMREX_ALWAYS_ASSERT(ScientificFile::FinishSeries("trial"));
   }
   amrex::Finalize();
-  return MPI_Finalize() == MPI_SUCCESS ? 0 : 1;
+  return 0;
 }

@@ -20,14 +20,6 @@ from block_archive import open_archive, blocks, digest as archive_digest  # noqa
 from T74_mpi_profile import node_placement  # noqa: E402
 
 
-def trial_order(driver, repeats):
-    """Alternate paired trials to limit filesystem warm-up and order bias."""
-    for trial in range(repeats):
-        pair = ("mpio", "subfiling") if driver == "both" else (driver,)
-        for selected in reversed(pair) if trial % 2 else pair:
-            yield trial, selected
-
-
 def signature(folder, expected_driver=None):
     """Compare the same logical AA state across different writer maps."""
 
@@ -36,11 +28,10 @@ def signature(folder, expected_driver=None):
     if not header or len(header[0].split(maxsplit=3)) != 4:
         raise ValueError(f"Invalid checkpoint header in {folder}")
     magic, step, levels, tag = header[0].split(maxsplit=3)
-    driver = {b"mpio storage=1\n": "mpio", b"subfiling\n": "subfiling"}.get(tag)
     if (
         magic != b"LBM3D_RESTART_HDF5_2"
-        or driver is None
-        or (expected_driver is not None and driver != expected_driver)
+        or tag != b"mpio storage=1\n"
+        or expected_driver not in (None, "mpio")
         or (folder / "Complete").read_bytes()
         != magic + f" {archive_digest(raw, 0)}\n".encode()
         or not 0 < int(levels) < len(header)
@@ -55,8 +46,6 @@ def signature(folder, expected_driver=None):
     for level in range(int(levels)):
         path = folder / f"AA_{level}"
         with open_archive(path / "State.h5") as archive:
-            if (archive.attrs.get("exaflow_mpio") == 1) != (driver == "mpio"):
-                raise ValueError(f"Header and storage disagree in {path}")
             values = archive["AA"]
             width = values.dtype.itemsize
             for block in blocks(path):
@@ -73,7 +62,7 @@ def signature(folder, expected_driver=None):
     return count, digest.hexdigest()
 
 
-def archive_buffers(text, phase, driver="subfiling"):
+def archive_buffers(text, phase, driver="mpio"):
     """Check individual transfers and retained scratch separately from the FAB."""
     rows = [
         line
@@ -95,7 +84,7 @@ def archive_buffers(text, phase, driver="subfiling"):
     return maxima
 
 
-def checkpoint_writes(text, read, driver="subfiling"):
+def checkpoint_writes(text, read, driver="mpio"):
     writes = re.findall(
         r"^LBM_CHECKPOINT path=(\S+) step=(\d+) format=hdf5 driver=(\S+) "
         r"bytes=(\d+) seconds=(\S+)",
@@ -260,9 +249,9 @@ def main():
     parser.add_argument("--read-ranks", type=int, default=2)
     parser.add_argument(
         "--driver",
-        choices=("mpio", "subfiling", "both"),
+        choices=("mpio",),
         default="mpio",
-        help="Use both for interleaved MPIO/Subfiling trials (repeats per driver)",
+        help="Select the MPIO checkpoint driver",
     )
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--timeout", type=int, default=900)
@@ -296,7 +285,8 @@ def main():
     )
     expected = None
     records = []
-    for trial, driver in trial_order(args.driver, args.repeats):
+    driver = args.driver
+    for trial in range(args.repeats):
         with tempfile.TemporaryDirectory(dir=args.output) as tmp:
             work = Path(tmp)
             write = run(args, work, trial, False, driver)

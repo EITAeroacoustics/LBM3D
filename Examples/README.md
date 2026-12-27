@@ -162,13 +162,13 @@ mpiexec -n 1 exaflow --config restart.inputs
 
 ## 查看科学场
 
-在 `run.inputs` 中用 `plane.output`、`plane2.output`、`surface.output` 和 `volume.output` 分别指定不带扩展名的输出前缀。升级配置时请按[参数说明](InputNames.md)改写这些键并去掉文件后缀。探针保留 CSV 文件名。默认 MPIO 为每项科学场生成一对文件，例如 `volume.output = flow` 对应 `flow.h5` 和 `flow.xdmf`。在 ParaView 中打开后者，选择 XDMF 3 读取器。表面 `rho` 为面元质心处的 Cell Data。
+在 `run.inputs` 中用 `plane.output`、`plane2.output`、`surface.output` 和 `volume.output` 分别指定不带扩展名的输出前缀。升级配置时请按[参数说明](InputNames.md)改写这些键并去掉文件后缀。探针保留 CSV 文件名。同步 MPIO 为每项科学场生成一对文件，例如 `volume.output = flow` 对应 `flow.h5` 和 `flow.xdmf`。在 ParaView 中打开后者，选择 XDMF 3 读取器。表面 `rho` 为面元质心处的 Cell Data。
 
-分层截面填写物理位置，表面密度只用于分层 EB2 包。默认输出可直接在 ParaView 打开 `center.xdmf` 或 `surface.xdmf`，保持配套 HDF5 文件与之同目录。显式使用 Subfiling 时，请先[导出可视化副本](InputNames.md#并行-hdf5)。
+分层截面填写物理位置，表面密度只用于分层 EB2 包。可直接在 ParaView 打开 `center.xdmf` 或 `surface.xdmf`，保持配套 HDF5 文件与之同目录。[并行 HDF5 配置](InputNames.md#并行-hdf5)仅接受 `auto` 和 `mpio`。
 
 ## 升级旧算例包
 
-**早于 V24 的算例包须重新生成。** 已完整发布且兼容的 V24 分片包可继续读取，须保留原路径和入口 inode，使用具备[分片能力](InputNames.md#并行-hdf5)的程序。默认新包用 MPIO，`Manifest` 首行末尾带 `storage=mpio`。不要在同一包内混用两种驱动。
+**早于 V24 的算例包和 V24 分片包均须重新生成。** 当前版本只读取符合存储标识的 V24 MPIO 包，`Manifest` 首行末尾带 `storage=mpio`。请使用配套前处理程序生成新包，保留旧包，勿手工更改标识。
 
 新程序只读写 V24，包括均匀流、方管、TGV、固定 STL、球体和分层算例。保留原程序、原包和已有断点。复制配置和附带文件，将两个配置文件中的 `package.directory` 改为同一个新目录，按[第一次运行](#第一次运行)重新预检、写包和求解。新算例从初态开始，移除 `restart.path`，为输出设置新路径。不兼容的旧计算续算请使用原程序和原包。不要手改版本号或拼接文件。固定 STL 可参考[非轴向入口示例](InputNames.md#共用参考状态与固定几何)。
 

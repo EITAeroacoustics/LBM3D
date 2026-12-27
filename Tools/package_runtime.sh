@@ -41,7 +41,7 @@ for private in verification/share/exaflow/benchmarks/TGV3D/inputs_smoke_64 \
         exit 1
     fi
 done
-for file in TGV3D/{subfiles.py,rank_gpu.py,plane_hdf5.py,compare_field_summary.py,T08_gpu_smoke.py} \
+for file in TGV3D/{mpio.py,rank_gpu.py,plane_hdf5.py,compare_field_summary.py,T08_gpu_smoke.py} \
             SquareDuct/T14_square_duct.py SquareDuctScaling/{T16_square_duct_scaling.py,grids.json,workstation.json,compare_scaling.py}; do
     test -s "verification/share/exaflow/benchmarks/$file"
 done
@@ -63,7 +63,7 @@ cat >README.md <<'README'
 解压到新目录，进入 exaflow/，运行 `sha256sum -c SHA256SUMS`，检查 runtime.txt 中的设备架构和动态库。
 设置 `export EXAFLOW_ROOT="$PWD"`，再运行 `export PATH="$EXAFLOW_ROOT/bin:$PATH"`。
 请先读 [使用手册](share/exaflow/README.md)，复制整套模板到可写目录后操作。
-归档默认使用 MPIO。显式启用 Subfiling 需要相应的 HDF5 驱动和 MPI_THREAD_MULTIPLE。分片归档须保留入口、配置和全部分片的原始路径与 inode。FW-H 修复需要同包的 exaflow_fwh_pack。
+归档只使用同步 MPIO。旧分片文件请保留原件，使用原版本读取。FW-H 修复需要同包的 exaflow_fwh_pack。
 普通案例使用 exaflow_preprocess 和 exaflow。lbm3d_layout 仅供离线球体研究脚本调用。只有 [T16](verification/share/exaflow/SquareDuctScaling/README.md) 使用 verification/bin/exaflow。
 在分配的四卡主机上，使用已安装 NumPy 和 h5py 的 Python 3.10+ 环境执行 `python3 verification/bin/exaflow_verify.py check-01`。详见[安装后验证](share/exaflow/README.md#安装后验证)。
 如附带 verification/share/exaflow/replay，每个 scale*/模式/inputs-*gpu 子目录含与卡数对应的两份输入。

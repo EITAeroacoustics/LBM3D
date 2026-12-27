@@ -15,7 +15,7 @@ import time
 HERE = Path(__file__).resolve().parent
 CPU = HERE.parents[1] / "Postprocess/FWH"
 sys.path[:0] = [str(HERE), str(CPU)]
-from check_p3 import fixture_payload, archive_fixture, CORE, SPEC, options, run  # noqa: E402
+from check_p3 import archive_fixture, CORE, SPEC, options, run  # noqa: E402
 from check_p3_r0 import check_with_p3, marker, prepare_package  # noqa: E402
 from replay import read_frames, storage_driver, summarize, INTEGRITY  # noqa: E402
 
@@ -36,8 +36,7 @@ def check(args, root, prepared=None):
     entry = work / "fwh.xdmf"
     data = work / "fwh.h5"
     assert storage_driver(data) == "mpio"
-    assert not list(work.glob("fwh.h5.subfile_*"))
-    original = fixture_payload(data).read_bytes()
+    original = data.read_bytes()
     reference = summarize(entry)
     assert reference["last_step"] == 16
     assert next(read_frames(entry)).integrity == INTEGRITY
@@ -45,7 +44,7 @@ def check(args, root, prepared=None):
     assert summarize(dual / "fwh.xdmf") == reference
     tools = root / "portable tools"
     tools.mkdir()
-    for program in ("repair.py", "replay.py", "subfiles.py"):
+    for program in ("repair.py", "replay.py", "mpio.py"):
         shutil.copyfile(CPU / program, tools / program)
 
     def replay(reader, xml):
@@ -62,9 +61,9 @@ def check(args, root, prepared=None):
 
     print("PASS 1 and 2 GPU, two surfaces x 16 frames", flush=True)
 
-    def recover(name, stop=16, reason=None, source=work, driver="mpio"):
+    def recover(name, stop=16, reason=None, source=work):
         target = root / name
-        before = fixture_payload(source / "fwh.h5").read_bytes()
+        before = (source / "fwh.h5").read_bytes()
         command = [
             sys.executable,
             "-B",
@@ -73,8 +72,6 @@ def check(args, root, prepared=None):
             "--output",
             target,
         ]
-        if driver != "mpio":
-            command += ["--hdf5-driver", driver]
         result = subprocess.run(
             command,
             cwd=root,
@@ -83,7 +80,7 @@ def check(args, root, prepared=None):
             capture_output=True,
             timeout=40,
         )
-        assert fixture_payload(source / "fwh.h5").read_bytes() == before
+        assert (source / "fwh.h5").read_bytes() == before
         assert not list(root.glob(".fwh-*"))
         xml = target.with_suffix(".xdmf")
         if reason:
@@ -91,7 +88,7 @@ def check(args, root, prepared=None):
             assert not target.with_suffix(".h5").exists()
             return
         assert not result.returncode, result.stderr
-        assert storage_driver(xml.with_suffix(".h5")) == driver
+        assert storage_driver(xml.with_suffix(".h5")) == "mpio"
         frames = list(read_frames(xml))
         assert [frame.step for frame in frames] == list(range(1, stop + 1))
         return xml
@@ -103,7 +100,7 @@ def check(args, root, prepared=None):
         ("index", "Geometry/connectivity", slice(2, 4)),
         ("checksum", "Fields/00000001", None),
     ):
-        fixture_payload(data).write_bytes(original)
+        data.write_bytes(original)
         with archive_fixture(data, "r+") as f:
             field = f["Surfaces/outer/" + key]
             if case == "index":
@@ -128,15 +125,15 @@ def check(args, root, prepared=None):
         "PASS changed fields, geometry, connectivity and missing seal rejected",
         flush=True,
     )
-    fixture_payload(data).write_bytes(original)
+    data.write_bytes(original)
     with archive_fixture(data, "r+") as file:
         file["Time/time"][3] += 0.25
     recover("clock", reason="time step mismatch")
-    fixture_payload(data).write_bytes(original)
+    data.write_bytes(original)
     with archive_fixture(data, "r+") as file:
         file["Regions/fixed/Motion"].attrs.modify("motion_type", "invalid")
     recover("motion", reason="unknown motion")
-    fixture_payload(data).write_bytes(original)
+    data.write_bytes(original)
     with archive_fixture(data, "r+") as file:
         del file["Metadata"].attrs["integrity"]
     recover("profile", reason="requires P3_ROWS_1")
@@ -146,15 +143,15 @@ def check(args, root, prepared=None):
         assert "missing integrity declaration" in str(exc)
     else:
         raise AssertionError("missing profile silently downgraded")
-    fixture_payload(data).write_bytes(original)
+    data.write_bytes(original)
     entry.write_bytes(b"protected")
     fixed = recover("fixed")
     assert summarize(fixed) == reference and entry.read_bytes() == b"protected"
     moved = root / "moved"
     moved.mkdir()
     shutil.copyfile(fixed, moved / fixed.name)
-    for part in fixed.parent.glob(fixed.with_suffix(".h5").name + "*"):
-        os.link(part, moved / part.name)
+    archive = fixed.with_suffix(".h5")
+    os.link(archive, moved / archive.name)
     replay(tools / "replay.py", moved / fixed.name)
     print("PASS portable CPU repair, relocated pair and CLI digest", flush=True)
     (root / "taken.xdmf").write_bytes(b"keep")
@@ -201,7 +198,7 @@ def check(args, root, prepared=None):
             len(f["Surfaces/outer/Fields"]) == 8
             and f["Metadata"].attrs["end_step"] == 8
         )
-    fixture_payload(data).write_bytes(original)
+    data.write_bytes(original)
     resumed = produce("continued", 1, f"restart.path = {dual}/state_8\n")
     pair = recover("segments", source=resumed)
     assert summarize(pair) == summarize(resumed / "fwh.xdmf")
@@ -212,24 +209,6 @@ def check(args, root, prepared=None):
         "PASS incomplete parent, unauthorized tail excluded, multi-segment repair and altered boundary",
         flush=True,
     )
-
-    if args.subfiling:
-        # The AA driver is independent. Exercise both archive transitions with
-        # a changed rank count and verify the copied prefix and resumed rows.
-        split = "io.hdf5_driver = subfiling\n"
-        legacy = produce("legacy", 1, split)
-        assert storage_driver(legacy / "fwh.h5") == "subfiling"
-        assert summarize(recover("migrated", source=legacy)) == reference
-        assert summarize(recover("stripes", driver="subfiling")) == reference
-        for name, parent, io, ranks, driver in (
-            ("to_mpio", legacy, "", 2, "mpio"),
-            ("to_subfiling", dual, split, 1, "subfiling"),
-        ):
-            child = produce(name, ranks, io + f"restart.path = {parent}/state_8\n")
-            assert storage_driver(child / "fwh.h5") == driver
-            assert summarize(child / "fwh.xdmf") == summarize(pair)
-            assert not list(child.glob(".fwh-history-*"))
-        print("PASS mixed-driver restore and repair", flush=True)
 
     if args.conflict:
         race = root / "race"
@@ -258,12 +237,7 @@ def check(args, root, prepared=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("preprocess", "solver"):
-        parser.add_argument(
-            "--" + key, type=lambda p: Path(p).resolve(), required=True
-        )
-    parser.add_argument(
-        "--subfiling", action="store_true", help="also verify both VFD transitions"
-    )
+        parser.add_argument("--" + key, type=lambda p: Path(p).resolve(), required=True)
     parser.add_argument(
         "--conflict", action="store_true", help="also inject a competing XML publisher"
     )

@@ -27,7 +27,7 @@ static_assert(
 
 int main(int argc, char* argv[]) {
   int provided = MPI_THREAD_SINGLE;
-  if (MPI_Init_thread(&argc, &argv, MPI_THREAD_MULTIPLE, &provided) !=
+  if (MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &provided) !=
       MPI_SUCCESS)
     return 1;
   if (provided < MPI_THREAD_FUNNELED) {

@@ -522,7 +522,7 @@ void PreparedGrid::WritePackage(std::string const& directory,
 int main(int argc, char* argv[]) {
   int mpi_thread_level = MPI_THREAD_SINGLE;
   int const init_status =
-      MPI_Init_thread(&argc, &argv, MPI_THREAD_MULTIPLE, &mpi_thread_level);
+      MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &mpi_thread_level);
   if (init_status != MPI_SUCCESS) {
     std::fprintf(stderr, "MPI_Init_thread failed with code %d.\n", init_status);
     return 1;

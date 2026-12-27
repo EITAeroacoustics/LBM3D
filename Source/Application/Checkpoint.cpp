@@ -90,10 +90,7 @@ std::string Header(std::string const& metadata, int step, int levels,
   std::ostringstream text;
   text << "LBM3D_RESTART_HDF5_2 " << step << " " << levels << " "
        << case_io::DriverName(driver);
-  // Preserve the exact legacy Subfiling header. Historical V2 single-file
-  // archives have no storage token and cannot satisfy the new contract.
-  if (driver == case_io::Driver::Mpio)
-    text << " storage=1";
+  text << " storage=1";
   text << '\n';
   for (auto digest : identities)
     text << digest << "\n";
@@ -341,16 +338,15 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
   input >> stored_levels >> stored_driver;
   if (!input || stored_levels != levels)
     throw std::runtime_error("Invalid HDF5 level count");
-  if (stored_driver == "subfiling") {
-    m_read_driver = case_io::Driver::Subfiling;
-  } else if (stored_driver == "mpio") {
+  if (stored_driver == "mpio") {
     std::string token;
     if (!(input >> token) || token != "storage=1")
       throw std::runtime_error(
           "Unsupported historical MPIO checkpoint without storage=1");
     m_read_driver = case_io::Driver::Mpio;
   } else {
-    throw std::runtime_error("Unknown checkpoint HDF5 driver " + stored_driver);
+    throw std::runtime_error("Unsupported checkpoint HDF5 driver " +
+                             stored_driver);
   }
   m_identities.resize(levels);
   for (auto& digest : m_identities)
@@ -391,7 +387,7 @@ void CheckpointPlan::CheckRestartArchives(
     auto const archive = LevelPath(m_restart, level);
     // A level moved to a different filesystem may be linked back into the
     // restart. Its physical directory is then outside the canonical root.
-    // Check only the declared levels, never enumerate HDF5 subfiles.
+    // Check only the levels declared by the signed header.
     if (mpi::IOProcessor() &&
         (!diagnostics.outputs.empty() || !m_prefix.empty()) &&
         fs::is_symlink(archive)) {
@@ -469,7 +465,6 @@ bool CheckpointWriter::Save(std::vector<LBM3D const*> const& levels,
                           !m_plan.m_has_probes && m_plan.m_extensions.empty();
   bool const overlap = standalone && m_plan.m_interval > 1;
   // Every-step checkpoints have no useful inter-step overlap window.
-  bool const writeback = standalone && m_plan.m_interval == 1;
   // Local persistence may finish on different coarse steps. Never mix
   // the ensuing collectives with solver traffic on the parent communicator.
   if (overlap && m_comm == MPI_COMM_NULL)
@@ -486,7 +481,7 @@ bool CheckpointWriter::Save(std::vector<LBM3D const*> const& levels,
         Write(*levels[i], LevelPath(path, i), extra_bytes, buffer,
               m_plan.m_write_driver,
               m_plan.m_report_storage ? std::optional{i} : std::nullopt,
-              overlap ? &pending.persistence : nullptr, writeback);
+              overlap ? &pending.persistence : nullptr);
   }
   mpi::ReduceLongSum(extra_bytes);
   bytes += extra_bytes;

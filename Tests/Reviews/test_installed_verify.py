@@ -345,9 +345,10 @@ class VerificationTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify.check_snapshot(self.root, 1, PACKAGE_HEADER)
 
-    def test_legacy_subfiling_header_requires_matching_driver(self):
+    def test_retired_checkpoint_driver_always_rejected(self):
         self.snapshot(self.root, 1, 1, replace=("mpio storage=1", "subfiling"))
-        verify.check_snapshot(self.root, 1, PACKAGE_HEADER, driver="subfiling")
+        with self.assertRaises(ValueError):
+            verify.check_snapshot(self.root, 1, PACKAGE_HEADER, driver="subfiling")
         with self.assertRaises(ValueError):
             verify.check_snapshot(self.root, 1, PACKAGE_HEADER)
 

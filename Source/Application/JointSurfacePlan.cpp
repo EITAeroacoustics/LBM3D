@@ -369,13 +369,10 @@ namespace {
 std::string DomainPath(std::string const& path, int id) {
   return path + "/Domain_" + std::to_string(id);
 }
-std::string Metadata(JointState const& s, case_io::Driver storage) {
+std::string Metadata(JointState const& s) {
   std::ostringstream out;
-  // The original V1 metadata always described Subfiling domains.
-  out << (storage == case_io::Driver::Mpio ? "LBM3D_JOINT_2 mpio "
-                                           : "LBM3D_JOINT_1 ")
-      << sizeof(Population) << " " << s.package << " " << s.step << " "
-      << s.domains.size();
+  out << "LBM3D_JOINT_2 mpio " << sizeof(Population) << " " << s.package << " "
+      << s.step << " " << s.domains.size();
   for (auto [id, value] : s.domains)
     out << " " << id << " " << value;
   return out.str() + "\n";
@@ -417,15 +414,10 @@ JointRestart::JointRestart(std::string path, std::uint64_t package,
   std::size_t size, count;
   std::uint64_t stored;
   in >> version;
-  if (version == "LBM3D_JOINT_1") {
-    storage = case_io::Driver::Subfiling;
-  } else {
-    std::string driver;
-    if (version != "LBM3D_JOINT_2" || !(in >> driver) || driver != "mpio")
-      throw std::runtime_error(
-          "unsupported joint checkpoint version or driver");
-    storage = case_io::Driver::Mpio;
-  }
+  std::string driver;
+  if (version != "LBM3D_JOINT_2" || !(in >> driver) || driver != "mpio")
+    throw std::runtime_error("unsupported joint checkpoint version or driver");
+  storage = case_io::Driver::Mpio;
   if (!(in >> size >> stored >> state.step >> count) || state.step <= 0 ||
       count != ids.size())
     throw std::runtime_error("invalid joint header");
@@ -434,7 +426,7 @@ JointRestart::JointRestart(std::string path, std::uint64_t package,
     if (!(in >> key >> value) || key != id)
       throw std::runtime_error("joint domain mismatch");
   }
-  auto meta = Metadata(state, storage);
+  auto meta = Metadata(state);
   if (header.compare(0, meta.size(), meta) != 0)
     throw std::runtime_error("joint package or storage mismatch");
   state.manifest = Identity(meta);
@@ -537,7 +529,7 @@ void JointSurfacePlan::Publish(MultiRegionDriver const& driver,
   for (auto [id, level] : levels)
     current.domains.at(id) = checkpoint_blocks::Write(
         *level, DomainPath(path, id), extra, archive_buffer, archive);
-  auto meta = Metadata(current, archive);
+  auto meta = Metadata(current);
   current.manifest = Identity(meta);
   auto header = meta + Checkpoint();
   Agree(header, {});

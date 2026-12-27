@@ -15,10 +15,9 @@ import xml.etree.ElementTree as ET
 import h5py
 import numpy as np
 
-_subfiles = runpy.run_path(str(Path(__file__).with_name("subfiles.py")))
-open_archive = _subfiles["archive"]
-storage_driver = _subfiles["storage_driver"]
-Stripes = _subfiles["Stripes"]
+_mpio = runpy.run_path(str(Path(__file__).with_name("mpio.py")))
+open_archive = _mpio["archive"]
+storage_driver = _mpio["storage_driver"]
 
 FORMAT = "EXAFLOW_FWH_V1"
 DYNAMIC = ("density", "velocity", "pressure_fluctuation")
@@ -653,7 +652,7 @@ def open_pair(entry):
         archive = entry.parent / filename
         require(not archive.is_symlink(), "expected adjacent HDF5 file")
         # Only manufactured offline examples use a portable read-only image.
-        # Missing shards of a production archive must never trigger a retry.
+        # A failed production archive check must never select this path.
         example = info.get("Storage") == "PortableExample"
         with h5py.File(archive, "r") if example else open_archive(archive) as file:
             meta = header(file, info)

@@ -71,8 +71,8 @@ class FieldDigestTest(unittest.TestCase):
     def test_sync_closed_outputs_only(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            files = ["y.h5", "y.h5.subfile_2.config", "y.h5.subfile_2_1_of_1", "y.xdmf"]
-            for name in [*files, "run.inputs", "other.log"]:
+            files = ["y.h5", "y.xdmf"]
+            for name in [*files, "run.inputs", "other.log", "y.h5.tmp"]:
                 (root / name).write_bytes(b"test")
             with patch("os.fsync") as sync:
                 duration, size = sync_outputs(root)
