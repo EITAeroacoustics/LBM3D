@@ -75,8 +75,22 @@ def check_restart_paths(work, checkpoint, run, jobs):
         "physics.nu=0.02",
         "max_step=5",
         "amrex.the_arena_init_size=0",
-        "restart.path=state_2",
     ]
+    # The native entry can bypass the user parser. Test a fresh run because
+    # this checkpoint has no surface history and rejects new outputs earlier.
+    run(
+        "",
+        direct=[
+            *direct,
+            "surface_sampling.output=invalid-window",
+            "surface_sampling.interval_steps=0",
+            "surface_sampling.start_step=1",
+            "surface_sampling.names=envelope",
+        ],
+        error="invalid surface_sampling window",
+    )
+    assert not list(work.glob("invalid-window*"))
+    direct.append("restart.path=state_2")
     for directory, reason in (
         ("package", "package"),
         ("saved", "restart directory"),

@@ -152,7 +152,7 @@ PROBE_SERIES = f"{PROBE} 82@segments"
 FIELDS = "78 79 80"
 DIAGNOSTIC_FILES = f"{PROBE_RESTART} 17@plane user@input,fields 82@paths 67 {FIELDS}"
 STAGED_TEXT = (
-    f"{PROBE_RESTART} 14 17@plane user@fields {FIELDS} regions 75 T77 mesh-contract"
+    f"{PROBE_RESTART} 14 17@plane user@fields {FIELDS} regions 75 T77 mesh-contract grid-formats"
 )
 RESTART = "75 82@paths,restart fault T77"
 BLOCK_ARCHIVE = f"15 33 34 62 70 83 {RESTART} {FIELDS}"
@@ -176,6 +176,7 @@ TEMPLATES = {
     "TGV3D",
 }
 REFINEMENT = "vol 27 thin 28 29 30 bits long 31"
+PACKAGE_IO = f"bodies 15 19 23 24 {REFINEMENT} 33 34 62 70 83 user@boundary"
 COARSE_FINE = f"{REFINEMENT} diag shear density 34 74 T76"
 ROUTES = "routes1 routes2 routes3 routes4"
 SPHERE = "61-base 61-side-symmetry 61-sparse-sponge 61-mixed-sponge"
@@ -195,7 +196,7 @@ CORE = "08 aa 11 13 14 17 18 21 24 27 31 34 74 81 T16"
 # Match exact module and stem. Unknown source files must remain visible.
 SOURCE = {
     "Application": {
-        "SurfacePlan": "T76 82@probes fwh-p3 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4 fwh-planar",
+        "SurfacePlan": "T76 82@probes,restart-paths fwh-p3 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4 fwh-planar",
         "JointSurfacePlan": "82@probes fwh-p5",
         # Former paths still occur as deletions in a baseline diff.
         "ProbeSeries": PROBE_SERIES,
@@ -212,9 +213,9 @@ SOURCE = {
         "GridMappingPlan": "15 27 33 34 74 T76 81 T16 fwh-p4-r3",
         "PackageInitialState": "08 15 27 33 34 83",
         "EbWallOutput": "eb-wmles 17@state 67 75@refined user@fields",
-        "SurfelRunAdapter": f"bodies {REFLECTION} 67 78 82@restart fwh-p4-r4 fwh-p4@native eb-wmles",
+        "SurfelRunAdapter": f"bodies {REFLECTION} 67 78 81 82@restart fwh-p4-r4 fwh-p4@native eb-wmles",
         "RunDiagnosticsInput": f"user 17 22 82 {FIELDS} installed T84 grid-formats",
-        "RunDiagnostics": f"08 17 22 27 67 82 {FIELDS} 75 probe-fault T84 fwh-planar",
+        "RunDiagnostics": f"08 17 22 27 67 82 {FIELDS} 75 probe-fault T84 fwh-planar grid-formats",
         "StateMetrics": "08 11 17@state 27 81",
         "StateSummary": "08 11 17@state 27",
         "SolverInput": "user 10 17 82 83 smaginput channel installed fwh-p3@les",
@@ -318,8 +319,8 @@ SOURCE = {
         "ReflectedSampleIndex ReflectedExchange LocalBoxJobs MpiOffsets": REFLECTED_EXCHANGE,
         "ReflectedTargetRoutes ReflectedTargetRows ReflectedTargetWriter SurfelGrid": f"{REFLECTION} {SPHERE} T76 eb-wmles",
         "ReflectedPopulationGather ReflectedPopulationGpu ReflectedTransportCorrection PostCollisionCellSampler": f"bodies {REFLECTION} 74 T76 eb-wmles",
-        "CompositeFluidVolumeCorrection": "27 31 33 34 71 82",
-        "SurfelGpuSampler": "34 67 71 78 80",
+        "CompositeFluidVolumeCorrection": "27 31 33 34 71 81 82",
+        "SurfelGpuSampler": "34 67 71 78 80 81",
     },
     "CaseIO": {
         "SurfaceSupportArchive": "67 70 78 80 fwh-p4@native",
@@ -327,7 +328,8 @@ SOURCE = {
         "FieldArchive": f"15 19 23 24 {REFINEMENT} 62 67 70 83 75 80",
         "ArchiveSync": f"{CHECKPOINT_IO} 15 62 70 83",
         "CaseInput": f"{CHECKPOINT_IO} 15 70 83 user@boundary 81 T84 fwh-p5",
-        "CasePackage CasePackagePrivate CasePackageWriter PackageManifest": f"bodies 15 19 23 24 {REFINEMENT} 33 34 62 70 83 user@boundary",
+        "CasePackage CasePackagePrivate PackageManifest": PACKAGE_IO,
+        "CasePackageWriter": f"{PACKAGE_IO} consumer",
         "SpongePackage SpongePackageWriter": "15 24 62 61-sparse-sponge 61-mixed-sponge 83",
         "GeneratedPackage": "preprocess-capacity regions bodies 23 33 34 58 67 69 70 71 78 80 83@manifest T76 fwh-p4@native",
         "OwnedRecordIndex": "33 34 58 67 70 71 78 80 83@manifest T76 fwh-p4@native",
@@ -341,7 +343,7 @@ SOURCE = {
     "Case": {
         # SurfaceSupport also builds geometry for the CPU package writer.
         "ArchiveCollectives": (
-            f"{CHECKPOINT_IO} {FIELDS} {SURFACE_EXCHANGE} 15 33 34 62 70 83 "
+            f"{CHECKPOINT_IO} {FIELDS} {SURFACE_EXCHANGE} 15 33 34 62 70 83 consumer "
             "82@probes user@fields fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4 fwh-p5"
         ),
         "PeerExchange": f"{REFLECTED_EXCHANGE} {SURFACE_EXCHANGE}",
@@ -507,7 +509,7 @@ SCRIPTS = {
     "Benchmarks/RefinedSphere3D/generate_l5_sensitivity_cases.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/T58_fluid_routing.py": "58 T59 71 73 75@refined fwh-p3@les fwh-planar",
     "Benchmarks/RefinedSphere3D/T61_side_far_field_sphere.py": SPHERE,
-    "Benchmarks/RefinedSphere3D/block_archive.py": "78 80 field-replay channel 33 34 58 T59 67 70 72 75 T77 installed verify-state fwh-p4 sphere-layout-unit fwh-p3@les fwh-planar",
+    "Benchmarks/RefinedSphere3D/block_archive.py": "78 80 81 field-replay channel 33 34 58 T59 67 70 72 75 T77 installed verify-state fwh-p4 sphere-layout-unit fwh-p3@les fwh-planar",
     "Benchmarks/RefinedSphere3D/generate_d96_box_wake.py": "72 T76",
     "Benchmarks/RefinedSphere3D/sphere_d96_box_layout.txt": "72 T76",
     "Benchmarks/RefinedSphere3D/sphere_test_common.py": "33 34 58 61-base 71 sphere-layout-unit fwh-p3@les fwh-planar 75 bodies fwh-p4-r4",
@@ -1793,6 +1795,8 @@ def build_batch(result: dict, requested: list[str]) -> dict:
         command = (
             f'python3 -B Tests/Core/{script}.py "$CPU/{preprocess}" "$GPU/{solver}"'
         )
+        if job in {"75", "83"}:
+            command += " --default-mapping-only"
         if job == "82" and (
             not args or {"restart", "restart-paths"}.intersection(args)
         ):

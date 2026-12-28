@@ -32,6 +32,9 @@ class ReviewTest(unittest.TestCase):
 
     def test_grid_format_consumers(self):
         for source in (
+            "Source/Input/StagedTextFile.H",
+            "Source/Application/RunDiagnostics.H",
+            "Source/Application/RunDiagnostics.cpp",
             "Source/Output/GridStaging.H",
             "Source/Output/GridPlotfile.cpp",
             "Source/Output/GridCgns.cpp",
@@ -321,6 +324,12 @@ class SelectionTest(unittest.TestCase):
         for path, tasks in {
             "Source/Input/DeviceTelemetry.H": {"81", "74", "T76", "fwh-p5"},
             "Source/CaseIO/CaseInput.H": {"75", "83", "T84", "fwh-p5"},
+            "Source/CaseIO/CasePackageWriter.cpp": {"consumer", "15", "83"},
+            "Source/Case/ArchiveCollectives.H": {"consumer", "75", "83"},
+            "Source/IBM/SurfelGpuSampler.cpp": {"81"},
+            "Source/IBM/CompositeFluidVolumeCorrection.cpp": {"81"},
+            "Source/Application/SurfelRunAdapter.cpp": {"81"},
+            "Benchmarks/RefinedSphere3D/block_archive.py": {"81"},
             "Tests/Core/backend_probe.cpp": {"backend-probe"},
             "Tests/Core/check_backend_probe.py": {"backend-probe"},
             "Source/LBM3D/CheckedRefinement.H": {"layout-limits", "T76", "thin"},
@@ -449,6 +458,16 @@ class SelectionTest(unittest.TestCase):
                 "lbm3d_channel_wmles",
                 regression.build_batch(broad, ["channel"])["targets"]["GPU"],
             )
+
+    def test_generated_commands_keep_default_mapping(self):
+        plan = regression.plan(["Source/Application/RunPlan.cpp"])
+        batch = regression.build_batch(plan, ["75", "83"])
+        for job, focus in (("75", "restart"), ("83", "control")):
+            with self.subTest(job=job):
+                first = regression.first_pass(plan, focus)
+                for selected in (batch, first):
+                    command = selected["fixture_commands"][job]
+                    self.assertEqual(command.split().count("--default-mapping-only"), 1)
 
     def test_focus_preserves_obligations_and_layout(self):
         plan = regression.plan(["Source/Solver/FixedHierarchyDriver.cpp"])
@@ -1760,7 +1779,7 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(len(combined["jobs"]["78write"]), 3)
         self.assertEqual(
             set(combined["additional"]),
-            {"probe-fault", "pv", "T84", "T77", "fwh-p5", "mesh-contract"},
+            {"probe-fault", "pv", "T84", "T77", "fwh-p5", "mesh-contract", "grid-formats"},
         )
         self.assertIn("fields", combined["arguments"]["user"])
         self.assertIn("plane", combined["arguments"]["17"])

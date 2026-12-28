@@ -26,6 +26,7 @@
 #include <iomanip>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 using namespace amrex;
@@ -558,6 +559,27 @@ void WriteLevels(std::string const& directory, Geometry const& coarse_geometry,
                  << " transport=" << phase_seconds[3] << '\n';
 }
 
+// The SDK borrows callbacks for this synchronous write. Generated packages
+// use their own collective protocol and do not pass through this adapter.
+template <class F> F CheckedSdkCallback(char const* name, F const& callback) {
+  if (!callback)
+    return {};
+  return [name, &callback](int level, auto&&... args) {
+    if (ParallelDescriptor::NProcs() == 1)
+      return callback(level, args...);
+    auto const phase = std::string(name) + " level=" + std::to_string(level);
+    using Result = decltype(callback(level, args...));
+    if constexpr (std::is_void_v<Result>) {
+      case_io::RunLocalArchiveStep(phase, [&] { callback(level, args...); });
+    } else {
+      Result result;
+      case_io::RunLocalArchiveStep(phase,
+                                   [&] { result = callback(level, args...); });
+      return result;
+    }
+  };
+}
+
 } // namespace
 
 void WriteRefinedCasePackage(
@@ -574,10 +596,12 @@ void WriteRefinedCasePackage(
     return grid::MakeFixedLevelGeometry(coarse_geometry, level);
   };
   WriteLevels(directory, coarse_geometry, coarse_boxes, coarse_mapping,
-              refined_levels, geometry_at, fill_macros, boundary,
-              uniform_body_force, blocking_factor, max_grid_size, fill_surfels,
-              sparse_layout, write_transport, surfel_write_threads, sponge,
-              eb_subdivisions, bodies);
+              refined_levels, geometry_at,
+              CheckedSdkCallback("fill_macros", fill_macros), boundary,
+              uniform_body_force, blocking_factor, max_grid_size,
+              CheckedSdkCallback("fill_surfels", fill_surfels), sparse_layout,
+              CheckedSdkCallback("write_transport", write_transport),
+              surfel_write_threads, sponge, eb_subdivisions, bodies);
 }
 
 bool case_io::CheckGeneratedFieldLayout(AmrMesh const& mesh) {

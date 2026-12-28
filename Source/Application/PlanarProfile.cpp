@@ -49,9 +49,8 @@ public:
   }
   void Finish(Levels const& levels) override { Record(*levels.front()); }
 
-  template <class Relaxation>
   void Collect(LBM3D const& solver, PhysicalPopulationReader reader,
-               Relaxation relaxation) {
+               SmagorinskyRelaxation relaxation) {
     using namespace amrex;
     auto const& field = solver.DistributionState();
     int const low = solver.DomainGeometry().Domain().smallEnd(1);
@@ -79,24 +78,10 @@ public:
               reader.ReadCell(input, i, j, k, f);
               auto const m = reader.MomentsFrom(f, local, i, j, k);
               auto const [rho, u, v, w] = m;
-              auto const& model = relaxation;
-              auto const& force = impulse;
-              Real xy = 0., zy = 0., effective;
-              if constexpr (std::is_same_v<std::decay_t<decltype(relaxation)>,
-                                           SmagorinskyRelaxation>) {
-                Real raw[2];
-                effective = model.template EffectiveTau<true>(
-                    f, m, cx.data(), cy.data(), cz.data(), force, raw);
-                xy = raw[0];
-                zy = raw[1];
-              } else {
-                effective = model.template EffectiveTau<true>(
-                    f, m, cx.data(), cy.data(), cz.data(), force);
-                for (int q = 1; q < d3q19::ndir; ++q) {
-                  xy += f[q] * (cx[q] * cy[q]);
-                  zy += f[q] * (cz[q] * cy[q]);
-                }
-              }
+              Real raw[2];
+              Real const effective = relaxation.EffectiveTau<true>(
+                  f, m, cx.data(), cy.data(), cz.data(), impulse, raw);
+              Real xy = raw[0], zy = raw[1];
               xy -= rho * u * v;
               zy -= rho * w * v;
               xy += 0.5 * (u * impulse[1] + v * impulse[0]);
@@ -125,7 +110,10 @@ private:
     m_device.assign(m_host.size(), 0.);
     auto const reader = solver.MakePhysicalPopulationReader();
     reader.WithRelaxation(solver.RelaxationTime(), [&](auto relaxation) {
-      Collect(solver, reader, relaxation);
+      if constexpr (std::is_same_v<decltype(relaxation), SmagorinskyRelaxation>)
+        Collect(solver, reader, relaxation);
+      else
+        amrex::Abort("Planar profiles require Smagorinsky relaxation");
     });
     Gpu::copy(Gpu::deviceToHost, m_device.begin(), m_device.end(),
               m_host.begin());

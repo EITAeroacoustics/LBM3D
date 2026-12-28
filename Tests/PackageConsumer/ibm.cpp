@@ -11,5 +11,8 @@ int main() {
       &lbm3d::ibm::ReflectedTransportCorrection::SetCollectLoads;
   volatile auto missing_mass =
       &lbm3d::ibm::CompositeFluidVolumeCorrection::MissingFluidMass;
-  return set_collect == nullptr || missing_mass == nullptr;
+  volatile auto cell_plan =
+      &lbm3d::ibm::CompositeFluidVolumeCorrection::CellPlanBytes;
+  return set_collect == nullptr || missing_mass == nullptr ||
+         cell_plan == nullptr;
 }

@@ -211,6 +211,9 @@ LBM3D::PlanarWallView LBM3D::LastPlanarWall() const {
 LBM3D::~LBM3D() = default;
 
 ArrayCapacity LBM3D::HaloCapacity() const {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      m_initialized && m_halo_exchange,
+      "LBM3D must be initialized before querying halo capacity.");
   return m_halo_exchange->StagingCapacity();
 }
 

@@ -242,6 +242,19 @@ def validate(args, root, level, prepared=None):
     compare(both, root / "both", level)
     alone, _ = solve("alone", extra=save)
     np.testing.assert_array_equal(alone, both)
+    # At an envelope panel center the probe uses exactly the surface stencil.
+    # Restart without advancing. The owner must bind without a surface producer.
+    zero = root / "restart_zero"
+    zero.mkdir()
+    (zero / "package").symlink_to(root / "package")
+    xyz = ",".join(map(str, alone[0, 4:7]))
+    (zero / "point.csv").write_text(f"x,y,z\n{xyz}\n")
+    inputs = CORE["BASE"].format(stop=3) + f"restart.path = {root}/alone/state_3\n"
+    log = run(args.solver, zero, inputs + probes, 1 + level, SPEC)
+    assert "FWH_WINDOW new_frames=0 prefix_frames=3" in log, log
+    assert not list(zero.glob("fwh.*"))
+    with (root / "both/probes.csv").open() as stream:
+        assert (zero / "probes.csv").read_text() == stream.readline()
     for step in (3, 4):
         resumed, _ = solve(
             f"resume{step}",

@@ -440,6 +440,8 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
   pp.get("interval_steps", window.interval);
   pp.get("start_step", window.begin);
   bool const bounded = pp.query("end_step", window.end) || run.known_end;
+  if (!window.Valid())
+    throw std::invalid_argument("invalid surface_sampling window");
   pp.getarr("names", names);
   bool const moving = !package.regions.empty();
   auto observer = std::make_unique<SurfaceObserver>(prepared.centroid_budget);

@@ -2,6 +2,7 @@
 #define LBM3D_IBM_SURFEL_GPU_SAMPLER_H_
 
 #include <BoundaryPlan.H>
+#include <ArrayCapacity.H>
 #include <Distribution.H>
 
 #include <AMReX_GpuContainers.H>
@@ -36,6 +37,11 @@ public:
 
   // Local FP64 sum with the fixed weights supplied at construction.
   double WeightedDensity(PhysicalPopulationReader const& physical) const;
+
+  std::size_t CellPlanBytes(bool retained) const {
+    return ArrayCapacity::Bytes(retained ? m_cells.capacity() : m_cells.size(),
+                                sizeof(LocalSurfelCell));
+  }
 
   // Return mass and velocity in cell order until the next sample call.
   std::vector<WeightedSurfelSample> const&

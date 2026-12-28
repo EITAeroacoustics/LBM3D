@@ -169,6 +169,10 @@ ibm::ReflectedTransportCorrection* SurfelRunAdapter::Correction() const {
   return m_reflected.get();
 }
 
+std::size_t SurfelRunAdapter::FluidPlanBytes(bool retained) const {
+  return m_fluid_correction ? m_fluid_correction->CellPlanBytes(retained) : 0;
+}
+
 void SurfelRunAdapter::Initialize(std::vector<LBM3D const*> const& levels) {
   if (!m_reflected) {
     return;

@@ -267,6 +267,10 @@ int main(int argc, char* argv[]) {
                           std::move(case_definition), mesh.geometry,
                           std::move(mesh.layout));
       solver.InitData();
+      auto const capacity = solver.HaloCapacity();
+      auto const storage = solver.StorageBytes();
+      AMREX_ALWAYS_ASSERT(capacity.device >= solver.HaloDeviceBytes() &&
+                          capacity.pinned >= storage.halo_per_space);
       ThrowingCorrection correction;
       bool caught = false;
       try {
@@ -281,6 +285,7 @@ int main(int argc, char* argv[]) {
       solver.AdvanceOneStep();
     } else if (mode == "advance_before_init" || mode == "reader_before_init" ||
                mode == "distribution_before_init" ||
+               mode == "halo_capacity_before_init" ||
                mode == "empty_core_layout" || mode == "short_mapping" ||
                mode == "invalid_mapping_owner") {
       lbm3d::GridLayout layout = mesh.layout;
@@ -302,6 +307,8 @@ int main(int argc, char* argv[]) {
         solver.AdvanceOneStep();
       } else if (mode == "reader_before_init") {
         (void)solver.MakePhysicalPopulationReader();
+      } else if (mode == "halo_capacity_before_init") {
+        (void)solver.HaloCapacity();
       } else if (mode == "empty_core_layout") {
         solver.InitData();
       } else {

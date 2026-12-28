@@ -64,6 +64,7 @@ if (NOT TARGET LBM3D::solver)
 endif ()
 
 enable_testing()
+find_program(LBM3D_TEST_MPIEXEC NAMES mpirun mpiexec)
 add_test(NAME installed_caseio_link COMMAND lbm3d_package_caseio_link)
 if (TARGET LBM3D::solver)
     add_test(NAME installed_regions
@@ -76,7 +77,6 @@ if (TARGET LBM3D::solver)
         COMMAND lbm3d_package_observer ${CMAKE_CURRENT_SOURCE_DIR}/inputs)
     add_test(NAME installed_solver_sparse_sponge
         COMMAND lbm3d_package_sponge_consumer)
-    find_program(LBM3D_TEST_MPIEXEC NAMES mpirun mpiexec)
     if (LBM3D_TEST_MPIEXEC)
         add_test(NAME installed_solver_partial_sponge_rejected
             COMMAND ${CMAKE_COMMAND}
@@ -132,4 +132,14 @@ if (NOT TARGET LBM3D::solver)
     add_test(NAME installed_caseio_preprocess
         COMMAND lbm3d_package_preprocess_consumer ${CMAKE_CURRENT_SOURCE_DIR}/inputs
             package.path=${CMAKE_CURRENT_BINARY_DIR}/external-case)
+    add_test(NAME installed_caseio_preprocess_refined
+        COMMAND lbm3d_package_preprocess_consumer ${CMAKE_CURRENT_SOURCE_DIR}/inputs
+            package.path=${CMAKE_CURRENT_BINARY_DIR}/external-case test.refined_writer=1)
+    if (LBM3D_TEST_MPIEXEC)
+        add_test(NAME installed_caseio_callback_failure
+            COMMAND ${LBM3D_TEST_MPIEXEC} -np 2 $<TARGET_FILE:lbm3d_package_preprocess_consumer>
+                ${CMAKE_CURRENT_SOURCE_DIR}/inputs
+                package.path=${CMAKE_CURRENT_BINARY_DIR}/external-case test.fail_fill=1)
+        set_tests_properties(installed_caseio_callback_failure PROPERTIES TIMEOUT 30)
+    endif ()
 endif ()

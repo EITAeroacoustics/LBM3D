@@ -9,6 +9,12 @@
 
 using namespace lbm3d::surface;
 int main() {
+  SamplingWindow const window{2, 3, 8};
+  assert(window.Valid() && window.Through(3) == 0 && window.Through(8) == 3);
+  assert((!SamplingWindow{0, 1, 8}.Valid()));
+  assert((!SamplingWindow{-1, 1, 8}.Valid()));
+  assert((!SamplingWindow{1, INT_MIN, 8}.Valid()));
+  assert((!SamplingWindow{1, 3, 2}.Valid()));
   // Count only. No grid or archive storage at these sizes.
   static_assert(FitsSurface(42949673, 42949673LL * 12));
   static_assert(FitsSurface(59652323, 59652323LL * 12));

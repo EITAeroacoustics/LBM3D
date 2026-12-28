@@ -870,9 +870,7 @@ public:
       : path(std::move(output)), window(schedule), initial(start), dt(delta),
         boxes(std::move(surfaces)), save_record(std::move(save)),
         report_storage(report) {
-    Check(window.interval > 0 && window.begin > 0 &&
-              window.end >= window.begin && !boxes.empty(),
-          "surface_sampling configuration");
+    Check(window.Valid() && !boxes.empty(), "surface_sampling configuration");
     std::ostringstream config;
     config << std::setprecision(17) << window.interval << " " << window.begin
            << " " << window.end << " " << dt;

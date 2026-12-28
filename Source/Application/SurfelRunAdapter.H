@@ -79,6 +79,7 @@ public:
     return m_wall ? &m_fluid_boxes_by_level.at(level) : nullptr;
   }
   ibm::ReflectedTransportCorrection* Correction() const;
+  std::size_t FluidPlanBytes(bool retained) const;
   void Initialize(std::vector<LBM3D const*> const& levels);
   void AfterStep(std::vector<LBM3D const*> const& levels,
                  std::optional<double> composite_mass);

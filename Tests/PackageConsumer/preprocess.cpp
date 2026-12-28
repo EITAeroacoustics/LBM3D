@@ -11,7 +11,10 @@
 #include <InitialMacroWriter.H>
 #include <PreprocessCase.H>
 
+#include <cstdlib>
 #include <filesystem>
+#include <stdexcept>
+#include <unistd.h>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -36,12 +39,15 @@ int main(int argc, char* argv[]) {
   }
   amrex::Initialize(argc, argv);
   {
-    std::string directory;
-    amrex::ParmParse("package").get("path", directory);
-    if (amrex::ParallelDescriptor::IOProcessor()) {
-      std::filesystem::remove_all(directory);
-    }
-    amrex::ParallelDescriptor::Barrier();
+    // Use package.path as a prefix. Keep existing packages and failed runs.
+    namespace pd = amrex::ParallelDescriptor;
+    std::string scratch;
+    amrex::ParmParse("package").get("path", scratch);
+    scratch += ".XXXXXX";
+    if (pd::IOProcessor() && !::mkdtemp(scratch.data()))
+      amrex::Abort("Cannot create consumer test directory " + scratch);
+    pd::Bcast(scratch.data(), int(scratch.size()), pd::IOProcessorNumber());
+    std::string const directory = scratch + "/case";
 
     amrex::Box const domain(amrex::IntVect(0), amrex::IntVect(15));
     amrex::RealBox const bounds(0.0, 0.0, 0.0, 16.0, 16.0, 16.0);
@@ -72,17 +78,47 @@ int main(int argc, char* argv[]) {
 
     bool refined_writer = false;
     amrex::ParmParse("test").query("refined_writer", refined_writer);
+    bool fail_fill = false;
+    amrex::ParmParse("test").query("fail_fill", fail_fill);
+    refined_writer = refined_writer || fail_fill;
     if (refined_writer) {
       amrex::Box const coarse_region(amrex::IntVect(4), amrex::IntVect(11));
       amrex::BoxArray fine_boxes(amrex::refine(coarse_region, 2));
       fine_boxes.maxSize(8);
       std::vector<lbm3d::RefinedLevelInput> const levels{
           {coarse_region, fine_boxes, amrex::DistributionMapping(fine_boxes)}};
+      if (fail_fill) {
+        AMREX_ALWAYS_ASSERT(pd::NProcs() == 2);
+        std::string failure;
+        try {
+          lbm3d::WriteRefinedCasePackage(
+              scratch + "/failed", geometry, boxes, mapping, levels,
+              [](int level, amrex::MultiFab& macros, amrex::Geometry const&) {
+                if (level == 1 && pd::MyProc() == 1)
+                  throw std::runtime_error("injected fill failure");
+                macros.setVal(0.0);
+                macros.setVal(1.0, 0, 1, 0);
+              },
+              definition.boundary, definition.uniform_body_force,
+              amrex::IntVect(8), amrex::IntVect(8));
+        } catch (std::runtime_error const& e) {
+          failure = e.what();
+        }
+        pd::Barrier();
+        AMREX_ALWAYS_ASSERT(failure == "fill_macros level=1 on rank 1: "
+                                       "injected fill failure");
+        AMREX_ALWAYS_ASSERT(
+            !std::filesystem::exists(scratch + "/failed/Header"));
+        AMREX_ALWAYS_ASSERT(
+            !std::filesystem::exists(scratch + "/failed/Manifest"));
+        AMREX_ALWAYS_ASSERT(
+            !std::filesystem::exists(scratch + "/failed/Complete"));
+      }
       lbm3d::WriteRefinedCasePackage(
           directory, geometry, boxes, mapping, levels,
-          [](int, amrex::MultiFab& macros, amrex::Geometry const&) {
+          [](int level, amrex::MultiFab& macros, amrex::Geometry const&) {
             macros.setVal(0.0);
-            macros.setVal(1.0, 0, 1, 0);
+            macros.setVal(level == 0 ? 1.0 : 1.125, 0, 1, 0);
           },
           definition.boundary, definition.uniform_body_force, amrex::IntVect(8),
           amrex::IntVect(8));
@@ -93,20 +129,28 @@ int main(int argc, char* argv[]) {
     }
     auto const package = lbm3d::ReadCasePackage(directory);
     AMREX_ALWAYS_ASSERT(package.units == "dimensionless" &&
-                        package.boxes == boxes);
-    amrex::MultiFab readback(package.boxes,
-                             amrex::DistributionMapping(package.boxes), 4, 0);
-    lbm3d::ReadInitialMacros(directory, readback);
-    AMREX_ALWAYS_ASSERT(readback.min(0) == 1.0 && readback.max(0) == 1.0);
-    for (int comp = 1; comp < 4; ++comp) {
-      AMREX_ALWAYS_ASSERT(readback.min(comp) == 0.0 &&
-                          readback.max(comp) == 0.0);
+                        package.boxes == boxes &&
+                        lbm3d::LevelCount(package) == (refined_writer ? 2 : 1));
+    for (int level = 0; level < lbm3d::LevelCount(package); ++level) {
+      auto const& grid = lbm3d::LevelBoxes(package, level);
+      amrex::MultiFab readback(grid, amrex::DistributionMapping(grid), 4, 0);
+      if (refined_writer)
+        lbm3d::ReadLevelInitialMacros(directory, level, readback);
+      else
+        lbm3d::ReadInitialMacros(directory, readback);
+      double const density = level == 0 ? 1.0 : 1.125;
+      AMREX_ALWAYS_ASSERT(readback.min(0) == density &&
+                          readback.max(0) == density);
+      for (int comp = 1; comp < 4; ++comp) {
+        AMREX_ALWAYS_ASSERT(readback.min(comp) == 0.0 &&
+                            readback.max(comp) == 0.0);
+      }
     }
-    amrex::ParallelDescriptor::Barrier();
-    if (amrex::ParallelDescriptor::IOProcessor()) {
-      std::filesystem::remove_all(directory);
+    pd::Barrier();
+    if (pd::IOProcessor()) {
+      std::filesystem::remove_all(scratch);
     }
-    amrex::ParallelDescriptor::Barrier();
+    pd::Barrier();
   }
   amrex::Finalize();
   return MPI_Finalize() == MPI_SUCCESS ? 0 : 1;

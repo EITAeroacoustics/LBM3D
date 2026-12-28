@@ -231,8 +231,7 @@ JointSurfacePlan::JointSurfacePlan(std::string path, SamplingWindow schedule,
   std::string error, history;
   try {
     if (grids.empty() || (initial.step && !initial.manifest) ||
-        initial.step < 0 || !initial.domains.count(0) || window.begin < 1 ||
-        window.interval < 1 || window.end < window.begin)
+        initial.step < 0 || !initial.domains.count(0) || !window.Valid())
       throw std::runtime_error("invalid regions, background or window");
     history = Unseal(initial, record);
     std::vector<CaseRegion> regions;

@@ -75,6 +75,7 @@ struct Panel {
 
 struct SamplingWindow {
   int interval = 1, begin = 1, end = INT_MAX;
+  bool Valid() const { return interval > 0 && begin > 0 && end >= begin; }
   bool Due(int step) const {
     return step >= begin && step <= end && step % interval == 0;
   }

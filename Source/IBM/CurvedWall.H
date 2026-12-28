@@ -51,7 +51,7 @@ public:
   WallReturn* Return() const { return response.get(); }
   double const* Velocities() const { return observed; }
   void Bind(DistributionFab const& state, ReflectedSampleIndex const& samples);
-  void Collide(PhysicalPopulationReader const& reader, double tau,
+  void Collide(PhysicalPopulationReader const& reader,
                PostCollisionCellValues* samples);
   void WriteRest(DistributionFab& next);
   void AddStorage(ReflectedStorage& bytes) const;

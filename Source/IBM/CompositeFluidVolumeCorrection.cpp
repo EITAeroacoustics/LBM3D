@@ -94,6 +94,13 @@ CompositeFluidVolumeCorrection::CompositeFluidVolumeCorrection(
 
 CompositeFluidVolumeCorrection::~CompositeFluidVolumeCorrection() = default;
 
+std::size_t CompositeFluidVolumeCorrection::CellPlanBytes(bool retained) const {
+  std::size_t bytes = 0;
+  for (auto const& level : m_levels)
+    bytes = ArrayCapacity::Sum(bytes, level->CellPlanBytes(retained));
+  return bytes;
+}
+
 double CompositeFluidVolumeCorrection::MissingFluidMass(
     std::vector<PhysicalPopulationReader> const& readers) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(

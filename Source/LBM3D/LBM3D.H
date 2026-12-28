@@ -89,6 +89,7 @@ public:
   struct LocalStorage {
     std::size_t populations, halo_per_space, sponge;
   };
+  // Query storage and halo capacity at step boundaries after InitData().
   // halo_per_space retains the logical sum of both directions (pinned bytes).
   LocalStorage StorageBytes() const;
   std::size_t HaloDeviceBytes() const;

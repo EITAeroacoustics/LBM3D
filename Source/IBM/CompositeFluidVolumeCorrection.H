@@ -7,6 +7,7 @@
 #include <AMReX_REAL.H>
 
 #include <array>
+#include <cstddef>
 #include <memory>
 #include <vector>
 
@@ -30,6 +31,8 @@ public:
   ~CompositeFluidVolumeCorrection();
 
   double MissingFluidVolume() const { return m_missing_volume; }
+  // Local device bytes of the fixed cell plans, excluding sample workspaces.
+  std::size_t CellPlanBytes(bool retained) const;
   double MissingFluidMass(std::vector<PhysicalPopulationReader> const& readers);
   // Integrated lattice momentum removed with the solid fraction of each
   // active cell; units match ComputeCompositeMoments().momentum.

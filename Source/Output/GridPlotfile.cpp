@@ -117,18 +117,10 @@ void WriteGridPlotfile(std::string const& path,
     ratios.assign(levels.size() - 1, amrex::IntVect(2));
   });
   detail::CollectiveCallback(comm, "Plotfile staging", step, [&] {
-    try {
-      for (int lev = 0; lev < int(levels.size()); ++lev) {
-        auto const& grid = levels[lev];
-        fields[lev].define(grid.boxes, grid.mapping, components, 0,
-                           amrex::MFInfo().SetArena(amrex::The_Cpu_Arena()));
-      }
-    } catch (...) {
-      // AMReX teams can still be inside a shared window allocation.
-      if (pd::TeamSize() > 1)
-        amrex::Abort("Plotfile team allocation failed on rank " +
-                     std::to_string(pd::MyProc()));
-      throw;
+    for (int lev = 0; lev < int(levels.size()); ++lev) {
+      auto const& grid = levels[lev];
+      fields[lev].define(grid.boxes, grid.mapping, components, 0,
+                         amrex::MFInfo().SetArena(amrex::The_Cpu_Arena()));
     }
     for (auto const& field : fields)
       if (field.nGrowVect() != amrex::IntVect(0) ||

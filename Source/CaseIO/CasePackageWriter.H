@@ -46,6 +46,9 @@ void ValidateRefinedGrid(amrex::Geometry const& coarse_geometry,
                          BodyForce const& uniform_body_force,
                          bool sparse_layout, SpongeDefinition const& sponge);
 
+// Collective. Enable the same callbacks on every rank. A callback must
+// complete any internal communication before it returns or throws. Rank-local
+// exceptions are reported on all ranks before the next package operation.
 void WriteRefinedCasePackage(
     std::string const& directory, amrex::Geometry const& coarse_geometry,
     amrex::BoxArray const& coarse_boxes,

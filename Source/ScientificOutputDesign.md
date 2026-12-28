@@ -126,7 +126,7 @@ V24 主清单统一绑定最细层 Surfels、SurfelFacets 和已生成支撑表�
 ### 格式边界
 
 - [Plotfile](Output/GridPlotfile.cpp) 调用 AMReX `WriteMultiLevelPlotfile`，复用原始几何、盒与映射。同步原生 FP64，带 FAB 头，保留读端识别所需信息。临时 CPU MultiFab 无 ghost，关闭合并大缓冲并在返回前恢复 VisMF 开关。头尾、层文件总长度用于发现不完整写入。AMReX 集体写入中途出错须协调终止，不能在未知集合状态继续投票。
-- [CGNS](Output/GridCgns.cpp) 使用官方串行 ADF，每个非空秩独立写一个分片。结构区名 `L层_B全局块号`，`IndexOrigin` 给出格索引下界，`LevelStep` 保存层步。顶点坐标按域下界和格距展开，九个数组均为格心数据。基区记录粗步与物理时间，分片内各层不是不同时间片。跨分片读取须按空间组合并使用掩码，未建立 CGNS 粗细层互连。密度和速度使用 CGNS 标准名 `Density`、`VelocityX`、`VelocityY`、`VelocityZ`。保留项目的无量纲值。基区标记 `NormalizedByUnknownDimensional`，坐标、密度及速度记录归一化前的量纲指数，不指定 SI 比例。其余五项为自定义字段，可能触发标准名称警告。
+- [CGNS](Output/GridCgns.cpp) 使用官方串行 ADF，每个非空秩独立写一个分片。结构区名 `L层_B全局块号`，`IndexOrigin` 给出格索引下界，`LevelStep` 保存层步。顶点坐标按域下界和格距展开，九个数组均为格心数据。基区的 `IterationValues` 是粗步号，`TimeValues` 是该步的无量纲物理时间。各层共享同一时刻。文件中的 lattice 表示项目单位制，顶点坐标按域位置解释。跨分片读取须按空间组合并使用掩码，未建立 CGNS 粗细层互连。密度和速度使用 CGNS 标准名 `Density`、`VelocityX`、`VelocityY`、`VelocityZ`。保留项目的无量纲值。基区标记 `NormalizedByUnknownDimensional`，坐标、密度及速度记录归一化前的量纲指数，不指定 SI 比例。其余五项为自定义字段，可能触发标准名称警告。
 - 两种展开均为每格 72 字节。Plotfile 在一帧内持有本地各层全部有效盒。CGNS 重用最大单块缓冲，先逐轴生成节点，再用同一缓冲放格心值。每块顶点数不超过格数的八倍。CGNS 文件重复写顶点，每帧文件数随非空秩增长。预算不含 AMReX 文件头及 min/max、CGNS 内部缓存、共享读回和元数据。输出时不另建整场显存镜像。可选格式用切面共用的主机编码缓冲暂存当前批的流体分数。每秩最多需要 64³ 个双精度数（2 MiB），仅掩码批需要，容量取切面与体场的较大值，跨帧保留。默认格式仍只在写静态字段时临时保存分数。
 - `level_minmax_payload_bytes` 单列 Plotfile 最大层的极值数据量，每个全局块为 9 × 2 × 8 字节。该值不含容器、汇集副本和文本头，不能作为峰值内存。主头与层头在登记帧前核对可广播长度。
 

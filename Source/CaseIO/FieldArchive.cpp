@@ -31,23 +31,6 @@ void Require(bool ok, std::string const& path) {
     throw std::runtime_error("Invalid VisMF field: " + path);
 }
 
-// No AMReX collective inside the callback. All ranks agree before entering
-// VisMF, reducing digests or exposing a finished archive to another phase.
-template <class F> void Local(std::string const& path, F&& work) {
-  std::string reason;
-  try {
-    work();
-  } catch (std::exception const& e) {
-    reason = *e.what() ? e.what() : "unknown error";
-  } catch (...) {
-    reason = "unknown error";
-  }
-  int failed = FirstFailure(!reason.empty());
-  if (failed != pd::NProcs())
-    throw std::runtime_error(path + " on rank " + std::to_string(failed) +
-                             ": " + FailureMessage(failed, reason));
-}
-
 // Only FP64, valid cells, one FArrayBox at a time. AMReX stages an entire
 // FAB for a device destination, so check the upper bound before any read.
 struct Layout {
@@ -131,7 +114,7 @@ std::string Header(std::string const& path, Layout const& layout) {
 void BroadcastHeader(std::string const& path, std::string& header) {
   int length = int(header.size());
   pd::Bcast(&length, 1, pd::IOProcessorNumber());
-  Local(path, [&] { header.resize(length); });
+  RunLocalArchiveStep(path, [&] { header.resize(length); });
   pd::Bcast(header.data(), length, pd::IOProcessorNumber());
 }
 
@@ -270,7 +253,7 @@ void WritePackageField(std::string const& path, amrex::MultiFab const& field,
   auto const start = amrex::second();
   Layout const layout(field.boxArray(), field.nComp());
   Digests sums;
-  Local(path, [&] {
+  RunLocalArchiveStep(path, [&] {
     Require(field.nGrowVect() == amrex::IntVect(0) &&
                 field.arena()->isHostAccessible() &&
                 amrex::FArrayBox::getFormat() == amrex::FABio::FAB_NATIVE,
@@ -294,13 +277,13 @@ void WritePackageField(std::string const& path, amrex::MultiFab const& field,
   pd::Barrier();
   auto const persisted = amrex::second();
   std::string header;
-  Local(path, [&] {
+  RunLocalArchiveStep(path, [&] {
     if (pd::IOProcessor())
       header = Header(path, layout);
   });
   BroadcastHeader(path, header);
   int count = 0;
-  Local(path, [&] {
+  RunLocalArchiveStep(path, [&] {
     auto files = Locations(path, layout, header, true);
     count = int(files.size());
     int owner = pd::IOProcessorNumber();
@@ -322,7 +305,7 @@ void WritePackageField(std::string const& path, amrex::MultiFab const& field,
       Require(in.peek() == EOF && !in.bad(), file);
     }
   });
-  Local(path, [&] {
+  RunLocalArchiveStep(path, [&] {
     if (pd::IOProcessor())
       Seal(path, layout, header, sums);
   });
@@ -354,7 +337,7 @@ void ReadPackageField(std::string const& directory, std::string const& name,
   Layout const layout(field.boxArray(), field.nComp());
   Digests sums;
   std::string header;
-  Local(path, [&] {
+  RunLocalArchiveStep(path, [&] {
     Require(field.nGrowVect() == amrex::IntVect(0), path);
     sums.resize(field.size());
     if (pd::IOProcessor())
@@ -371,7 +354,7 @@ void ReadPackageField(std::string const& directory, std::string const& name,
                  " " + path);
   }
   auto const verify = amrex::second();
-  Local(path, [&] {
+  RunLocalArchiveStep(path, [&] {
     for (int id : field.IndexArray())
       Require(Checksum(field[id], layout.Bytes(id)) ==
                   std::bit_cast<Word>(sums[id]),

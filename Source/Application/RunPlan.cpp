@@ -352,6 +352,7 @@ struct RunSession {
     if (bound && surface && surface->Correction()) {
       auto const ibm = surface->Correction()->StorageCapacity();
       total.Add({ibm.host, ibm.pinned, ibm.device});
+      total.Add({0, 0, surface->FluidPlanBytes(true)});
     }
     return total;
   }
@@ -378,14 +379,19 @@ struct RunSession {
     ibm::ReflectedTransportCorrection::LocalStorage transport{};
     if (surface && surface->Correction())
       transport = surface->Correction()->StorageBytes();
+    auto const fluid = surface ? surface->FluidPlanBytes(false) : 0;
+    auto const ibm_device = ArrayCapacity::Sum(transport.device, fluid);
     amrex::AllPrint() << "LBM_PAYLOAD phase=" << phase
                       << " rank=" << amrex::ParallelDescriptor::MyProc()
                       << " device_bytes="
-                      << fixed.device + plans + transport.device
+                      << ArrayCapacity::Sum(
+                             ArrayCapacity::Sum(fixed.device, plans),
+                             ibm_device)
                       << " pinned_bytes=" << fixed.pinned + transport.pinned
                       << " level_plan_device_bytes=" << plans
                       << " ibm_host_bytes=" << transport.host
-                      << " ibm_device_bytes=" << transport.device
+                      << " ibm_device_bytes=" << ibm_device
+                      << " fluid_plan_device_bytes=" << fluid
                       << " ibm_pinned_bytes=" << transport.pinned << '\n';
   }
 

@@ -12,6 +12,7 @@
 #include <span>
 #include <cstdint>
 #include <limits>
+#include <stdexcept>
 #include <string>
 
 namespace lbm3d::case_io {
@@ -141,6 +142,22 @@ inline std::string FailureMessage(int owner, std::string const& local) {
     first += n;
   }
   return text;
+}
+// Agree on a rank-local failure before the next collective. Any internal
+// communication must already be complete on both normal and exceptional exit.
+template <class F> void RunLocalArchiveStep(std::string const& path, F&& work) {
+  std::string reason;
+  try {
+    work();
+  } catch (std::exception const& e) {
+    reason = *e.what() ? e.what() : "unknown error";
+  } catch (...) {
+    reason = "unknown error";
+  }
+  int failed = FirstFailure(!reason.empty());
+  if (failed != amrex::ParallelDescriptor::NProcs())
+    throw std::runtime_error(path + " on rank " + std::to_string(failed) +
+                             ": " + FailureMessage(failed, reason));
 }
 } // namespace lbm3d::case_io
 #endif

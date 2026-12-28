@@ -254,7 +254,7 @@ ReflectedPopulationGather::Gather(PhysicalPopulationReader const& physical,
   // A wall cell is always locally requested. Its canonical sample is
   // shared by local routes and every remote gradient and target request.
   if (wall)
-    wall->Collide(physical, tau, values);
+    wall->Collide(physical, values);
   auto const* source = exports.data();
   detail::ReflectedExchange::Pack(
       plan.pack, buffers,

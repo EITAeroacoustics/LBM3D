@@ -306,7 +306,7 @@ private:
   PlanCounts Plan(QuadSurface const& box, SamplingWindow window,
                   Grid const& grid, Exclusion const& exclude, Routing& routing,
                   points::PointLookup& lookup) {
-    if (window.interval <= 0 || grid.empty() || !exclude)
+    if (!window.Valid() || grid.empty() || !exclude)
       throw std::invalid_argument(box.name + " invalid sampling inputs");
     std::vector<int> requests_per_rank(pd::NProcs()),
         supplies_per_rank(pd::NProcs()), request_offsets, supply_offsets;
@@ -763,6 +763,10 @@ public:
           Grid const& grid, Exclusion const& exclude, std::int64_t frames,
           std::span<DistributedPoints> probes = {}) {
     std::vector<std::unique_ptr<IntegrationSurfaceSampler>> result;
+    // A history-only restart verifies the surface without binding its device
+    // values. Probes still initialize, so they must own their point plan.
+    if (frames == 0)
+      probes = {};
     std::size_t pinned_left = 8u << 20; // Across all levels on this rank.
     while (!faces.empty()) {
       auto count = BatchSize(faces);

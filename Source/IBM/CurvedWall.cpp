@@ -69,7 +69,7 @@ void CurvedWall::Bind(DistributionFab const& state,
   std::vector<Job>().swap(sites);
 }
 
-void CurvedWall::Collide(PhysicalPopulationReader const& reader, double,
+void CurvedWall::Collide(PhysicalPopulationReader const& reader,
                          PostCollisionCellValues* samples) {
   AMREX_ALWAYS_ASSERT(field && response);
   observed = outer->Gather(reader);

@@ -85,7 +85,7 @@ python3 Tests/Core/installed_cases.py "$EXAFLOW_ROOT/bin/exaflow_preprocess" \
 
 ## 计算后端选测
 
-[CPU 与 CUDA 共用计算探针](../Tests/Core/BackendProbe.md)覆盖 AA 和 Halo 的线性索引解码、单胞碰撞及诊断归约。生产 AA 顺序和通信仍由双缓冲参考、T11、T18 等检查。T75、T77、T81 加 `--default-mapping-only` 保留进程数矩阵并沿用默认布局。
+[CPU 与 CUDA 共用计算探针](../Tests/Core/BackendProbe.md)覆盖 AA 和 Halo 的线性索引解码、单胞碰撞及诊断归约。生产 AA 顺序和通信仍由双缓冲参考、T11、T18 等检查。T75、T77、T81、T83 加 `--default-mapping-only` 保留进程数矩阵并沿用默认布局。
 
 ## 增量构建与选测
 
@@ -164,7 +164,7 @@ A5 的 `--build-for smaginput` 必须使用 CPU 的 exaflow_preprocess 和 GPU �
 
 ### 按案例合跑
 
-`--build-for` 为 aa、channel、user、10、75、82、83、smaginput 各生成一条包含本批全部子项的命令，JSON 对应 `build_batch.fixture_commands`。其余任务仍按计划执行。编号重复或多个文件触发同一脚本时只运行这条合并命令一次。保留独立的预检、实跑、失败注入和跨分区比较。默认只在脚本内共享输入。不同候选、不同批次不复用临时包。
+`--build-for` 为 aa、channel、user、10、75、82、83、smaginput 各生成一条包含本批全部子项的命令，JSON 对应 `build_batch.fixture_commands`。T75、T83 的生成命令携带 `--default-mapping-only`。手动运行 T75、T77、T81、T83 时也加此开关，保留原有跨进程数检查。其余任务仍按计划执行。编号重复或多个文件触发同一脚本时只运行这条合并命令一次。保留独立的预检、实跑、失败注入和跨分区比较。默认只在脚本内共享输入。不同候选、不同批次不复用临时包。
 
 完整回归或共享存储驱动、FW-H 归档链路变更时，已选的 P3 R1、R2 和 P5 联合恢复命令直接使用同步 MPIO。核对父档授权前缀、恢复后的新归档和独立修复结果。
 
@@ -423,7 +423,7 @@ Linux 下，构建 `lbm3d_eb_package_contract` 会同时构建 [归档契约](..
 例如仅复核斜入口设置和分层奇偶步行为时，在原有程序参数后追加筛选条件。
 
 ```sh
-python3 Tests/Core/T83_package_contract.py "$PREPROCESS" "$SOLVER" --only input --only inlet
+python3 Tests/Core/T83_package_contract.py "$PREPROCESS" "$SOLVER" --default-mapping-only --only input --only inlet
 ```
 
 模板变更还会选中直接读取该输入的测试。`RefinedSphere3D` 的前处理输入、运行输入或 STL 变更都会选中安装模板与 `verify --case sphere`。前处理输入或 STL 变化还会重建分层包并核查相关输出和恢复。新增模板需登记读取者。共用脚本的选测覆盖已知调用路径，改动返回值、命令行或文件结构时仍需检查其他读取者。

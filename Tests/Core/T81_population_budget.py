@@ -4,12 +4,15 @@ import argparse
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Benchmarks/TGV3D"))
+sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
+from block_archive import blocks  # noqa: E402
 from rank_gpu import launch_prefix  # noqa: E402
 
 if not __debug__:
@@ -89,7 +92,25 @@ def check_resource_windows(records, ranks):
     assert len(devices) == ranks, devices
 
 
-def check_accounting(log, ranks, levels, executing, sponge=False):
+def fluid_plan_bytes(package, levels):
+    # Independently count the V24 cells. Each job stores xyz, local FAB and
+    # the missing volume, even when that weight is zero.
+    cells = [0] * levels
+    for level in range(levels):
+        records = blocks(package / f"Level{level}/Surfels")
+        assert records, level
+        for block in records:
+            with block.open() as stream:
+                kind, _, count, reserved = stream.readline().split()
+                assert kind == "LBM3D_EB2_FLUID_V24" and reserved == "0"
+                for _ in range(int(count)):
+                    assert len(stream.readline().split()) == 7
+                cells[level] += int(count)
+    assert cells == [0, 0, 0, 1184], cells
+    return sum(cells) * struct.calcsize("@4id")
+
+
+def check_accounting(log, ranks, levels, executing, sponge=False, fluid_bytes=0):
     def records(marker):
         return [
             dict(item.split("=", 1) for item in line.split()[1:])
@@ -146,6 +167,17 @@ def check_accounting(log, ranks, levels, executing, sponge=False):
     if not executing:
         return
     assert any(int(row["ibm_device_bytes"]) for row in totals) == sponge, totals
+    for phase in ("initialize", "run"):
+        rows = [row for row in totals if row["phase"] == phase]
+        assert sum(int(row["fluid_plan_device_bytes"]) for row in rows) == fluid_bytes
+        reserved = {
+            r["rank"]: int(r["solver_device_bytes"])
+            for r in plans
+            if r["phase"] == phase
+        }
+        for row in rows:
+            assert reserved[row["rank"]] >= int(row["device_bytes"]), row
+            assert 0 <= int(row["fluid_plan_device_bytes"]) <= int(row["ibm_device_bytes"])
     check_resource_windows(records("LBM_RESOURCE"), ranks)
     check_staging(payloads, records("LBM_HALO_EXCHANGE"), ranks, levels)
     for rank in range(ranks):
@@ -309,6 +341,7 @@ def main():
         )
         ranks = 2
         levels = 4
+        fluid = fluid_plan_bytes(folder / "package", levels)
         for flag in ("--check-config", "--config"):
             result = run(folder, ranks, flag)
             log = result.stdout
@@ -319,7 +352,7 @@ def main():
             storage = [
                 line for line in log.splitlines() if line.startswith("# storage ")
             ]
-            check_accounting(log, ranks, levels, flag == "--config", sponge=True)
+            check_accounting(log, ranks, levels, flag == "--config", sponge=True, fluid_bytes=fluid)
             assert len(layouts) == levels * ranks and len(storage) == 1, log
             if flag == "--check-config":
                 assert "CONFIG_OK solve" in log and "LBM_RUN_REFINED" not in log, log

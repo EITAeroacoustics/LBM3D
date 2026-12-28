@@ -19,6 +19,8 @@
 
 ## 开发与审查入口
 
+所有编译和测试统一在获授权的工作站执行，包括 CPU、GPU、脚本单测、静态检查和回归。开发者本地 Mac 仅用于代码管理，不在本机构建或运行测试。工作站不可用时记录待验项。
+
 1. 用 `git worktree list --porcelain` 确认目标工作树。未指定时从当前 `main` 核对基线。记录实际版本与全部差异，保留未提交的工作、归档和冻结制品。
 2. 开发或审查前阅读并遵守[项目专项约束](Docs/LBM-project-constraints.md)与[硬性开发规范](Docs/LBM-development-standard.md)。专项约束是本规则的组成部分。执行前核对[测试规模上限](Docs/LBM-project-constraints.md#测试范围与资源限制)、版本、资源、冻结路径和适用判据。结论限于[支持范围](Docs/LBM-support.md)及实际验证条件。
 3. 明确必须保持的行为，按风险与拟作出的结论[选择验收等级](Docs/LBM-development-standard.md#h11-分级测试与验收)。测试编号和执行模式不能代替验收等级。
