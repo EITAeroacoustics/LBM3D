@@ -15,11 +15,12 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_MultiFab.H>
 
+#include <cerrno>
 #include <cstdio>
 #include <filesystem>
 #include <istream>
 #include <string_view>
-#include <system_error>
+#include <sys/stat.h>
 #include <vector>
 
 using namespace amrex;
@@ -34,10 +35,12 @@ void case_io::detail::ReadArchiveText(std::string const& path,
   // The published file is immutable. Stat only on the reading rank before
   // AMReX sizes the receive buffers. Preserve its missing-file semantics.
   if (ParallelDescriptor::IOProcessor()) {
-    std::error_code error;
-    auto const size = std::filesystem::file_size(path, error);
-    if ((!error && !FitsBroadcastText(size)) ||
-        error == std::errc::value_too_large)
+    struct stat info{};
+    bool const found = ::stat(path.c_str(), &info) == 0;
+    // Opening a FIFO would leave the other ranks waiting in the broadcast.
+    if (found && !S_ISREG(info.st_mode))
+      amrex::Abort("Archive metadata is not a regular file: " + path);
+    if (found ? !FitsBroadcastText(info.st_size) : errno == EOVERFLOW)
       amrex::Abort("Archive metadata exceeds AMReX broadcast limit: " + path);
   }
   ParallelDescriptor::ReadAndBcastFile(path, bytes, required);

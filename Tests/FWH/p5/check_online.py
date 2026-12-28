@@ -1,6 +1,7 @@
 """Core multi-region publication. Input packages are read-only."""
 
 import argparse
+import os
 import sys
 from pathlib import Path
 import tempfile
@@ -122,6 +123,12 @@ def test(args, folder):
     (path / "Complete").unlink()
     run("missing", "child", 1, "missing joint checkpoint")
     path.rename(folder / "retired")
+    # Use a separate, unpublished fixture. No writer will open this FIFO.
+    path.mkdir()
+    (path / "Complete").write_bytes(marker)
+    os.mkfifo(path / "Header")
+    run("pipe", "child", 1, "Archive metadata is not a regular file: state_3/Header")
+    path.rename(folder / "rejected")
     run("stopped", "stop")
     same(full, run("recovered", "child", 2))
     print("PASS abrupt exit + 1->2 bitwise", flush=True)

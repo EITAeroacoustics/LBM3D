@@ -3,6 +3,7 @@
 #include <AMReX_Gpu.H>
 #include <DeviceTelemetry.H>
 #include <ArchiveCollectives.H>
+#include <CaseInput.H>
 #include <GridQuery.H>
 #include <StagedTextFile.H>
 #include <InitialStateWriter.H>
@@ -412,7 +413,7 @@ std::uint64_t Identity(std::string const& text) {
 }
 std::string ReadText(std::string const& path) {
   amrex::Vector<char> bytes;
-  pd::ReadAndBcastFile(path, bytes, false);
+  case_io::detail::ReadArchiveText(path, bytes, false);
   if (bytes.size() < 2)
     throw std::runtime_error("missing joint checkpoint " + path);
   return std::string(bytes.data(), bytes.size() - 1);
@@ -563,7 +564,9 @@ void JointSurfacePlan::Publish(MultiRegionDriver const& driver,
   auto meta = Metadata(current);
   current.manifest = Identity(meta);
   auto header = meta + Checkpoint();
-  Agree(header, {});
+  Agree(header, case_io::FitsBroadcastText(header.size())
+                    ? ""
+                    : "joint checkpoint header exceeds AMReX broadcast limit");
   int failed = 0;
   if (pd::IOProcessor()) {
     failed =
