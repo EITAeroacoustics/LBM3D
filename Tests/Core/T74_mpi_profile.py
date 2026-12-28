@@ -136,6 +136,9 @@ def summarize(log: str, ranks: int, levels: int) -> list[dict]:
     for level in range(levels):
         group = [rows[level, rank] for rank in range(ranks)]
         steps = 20 * 2**level
+        # Each parent refreshes its forward Halo after restriction on
+        # alternate steps. Empty owners participate in the same schedule.
+        halo_calls = steps if level == levels - 1 else steps + steps // 2
         wall = remote if level == levels - 1 else {}
         if remote and any(row.get("corrected_odd_splits") != 0 for row in group):
             raise ValueError("curved wall cannot use a corrected odd split")
@@ -160,7 +163,7 @@ def summarize(log: str, ranks: int, levels: int) -> list[dict]:
             if (
                 row["steps"] != steps
                 or row["reverse_calls"] != steps // 2
-                or row["halo_calls"] < steps
+                or row["halo_calls"] != halo_calls
             ):
                 raise ValueError(f"invalid AA or halo count at level {level}")
             if row["window_s"] <= 0 or row["level_s"] <= 0:

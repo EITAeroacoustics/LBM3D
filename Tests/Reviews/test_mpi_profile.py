@@ -16,9 +16,12 @@ def record(
     cells,
     *,
     exchange=False,
+    halo_calls=None,
     timing="sample_mpi_s=0 route_mpi_s=0 ibm_wait_s=0",
 ):
     steps = 20 * 2**level
+    if halo_calls is None:
+        halo_calls = steps
     calls = steps if exchange else 0
     phases = "".join(
         f" route_{parity}_calls={calls // 2} route_{parity}_mpi_s=0"
@@ -28,7 +31,7 @@ def record(
     )
     return (
         f"LBM_MPI_PROFILE level={level} rank={rank} steps={steps} cells={cells}"
-        f" reverse_calls={steps // 2} halo_calls={steps} boxes={int(cells > 0)}"
+        f" reverse_calls={steps // 2} halo_calls={halo_calls} boxes={int(cells > 0)}"
         " sources=0 window_s=1 level_s=0.25 samples=0 routes=0"
         " sample_d2h_bytes=0 sample_h2d_bytes=0 route_d2h_bytes=0 route_h2d_bytes=0"
         " send_messages=0 recv_messages=0 send_bytes=0 recv_bytes=0"
@@ -108,7 +111,7 @@ class MpiProfileTest(unittest.TestCase):
             for field in fields
             if field.startswith(("wall_", "return_"))
         )
-        coarse = record(0, 0, 10) + extra
+        coarse = record(0, 0, 10, halo_calls=30) + extra
         fine = record(1, 0, 20, exchange=True)
         with self.assertRaisesRegex(ValueError, "partial wall"):
             summarize(coarse + "\n" + fine, 1, 2)
@@ -223,12 +226,19 @@ class MpiProfileTest(unittest.TestCase):
 
     def test_empty_rank_and_subcycling(self):
         log = "\n".join(
-            record(level, rank, 20 * rank) for level in range(2) for rank in range(2)
+            record(level, rank, 20 * rank, halo_calls=calls)
+            for level, calls in enumerate((30, 40))
+            for rank in range(2)
         )
         fine = summarize(log, 2, 2)[1]
         self.assertEqual(fine["ranks_without_boxes"], 1)
         self.assertEqual(fine["metrics"]["cells"]["max_over_mean"], 2)
         self.assertIsNone(fine["metrics"]["routes"]["max_over_mean"])
+        for before, after in ((30, 20), (30, 29), (30, 31), (40, 41)):
+            with self.subTest(before=before, after=after):
+                bad = log.replace(f"halo_calls={before}", f"halo_calls={after}", 1)
+                with self.assertRaisesRegex(ValueError, "AA or halo count"):
+                    summarize(bad, 2, 2)
 
     def test_ibm_wait_and_post_by_rank(self):
         a = record(0, 0, 10, timing="sample_mpi_s=0.5 route_mpi_s=0.125 ibm_wait_s=0.5")

@@ -20,6 +20,7 @@
 #include <charconv>
 #include <sstream>
 #include <filesystem>
+#include <cerrno>
 #include <cstring>
 #include <cstdlib>
 #include <sys/stat.h>
@@ -135,8 +136,12 @@ void Schema(std::string const& path, SurfaceList const& boxes,
             SamplingWindow window, I prefix, bool read, U signature, double dt,
             Driver driver, HistoryStage* stage = nullptr) {
   if (pd::IOProcessor()) {
-    if (!read)
-      Check(!fs::exists(fs::symlink_status(path)), path);
+    if (!read) {
+      // Peers wait at the barrier below. A lookup error must not unwind
+      // on the root alone. Even a dangling symlink occupies the target.
+      struct stat status{};
+      Check(::lstat(path.c_str(), &status) != 0 && errno == ENOENT, path);
+    }
     LocalFile local(path, read, driver);
     // Pin the newly created private inode before any metadata error can
     // trigger the phase cleanup. Never claim a failed or existing file.

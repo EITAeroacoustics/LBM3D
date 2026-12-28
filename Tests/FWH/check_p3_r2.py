@@ -100,6 +100,12 @@ def cpu(args, work):
     invalid.mkdir()
     mpi(invalid, [exe, "invalid-driver"], env, "hdf5_driver must be auto or mpio")
     assert not list(invalid.glob("pair.*"))
+    # A cyclic parent yields ELOOP even with elevated filesystem privileges.
+    lookup = work / "lookup-error"
+    lookup.mkdir()
+    (lookup / "loop").symlink_to("loop")
+    mpi(lookup, [exe, "lookup-error"], env, "Parallel archive rank=0: loop/pair.h5")
+    assert (lookup / "loop").is_symlink() and not list(lookup.glob("pair.*"))
     resume = work / "restart"
     resume.mkdir()
     mpi(resume, [exe, "restart"], env)

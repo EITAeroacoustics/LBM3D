@@ -161,7 +161,9 @@ Halo 标签只保存本地 FAB 下标，借用分布函数场的 AMReX 数组表
 
 另开启 `lbm3d.mpi_profile=1` 时，每层每个 rank 输出一行 `LBM_MPI_PROFILE`，包含实际块分配、Halo 消息和字节、等待、CUDA 流耗时、层间操作、IBM 采样及反射质量路由。默认关闭。开启时用 [T74](../Tests/Core/T74_mpi_profile.py) 检查计数与收发平衡，计时对照需关闭该选项。见[指标口径及首轮实测](../Tests/Core/mpi_profile_20261212.md)和[M2 设备采样记录](../Tests/IBM/m2_sampling_20261212.md)。当前 sample_d2h_bytes 和 sample_h2d_bytes 仅统计远程采样分布函数，分别与本 rank 发送量和接收量一致。
 
-纯单步计时要求 `lbm3d.metrics_interval=0`、`lbm3d.wall_time_limit_s=0` 和 `lbm3d.progress_interval>=30`；若案例包含 Surfel，`ibm.load_interval` 还必须为 0 或大于 30，避免第 11～30 步的测量窗包含诊断归约、壁钟同步或步数日志。
+T74 的 20 个粗步内，层 ℓ 共推进 N = 20 × 2^ℓ 步。每秩反向交换 N/2 次。最细层的 Halo 总调用数为 N，父层在限制后每两步额外刷新一次正向 Halo，总计 3N/2 次。无本地块的进程也遵循这一顺序。调用次数不等于实际发送的消息数。
+
+纯单步计时要求 `lbm3d.metrics_interval=0`、`lbm3d.wall_time_limit_s=0` 和 `lbm3d.progress_interval>=30`。若案例包含 Surfel，`ibm.load_interval` 还必须为 0 或大于 30，避免第 11～30 步的测量窗包含诊断归约、壁钟同步或步数日志。
 
 ### 积分面采样与归档
 

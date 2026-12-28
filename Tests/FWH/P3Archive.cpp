@@ -26,8 +26,9 @@ void Produce(bool owner, std::string_view mode) {
   std::string record;
   SamplingWindow window{1, 1, mode == "late" ? 1 : 2};
   auto save = [&](std::string text) { record = std::move(text); };
-  auto receiver = MakeSeries("pair", window, .25, {Tile("a"), Tile("b")}, 0,
-                             false, "", save);
+  auto path = mode == "lookup-error" ? "loop/pair" : "pair";
+  auto receiver =
+      MakeSeries(path, window, .25, {Tile("a"), Tile("b")}, 0, false, "", save);
   receiver->Prepare(false);
   Values value{1, 2, 3, 4, 0};
   std::vector<RowView> views;
