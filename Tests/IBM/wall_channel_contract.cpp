@@ -40,7 +40,7 @@ void Shift(Cell& c) {
 }
 
 // The central columns of plate.py are translation invariant in x and z.
-// Restrict their actual V24 routes and stencils. Extend only the regular
+// Restrict their actual V25 routes and stencils. Extend only the regular
 // fluid across the periodic y seam. All route moments are cell relative.
 struct Channel {
   double h, lower = 0, upper = 0;

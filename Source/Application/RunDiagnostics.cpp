@@ -287,7 +287,7 @@ private:
 };
 
 // One observer handles all probe groups so their gathers remain batched.
-// The checkpoint writer still owns publication of the V1 index.
+// The checkpoint writer still owns publication of the probe index.
 class ProbeObserver final : public StepObserver {
 public:
   ProbeObserver(DiagnosticsConfig const& config, PreparedDiagnostics& prepared,
@@ -342,7 +342,7 @@ public:
   void BeforeCheckpoint(Levels const&) override {
     std::ostringstream index;
     index
-        << "LBM3D_PROBES_V1 group interval_steps last_step bytes output_file\n";
+        << "LBM3D_PROBES_V2 group interval_steps last_step bytes output_file\n";
     for (std::size_t i = 0; i < m_series.size(); ++i)
       m_series[i]->FlushCheckpoint(index, m_config.probe_groups[i].name);
     m_segments = index.str();

@@ -2,7 +2,7 @@
 #define LBM3D_EB_WALL_PARAMETERS_H_
 #include <PhysicsParameters.H>
 namespace lbm3d {
-// Immutable host/device values for a stationary V24 wall. The inner law is
+// Immutable host/device values for a stationary V25 wall. The inner law is
 // also used for the pressure-gradient transition at y+ in [5,35].
 struct EbWallParameters {
   double height = 1.;

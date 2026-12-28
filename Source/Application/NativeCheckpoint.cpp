@@ -66,7 +66,7 @@ Span Walk(int first, amrex::BoxArray const& mesh, amrex::Geometry const& geom,
           amrex::FabArrayBase const* state, amrex::BoxList* flat) {
   Span span{first};
   std::map<int, Word> load;
-  // V1 had deterministic limits. Continue to validate its exact cuts.
+  // Small windows have deterministic cuts, independent of writer ownership.
   int end = saved_end && target > BatchLimit ? saved_end : int(mesh.size());
   for (int i = first; i < end; ++i) {
     if (i - first == MaxBoxes) {
@@ -719,13 +719,11 @@ struct Index {
 
   void Create(int step, int boxes, Word limit, int width) {
     Require(output.Create(file + ".tmp"), "cannot create " + file);
-    // V3 ranges are physical ordinals. The signed width determines the
-    // global identity of every ordinal independently of the reader layout.
-    int version = width != 1 ? 3 : (limit > BatchLimit ? 2 : 1);
-    Append("LBM3D_IFAB_INDEX_" + std::to_string(version) + " " +
-           std::to_string(step) + " " + std::to_string(boxes) + " " +
-           std::to_string(limit) +
-           (width != 1 ? " " + std::to_string(width) : "") + "\n");
+    // Physical ordinals use the same schema for consecutive and interleaved
+    // runs.
+    Append("LBM3D_IFAB_INDEX_4 " + std::to_string(step) + " " +
+           std::to_string(boxes) + " " + std::to_string(limit) + " " +
+           std::to_string(width) + "\n");
   }
 
   void Store(Batch const& batch) {
@@ -763,15 +761,12 @@ struct Index {
     std::string magic;
     int clock, count;
     Word target;
-    Require((input >> magic >> clock >> count >> target) && clock == step &&
-                count == boxes &&
-                ((magic == "LBM3D_IFAB_INDEX_1" && target > 0 &&
-                  target <= BatchLimit) ||
-                 (magic == "LBM3D_IFAB_INDEX_2" && target > BatchLimit &&
-                  target <= WindowLimit) ||
-                 (magic == "LBM3D_IFAB_INDEX_3" && target == WindowLimit &&
-                  (input >> width) && (width == 4 || width == 8) &&
-                  width <= count)),
+    Require((input >> magic >> clock >> count >> target >> width) &&
+                magic == "LBM3D_IFAB_INDEX_4" && clock == step &&
+                count == boxes && target > 0 && target <= WindowLimit &&
+                width <= count &&
+                (width == 1 ||
+                 ((width == 4 || width == 8) && target == WindowLimit)),
             "incompatible manifest " + file);
     return target;
   }

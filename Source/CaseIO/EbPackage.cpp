@@ -21,8 +21,9 @@ std::vector<EbRoutePair> ReadEbRoutes(std::string const& directory, int boxes) {
     return std::runtime_error("Invalid " + path +
                               ". Regenerate the case package.");
   };
-  if (!std::getline(id, identity) || !std::getline(input, line) ||
-      line != "AA1 " + identity)
+  if (!std::getline(id, identity) ||
+      !identity.starts_with("LBM3D_HDF5_2 Records ") ||
+      !std::getline(input, line) || line != "AA1 " + identity)
     throw invalid();
   auto hash = case_io::Digest(identity.data(), identity.size());
   std::vector<EbRoutePair> pairs;
@@ -58,7 +59,9 @@ std::vector<EbSampleGroup> ReadEbSamples(std::string const& directory,
       fluid(directory + "/Level" + std::to_string(level) + "/Surfels/Identity");
   std::string line, a, b;
   if (!std::getline(eb, a) || !std::getline(fluid, b) ||
-      !std::getline(input, line) || line != "AA1 " + a + " " + b)
+      !a.starts_with("LBM3D_HDF5_2 Records ") ||
+      !b.starts_with("LBM3D_HDF5_2 Records ") || !std::getline(input, line) ||
+      line != "AA1 " + a + " " + b)
     throw invalid();
   auto hash = case_io::Digest("", 0);
   std::vector<EbSampleGroup> groups;
@@ -93,7 +96,9 @@ std::vector<EbSampleGroup> ReadEbSamples(std::string const& directory,
 
 void ReadEbWork(std::string const& directory, LoadedCasePackage const& package,
                 std::function<void(int, EbBlockWork)> const& consume) {
-  if (!package.has_surfels || package.surfel_level < 1)
+  (void)package.FilesFor(directory);
+  if (!case_io::detail::SupportedCase(package.version) ||
+      !package.has_surfels || package.surfel_level < 1)
     throw std::invalid_argument(
         "EB2 work estimates require a refined Surfel package.");
   auto const& boxes = LevelBoxes(package, package.surfel_level);
@@ -136,7 +141,7 @@ case_io::ReadEbBlocks(std::string const& directory,
       !case_io::detail::SupportedCase(package.version) || level < 1 ||
       level != LevelCount(package) - 1)
     throw std::invalid_argument(
-        "EB2 block read requires a V24 EB2 finest level.");
+        "EB2 block read requires a V25 EB2 finest level.");
   auto const& boxes = LevelBoxes(package, level);
   auto const geometry = LevelGeometry(package, level);
   if (layout.mapping.size() != boxes.size())
@@ -158,7 +163,7 @@ case_io::ReadEbBlocks(std::string const& directory,
         case_io::RecordBatch::Standard);
   } catch (std::exception const& error) {
     throw std::runtime_error(
-        std::string("V24 EB2 read failed. Regenerate the package. ") +
+        std::string("V25 EB2 read failed. Regenerate the package. ") +
         error.what());
   }
   std::sort(plans.begin(), plans.end(),

@@ -24,7 +24,7 @@ CurvedWall::CurvedWall(std::vector<case_io::EbBlock> const& blocks,
       auto const it = centers.find(patch.cell);
       AMREX_ALWAYS_ASSERT_WITH_MESSAGE(it != centers.end(),
                                        "EB2 wall lacks its cut fluid cell.");
-      // V24 fluid centroids are global. Surface centroids are measured
+      // V25 fluid centroids are global. Surface centroids are measured
       // from the lower corner, with the EB2 normal pointing into solid.
       double distance = 0;
       for (int d = 0; d < 3; ++d) {

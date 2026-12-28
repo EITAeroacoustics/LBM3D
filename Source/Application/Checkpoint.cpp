@@ -50,9 +50,9 @@ std::string Header(std::string const& metadata, int step, int levels,
                    case_io::Driver driver, bool native) {
   std::ostringstream text;
   text.exceptions(std::ios::badbit | std::ios::failbit);
-  text << (native ? native_aa::Magic : "LBM3D_RESTART_HDF5_2") << " " << step
+  text << (native ? native_aa::Magic : "LBM3D_RESTART_HDF5_3") << " " << step
        << " " << levels << " " << Backend(native, driver);
-  text << " storage=1";
+  text << " storage=2";
   text << '\n';
   for (auto digest : identities)
     text << digest << "\n";
@@ -285,7 +285,6 @@ CheckpointPlan::CheckpointPlan(CaseInput const& source,
       << " rho0=1 weights=v1 nu=" << parameters.nu;
   input_options.Model().AppendIdentity(out);
   // A raw AA array does not identify the method used at a refinement seam.
-  // Preserve single-level V1/V2 headers byte for byte.
   if (levels > 1)
     out << " " << LBM3D::Model::refinement;
   out << " static=" << package.FilesFor(directory).StaticIdentity() << "\n";
@@ -318,9 +317,9 @@ CheckpointPlan::CheckpointPlan(CaseInput const& source,
 #if LBM_NATIVE_AA_CHECKPOINT
   m_read_native = magic == native_aa::Magic;
 #endif
-  if (!m_read_native && magic != "LBM3D_RESTART_HDF5_2")
-    throw std::runtime_error("HDF5 V2 checkpoint required. Resume HDF5 V1 "
-                             "with the original solver and case package.");
+  if (!m_read_native && magic != "LBM3D_RESTART_HDF5_3")
+    throw std::runtime_error("HDF5 V3 checkpoint required. Regenerate the case "
+                             "package and checkpoint with this release.");
   int stored_levels = 0;
   std::string stored_driver;
   input >> stored_levels >> stored_driver;
@@ -328,9 +327,9 @@ CheckpointPlan::CheckpointPlan(CaseInput const& source,
     throw std::runtime_error("Invalid HDF5 level count");
   if (stored_driver == Backend(m_read_native, m_read_driver)) {
     std::string token;
-    if (!(input >> token) || token != "storage=1")
+    if (!(input >> token) || token != "storage=2")
       throw std::runtime_error(
-          "Unsupported historical MPIO checkpoint without storage=1");
+          "Unsupported historical MPIO checkpoint without storage=2");
     m_read_driver = case_io::Driver::Mpio;
   } else {
     throw std::runtime_error("Unsupported checkpoint HDF5 driver " +

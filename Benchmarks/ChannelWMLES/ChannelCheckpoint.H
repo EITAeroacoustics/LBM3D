@@ -26,7 +26,7 @@ inline std::string Identity(int half, int layer, bool wide, bool box_mode,
                             lbm3d::PhysicsParameters const& physics) {
   std::ostringstream config;
   auto const& law = physics.planar_wall->law;
-  config << std::setprecision(17) << "CHANNEL_AA1 " << half << ' ' << layer
+  config << std::setprecision(17) << "CHANNEL_AA2 " << half << ' ' << layer
          << ' ' << wide << ' ' << box_mode << ' ' << asymmetric << ' '
          << interval << ' ' << stresses << ' ' << nu << ' ' << drive << ' '
          << physics.relaxation.cs << ' '
@@ -52,22 +52,22 @@ inline void Save(lbm3d::LBM3D const& solver, std::string const& path,
   AMREX_ALWAYS_ASSERT(step > 0 && step % 2 == 0);
   auto const driver = io::OutputDriver();
   io::ValidateDriver(driver);
-  auto const id = io::WriteStateArchive(
-      storage, path, field, Sizes(field),
-      [&](int block) {
+  auto scratch = io::HostStorage<char>();
+  io::StatePacking packing{
+      scratch, [&](int block, std::span<char> bytes) {
         auto const box = field.boxArray()[block];
         auto const count = box.numPts() * lbm3d::d3q19::ndir;
         amrex::Gpu::DeviceVector<Population> packed(count);
         field[block].copyToMem<amrex::RunOn::Device>(box, 0, lbm3d::d3q19::ndir,
                                                      packed.data());
         amrex::Gpu::streamSynchronize();
-        std::string bytes(count * sizeof(Population), '\0');
+        AMREX_ALWAYS_ASSERT(bytes.size() == count * sizeof(Population));
         amrex::Gpu::dtoh_memcpy(bytes.data(), packed.data(), bytes.size());
-        return bytes;
-      },
-      driver);
+      }};
+  auto const id =
+      io::WritePackedState(storage, path, field, Sizes(field), packing, driver);
   std::ostringstream header;
-  header << step << ' ' << id << ' ' << "mpio_v1" << ' ' << config;
+  header << step << ' ' << id << ' ' << "mpio_v2" << ' ' << config;
   auto const text = header.str();
   auto const key = io::Digest(text.data(), text.size());
   int failed = 0;
@@ -109,15 +109,15 @@ inline void Resume(lbm3d::CaseDefinition& problem, std::string const& path,
           actual == config && io::Digest(header.data(), header.size()) == key &&
           step > 0 && step < end && step % 2 == 0 && step % interval == 0,
       "Invalid channel checkpoint identity, statistics interval or final step");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(token == "mpio_v1",
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(token == "mpio_v2",
                                    "Unknown channel checkpoint driver");
   auto const driver = io::Driver::Mpio;
   io::ValidateDriver(driver);
   problem.initial_condition = [=](lbm3d::InitialStateWriter& writer) {
     writer.RestoreRaw(step, [&](DistributionFab& field) {
-      io::ReadStateArchive(
+      io::ReadStateViews(
           storage, id, path, field, Sizes(field),
-          [&](int block, std::string const& payload) {
+          [&](int block, std::string_view payload) {
             auto const box = field.boxArray()[block];
             auto const count = box.numPts() * lbm3d::d3q19::ndir;
             AMREX_ALWAYS_ASSERT(payload.size() == count * sizeof(Population));

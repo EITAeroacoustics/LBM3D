@@ -110,7 +110,7 @@ def hashes(path, boxes, key):
             data = values[offset : offset + size].tobytes()
             assert len(data) == int(row[3])
             if key == "Records":
-                # V24 renumbers retained blocks and recomputes the record checksum.
+                # V25 renumbers retained blocks and recomputes the record checksum.
                 assert struct.unpack_from("=i", data, 16)[0] == number
                 data = data[:16] + data[20:-8]
                 result[box] = hashlib.sha256(data).digest()
@@ -230,7 +230,7 @@ def exercise(root, writer, solver):
         assert not final.exists() and not partial.exists()
     (root / "parent-link").unlink()
 
-    # V24 requires exact parent coverage even for a one-cell-wide patch
+    # V25 requires exact parent coverage even for a one-cell-wide patch
     # with non-aligned bounds and different maximum block sizes per axis.
     thin = root / "thin"
     thin.mkdir()
@@ -249,9 +249,9 @@ def exercise(root, writer, solver):
     for log in (check, actual):
         assert "level=1 dx=0.5 blocks=6 cells=1144" in log, log
     header = (thin / "package/Header").read_text()
-    assert header.startswith("LBM3D_CASE_V24\n")
+    assert header.startswith("LBM3D_CASE_V25\n")
     assert "((3,4,7) (3,14,19) (0,0,0))" in header
-    print("V24 exact thin patch PASS", flush=True)
+    print("V25 exact thin patch PASS", flush=True)
 
     # Exercise a concave STL and overlapping regions with no removable block.
     concave = ROOT / "Examples/NonconvexSTL"

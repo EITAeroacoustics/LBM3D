@@ -1,4 +1,4 @@
-"""Check V24 package integrity, reachable end times and oblique inlet data."""
+"""Check V25 package integrity, reachable end times and oblique inlet data."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -39,7 +39,7 @@ def check_oversized_metadata(work, launch, writer, solver):
             # A fresh directory per case, never a hard link or a copied archive.
             directory = Path(tempfile.mkdtemp(dir=work))
             if name == "Header":
-                marker = "LBM3D_RESTART_HDF5_2 0" if restart else "LBM3D_CASE_V24"
+                marker = "LBM3D_RESTART_HDF5_3 0" if restart else "LBM3D_CASE_V25"
                 with (directory / "Complete").open("x") as stream:
                     stream.write(marker + "\n")
             path = directory / name
@@ -62,7 +62,7 @@ def check_targets(work, launch, writer, solver, selected, *, default_only=False)
     base = "package.directory = package\nfluid.kinematic_viscosity = 0.02\n"
     zero = base + "run.max_steps = 0\n"
     package = work / "package"
-    version = "LBM3D_CASE_V24"
+    version = "LBM3D_CASE_V25"
     manifest_file = package / "Manifest"
 
     if "single" in selected:
@@ -88,7 +88,7 @@ def check_targets(work, launch, writer, solver, selected, *, default_only=False)
         launch(solver, zero, ranks=2, check=True, error="Manifest")
         manifest_file.write_text(original_manifest)
         # Even matching old markers must fail before interpreting the layout.
-        for old_version in (4, 7, 9, 10, 17, 19, 20, 21, 22, 23):
+        for old_version in (4, 7, 9, 10, 17, 19, 20, 21, 22, 23, 24):
             tag = f"LBM3D_CASE_V{old_version}"
             marker.write_text(tag + "\n")
             header.write_text(original_header.replace(version, tag))
@@ -100,7 +100,7 @@ def check_targets(work, launch, writer, solver, selected, *, default_only=False)
             damaged = original_header.splitlines()
             damaged[4] = flags
             header.write_text("\n".join(damaged) + "\n")
-            launch(solver, zero, check=True, error="Invalid V24 Header flags")
+            launch(solver, zero, check=True, error="Invalid V25 Header flags")
         header.write_text(original_header)
         manifest_file.write_text(original_manifest.replace(version, "LBM3D_CASE_V21"))
         for check in (True, False):
@@ -215,9 +215,9 @@ def check_targets(work, launch, writer, solver, selected, *, default_only=False)
         work_file.unlink()
         launch(solver, zero, ranks=2, check=True, error="EbWork")
         work_file.write_text(original)
-        for tag in ("LBM3D_CASE_V21", "LBM3D_CASE_V22", "LBM3D_CASE_V23"):
+        for tag in ("LBM3D_CASE_V21", "LBM3D_CASE_V22", "LBM3D_CASE_V23", "LBM3D_CASE_V24"):
             manifest_file.write_text(manifest.replace(version, tag))
-            launch(solver, zero, check=True, error="V24 required")
+            launch(solver, zero, check=True, error="V25 required")
         manifest_file.write_text(manifest)
         launch(solver, weighted, ranks=4, check=True)
         print("EB work table and manifest migration passed", flush=True)
@@ -298,7 +298,7 @@ def main():
     solver = args.solver.resolve(strict=True)
     env = dict(os.environ, OMP_NUM_THREADS="1")
 
-    with tempfile.TemporaryDirectory(prefix="lbm3d-v24-") as folder:
+    with tempfile.TemporaryDirectory(prefix="lbm3d-v25-") as folder:
         work = Path(folder)
 
         def launch(binary, text, ranks=1, check=False, error=None):

@@ -1,4 +1,4 @@
-"""Fixed and rotating surface 3-D pressure integration from a V1 XDMF entry."""
+"""Fixed and rotating surface 3-D pressure integration from a V2 XDMF entry."""
 
 import argparse
 import csv

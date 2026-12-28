@@ -1,4 +1,4 @@
-"""Generate the original or matched sphere inputs for the V24 reflection control."""
+"""Generate the original or matched sphere inputs for the V25 reflection control."""
 
 import argparse
 import shutil

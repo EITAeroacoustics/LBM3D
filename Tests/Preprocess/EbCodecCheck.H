@@ -10,7 +10,7 @@
 
 namespace lbm3d::tests {
 
-// T70 only. Check directly against the archived V24 bytes, including when
+// T70 only. Check directly against the archived V25 bytes, including when
 // the original writer used ostream and the reader repartitioned the boxes.
 inline void CheckEbCodec(std::string const& directory,
                          std::vector<case_io::EbBlock> const& blocks, int level,

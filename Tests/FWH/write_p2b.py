@@ -14,7 +14,7 @@ import numpy as np
 from check_p2a import polygon
 
 SOURCE = Path(__file__).with_name("reference") / "dual_rotor.json"
-FORMAT = "EXAFLOW_FWH_V1"
+FORMAT = "EXAFLOW_FWH_V2"
 FIELDS = {"density": 0, "velocity": slice(1, 4), "pressure_fluctuation": 4}
 
 

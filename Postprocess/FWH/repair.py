@@ -15,28 +15,28 @@ import h5py
 import numpy as np
 
 if __package__:
-    from . import replay as v1
+    from . import replay
     from .mpio import publish
 else:
-    import replay as v1
+    import replay
     from mpio import publish
 
-require = v1.require
+require = replay.require
 CLOCK_CHUNK = 1024
 
 
 def authorization(checkpoint):
     header = (checkpoint / "Header").read_bytes()
     marker = (checkpoint / "Complete").read_bytes()
-    magic = b"LBM3D_RESTART_HDF5_2 "
+    magic = b"LBM3D_RESTART_HDF5_3 "
     require(
         header.startswith(magic)
-        and marker == magic + str(v1.digest(header, 0)).encode() + b"\n",
+        and marker == magic + str(replay.digest(header, 0)).encode() + b"\n",
         "invalid checkpoint marker",
     )
     first = header.partition(b"\n")[0].split()
     require(
-        first[3:] == [b"mpio", b"storage=1"]
+        first[3:] == [b"mpio", b"storage=2"]
         and first[1].isdigit()
         and first[2].isdigit(),
         "invalid checkpoint header",
@@ -92,7 +92,7 @@ def copy_arrays(src, dst, names):
     # Copy logical datasets only. Do not import links, virtual data or old tails.
     require(set(src) == set(names), f"{src.name}: unexpected arrays")
     for key in names:
-        data = v1.child(src, key, h5py.Dataset)
+        data = replay.child(src, key, h5py.Dataset)
         require(data.dtype.kind in "fiu" and data.ndim in (1, 2), data.name)
         result = dst.create_dataset(key, data.shape, dtype=data.dtype)
         for first in range(0, len(data), 65536):
@@ -100,16 +100,20 @@ def copy_arrays(src, dst, names):
 
 
 def prefix_end(src, step, signature, count):
-    meta = v1.child(src, "Metadata")
+    meta = replay.child(src, "Metadata")
+    require(meta.attrs.get("format") == replay.FORMAT, "unexpected FW-H format")
     require(
-        meta.attrs.get("integrity") in (v1.INTEGRITY, v1.ORDERED_PROFILE),
+        meta.attrs.get("solver_version") == replay.PRODUCER, "unexpected solver_version"
+    )
+    require(
+        meta.attrs.get("integrity") in (replay.INTEGRITY, replay.ORDERED_PROFILE),
         "repair requires P3_ROWS_1 or ordered wall content checksums",
     )
     require(
-        v1.unsigned(meta, "sampling_signature") == signature,
+        replay.unsigned(meta, "sampling_signature") == signature,
         "checkpoint configuration mismatch",
     )
-    m = v1.attributes(
+    m = replay.attributes(
         meta,
         integers=(
             "start_step",
@@ -142,16 +146,16 @@ def prefix_end(src, step, signature, count):
 
 
 def prefix_bytes(src, count, segments):
-    # Only the authorized rows are copied. V1 has five FP64 values per panel
+    # Only the authorized rows are copied. V2 has five FP64 values per panel
     # per frame. Count geometry once per surface, never follow Motion aliases.
     chunks = sum((n + CLOCK_CHUNK - 1) // CLOCK_CHUNK for n in (count, count, segments))
     size = chunks * CLOCK_CHUNK * 8
-    groups = v1.child(src, "Surfaces")
+    groups = replay.child(src, "Surfaces")
     for name in groups:
-        geo = v1.child(v1.child(groups, name), "Geometry")
-        size += 40 * count * len(v1.dataset(geo, "surfel_id", (None,), "<u8"))
+        geo = replay.child(replay.child(groups, name), "Geometry")
+        size += 40 * count * len(replay.dataset(geo, "surfel_id", (None,), "<u8"))
         for key in geo:
-            data = v1.child(geo, key, h5py.Dataset)
+            data = replay.child(geo, key, h5py.Dataset)
             size += prod(data.shape) * data.dtype.itemsize
     return size
 
@@ -169,15 +173,15 @@ def check_space(directory, stage, required):
 
 
 def copy_prefix(src, dst, last, count, segments):
-    meta = v1.child(src, "Metadata")
+    meta = replay.child(src, "Metadata")
     out = dst.create_group("Metadata")
     copy_attrs(meta, out)
     for key, value in (("committed_count", count), ("end_step", last), ("complete", 1)):
         out.attrs.modify(key, np.int64(value))
-    clock = v1.child(src, "Time")
+    clock = replay.child(src, "Time")
     target = dst.create_group("Time")
     for key, n in (("step", count), ("time", count), ("segment_start", segments)):
-        data = v1.dataset(clock, key, (None,), "<f8" if key == "time" else "<i8")
+        data = replay.dataset(clock, key, (None,), "<f8" if key == "time" else "<i8")
         require(len(data) >= n, f"short {key}")
         axis = target.create_dataset(
             key, (n,), dtype=data.dtype, maxshape=(None,), chunks=(CLOCK_CHUNK,)
@@ -185,35 +189,38 @@ def copy_prefix(src, dst, last, count, segments):
         for i in range(0, n, 65536):
             stop = min(i + 65536, n)
             axis[i:stop] = data[i:stop]
-    regions = v1.child(src, "Regions")
+    regions = replay.child(src, "Regions")
     for region in regions:
-        motion = v1.child(v1.child(regions, region), "Motion")
+        motion = replay.child(replay.child(regions, region), "Motion")
         copy_attrs(motion, dst.create_group(f"Regions/{region}/Motion"))
-    groups = v1.child(src, "Surfaces")
+    groups = replay.child(src, "Surfaces")
     dst.create_group("Surfaces")
     for name in groups:
-        group = v1.child(groups, name)
+        group = replay.child(groups, name)
         region = group.attrs["region_id"]
         require(region in regions.keys() and "/" not in region, "invalid region")
         motion = regions[region]["Motion"]
         require(
-            v1.child(group, "Motion").id == motion.id, f"{name}: inconsistent motion"
+            replay.child(group, "Motion").id == motion.id,
+            f"{name}: inconsistent motion",
         )
         surface = dst["Surfaces"].create_group(name)
         copy_attrs(group, surface)
         surface["Motion"] = dst[f"Regions/{region}/Motion"]
-        geo = v1.child(group, "Geometry")
+        geo = replay.child(group, "Geometry")
         result = surface.create_group("Geometry")
         copy_attrs(geo, result)
         extra = ("surfel_cell", "subcell_id") if group.attrs["body_id"] else ()
-        copy_arrays(geo, result, (*v1.STATIC, "coordinates", "connectivity", *extra))
-        fields = v1.child(group, "Fields")
+        copy_arrays(
+            geo, result, (*replay.STATIC, "coordinates", "connectivity", *extra)
+        )
+        fields = replay.child(group, "Fields")
         frames = surface.create_group("Fields")
         for row in range(count):
-            frame = v1.child(fields, f"{row:08d}")
+            frame = replay.child(fields, f"{row:08d}")
             result = frames.create_group(f"{row:08d}")
             copy_attrs(frame, result)
-            copy_arrays(frame, result, v1.DYNAMIC)
+            copy_arrays(frame, result, replay.DYNAMIC)
 
 
 def write_entry(file, entry):
@@ -239,7 +246,7 @@ def write_entry(file, entry):
         domain = ET.Element("Domain")
         info(
             domain,
-            Format=v1.FORMAT,
+            Format=replay.FORMAT,
             Integrity=meta["integrity"],
             SamplingSignature=meta["sampling_signature"],
             Metadata=filename + ":/Metadata",
@@ -288,15 +295,19 @@ def write_entry(file, entry):
                     ET.SubElement(grid, "Geometry", GeometryType="XYZ"),
                     geo["coordinates"],
                 )
-                for key in (*v1.STATIC, *v1.DYNAMIC):
-                    group = geo if key in v1.STATIC else surface["Fields"][f"{row:08d}"]
+                for key in (*replay.STATIC, *replay.DYNAMIC):
+                    group = (
+                        geo if key in replay.STATIC else surface["Fields"][f"{row:08d}"]
+                    )
                     item(
                         ET.SubElement(
                             grid,
                             "Attribute",
                             Name=key,
                             Center="Cell",
-                            AttributeType="Vector" if key in v1.VECTORS else "Scalar",
+                            AttributeType="Vector"
+                            if key in replay.VECTORS
+                            else "Scalar",
                         ),
                         group[key],
                     )
@@ -326,10 +337,10 @@ def repair(checkpoint, prefix, driver="mpio"):
         data = Path(tmp) / h5.name
         entry = Path(tmp) / xml.name
         scratch = Path(tmp) / "image"
-        with v1.open_archive(parent) as src:
+        with replay.open_archive(parent) as src:
             last = prefix_end(src, step, signature, count)
             # The final verification will replay this authorized prefix.
-            v1.check_replay(src, count)
+            replay.check_replay(src, count)
             # The private image and MPIO copy coexist on the output filesystem.
             # Publication uses hard links, so it needs no third copy.
             check_space(
@@ -339,27 +350,27 @@ def repair(checkpoint, prefix, driver="mpio"):
                 copy_prefix(src, dst, last, count, segments)
                 write_entry(dst, entry)
                 checksum = 0
-                if dst["Metadata"].attrs["integrity"] == v1.ORDERED_PROFILE:
+                if dst["Metadata"].attrs["integrity"] == replay.ORDERED_PROFILE:
                     for name in sorted(dst["Surfaces"]):
-                        seal = v1.unsigned(
+                        seal = replay.unsigned(
                             dst["Surfaces"][name]["Geometry"], "checksum"
                         )
-                        checksum = v1.digest(struct.pack("<Q", seal), checksum)
+                        checksum = replay.digest(struct.pack("<Q", seal), checksum)
         # The image (including metadata) and XML now occupy real space.
         check_space(prefix.parent, "MPIO repack", scratch.stat().st_size)
         # Keep the repaired archive private until its frame digests match.
-        subprocess.run([pack, scratch, data, driver], check=True)
-        require(v1.storage_driver(data) == driver, "unexpected repair driver")
+        subprocess.run([pack, scratch, data, "mpio-v2"], check=True)
+        require(replay.storage_driver(data) == driver, "unexpected repair driver")
         scratch.unlink()
         starts = 0
-        for frame in v1.read_frames(entry):
+        for frame in replay.read_frames(entry):
             require(
-                frame.integrity in (v1.INTEGRITY, v1.ORDERED_PROFILE),
+                frame.integrity in (replay.INTEGRITY, replay.ORDERED_PROFILE),
                 "missing integrity",
             )
             checksum ^= frame.field_digest
             if frame.segment_start:
-                checksum ^= v1.digest(f"segment {starts} {frame.row}".encode())
+                checksum ^= replay.digest(f"segment {starts} {frame.row}".encode())
                 starts += 1
         require(
             starts == segments and checksum == expected,

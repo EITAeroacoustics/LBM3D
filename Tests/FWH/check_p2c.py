@@ -1,4 +1,4 @@
-"""Verify isolated replay, independent declaration permutations and V1 failures."""
+"""Verify isolated replay, independent declaration permutations and V2 failures."""
 
 import json
 import os
@@ -224,12 +224,13 @@ def storage_cases(root):
     # A production reader must check both the physical layout and exact
     # scalar marker. Portable fixtures remain restricted to example replay.
     for label, block, marker, reason in (
-        ("valid", 512, np.uint8(1), None),
-        ("plain", None, np.uint8(1), "user block"),
-        ("wrong-offset", 1024, np.uint8(1), "user block"),
+        ("valid", 512, np.uint8(2), None),
+        ("plain", None, np.uint8(2), "user block"),
+        ("wrong-offset", 1024, np.uint8(2), "user block"),
         ("missing", 512, None, "storage marker"),
-        ("wrong-type", 512, np.int32(1), "storage marker"),
-        ("wrong-shape", 512, np.array([1], dtype=np.uint8), "storage marker"),
+        ("wrong-type", 512, np.int32(2), "storage marker"),
+        ("wrong-shape", 512, np.array([2], dtype=np.uint8), "storage marker"),
+        ("previous", 512, np.uint8(1), "storage marker"),
         ("wrong-value", 512, np.uint8(0), "storage marker"),
     ):
         path = root / f"{label}.h5"

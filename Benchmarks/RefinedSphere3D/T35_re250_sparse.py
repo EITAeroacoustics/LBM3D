@@ -228,7 +228,7 @@ def parse_run(
             " sponge_overlap=rss_local_max_cap"
         )
     if not run.group(0).endswith(expected_sponge):
-        raise ValueError("Solver L0 sponge coverage differs from the V24 package")
+        raise ValueError("Solver L0 sponge coverage differs from the V25 package")
     completed = int(done.group(1))
     actual_time = float(done.group(2))
     level_steps = [int(value) for value in done.group(4).split(",")]
@@ -487,7 +487,7 @@ def main() -> None:
         else None
     )
     settings = case_settings(inputs)
-    if settings["version"] != "LBM3D_CASE_V24":
+    if settings["version"] != "LBM3D_CASE_V25":
         parser.error("Regenerate the sphere package with EB2 before running T35")
     try:
         window_end = diagnostic_window_end(

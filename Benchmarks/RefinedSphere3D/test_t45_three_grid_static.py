@@ -65,7 +65,7 @@ class ThreeGridStaticTest(unittest.TestCase):
 
     def test_actual_amrex_l0_probe_fills_d96_domain(self) -> None:
         cells = SPECS["D96"][2]
-        boxes = base_boxes_from_header(HEADERS / "D96.Header", cells)
+        boxes = base_boxes_from_header(HEADERS / "D96-V25.Header", cells)
         self.assertEqual(level_counts([boxes]), [cells[0] * cells[1] * cells[2]])
         self.assertTrue(
             all(max(box[d + 3] - box[d] for d in range(3)) <= 32 for box in boxes)
@@ -75,7 +75,7 @@ class ThreeGridStaticTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             header = Path(directory) / "Header"
             header.write_text(
-                (HEADERS / "D96.Header").read_text().replace("(12 0", "(13 0")
+                (HEADERS / "D96-V25.Header").read_text().replace("(12 0", "(13 0")
             )
             with self.assertRaisesRegex(ValueError, "Invalid AMReX BoxArray header"):
                 base_boxes_from_header(header, SPECS["D96"][2])

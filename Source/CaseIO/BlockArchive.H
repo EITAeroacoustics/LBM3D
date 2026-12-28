@@ -26,11 +26,6 @@ void CheckStateArchive(StateStorage storage, std::string const& path,
                        std::uint64_t boxes, std::uint64_t minimum_values,
                        Driver driver);
 using BlockBytes = std::function<std::uint64_t(int)>;
-std::uint64_t WriteStateArchive(StateStorage storage, std::string const& path,
-                                amrex::FabArrayBase const& layout,
-                                BlockBytes const& bytes,
-                                std::function<std::string(int)> const& encode,
-                                Driver driver);
 // Writer owns scratch across sequential calls. Fill exactly one complete
 // block in archive order. The borrowed range expires on return. Throw on
 // failure; all ranks must finish the archive before publication.
@@ -45,19 +40,15 @@ std::uint64_t WritePackedState(StateStorage storage, std::string const& path,
                                amrex::FabArrayBase const& layout,
                                BlockBytes const& bytes,
                                StatePacking const& packing, Driver driver);
-void ReadStateArchive(
-    StateStorage storage, std::uint64_t identity, std::string const& path,
-    amrex::FabArrayBase const& layout, BlockBytes const& bytes,
-    std::function<void(int, std::string const&)> const& decode, Driver driver);
 // Borrow each complete, checksum-verified AA block until consume returns.
 // Copy only the portions needed after the synchronous callback.
 void ReadStateViews(StateStorage storage, std::uint64_t identity,
                     std::string const& path, amrex::FabArrayBase const& layout,
                     BlockBytes const& bytes, RecordView const& consume,
                     Driver driver);
-// Noncollective file-layout check for sealing a complete package on the I/O
-// rank.
-void CheckBlockArchive(std::string const& name, bool verify_marker = false);
+// I/O rank only. Return the exact checked Identity bytes (including LF)
+// for the package digest. The distributed reader still checks the payload.
+std::string CheckedBlockIdentity(std::string const& directory, bool field);
 // Borrow a host-accessible field with no ghost cells. Keep every FAB alive
 // and immutable until this blocking call returns.
 void WriteField(std::string const& path, amrex::MultiFab const& field);
@@ -65,7 +56,7 @@ void ReadField(std::string const& path, amrex::MultiFab& field);
 void WriteArchive(std::string const& path, RecordLayout const& layout,
                   std::function<std::string(int)> const& encode,
                   unsigned threads = 1);
-// V24 records use the same bounded scratch as AA writes. The size and fill
+// V25 records use the same bounded scratch as AA writes. The size and fill
 // callbacks run once per owned record. A record larger than the transfer
 // window is filled once in separate contiguous storage and sent in slices.
 // Publication is synchronous: packing.persistence must be null on every rank.

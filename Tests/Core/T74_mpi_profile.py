@@ -9,7 +9,6 @@ import statistics
 
 
 def check_route_phases(group, ranks):
-    # Older logs report only the first route's fan-out.
     phases = ("route_even_", "route_odd_")
     fields = (
         "calls",
@@ -21,8 +20,6 @@ def check_route_phases(group, ranks):
         "mpi_s",
     )
     keys = {p + k for p in phases for k in fields}
-    if not any(keys.intersection(row) for row in group):
-        return
     for r in group:
         if not keys.issubset(r) or "route_calls" not in r:
             raise ValueError("partial AA route counters")
@@ -79,16 +76,15 @@ def summarize(log: str, ranks: int, levels: int) -> list[dict]:
     for level in range(levels):
         group = [rows[level, rank] for rank in range(ranks)]
         # Phase maxima can belong to different ranks. Form each rank's
-        # exposed MPI time before reducing. Legacy logs lack a wait split.
-        if any("ibm_wait_s" in row for row in group):
-            for row in group:
-                if not {"ibm_wait_s", "sample_mpi_s", "route_mpi_s"} <= row.keys():
-                    raise ValueError("partial IBM MPI timing")
-                total = row["sample_mpi_s"] + row["route_mpi_s"]
-                if row["ibm_wait_s"] > total:
-                    raise ValueError("IBM wait exceeds MPI time")
-                row["ibm_mpi_s"] = total
-                row["ibm_post_s"] = total - row["ibm_wait_s"]
+        # exposed MPI time before reducing.
+        for row in group:
+            if not {"ibm_wait_s", "sample_mpi_s", "route_mpi_s"} <= row.keys():
+                raise ValueError("partial IBM MPI timing")
+            total = row["sample_mpi_s"] + row["route_mpi_s"]
+            if row["ibm_wait_s"] > total:
+                raise ValueError("IBM wait exceeds MPI time")
+            row["ibm_mpi_s"] = total
+            row["ibm_post_s"] = total - row["ibm_wait_s"]
         steps = 20 * 2**level
         for row in group:
             if (
@@ -107,8 +103,6 @@ def summarize(log: str, ranks: int, levels: int) -> list[dict]:
                 or row["route_d2h_bytes"] > 8 * row["routes"]
             ):
                 raise ValueError("inconsistent IBM staging counts")
-        # Historical logs predate these optional counters. Reject partial
-        # rows and inconsistent collective counts when counters are present.
         extended = {
             "sample_calls",
             "route_calls",
@@ -120,28 +114,25 @@ def summarize(log: str, ranks: int, levels: int) -> list[dict]:
             "odd_restore_ms",
             "odd_restore_wait_s",
         }
-        if any(extended.intersection(row) for row in group):
-            if not all(extended.issubset(row) for row in group):
-                raise ValueError("partial communication counters")
-            calls = {
-                row[key] for row in group for key in ("sample_calls", "route_calls")
-            }
-            if calls not in ({0}, {steps}) or (level != levels - 1 and calls != {0}):
-                raise ValueError("inconsistent IBM collective calls")
-            for row in group:
-                for kind in ("sample", "route"):
-                    peers = row[kind + "_send_peers"]
-                    if (
-                        peers >= ranks
-                        or bool(peers) != bool(row[kind + "_send_bytes"])
-                        or (peers and not row[kind + "_calls"])
-                    ):
-                        raise ValueError("invalid IBM peer count")
-                if bool(row["odd_link_bytes"]) != bool(row["odd_link_updates"]) or (
-                    row["odd_link_updates"]
-                    and (level == levels - 1 or row["odd_link_updates"] % (steps // 2))
+        if not all(extended.issubset(row) for row in group):
+            raise ValueError("partial communication counters")
+        calls = {row[key] for row in group for key in ("sample_calls", "route_calls")}
+        if calls not in ({0}, {steps}) or (level != levels - 1 and calls != {0}):
+            raise ValueError("inconsistent IBM collective calls")
+        for row in group:
+            for kind in ("sample", "route"):
+                peers = row[kind + "_send_peers"]
+                if (
+                    peers >= ranks
+                    or bool(peers) != bool(row[kind + "_send_bytes"])
+                    or (peers and not row[kind + "_calls"])
                 ):
-                    raise ValueError("invalid odd boundary link counts")
+                    raise ValueError("invalid IBM peer count")
+            if bool(row["odd_link_bytes"]) != bool(row["odd_link_updates"]) or (
+                row["odd_link_updates"]
+                and (level == levels - 1 or row["odd_link_updates"] % (steps // 2))
+            ):
+                raise ValueError("invalid odd boundary link counts")
         check_route_phases(group, ranks)
         for send, recv in [
             ("parent_messages", "parent_recv_messages"),

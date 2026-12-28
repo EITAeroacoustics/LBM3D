@@ -72,7 +72,8 @@ inline OpenResult OpenWith(char const* path, unsigned mode, Driver driver,
 template <class Agree>
 inline bool IdentifyWith(hid_t file, bool creating, Agree agree) {
   constexpr auto name = "exaflow_mpio";
-  unsigned char value = creating ? 1 : 0;
+  constexpr unsigned char generation = 2;
+  unsigned char value = creating ? generation : 0;
   Space scalar(creating ? H5Screate(H5S_SCALAR) : -1);
   if (creating && !agree(scalar >= 0))
     return false;
@@ -93,7 +94,7 @@ inline bool IdentifyWith(hid_t file, bool creating, Agree agree) {
   if (ok)
     ok = (creating ? H5Awrite(attr, H5T_NATIVE_UCHAR, &value)
                    : H5Aread(attr, H5T_NATIVE_UCHAR, &value)) >= 0 &&
-         value == 1;
+         value == generation;
   ok &= attr.Close();
   ok &= stored.Close();
   ok &= scalar.Close();

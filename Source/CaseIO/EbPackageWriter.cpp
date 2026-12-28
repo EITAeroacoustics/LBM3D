@@ -170,7 +170,7 @@ WriteEbBlocks(std::string const& directory, int level, int subdivisions,
         directory + "/EB2", slots.layout, bytes,
         {scratch, [&](int id, std::span<char> data) { transfer(id, data); }});
   } catch (std::exception const& error) {
-    throw std::runtime_error(std::string("V24 EB2 write failed. ") +
+    throw std::runtime_error(std::string("V25 EB2 write failed. ") +
                              error.what());
   }
 }

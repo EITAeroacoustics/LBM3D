@@ -93,7 +93,7 @@ def check_resource_windows(records, ranks):
 
 
 def fluid_plan_bytes(package, levels):
-    # Independently count the V24 cells. Each job stores xyz, local FAB and
+    # Independently count the V25 cells. Each job stores xyz, local FAB and
     # the missing volume, even when that weight is zero.
     cells = [0] * levels
     for level in range(levels):
@@ -102,7 +102,7 @@ def fluid_plan_bytes(package, levels):
         for block in records:
             with block.open() as stream:
                 kind, _, count, reserved = stream.readline().split()
-                assert kind == "LBM3D_EB2_FLUID_V24" and reserved == "0"
+                assert kind == "LBM3D_EB2_FLUID_V25" and reserved == "0"
                 for _ in range(int(count)):
                     assert len(stream.readline().split()) == 7
                 cells[level] += int(count)

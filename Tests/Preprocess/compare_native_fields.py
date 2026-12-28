@@ -16,7 +16,7 @@ if __package__:
 else:
     import compare_spatial as spatial
 
-NATIVE = "LBM3D_CASE_VISMF_1"
+NATIVE = "LBM3D_CASE_VISMF_2"
 FP64 = "((8,(641152011201023)),(8,(87654321)))"
 BOX = re.compile(r"\(\((-?\d+),(-?\d+),(-?\d+)\)\((-?\d+),(-?\d+),(-?\d+)\)\(0,0,0\)\)")
 
@@ -104,7 +104,7 @@ def read_layout(folder, components):
     identity = (folder / "Identity").read_text().splitlines()
     tag, channels, size, length, header_digest = identity[0].split()
     require(
-        tag == "LBM3D_VISMF_1"
+        tag == "LBM3D_VISMF_2"
         and int(channels) == components
         and int(size) == n
         and len(identity) == n + 1

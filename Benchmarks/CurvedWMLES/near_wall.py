@@ -1,4 +1,4 @@
-"""Read V24 fluid geometry and EB2 wall snapshots."""
+"""Read V25 fluid geometry and EB2 wall snapshots."""
 
 import argparse
 import json

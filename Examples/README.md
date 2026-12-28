@@ -119,7 +119,7 @@ mpiexec -n 1 exaflow --config run.inputs
 
 ## 核对结果
 
-1. 前处理成功后，`package/` 中应有 `Header`、`Manifest` 和 `Complete`。包头标识为 `LBM3D_CASE_V24`。两阶段的 `package.directory` 必须指向同一目录。
+1. 前处理成功后，`package/` 中应有 `Header`、`Manifest` 和 `Complete`。包头标识为 `LBM3D_CASE_V25`。两阶段的 `package.directory` 必须指向同一目录。
 2. 求解启动时核对网格 `128 × 64 × 64`、格宽 1、x 方向入口和出口、y/z 周期边界以及运动黏度 0.06。
 3. 完成 100 步后，`centerline.csv` 包含 1 行表头和 30 行数据。3 个探针在第 10、20、…、100 步各采样一次。均匀流的密度应接近 1，x 速度接近 0.02，y、z 速度接近 0。
 4. 每次生产运行在启动目录生成 `exaflow-preprocess-*.inputs` 或 `exaflow-solve-*.inputs`。首行以 `# exaflow` 开头，`# numerical_core=LBM3D` 标明数值核心。文件记录程序版本、MPI 进程数、工作目录和生效参数。成功时末尾有 `# completed`，求解记录还包含完成步数、模拟时间和停止原因。保留这些文件、点表、案例包和作业日志以便复现。
@@ -168,13 +168,15 @@ mpiexec -n 1 exaflow --config restart.inputs
 
 ## 升级旧算例包
 
-**早于 V24 的算例包和 V24 分片包均须重新生成。** 当前版本只读取符合存储标识的 V24 MPIO 包，`Manifest` 首行末尾带 `storage=mpio`。请使用配套前处理程序生成新包，保留旧包，勿手工更改标识。
+**所有旧案例包和断点均需重新生成。** 标准构建写入 `LBM3D_CASE_V25`，主清单首行末尾须有 `storage=mpio`。即使原 V24 也是同步 MPIO，仍须重新前处理。试用格式的代次见[数据契约](../Source/README.md#数据代次)。
 
-新程序只读写 V24，包括均匀流、方管、TGV、固定 STL、球体和分层算例。保留原程序、原包和已有断点。复制配置和附带文件，将两个配置文件中的 `package.directory` 改为同一个新目录，按[第一次运行](#第一次运行)重新预检、写包和求解。新算例从初态开始，移除 `restart.path`，为输出设置新路径。不兼容的旧计算续算请使用原程序和原包。不要手改版本号或拼接文件。固定 STL 可参考[非轴向入口示例](InputNames.md#共用参考状态与固定几何)。
+1. 保留原程序、包、断点和历史输出。将原始配置、几何、加密布局和测点输入复制到新目录。删除 `surface.eb_wall_guard`、`surface.eb_wall_sampling`，包括取值为零的设置。
+2. 将两份配置的 `package.directory` 指向同一新目录。删除旧的 `restart.path`，更换断点前缀、探针、科学场和 FW-H 输出路径。
+3. 按[第一次运行](#第一次运行)重新预检、写包，从第 0 步求解并生成新断点。续算只使用本代程序及其配套案例包。禁止修改旧文件的标识或拼接不同代的历史。
 
-V24 将已生成的曲面支撑表和分区提示纳入主清单。请将整个包保存在同一目录结构中。请求曲面密度时必须有 `SurfaceSupportV2`，支撑不足时应检查几何与网格后重新前处理。
+V25 将已生成的曲面支撑表和分区提示纳入主清单。请将整个包保存在同一目录结构中。请求曲面密度时必须有 `SurfaceSupportV2`，支撑不足时应检查几何与网格后重新前处理。
 
-**EB2 包**指含固定实体几何的 V24 算例包。以 `RefinedSphere3D/preprocess.inputs` 为例，填写 `surface.stl_file` 后，前处理程序调用 AMReX 的嵌入边界模块 EB2，计算球面切过的格子、流体体积、壁面位置和法向。LBM3D 根据这些信息生成反射输运数据，一并写入算例包。用户无需另备 EB2 文件。没有实体的均匀流和 TGV 也使用 V24，包内没有这些几何记录。
+**EB2 包**指含固定实体几何的 V25 算例包。以 `RefinedSphere3D/preprocess.inputs` 为例，填写 `surface.stl_file` 后，前处理程序调用 AMReX 的嵌入边界模块 EB2，计算球面切过的格子、流体体积、壁面位置和法向。LBM3D 根据这些信息生成反射输运数据，一并写入算例包。用户无需另备 EB2 文件。没有实体的均匀流和 TGV 也使用 V25，包内没有这些几何记录。
 
 ## 六面边界和分组探针
 

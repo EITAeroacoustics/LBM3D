@@ -1,4 +1,4 @@
-"""Read V24 indexed records in analysis scripts without loading entire archives."""
+"""Read V25 indexed records in analysis scripts without loading entire archives."""
 
 from __future__ import annotations
 

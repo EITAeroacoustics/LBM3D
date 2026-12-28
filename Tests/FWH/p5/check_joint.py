@@ -1,4 +1,4 @@
-"""Create independent V24 blades and read current even-step joint checkpoints."""
+"""Create independent V25 blades and read current even-step joint checkpoints."""
 
 import argparse
 import math
@@ -119,7 +119,7 @@ def verify(frames, raw, ids):
 
 
 def prepare(root, preprocess):
-    """Share the same V24 blade for the single and dual declarations."""
+    """Share the same V25 blade for the single and dual declarations."""
     template = Path(__file__).with_name("region.inputs").read_text()
     for rid, y in ((2, 24), (7, 72)):
         folder = root / str(rid)

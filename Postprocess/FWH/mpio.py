@@ -36,7 +36,7 @@ def archive(path, driver=None):
             or marker is None
             or marker.get_space().get_simple_extent_type() != h5py.h5s.SCALAR
             or marker.get_type() != h5py.h5t.STD_U8LE
-            or data.attrs[key] != 1
+            or data.attrs[key] != 2
         ):
             raise ValueError(f"Invalid MPIO storage marker in {path}")
         yield data

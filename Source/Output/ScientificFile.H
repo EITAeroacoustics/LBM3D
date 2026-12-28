@@ -73,8 +73,11 @@ public:
     else
       m_archive.Create(m_data.string());
     auto const root = m_archive.Root();
-    if (!m_append)
-      Check(series::WriteScalar(root, "layout_version", m_series ? 3 : 2));
+    int const layout = m_series ? 5 : 4;
+    if (m_append)
+      Check(series::Get<int>(root, "layout_version") == layout);
+    else
+      Check(series::WriteScalar(root, "layout_version", layout));
     m_frame = root;
     if (m_write_xml)
       m_prefix = m_static_prefix = m_data.filename().string() + ":/";

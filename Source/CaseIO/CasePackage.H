@@ -65,7 +65,7 @@ struct LoadedCasePackage {
   amrex::IntVect blocking_factor;
   amrex::IntVect max_grid_size;
   std::vector<RefinedLevelPackage> refined_levels;
-  // V24 contains fixed bodies only. Never infer motion from a body name.
+  // V25 contains fixed bodies only. Never infer motion from a body name.
   std::vector<CaseRegion> regions;
   // Verified archive identities, independent of directory and MPI partition.
   std::string facet_identity, support_identity;

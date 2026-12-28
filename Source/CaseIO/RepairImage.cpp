@@ -11,6 +11,17 @@ bool CopyRepairImage(char const* input, char const* output) {
   hid_t src = H5Fopen(input, H5F_ACC_RDONLY, H5P_DEFAULT);
   if (src < 0)
     return false;
+  // Only the unpublished serial staging image may enter this path. Never
+  // re-stamp an archive, even when its previous storage marker is missing.
+  archive_io::Properties properties(H5Fget_create_plist(src));
+  hsize_t user_block = 0;
+  if (properties < 0 || H5Pget_userblock(properties, &user_block) < 0 ||
+      !properties.Close() || user_block != 0 ||
+      H5Aexists(src, "exaflow_mpio") != 0) {
+    std::fprintf(stderr, "Expected a private serial staging image\n");
+    H5Fclose(src);
+    return false;
+  }
   auto const [dst, valid] = archive_io::OpenLocal(output, true);
   if (!valid)
     std::fprintf(stderr, "Cannot create MPIO archive for FW-H repair: %s\n",

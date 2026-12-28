@@ -24,7 +24,7 @@ using amrex::Long;
 using amrex::VisMF;
 using Word = std::uint64_t;
 static_assert(sizeof(amrex::Real) == 8 && sizeof(Long) == sizeof(Word));
-constexpr char Magic[] = "LBM3D_VISMF_1";
+constexpr char Magic[] = "LBM3D_VISMF_2";
 
 void Require(bool ok, std::string const& path) {
   if (!ok)

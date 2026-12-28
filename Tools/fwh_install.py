@@ -54,6 +54,12 @@ def main():
     args = parser.parse_args()
     source = Path(__file__).resolve().parent
     kit = json.loads((source / "manifest.json").read_text())
+    if (
+        kit.get("name") != "exaflow-fwh"
+        or kit.get("version") != "2.0"
+        or kit.get("format") != "EXAFLOW_FWH_V2"
+    ):
+        parser.error("expected ExaFlow FW-H kit 2.0 and EXAFLOW_FWH_V2")
     checked(source, kit["files"])
     root = args.prefix.absolute()
     if root.is_symlink():

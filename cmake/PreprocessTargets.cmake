@@ -160,7 +160,7 @@ add_executable(lbm3d_eb_package_contract EXCLUDE_FROM_ALL
     Tests/Preprocess/eb_package.cpp
     Source/Preprocess/EbAudit.cpp
     Source/Preprocess/EbTransport.cpp)
-target_link_libraries(lbm3d_eb_package_contract PRIVATE lbm3d_caseio lbm3d_distributed_records)
+target_link_libraries(lbm3d_eb_package_contract PRIVATE lbm3d_caseio_writer lbm3d_distributed_records)
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # Only the T70 contract wraps driver and metadata setup and dataset
     # closes. Keep fault injection out of production and installed libraries.

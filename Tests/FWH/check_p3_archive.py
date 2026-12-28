@@ -280,7 +280,7 @@ def check(args, root):
     for rank, maximum in rows.items():
         assert buffers[rank] == maximum * 5 * 8
     with archive_fixture(root / "default/fwh.h5") as archive:
-        assert archive.attrs["exaflow_mpio"] == 1
+        assert archive.attrs["exaflow_mpio"] == 2
         for surface in archive["Surfaces"].values():
             for frame in surface["Fields"].values():
                 for field in frame.values():

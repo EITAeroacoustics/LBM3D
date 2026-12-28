@@ -10,8 +10,22 @@ from Tests.Core.T74_mpi_profile import (
 )
 
 
-def record(level, rank, cells):
+def record(
+    level,
+    rank,
+    cells,
+    *,
+    exchange=False,
+    timing="sample_mpi_s=0 route_mpi_s=0 ibm_wait_s=0",
+):
     steps = 20 * 2**level
+    calls = steps if exchange else 0
+    phases = "".join(
+        f" route_{parity}_calls={calls // 2} route_{parity}_mpi_s=0"
+        f" route_{parity}_send_peers=0 route_{parity}_recv_peers=0"
+        f" route_{parity}_send_bytes=0 route_{parity}_recv_bytes=0 route_{parity}_max_bytes=0"
+        for parity in ("even", "odd")
+    )
     return (
         f"LBM_MPI_PROFILE level={level} rank={rank} steps={steps} cells={cells}"
         f" reverse_calls={steps // 2} halo_calls={steps} boxes={int(cells > 0)}"
@@ -22,6 +36,9 @@ def record(level, rank, cells):
         " interface_send_bytes=0 interface_recv_bytes=0"
         " interface_messages=0 interface_recv_messages=0"
         " sample_send_bytes=0 sample_recv_bytes=0 route_send_bytes=0 route_recv_bytes=0"
+        f" {timing} sample_calls={calls} route_calls={calls} sample_send_peers=0 route_send_peers=0"
+        " odd_link_bytes=0 odd_link_updates=0 odd_save_ms=0 odd_restore_ms=0"
+        f" odd_restore_wait_s=0{phases}"
     )
 
 
@@ -90,8 +107,8 @@ class MpiProfileTest(unittest.TestCase):
         self.assertIsNone(fine["metrics"]["routes"]["max_over_mean"])
 
     def test_ibm_wait_and_post_by_rank(self):
-        a = record(0, 0, 10) + " sample_mpi_s=0.5 route_mpi_s=0.125 ibm_wait_s=0.5"
-        b = record(0, 1, 10) + " sample_mpi_s=0.25 route_mpi_s=0.5 ibm_wait_s=0.25"
+        a = record(0, 0, 10, timing="sample_mpi_s=0.5 route_mpi_s=0.125 ibm_wait_s=0.5")
+        b = record(0, 1, 10, timing="sample_mpi_s=0.25 route_mpi_s=0.5 ibm_wait_s=0.25")
         log = a + "\n" + b
         metrics = summarize(log, 2, 1)[0]["metrics"]
         self.assertEqual(metrics["ibm_mpi_s"]["max"], 0.75)
@@ -103,32 +120,58 @@ class MpiProfileTest(unittest.TestCase):
 
     def test_send_only_and_receive_only(self):
         sender = (
-            record(0, 0, 10)
+            record(0, 0, 10, exchange=True)
             .replace("routes=0", "routes=100")
-            .replace("route_send_bytes=0", "route_send_bytes=8")
-            .replace("route_d2h_bytes=0", "route_d2h_bytes=8")
+            .replace("route_send_bytes=0", "route_send_bytes=80")
+            .replace("route_d2h_bytes=0", "route_d2h_bytes=80")
+            .replace("route_send_peers=0", "route_send_peers=1")
+            .replace("route_odd_send_bytes=0", "route_odd_send_bytes=80")
+            .replace("route_odd_send_peers=0", "route_odd_send_peers=1")
+            .replace("route_odd_max_bytes=0", "route_odd_max_bytes=8")
         )
         receiver = (
-            record(0, 1, 10)
-            .replace("route_recv_bytes=0", "route_recv_bytes=8")
-            .replace("route_h2d_bytes=0", "route_h2d_bytes=8")
+            record(0, 1, 10, exchange=True)
+            .replace("route_recv_bytes=0", "route_recv_bytes=80")
+            .replace("route_h2d_bytes=0", "route_h2d_bytes=80")
+            .replace("route_odd_recv_bytes=0", "route_odd_recv_bytes=80")
+            .replace("route_odd_recv_peers=0", "route_odd_recv_peers=1")
         )
         log = sender + "\n" + receiver
         self.assertEqual(
-            summarize(log, 2, 1)[0]["metrics"]["route_send_bytes"]["max"], 8
+            summarize(log, 2, 1)[0]["metrics"]["route_send_bytes"]["max"], 80
         )
         with self.assertRaisesRegex(ValueError, "inconsistent IBM staging"):
-            summarize(log.replace("route_d2h_bytes=8", "route_d2h_bytes=800"), 2, 1)
-        with self.assertRaisesRegex(ValueError, "unbalanced route_send_bytes"):
-            summarize(sender + "\n" + record(0, 1, 10), 2, 1)
+            summarize(log.replace("route_d2h_bytes=80", "route_d2h_bytes=800"), 2, 1)
+        with self.assertRaisesRegex(ValueError, "unbalanced AA route"):
+            summarize(sender + "\n" + record(0, 1, 10, exchange=True), 2, 1)
+
+    def test_missing_counter_groups(self):
+        row = record(0, 0, 10)
+        for prefix, error in (
+            (("ibm_wait_s=", "sample_mpi_s=", "route_mpi_s="), "partial IBM MPI"),
+            (
+                (
+                    "sample_calls=",
+                    "route_calls=",
+                    "sample_send_peers=",
+                    "route_send_peers=",
+                    "odd_",
+                ),
+                "partial communication",
+            ),
+            (("route_even_", "route_odd_"), "partial AA"),
+        ):
+            with self.subTest(prefix=prefix), self.assertRaisesRegex(ValueError, error):
+                summarize(
+                    " ".join(
+                        field for field in row.split() if not field.startswith(prefix)
+                    ),
+                    1,
+                    1,
+                )
 
     def test_reflection_peers_and_odd_links(self):
-        extra = (
-            " sample_calls=20 route_calls=20 sample_send_peers=0 route_send_peers=0"
-            " odd_link_bytes=0 odd_link_updates=0 odd_save_ms=0 odd_restore_ms=0"
-            " odd_restore_wait_s=0"
-        )
-        log = "\n".join(record(0, rank, 10) + extra for rank in range(2))
+        log = "\n".join(record(0, rank, 10, exchange=True) for rank in range(2))
         self.assertEqual(summarize(log, 2, 1)[0]["metrics"]["sample_calls"]["min"], 20)
         for before, after, error in (
             ("route_calls=20", "route_calls=49", "collective calls"),

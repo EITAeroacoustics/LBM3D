@@ -74,17 +74,17 @@ def test(args, folder):
     path = folder / "state_3"
     header = path / "Header"
     original = header.read_bytes()
-    assert original.startswith(b"LBM3D_JOINT_2 mpio ")
+    assert original.startswith(b"LBM3D_JOINT_3 mpio ")
     # Remap complete odd AA states and the sealed surface prefix together.
     same(full, run("remapped", "remap", 2))
     remapped = folder / "remapped_3"
     same(full, run("resumed", "resume"))
     resumed = folder / "resumed_4"
     for checkpoint in (remapped, resumed):
-        assert (checkpoint / "Header").read_bytes().startswith(b"LBM3D_JOINT_2 mpio ")
+        assert (checkpoint / "Header").read_bytes().startswith(b"LBM3D_JOINT_3 mpio ")
         for domain in ("Domain_0", "Domain_2", "Domain_7"):
             with archive_fixture(checkpoint / domain / "State.h5") as archive:
-                assert archive.attrs["exaflow_mpio"] == 1
+                assert archive.attrs["exaflow_mpio"] == 2
     for domain in ("Domain_0", "Domain_2", "Domain_7"):
         # Physical offsets vary across writers, logical records do not.
         assert [(b.length, b.digest) for b in blocks(path / domain)] == [
@@ -95,8 +95,13 @@ def test(args, folder):
     complete = path / "Complete"
     marker = complete.read_bytes()
     try:
-        for prefix in (b"LBM3D_JOINT_1 ", b"LBM3D_JOINT_2 ", b"LBM3D_JOINT_2 bad "):
-            damaged = original.replace(b"LBM3D_JOINT_2 mpio ", prefix, 1)
+        for prefix in (
+            b"LBM3D_JOINT_1 ",
+            b"LBM3D_JOINT_2 mpio ",
+            b"LBM3D_JOINT_3 ",
+            b"LBM3D_JOINT_3 bad ",
+        ):
+            damaged = original.replace(b"LBM3D_JOINT_3 mpio ", prefix, 1)
             header.write_bytes(damaged)
             complete.write_text(f"{digest(damaged)}\n")
             run(

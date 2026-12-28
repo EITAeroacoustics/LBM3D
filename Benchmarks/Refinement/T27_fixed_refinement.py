@@ -918,7 +918,7 @@ def main() -> None:
                         flush=True,
                     )
                     if not passed:
-                        raise RuntimeError(f"Production V24 smoke failed: {key}")
+                        raise RuntimeError(f"Production V25 smoke failed: {key}")
                 if kind == "uniform":
                     full_fine_package = temporary_path / "uniform-full-fine-case"
                     full_fine_inputs = temporary_path / "uniform-full-fine.inputs"

@@ -18,7 +18,7 @@ from sphere_layout_reference import read_layout  # noqa: E402
 
 def package_header(levels):
     lines = [
-        "LBM3D_CASE_V24",
+        "LBM3D_CASE_V25",
         "dimensionless",
         "2 3 4 4 4 4",
         "0 0 0",
@@ -61,7 +61,7 @@ class D96Scale(unittest.TestCase):
         for writer in (1, 2, 4):
             package = self.root / f"np{writer}/package"
             package.mkdir(parents=True)
-            (package / "Complete").write_text("LBM3D_CASE_V24\n")
+            (package / "Complete").write_text("LBM3D_CASE_V25\n")
             (package / "Header").write_text(self.header)
 
     def test_cross_partition_reads(self):
@@ -114,7 +114,7 @@ class D96Scale(unittest.TestCase):
         for name in ("inputs", "sphere.stl", "refinement_layout.txt"):
             (self.root / name).unlink()
         (package / "Manifest").write_text(
-            "LBM3D_CASE_V24 levels=5 eb2=1 sponge=1 coarse_fine=chen2006_v1\n"
+            "LBM3D_CASE_V25 levels=5 eb2=1 sponge=1 coarse_fine=chen2006_v1\n"
         )
         common = ["T76", __file__, str(package)]
         with patch.object(
@@ -125,7 +125,7 @@ class D96Scale(unittest.TestCase):
                     mapping_test.main()
             self.assertEqual(launch.call_args.kwargs["env"]["LBM_GPU_MAP"], "3,1,0,2")
             launch.reset_mock()
-            (package / "Header").write_text("LBM3D_CASE_V24\ndimensionless\n")
+            (package / "Header").write_text("LBM3D_CASE_V25\ndimensionless\n")
             errors = io.StringIO()
             with (
                 patch.object(sys, "argv", [*common, str(self.root / "wrong")]),
@@ -204,7 +204,7 @@ class D96Scale(unittest.TestCase):
 
     def test_two_step_report(self):
         lines = [
-            "LBM_RUN_REFINED package=np4/package version=LBM3D_CASE_V24 "
+            "LBM_RUN_REFINED package=np4/package version=LBM3D_CASE_V25 "
             "units=dimensionless ranks=2 levels=5 "
             "level_cells=1769472,233472,575488,1277952,2097152 ratio=2 nu=0.0048 "
             "sponge_mode=precomputed sparse_cells=898560 sponge_overlap=rss_local_max_cap",

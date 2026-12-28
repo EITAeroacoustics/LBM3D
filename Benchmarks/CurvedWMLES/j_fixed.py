@@ -1,4 +1,4 @@
-"""Run or audit the selected J configuration on one existing V24 sphere package."""
+"""Run or audit the selected J configuration on one existing V25 sphere package."""
 
 import argparse
 from hashlib import sha256

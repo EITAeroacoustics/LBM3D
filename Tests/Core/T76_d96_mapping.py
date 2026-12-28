@@ -79,7 +79,7 @@ def check_route_cut(package, text, levels, *, profile_only=False):
     if profile_only:
         with (package / "Manifest").open() as manifest:
             header = manifest.readline().split()
-        if header[:1] == ["LBM3D_CASE_V24"] and "eb2=0" in header:
+        if header[:1] == ["LBM3D_CASE_V25"] and "eb2=0" in header:
             if any(
                 row[kind + "_" + side + "_bytes"]
                 for level in levels

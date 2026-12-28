@@ -9,6 +9,7 @@
 #include "Hdf5Storage.H"
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <climits>
 #include <cstdio>
 #include <cstring>
@@ -239,6 +240,38 @@ Word Identity(std::span<Entry const> entries) {
 Word Checksum(Entry const& row) {
   return Digest(reinterpret_cast<char const*>(row.data()), 5 * sizeof(Word));
 }
+
+constexpr std::string_view block_prefix = "LBM3D_HDF5_2 ";
+
+// One canonical line with three unsigned 64-bit words. Bound the read even
+// when the archive supplier has written an unterminated or oversized file.
+std::string ReadBlockIdentity(std::string const& folder, std::string_view key,
+                              std::array<Word, 4>& info) {
+  std::ifstream file(folder + "/Identity", std::ios::binary);
+  std::array<char, 128> buffer;
+  file.read(buffer.data(), buffer.size());
+  std::string_view rest(buffer.data(), file.gcount());
+  auto const line = rest;
+  if (!file.eof() || file.bad() || !rest.starts_with(block_prefix))
+    return {};
+  rest.remove_prefix(block_prefix.size());
+  if (!rest.starts_with(key))
+    return {};
+  rest.remove_prefix(key.size());
+  for (std::size_t i = 1; i < info.size(); ++i) {
+    if (!rest.starts_with(' '))
+      return {};
+    rest.remove_prefix(1);
+    auto const [end, error] =
+        std::from_chars(rest.data(), rest.data() + rest.size(), info[i]);
+    if (error != std::errc{})
+      return {};
+    rest.remove_prefix(end - rest.data());
+  }
+  if (rest != "\n" || !info[1] || !info[2])
+    return {};
+  return std::string(line);
+}
 } // namespace
 
 bool TryCreateArchiveDirectory(std::string const& path) {
@@ -251,18 +284,19 @@ bool TryCreateArchiveDirectory(std::string const& path) {
   return !failed;
 }
 
-void CheckBlockArchive(std::string const& name, bool verify_marker) {
-  if (verify_marker) {
-    auto file = Open(name, false, Driver::Mpio, MPI_COMM_SELF);
-    Require(H5Fclose(file) >= 0, name);
-  } else {
-    Require(archive_io::Ready(name), "expected a single MPIO archive: " + name);
-  }
+std::string CheckedBlockIdentity(std::string const& directory, bool field) {
+  std::array<Word, 4> info{};
+  auto identity =
+      ReadBlockIdentity(directory, field ? "Values" : "Records", info);
+  Require(!identity.empty(), directory + "/Identity");
+  auto const path = directory + "/Blocks.h5";
+  auto file = Open(path, false, Driver::Mpio, MPI_COMM_SELF);
+  Require(H5Fclose(file) >= 0, path);
+  return identity;
 }
 
 namespace {
 using Encode = std::function<std::string(int)>;
-using Decode = std::function<void(int, std::string const&)>;
 enum class Payload { StateFloat, StateDouble, Field, Records };
 
 // The field owns immutable host storage throughout this blocking transfer.
@@ -295,9 +329,6 @@ struct Encoded {
 struct Packed {
   StatePacking const& packing;
 };
-struct Decoded {
-  Decode const& decode;
-};
 struct Viewed {
   RecordView const& view;
   RecordBatch batch = RecordBatch::Standard;
@@ -306,7 +337,7 @@ struct FieldValues {
   amrex::MultiFab const& field;
   RecordView const* read = nullptr;
 };
-using Operation = std::variant<Encoded, Packed, Decoded, Viewed, FieldValues>;
+using Operation = std::variant<Encoded, Packed, Viewed, FieldValues>;
 struct ArchiveTransfer {
   Payload kind;
   Operation operation;
@@ -346,12 +377,7 @@ Word TransferArchive(std::string const& path,
   if (!state && !write) {
     std::array<Word, 4> info{};
     if (mpi::IOProcessor()) {
-      std::ifstream header(path + "/Identity");
-      std::string version, stored_key;
-      if ((header >> version >> stored_key >> info[1] >> info[2] >> info[3]) &&
-          version == "LBM3D_HDF5_1" && stored_key == key) {
-        info[0] = 1;
-      }
+      info[0] = !ReadBlockIdentity(path, key, info).empty();
     }
     mpi::Bcast(info.data(), int(info.size()), mpi::IOProcessorNumber());
     total = info[2];
@@ -364,7 +390,7 @@ Word TransferArchive(std::string const& path,
   auto rows = HostStorage<Entry>();
   Word local = 0, offset = 0;
   // The record writer measured lengths in this exact local AMReX order.
-  bool const sized_records = encoded && kind == Payload::Records;
+  bool const sized_records = encoded != nullptr;
   bool invalid =
       (sized_records && encoded->lengths.size() != ids.size()) ||
       ids.size() > std::numeric_limits<std::ptrdiff_t>::max() / sizeof(Entry);
@@ -559,8 +585,9 @@ Word TransferArchive(std::string const& path,
     amrex::AllPrint() << error.what() << " for " << name << '\n';
     io.failed = 1;
   }
-  if (!write_field && !packing && !view)
-    contiguous = max_block; // Legacy callbacks always consume whole blocks.
+  if (encoded)
+    contiguous =
+        max_block; // Variable-length record encoders return a whole block.
   // A direct block and a retained caller batch can coexist on the same rank.
   // Account for their payload and table capacities, not allocator overhead.
   Word const staging =
@@ -636,7 +663,7 @@ Word TransferArchive(std::string const& path,
     Require(length <= batch_bytes &&
                 archive_io::Selected(space, length / width),
             name);
-    // Legacy callbacks and oversized packed blocks own contiguous block
+    // Record encoders and oversized packed blocks own contiguous block
     // storage. Other packed blocks go directly into the writer's reusable
     // batch.
     bool const direct = !write_field && end == first + 1 &&
@@ -684,7 +711,7 @@ Word TransferArchive(std::string const& path,
             std::memcpy(buffer.data() + cursor, block.data(), count);
         } else {
           std::string_view record;
-          if (view && !direct) {
+          if (!direct) {
             record = {buffer.data() + cursor, count};
           } else {
             if (!skip)
@@ -703,10 +730,7 @@ Word TransferArchive(std::string const& path,
           if (skip + count == row[3]) {
             if (Digest(record.data(), record.size()) != row[4])
               throw std::runtime_error("Invalid archive checksum " + name);
-            if (view)
-              (*view)(id, record);
-            else
-              std::get<Decoded>(operation).decode(id, block);
+            (*view)(id, record);
           }
         }
         cursor += count;
@@ -729,7 +753,7 @@ Word TransferArchive(std::string const& path,
   io.failed |= !dxpl.Close();
   close_dataset(index, "Index");
   close_dataset(data, key);
-  // A V24 MPIO file is written once. Its checked final close follows all
+  // A V25 MPIO file is written once. Its checked final close follows all
   // child closes. A separate flush would force an extra sync per archive.
   if (write && state)
     io.failed |= H5Fflush(file, H5F_SCOPE_GLOBAL) < 0;
@@ -772,7 +796,7 @@ Word TransferArchive(std::string const& path,
       int failed = 0;
       if (mpi::IOProcessor()) {
         std::ofstream out(path + "/Identity");
-        out << "LBM3D_HDF5_1 " << key << " " << mapping.size() << " " << total
+        out << block_prefix << key << " " << mapping.size() << " " << total
             << " " << identity << '\n';
         out.close();
         failed = !out;
@@ -877,29 +901,12 @@ Word Hdf5Archive(StateStorage storage, Driver driver, std::string const& path,
 }
 } // namespace
 
-void ReadStateArchive(StateStorage storage, Word identity,
-                      std::string const& path,
-                      amrex::FabArrayBase const& layout,
-                      BlockBytes const& bytes, Decode const& decode,
-                      Driver driver) {
-  Hdf5Archive(storage, driver, path, layout, bytes, Decoded{decode}, identity);
-}
-
 void ReadStateViews(StateStorage storage, Word identity,
                     std::string const& path, amrex::FabArrayBase const& layout,
                     BlockBytes const& bytes, RecordView const& consume,
                     Driver driver) {
   AMREX_ALWAYS_ASSERT(consume);
   Hdf5Archive(storage, driver, path, layout, bytes, Viewed{consume}, identity);
-}
-
-Word WriteStateArchive(StateStorage storage, std::string const& path,
-                       amrex::FabArrayBase const& layout,
-                       BlockBytes const& bytes, Encode const& encode,
-                       Driver driver) {
-  AMREX_ALWAYS_ASSERT(encode);
-  CreateStateDirectory(path, driver);
-  return Hdf5Archive(storage, driver, path, layout, bytes, Encoded{encode});
 }
 
 Word WritePackedState(StateStorage storage, std::string const& path,

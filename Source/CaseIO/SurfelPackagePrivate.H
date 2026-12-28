@@ -36,7 +36,7 @@ std::vector<SurfelBoxData> ReadSurfelRecords(std::string const&,
 
 namespace lbm3d::surfel_package_detail {
 
-inline constexpr char const* eb_fluid_version = "LBM3D_EB2_FLUID_V24";
+inline constexpr char const* eb_fluid_version = "LBM3D_EB2_FLUID_V25";
 inline constexpr char const* facet_version = "LBM3D_EB2_FACETS_V1";
 
 } // namespace lbm3d::surfel_package_detail

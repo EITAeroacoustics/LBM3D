@@ -3,12 +3,18 @@
 import argparse
 from pathlib import Path
 
-import h5py
 import numpy as np
 from paraview import servermanager, simple
 from vtkmodules.util.numpy_support import vtk_to_numpy
 
-from check_grid_formats import attr, overlap, reference, vector
+from check_grid_formats import (
+    attr,
+    open_archive,
+    overlap,
+    reference,
+    vector,
+    volume_manifest,
+)
 from T79_volume_layout import leaves
 
 
@@ -84,8 +90,13 @@ def compare(grid, regions, seen):
 
 
 def check(root, step, time, regions):
-    plot = {".plt": True, ".cgns": False}[root.suffix]
-    assert (root / "Complete").is_file(), root
+    fmt, rows = volume_manifest(root)
+    plot = fmt == "plotfile"
+    (row,) = [line for line in rows if line.split()[0] == str(step)]
+    _, physical, levels, writers = row.split()
+    assert (
+        float(physical) == time and int(levels) == len(regions) and int(writers) > 0
+    ), root
     frame = root / f"Step_{step}"
     inputs = [frame] if plot else sorted(frame.glob("rank_*.cgns"))
     seen = {
@@ -112,8 +123,8 @@ if __name__ == "__main__":
     parser.add_argument("snapshot", type=Path)
     parser.add_argument("outputs", nargs="+", type=Path)
     args = parser.parse_args()
-    with h5py.File(args.snapshot) as source:
-        assert attr(source, "layout_version") == 2, "Expected a snapshot"
+    with open_archive(args.snapshot) as source:
+        assert attr(source, "layout_version") == 4, "Expected a snapshot"
         regions = reference(source, source)
         for output in args.outputs:
             check(output, attr(source, "coarse_step"), attr(source, "time"), regions)

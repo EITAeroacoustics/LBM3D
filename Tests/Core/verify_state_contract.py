@@ -41,7 +41,7 @@ def write(path, *, reverse=False, fault=None):
             "AA", data=values, dtype="<f8" if fault == "type" else "<f4"
         )
     path.unlink(missing_ok=True)
-    subprocess.run(["exaflow_fwh_pack", scratch, path, "mpio"], check=True)
+    subprocess.run(["exaflow_fwh_pack", scratch, path, "mpio-v2"], check=True)
     scratch.unlink()
     return str(identity ^ int(fault == "identity"))
 
@@ -60,6 +60,12 @@ def compare(program, first, second, expected, actual, message, *, reject=False):
 def check(program, directory):
     first, second = directory / "a.h5", directory / "State.h5"
     expected = write(first)
+    for token in ("mpio", "mpio-v2"):
+        attempt = subprocess.run(
+            ["exaflow_fwh_pack", first, second, token], capture_output=True, timeout=30
+        )
+        assert attempt.returncode and not second.exists()
+        assert (b"staging image" if token == "mpio-v2" else b"mpio-v2") in attempt.stderr
     cases = {
         None: "AA identical",
         "sign": "AA mismatch at box 0 element 262144",

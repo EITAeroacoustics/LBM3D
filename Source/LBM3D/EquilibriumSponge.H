@@ -44,14 +44,6 @@ struct EquilibriumSponge {
                            inverse;
     return {rho, mx / rho, my / rho, mz / rho};
   }
-  AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real
-  SourcePopulation(amrex::Real weight, int cx, int cy, int cz,
-                   Moments corrected, amrex::Real strength) const noexcept {
-    return strength * (Equilibrium(weight, cx, cy, cz, reference_density,
-                                   reference_ux, reference_uy, reference_uz) -
-                       Equilibrium(weight, cx, cy, cz, corrected.rho,
-                                   corrected.ux, corrected.uy, corrected.uz));
-  }
 };
 
 } // namespace lbm3d

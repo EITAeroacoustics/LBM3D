@@ -16,7 +16,7 @@ from T35_re250_sparse import diagnostic_window_end, parse_run, parse_timing  # n
 
 def solver_log(viscosity: float) -> str:
     return (
-        "LBM_RUN_REFINED package=x version=LBM3D_CASE_V24 units=dimensionless "
+        "LBM_RUN_REFINED package=x version=LBM3D_CASE_V25 units=dimensionless "
         f"ranks=1 levels=4 level_cells=8,64,512,4096 ratio=2 nu={viscosity} sponge_mode=none\n"
         "LBM_COMPOSITE_METRICS step=1 levels=4 mass=1 momentum=0,0,0 kinetic=0\n"
         "LBM_COMPOSITE_METRICS step=2 levels=4 mass=1 momentum=0,0,0 kinetic=0\n"
@@ -33,7 +33,7 @@ def solver_log(viscosity: float) -> str:
 class T35ReynoldsTest(unittest.TestCase):
     def test_eb_bounds_after_optional_sponge(self) -> None:
         header = [
-            "LBM3D_CASE_V24",
+            "LBM3D_CASE_V25",
             "dimensionless",
             "2 3 4 4 4 4",
             "0 0 0",
@@ -68,7 +68,7 @@ class T35ReynoldsTest(unittest.TestCase):
             )
 
         prefix = [
-            "LBM3D_CASE_V24",
+            "LBM3D_CASE_V25",
             "dimensionless",
             "2 3 0 0 0 0",
             "0 0 0",
@@ -142,7 +142,7 @@ class T35ReynoldsTest(unittest.TestCase):
 
     def test_requested_reynolds_controls_viscosity_check(self) -> None:
         settings = {
-            "version": "LBM3D_CASE_V24",
+            "version": "LBM3D_CASE_V25",
             "package": Path("x").resolve(),
             "speed": 0.1,
             "diameter": 12.0,

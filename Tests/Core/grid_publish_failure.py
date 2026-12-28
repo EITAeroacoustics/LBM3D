@@ -57,7 +57,7 @@ def check_collision(args, directory, fmt, suffix, devices, *, extra_shard=False)
     for path, previous in zip((conflict, marker), before):
         assert os.path.samestat(path.lstat(), previous), path
     header, first, second = (root / "Complete.tmp").read_text().splitlines()
-    assert header == f"EXAFLOW_VOLUME_1 {fmt}"
+    assert header == f"EXAFLOW_VOLUME_2 {fmt}"
     for step, row in enumerate((first, second)):
         number, _, levels, ranks = row.split()
         assert int(number) == step and int(levels) > 1 and int(ranks) == 2

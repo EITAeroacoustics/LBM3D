@@ -240,11 +240,8 @@ void ReadPreprocessOptions(OptionReader& options) {
         options.Read("surface.eb_subdivisions", "surface.eb_subdivisions", 1,
                      {std::to_string(eb_default_subdivisions)});
     for (auto key : {"surface.eb_wall_sampling", "surface.eb_wall_guard"}) {
-      if (options.Has(key)) {
-        auto const& entry = options.Read(key, key);
-        if (entry.Integer(0) != 0)
-          entry.Fail("curved WMLES is excluded from the LES baseline");
-      }
+      if (options.Has(key))
+        options.Read(key, key).Fail("obsolete option, remove this key");
     }
     if (!ValidEbSubdivisions(sub.Integer(2)))
       sub.Fail("expected 2, 4 or 8");

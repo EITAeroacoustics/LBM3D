@@ -11,7 +11,13 @@ from paraview.simple import Delete, GetParaViewVersion, Xdmf3ReaderT
 from vtkmodules.util.numpy_support import vtk_to_numpy
 
 from T79_volume_layout import leaves
-from read_xdmf_paraview import expected_shells, read_mesh, read_volumes
+from read_xdmf_paraview import (
+    expected_shells,
+    open_archive,
+    read_mesh,
+    read_volumes,
+    validate_xdmf,
+)
 
 if not __debug__:
     raise RuntimeError("Verification requires enabled Python assertions")
@@ -49,7 +55,8 @@ def volume(mesh):
     return digest.hexdigest(), count, min(signature)
 
 
-def frames(path, times):
+def frames(path, times, *, series=True):
+    validate_xdmf(path, series=series)
     reader = Xdmf3ReaderT(FileName=[str(path)])
     reader.UpdatePipelineInformation()
     actual = np.atleast_1d(reader.TimestepValues).tolist()
@@ -111,12 +118,11 @@ def visible_rays(p, rays, facet, fans):
 
 def check_centroids(snapshot, package):
     """Recompute individual T67 facet samples from the matching T80 volume."""
-    import h5py
     from block_archive import blocks
 
     # The T67 fixture has a zero origin and a compact finest-level patch.
     cells = {}
-    with h5py.File(snapshot / "volume.h5") as volume_file:
+    with open_archive(snapshot / "volume.h5") as volume_file:
         level = max(int(g.attrs["level"]) for g in volume_file.values())
         for grid in volume_file.values():
             if int(grid.attrs["level"]) != level:
@@ -150,7 +156,7 @@ def check_centroids(snapshot, package):
                 )
     triangles = np.asarray(triangles) / h
     fans = (np.asarray(owners), triangles, triangles.min(axis=1), triangles.max(axis=1))
-    with h5py.File(snapshot / "surface.h5") as surface:
+    with open_archive(snapshot / "surface.h5") as surface:
         points = surface["points"][:]
         topology = surface["connectivity"][:].ravel()
         values = surface["rho"][:].ravel()
@@ -200,9 +206,8 @@ def check_centroids(snapshot, package):
 
 
 def check_static_mesh(path, times):
-    import h5py
 
-    with h5py.File(path.with_suffix(".h5")) as archive:
+    with open_archive(path.with_suffix(".h5")) as archive:
         for key in ("points", "connectivity"):
             location = f"/Step_{times[0]}/{key}"
             assert location in archive
@@ -226,7 +231,7 @@ def verify(root, package, *, two_gpu=False):
         for field in fields:
             path = root / f"snapshot{step}" / f"{field}.xdmf"
             if field == "volume":
-                reference[step, field] = frames(path, [step])[step]
+                reference[step, field] = frames(path, [step], series=False)[step]
             else:
                 reference[step, field] = read_mesh(
                     path, field == "surface", volumes, shells=shells

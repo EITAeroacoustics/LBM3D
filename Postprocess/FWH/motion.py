@@ -1,4 +1,4 @@
-"""Rigid motion of V1 reference surfaces at the physical emission time."""
+"""Rigid motion of V2 reference surfaces at the physical emission time."""
 
 from dataclasses import dataclass
 from math import cos, isfinite, sin
@@ -77,7 +77,7 @@ def moving_surfaces(frame):
             centers, wall = pose.transform(geometry["centroid"])
             normals = pose.rotate(geometry["normal"])
             normal_velocity = np.sum(wall * normals, axis=1)
-        # V1 already stores inertial absolute velocity. Never rotate or add wall speed again.
+        # V2 already stores inertial absolute velocity. Never rotate or add wall speed again.
         yield (
             name,
             MovingSurface(

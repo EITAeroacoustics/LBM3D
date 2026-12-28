@@ -81,8 +81,8 @@ def build(output):
             json.dumps(
                 dict(
                     name="exaflow-fwh",
-                    version="1.0",
-                    format="EXAFLOW_FWH_V1",
+                    version="2.0",
+                    format="EXAFLOW_FWH_V2",
                     files=files,
                 ),
                 indent=2,

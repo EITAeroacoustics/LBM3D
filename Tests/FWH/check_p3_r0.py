@@ -23,7 +23,7 @@ def marker(header):
     value = 0
     for byte in header:
         value = ((value ^ byte) * 1099511628211) % (1 << 64)
-    return b"LBM3D_RESTART_HDF5_2 %d\n" % value
+    return b"LBM3D_RESTART_HDF5_3 %d\n" % value
 
 
 def prepare_package(args, root, prepared):
@@ -141,7 +141,7 @@ def check(args, root, prepared=None):
     with archive_fixture(parent, "r+") as f:
         assert f.userblock_size == 512
         del f.attrs["exaflow_mpio"]
-        f.attrs["exaflow_mpio"] = np.int64(1)
+        f.attrs["exaflow_mpio"] = np.int64(2)
     before = parent.read_bytes()
     job("driver", original, preflight=True, reason="MPIO storage marker", ranks=2)
     try:
@@ -161,7 +161,8 @@ def check(args, root, prepared=None):
         ("short", "committed_count", 0),
         ("wrong_end", "end_step", 2),
         ("blank", "solver_version", " "),
-        ("future", "format", "EXAFLOW_FWH_V2"),
+        ("previous", "format", "EXAFLOW_FWH_V1"),
+        ("future", "format", "EXAFLOW_FWH_V3"),
         ("semantics", "pressure_definition", "absolute"),
     ):
         parent.write_bytes(pristine)
@@ -180,13 +181,20 @@ def check(args, root, prepared=None):
         )
         assert parent.read_bytes() == before
     print(
-        "PASS storage marker and 11 parent guards, no output, parent unchanged",
+        "PASS storage marker and 12 parent guards, no output, parent unchanged",
         flush=True,
     )
     parent.write_bytes(pristine)
     with archive_fixture(parent, "r+") as f:
         f["Metadata"].attrs.modify("solver_version", "exaflow-0.1.1")
-    compare(job("patch", original, ranks=2))
+    job("patch", original, ranks=2, reason="solver_version", preflight=True)
+    try:
+        list(read_frames(parent.with_suffix(".xdmf")))
+    except ValueError as exc:
+        assert "solver_version" in str(exc), exc
+    else:
+        raise AssertionError("old producer accepted by offline reader")
+    parent.write_bytes(pristine)
     with archive_fixture(parent, "r+") as f:
         f["Metadata"].attrs.modify("complete", 0)
         # Model a crash between end_step and committed_count writes.
@@ -200,7 +208,7 @@ def check(args, root, prepared=None):
     before = parent.read_bytes()
     compare(job("partial", original))
     assert parent.read_bytes() == before
-    print("PASS simulated patch version and valid incomplete prefix", flush=True)
+    print("PASS rejected previous producer and accepted valid incomplete prefix", flush=True)
 
     # R1 must reject the same modified value in both readers.
     parent.write_bytes(pristine)

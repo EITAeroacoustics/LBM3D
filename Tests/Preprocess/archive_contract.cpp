@@ -114,12 +114,12 @@ std::string Record(int id) {
   return std::string(id + 1, '\0') + std::to_string(id);
 }
 
-void CheckStateDriver(bool packed) {
+void CheckStateDriver() {
   // Only the empty rank supplies a retired or unknown driver.
   amrex::BoxArray boxes(amrex::Box(amrex::IntVect(0), amrex::IntVect(1)));
   amrex::DistributionMapping owners(amrex::Vector<int>{0});
   amrex::MultiFab field(boxes, owners, 1, 0);
-  std::string const path = packed ? "packed" : "encoded";
+  std::string const path = "packed";
   bool touched = false;
   auto write = [&](io::Driver driver) {
     constexpr auto storage = io::StateStorage::Hdf5Float;
@@ -127,22 +127,12 @@ void CheckStateDriver(bool packed) {
       touched = true;
       return sizeof(float);
     };
-    if (packed) {
-      auto scratch = io::HostStorage<char>();
-      io::StatePacking packing{scratch, [&](int, std::span<char> data) {
-                                 touched = true;
-                                 std::fill(data.begin(), data.end(), 0);
-                               }};
-      io::WritePackedState(storage, path, field, bytes, packing, driver);
-    } else {
-      io::WriteStateArchive(
-          storage, path, field, bytes,
-          [&](int) {
-            touched = true;
-            return std::string(sizeof(float), 0);
-          },
-          driver);
-    }
+    auto scratch = io::HostStorage<char>();
+    io::StatePacking packing{scratch, [&](int, std::span<char> data) {
+                               touched = true;
+                               std::fill(data.begin(), data.end(), 0);
+                             }};
+    io::WritePackedState(storage, path, field, bytes, packing, driver);
   };
   auto reject = [&](int value) {
     touched = false;
@@ -288,8 +278,7 @@ void Verify(bool close_failure, bool marker_failure) {
   }
   CheckSizeFailure(layout);
   CheckPackedRecords(layout);
-  CheckStateDriver(false);
-  CheckStateDriver(true);
+  CheckStateDriver();
   auto validate = [] { io::ValidateDriver(io::Driver::Mpio); };
   validate();
   for (int i = 0; i < 2; ++i) {

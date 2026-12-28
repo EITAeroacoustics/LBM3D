@@ -1,6 +1,6 @@
 # LBM3D 湍流与壁面模型执行方案
 
-**现行模型**　体内采用分子黏度或 Smagorinsky LES。启用壁面函数时，平壁通道和固定 EB2 曲壁分别使用 `spalding` 和 `eb_wmles`。曲壁可选 Spalding 或 PGE-WM，复用 V24 几何和 J 高阶矩再入射。[现行接口](PhysicsModelInterfaces.md#现行接口)与[曲壁验收范围](../Benchmarks/CurvedWMLES/README.md)单独维护。下文的旧曲面响应方案及退出决定仅适用于相应历史版本。
+**现行模型**　体内采用分子黏度或 Smagorinsky LES。启用壁面函数时，平壁通道和固定 EB2 曲壁分别使用 `spalding` 和 `eb_wmles`。曲壁可选 Spalding 或 PGE-WM，复用 V25 几何和 J 高阶矩再入射。[现行接口](PhysicsModelInterfaces.md#现行接口)与[曲壁验收范围](../Benchmarks/CurvedWMLES/README.md)单独维护。下文的旧曲面响应方案及退出决定仅适用于相应历史版本。
 
 ## A5 冻结范围
 
@@ -73,7 +73,7 @@ Q = sqrt(2 [Πxx² + Πyy² + Πzz² + 2(Πxy² + Πxz² + Πyz²)])
 
 ### A5.2 接入并回归
 
-- [AdvanceAA.cpp](LBM3D/AdvanceAA.cpp) 和 [PhysicalPopulations.H](LBM3D/PhysicalPopulations.H) 已共用主机端模型分派。将同一层的模型参数和有效冲量传入两处，复用 [CellCollision](LBM3D/Collision.H) 的半步修正和逐方向写回。碰撞和 [GuoSource](LBM3D/Forcing.H) 使用同一个 τeff。调用前选定模板，分子路径不计算二阶矩。
+- [AdvanceAA.cpp](LBM3D/AdvanceAA.cpp) 和 [PhysicalPopulations.H](LBM3D/PhysicalPopulations.H) 已共用主机端模型分派。将同一层的模型参数和有效冲量传入两处，复用 [CellCollision](LBM3D/Collision.H) 的半步修正和逐方向写回。碰撞和 [GuoSourceFromProjection](LBM3D/Forcing.H) 使用同一个 τeff。调用前选定模板，分子路径不计算二阶矩。
 - 追踪 [PostCollisionCellSampler](IBM/PostCollisionCellSampler.cpp) 到 [ReflectedPopulationGather](IBM/ReflectedPopulationGather.cpp) 的标量 τ 参数。IBM 只向核心请求碰撞后的物理分布，不自行解读 AA 或复算闭合。覆盖奇偶步、远程采样和无本地源 rank。现有碰撞后读取器不能读取正强度海绵源。
 - 首先单层周期，再体积力与平壁，再固定层级，最后验证 IBM。停在首个失配的方向、层、rank、AA 相位和格点。回归矩阵见第 6 节。
 

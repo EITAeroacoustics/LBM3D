@@ -37,7 +37,7 @@ using namespace case_io::detail;
 
 namespace {
 
-// An explicit HDF5 request always produces a V24 package.
+// An explicit HDF5 request always produces a V25 package.
 bool NativeFields() {
 #if LBM_NATIVE_CASE_FIELDS
   int count = !ParmParse("io").contains("hdf5_driver");
@@ -135,7 +135,7 @@ void PublishNative(std::string const& directory) {
 
 void WriteCompleteMarker(std::string const& directory, int levels, bool eb,
                          bool sponge, bool vismf) try {
-  auto const version = vismf ? case_version_vismf : case_version_v24;
+  auto const version = vismf ? case_version_vismf : case_version_v25;
   auto const data =
       PackageManifest(directory, levels, eb, sponge, version, nullptr);
   std::ofstream manifest(directory + "/Manifest", std::ios::binary);
@@ -178,7 +178,7 @@ void PublishPackage(std::string const& directory, bool vismf,
                                      "Could not write case package Header.");
     bool const eb = eb_subdivisions != 0;
     header << std::setprecision(17)
-           << (vismf ? case_version_vismf : case_version_v24)
+           << (vismf ? case_version_vismf : case_version_v25)
            << "\ndimensionless\n";
     for (int d = 0; d < 3; ++d)
       header << static_cast<int>(boundary.lo[d]) << ' '
@@ -416,7 +416,7 @@ void ValidateRefinedGrid(amrex::Geometry const& coarse_geometry,
 }
 
 namespace {
-// V24 records one parent bound per child. Project just the current mesh
+// V25 records one parent bound per child. Project just the current mesh
 // into the SDK's level descriptors. These handles never survive a call.
 std::vector<RefinedLevelInput> PackageLevels(AmrMesh const& mesh) {
   int const finest = mesh.finestLevel();

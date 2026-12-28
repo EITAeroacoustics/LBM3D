@@ -41,7 +41,7 @@ boundary.z_max.type = periodic
 
 **选择初始场**　所有案例都要填写域、网格、包目录和六面边界。只填写所选案例的专用键。预检会指出缺少的必填键和当前案例不使用的键。
 
-标准前处理程序支持下表的七种案例。精简版支持 `uniform`、`fixed_stl` 和 `assembly`。使用精简版时，若预检提示需要 `LBM_BUILD_BENCHMARK_CASES=ON`，请切换到包含开发案例的前处理程序。求解器继续读取同一种 V24 案例包。
+标准前处理程序支持下表的七种案例。精简版支持 `uniform`、`fixed_stl` 和 `assembly`。使用精简版时，若预检提示需要 `LBM_BUILD_BENCHMARK_CASES=ON`，请切换到包含开发案例的前处理程序。求解器继续读取同一种 V25 案例包。
 
 | `case.type` | 专用键 | 边界 |
 | --- | --- | --- |
@@ -57,9 +57,9 @@ boundary.z_max.type = periodic
 
 #### 单层均匀流的独立面值
 
-`case.type = uniform` 且不加密时，按上例逐面配置。初始流场与面值各自独立。六面独立状态采用 V24 Header 布局。只要有开放面，`force.density_x` 就必须为零或省略。
+`case.type = uniform` 且不加密时，按上例逐面配置。初始流场与面值各自独立。六面独立状态采用 V25 Header 布局。只要有开放面，`force.density_x` 就必须为零或省略。
 
-**[算例包升级与 EB2 说明](README.md#升级旧算例包)**　前处理和求解程序必须配套使用。仅支持 V24 MPIO 算例包。早于 V24 的包和 V24 分片包均须[重新前处理](README.md#第一次运行)。`Header`、`Manifest`、`Complete` 的版本须一致，固定几何还会校验 `EbWork` 分区代价表。完整的 MPIO 包可整目录复制。更改运行步数、黏度或求解进程数可以复用同一个 V24 包。
+**[算例包升级与 EB2 说明](README.md#升级旧算例包)**　前处理和求解程序必须配套使用。标准构建默认写出 V25 MPIO 算例包，试用构建的格式见[数据代次](../Source/README.md#数据代次)。所有旧包均须[重新前处理](README.md#第一次运行)。`Header`、`Manifest`、`Complete` 的版本须一致，固定几何还会校验 `EbWork` 分区代价表。完整的 MPIO 包可整目录复制。更改运行步数、黏度或求解进程数可以复用同一个 V25 包。
 
 `boundary.<面>.type` 必须写齐六项。面名为 `x_min`、`x_max`、`y_min`、`y_max`、`z_min`、`z_max`。每个面的参数紧跟其类型，只填写下表要求的字段。即使两面数值相同，也要分别填写。
 
@@ -143,7 +143,7 @@ x 轴入口出口组合分别填 `boundary.x_min.type = velocity_inlet` 和 `bou
 
 - `surface.stl_file` 指向与域同坐标系的标准二进制 STL。要求单个闭合、外向、无自交、属数为零的固体。凸体和非凸体共用 EB2。可选 `surface.eb_subdivisions` 取 2、4 或 8，默认 4。预检会重建最细层几何并核验输运支撑和闭合，可能耗时较长。更换 STL 或修改加密设置后须写新包。
 - EB2 在最细层的每个方向继续细分。即使只加密局部区域，面片编号也按整个逻辑域计算。各轴子格数须在 `int` 范围内，三轴乘积须在有符号 64 位整数范围内。超限时须减少加密层级或细分数，并重新核对几何分辨率。
-- 冻结的 LES 基线保留固定 STL 基础反射。曲壁模型复用普通 V24 包，前处理无需壁面函数开关。
+- 冻结的 LES 基线保留固定 STL 基础反射。曲壁模型复用普通 V25 包，前处理无需壁面函数开关。
 - 单层不填加密项。固定 STL 必须分层，选择下文的区域模式或精确布局。全周期 uniform 和 tgv 支持区域模式，每层一个长方体。带体积力的方管不支持分层。
 - sphere_static 可选 `initial.wake_perturbation_amplitude`，默认 0。正值时还须填写 `sphere.center` 的三个坐标和正数 `sphere.radius`，仅用于定位扰动，几何始终读取 STL。
 - STL 案例启用缓冲需要 x 入口出口。各面厚度独立设置，允许开放面和法向参考速度为零的 y/z 镜面，周期面和无滑移面禁止启用。以 x 低端为例，`sponge.x_min.thickness_cells` 为 L0 格数，未指定时关闭。启用后可填 `sponge.x_min.maximum_strength`，默认 0.15。其余面使用 x_max、y_min、y_max、z_min、z_max。第一细层与缓冲区至少隔一粗格。
@@ -208,7 +208,7 @@ run.max_steps = 100
 
 固定 STL 默认采用普通 EB2 反射。可输出力、力矩、面元质心密度及 FW-H 固壁采样。普通反射预检不读取完整的 EB 输运块，正式启动时仍会检查块格式。
 
-**旧研究配置迁移**　删除 `surface.eb_wall_sampling` 和 `surface.eb_wall_guard`，不要沿用 `wall.model = eb_spalding`。含 02 或 05 研究块的包和早于 V24 的包都要从原始 STL 在新目录中重新生成。选择普通反射或下述曲壁模型后，从新包初态启动。
+**旧研究配置迁移**　删除 `surface.eb_wall_sampling` 和 `surface.eb_wall_guard`，不要沿用 `wall.model = eb_spalding`。含 02 或 05 研究块的包和早于 V25 的包都要从原始 STL 在新目录中重新生成。选择普通反射或下述曲壁模型后，从新包初态启动。
 
 缺省采用 `turbulence.model = laminar` 和 `wall.model = resolved`，只使用分子黏度。能否视为 DNS 取决于空间和时间分辨率。启用局部 Smagorinsky LES 时，在求解输入中增加以下设置。
 
@@ -231,11 +231,11 @@ wall.model = resolved
 - `# model_level` 按层给出无量纲格距 h 和分子松弛时间 `tau_molecular`。开启 Smagorinsky 后，`cs_delta_over_h` 等于 Cs 乘滤宽比。局部有效松弛时间还依赖当前格点的流动状态。
 - 只有平壁 Spalding 报告 `sample_distance`，即采样格心到壁面的无量纲距离。曲壁模式通过 `WALL_SAMPLING` 报告实际距离范围，普通反射无此输出。
 
-若报告 `Incompatible or incomplete checkpoint`，先对照本次预检与原生效记录中的 `# model_identity`。检查原断点 Header 中的 nu、cs、滤宽、壁面律和采样层。即使 `cs_delta_over_h` 相同，也要分别匹配两个输入。若决定改变求解参数，请去掉 `restart.path`，使用新输出前缀从原案例包初态开始。仅改变曲壁律、有效常数或目标采样高度时，可复用满足条件的 V24 包，但须从初态重算。改变几何、网格或海绵配置需重新前处理。模型身份相同仍需检查网格、边界、存储精度、层时钟和断点完整性。
+若报告 `Incompatible or incomplete checkpoint`，先对照本次预检与原生效记录中的 `# model_identity`。检查原断点 Header 中的 nu、cs、滤宽、壁面律和采样层。即使 `cs_delta_over_h` 相同，也要分别匹配两个输入。若决定改变求解参数，请去掉 `restart.path`，使用新输出前缀从原案例包初态开始。仅改变曲壁律、有效常数或目标采样高度时，可复用满足条件的 V25 包，但须从初态重算。改变几何、网格或海绵配置需重新前处理。模型身份相同仍需检查网格、边界、存储精度、层时钟和断点完整性。
 
 #### 固定曲壁 WMLES
 
-使用固定加密的 V24 单体包，最细层须含 EB2 面元，体力为零，且没有 Type II 海绵。前处理无需额外的壁面模型开关。以下片段替换 `run.inputs` 中原有的模型设置。保留包目录、黏度和停止条件。示例系数只用于说明写法。
+使用固定加密的 V25 单体包，最细层须含 EB2 面元，体力为零，且没有 Type II 海绵。前处理无需额外的壁面模型开关。以下片段替换 `run.inputs` 中原有的模型设置。保留包目录、黏度和停止条件。示例系数只用于说明写法。
 
 ```ini
 turbulence.model = smagorinsky
@@ -409,7 +409,7 @@ checkpoint.interval = 50
 
 当前程序不读取历史分片归档。若需继续使用分片断点，请保留原程序、原案例包和配套归档。切换到当前版本时，请重新生成案例包并从初态运行。
 
-指定 `checkpoint.prefix` 后，每个断点目录的每层生成一个 `State.h5`，V2 索引位于文件内。保留整个目录和原案例包。续算只需填写 `restart.path = state_100`，程序从头文件识别 HDF5 版本及驱动。只接受与当前存储标识和模型兼容的 HDF5 V2 断点。普通断点头使用 `mpio storage=1`。V1、独立 MPI-IO 和无存储版本标识的旧 MPIO 断点请保留原程序和原案例包续算。HF23 双格式程序的默认转存结果仅供历史程序核验和续算，当前程序不能直接读取。不得手工补写存储标识。
+标准构建为每层生成一个 `State.h5`，索引保存在文件内。续算使用 `restart.path = state_100`。只接受与当前案例和模型匹配、头中带 `mpio storage=2` 的 HDF5 V3 断点。旧数据须按[算例升级步骤](README.md#升级旧算例包)重新生成。
 
 **历史分层断点。** 分层精确续算要求断点头包含 `coarse_fine=chen2006_v1`，且模型、精度和案例包等与原计算一致。旧断点缺少该标识时，即使原程序使用了 Chen 2006，也无法只凭文件证明这一点。请保留原程序继续计算，或删除配置中的 `restart.path` 并使用新的输出名从重新生成的算例包开始。不要手工修改断点头。转换 HDF5 容器不会补充算法来源。单层断点不要求该标识。
 
@@ -527,7 +527,7 @@ probe.centerline.interval_steps = 10
 - 显式指定 `probe.centerline.interpolation = cell` 时， 返回该点所在的最细有效格的宏观量。预检和启动均拒绝落在全固体格的点。切格返回该格流体的宏观量。
 - 默认采用 `probe.centerline.interpolation = linear`，在请求坐标处对密度和各速度分量分别做格心三线性插值。所有非零权重的支撑格必须为同层完整流体格。周期方向跨边界取对应格，非周期越界、跨层支撑或碰到切格与固体时拒绝采样。探针允许布在吸收区，那里读到的量受吸收处理影响。
 
-从旧版本续算时，若原探针省略了插值模式且需要延续所在格读数，请为该组显式配置 `interpolation = cell`。
+重新生成案例包后从第 0 步开始。若需要所在格读数，请为该组显式配置 `interpolation = cell`。
 
 CSV 中的层号和格索引均标识请求坐标所在的单元。用同一模式拼接续算前后的时间序列，插值模式随运行配置保存，CSV 表头和断点分段清单不区分模式。
 

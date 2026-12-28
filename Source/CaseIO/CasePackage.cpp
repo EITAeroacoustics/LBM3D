@@ -51,7 +51,7 @@ std::string case_io::detail::ReadCaseVersion(std::string const& directory) {
     if (bytes.size() <= 1)
       throw std::runtime_error(
           "Missing or empty " + directory +
-          "/Complete. This solver requires a published " + case_version_v24 +
+          "/Complete. This solver requires a published " + case_version_v25 +
           " or " + case_version_vismf +
           " case. A transport-only package cannot supply "
           "synchronized region fields. Do not copy completion markers.");
@@ -64,7 +64,7 @@ std::string case_io::detail::ReadCaseVersion(std::string const& directory) {
   }
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       SupportedCase(marker),
-      std::string("Case package Complete requires ") + case_version_v24 +
+      std::string("Case package Complete requires ") + case_version_v25 +
           " or " + case_version_vismf + ": " + directory +
           "/Complete. Regenerate the package with this release.");
   return marker;
@@ -139,7 +139,7 @@ LoadedCasePackage CaseInput::Read(std::string const& directory,
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !input.fail() && (!eb || has_refined_levels) &&
           !(has_refined_levels && package.boundary.per_face),
-      "Invalid V24 Header flags (per_face, refined, EB2).");
+      "Invalid V25 Header flags (per_face, refined, EB2).");
   if (package.boundary.per_face) {
     for (auto& state : package.boundary.states)
       input >> state.density >> state.velocity[0] >> state.velocity[1] >>
@@ -190,13 +190,13 @@ LoadedCasePackage CaseInput::Read(std::string const& directory,
         !input.fail() && origin == "AMReX_EB2" &&
             (named || scheme == "D3Q19_SUBSTEP_V1") && package.has_surfels &&
             (n == 2 || n == 4 || n == 8) && threshold == 1.e-12 && !cover,
-        "Invalid V24 EB2 reconstruction or transport metadata.");
+        "Invalid V25 EB2 reconstruction or transport metadata.");
   }
   int region_count = -1;
   input >> region_count;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !input.fail() && region_count >= 0 && region_count <= 6,
-      "V24 sponge Header requires zero to six regions.");
+      "V25 sponge Header requires zero to six regions.");
   bool const has_precomputed_sponge = region_count > 0;
   if (has_precomputed_sponge) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
@@ -236,7 +236,7 @@ LoadedCasePackage CaseInput::Read(std::string const& directory,
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         SpongeDefinitionValid(sponge, base_domain) &&
             SpongeFacesMatchBoundary(sponge, package.boundary),
-        "V24 sponge regions need valid open or compatible mirror faces.");
+        "V25 sponge regions need valid open or compatible mirror faces.");
     package.sponge_layout = BuildSpongeLayout(package.boxes, sponge);
   }
   int reserved_rank_count = -1;
@@ -311,7 +311,7 @@ LoadedCasePackage CaseInput::Read(std::string const& directory,
             !(amrex::grow(region.cells, 1) &
               package.refined_levels.front().coarse_region)
                  .ok(),
-            "V24 sponge must stay one level-0 cell outside the first "
+            "V25 sponge must stay one level-0 cell outside the first "
             "refined patch.");
       }
     }
@@ -356,7 +356,7 @@ LoadedCasePackage CaseInput::Read(std::string const& directory,
           "Missing or inconsistent Manifest (Header, algorithm, archive "
           "Identity, SurfaceSupportV2, EbRoutes, EbSamples or EB2 "
           "EbWork). ") +
-          (version == case_version_v24 ? "V24 required. "
+          (version == case_version_v25 ? "V25 required. "
                                        : "VisMF required. ") +
           "Regenerate the case package.");
   package.has_native_support = prepared != 0;

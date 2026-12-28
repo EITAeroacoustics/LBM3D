@@ -1,4 +1,4 @@
-"""Standalone CPU replay of EXAFLOW_FWH_V1. Input is the XDMF entry only."""
+"""Standalone CPU replay of EXAFLOW_FWH_V2. Input is the XDMF entry only."""
 
 import argparse
 import runpy
@@ -20,7 +20,8 @@ _mpio = runpy.run_path(str(Path(__file__).with_name("mpio.py")))
 open_archive = _mpio["archive"]
 storage_driver = _mpio["storage_driver"]
 
-FORMAT = "EXAFLOW_FWH_V1"
+FORMAT = "EXAFLOW_FWH_V2"
+PRODUCER = "exaflow-0.2.0"
 DYNAMIC = ("density", "velocity", "pressure_fluctuation")
 STATIC = ("surfel_id", "centroid", "normal", "area")
 VECTORS = {"centroid", "normal", "velocity"}
@@ -279,7 +280,7 @@ def read_motions(regions):
 
 
 def surface_shapes(groups):
-    """Inspect the three independent V1 extents without reading payloads."""
+    """Inspect the three independent V2 extents without reading payloads."""
     for name in groups:
         g = child(child(groups, name), "Geometry")
         yield (
@@ -777,6 +778,8 @@ def open_pair(entry):
         example = info.get("Storage") == "PortableExample"
         with h5py.File(archive, "r") if example else open_archive(archive) as file:
             meta = header(file, info)
+            if not example:
+                require(meta["solver_version"] == PRODUCER, "unexpected solver_version")
             profile = info.get("Integrity")
             attrs = file["Metadata"].attrs
             require(profile and "integrity" in attrs, "missing integrity declaration")

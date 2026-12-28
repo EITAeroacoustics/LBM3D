@@ -45,7 +45,7 @@ def run(command, work, log, env):
 
 
 def header_checksum(data):
-    # The V2 completion marker hashes the raw header with an initial zero.
+    # The V3 completion marker hashes the raw header with an initial zero.
     value = 0
     for byte in data:
         value = (value ^ byte) * 1099511628211 & ((1 << 64) - 1)
@@ -62,11 +62,11 @@ def check_snapshot(directory, step, package_header, driver="mpio"):
     header = data.decode().split("\n", 14)
     if (
         len(marker) != 2
-        or marker[0] != "LBM3D_RESTART_HDF5_2"
+        or marker[0] != "LBM3D_RESTART_HDF5_3"
         or marker[1] != header_checksum(data)
         or len(header) != 15
         or header[5:9] != [f"{level} {step << level}" for level in range(4)]
-        or header[0] != f"{marker[0]} {step} 4 mpio storage=1"
+        or header[0] != f"{marker[0]} {step} 4 mpio storage=2"
     ):
         raise ValueError(f"Unexpected four-level checkpoint in {directory}")
     methods = [token for token in header[9].split() if token.startswith("coarse_fine=")]
@@ -74,7 +74,7 @@ def check_snapshot(directory, step, package_header, driver="mpio"):
         raise ValueError(f"Expected {REFINEMENT} in {directory}")
     if header[10:14] != ["dt 0 1", "dt 1 0.5", "dt 2 0.25", "dt 3 0.125"]:
         raise ValueError(f"Unexpected level time steps in {directory}")
-    if not package_header or header[14] != package_header:
+    if not package_header.startswith("LBM3D_CASE_V25\n") or header[14] != package_header:
         raise ValueError(f"Case header mismatch in {directory}")
     return header[1:5], header[5:]
 

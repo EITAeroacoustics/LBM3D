@@ -14,11 +14,31 @@ if not __debug__:
     raise RuntimeError("Verification requires enabled Python assertions")
 
 
+sys.path.insert(
+    0, str(Path(__file__).resolve().parents[2] / "Benchmarks/RefinedSphere3D")
+)
+from block_archive import blocks, open_archive  # noqa: E402
+
+
+def validate_xdmf(path, *, series=False):
+    # Check the archive actually referenced by the XML, including for
+    # optional reference snapshots. A one-frame series is still a series.
+    data = path.with_suffix(".h5")
+    links = [
+        item.text.strip()
+        for item in ET.parse(path).iter("DataItem")
+        if item.get("Format", "").upper() == "HDF"
+    ]
+    assert links and all(link.startswith(data.name + ":/") for link in links), path
+    with open_archive(data) as file:
+        version = file.attrs.get("layout_version")
+        assert np.ndim(version) == 0 and version == (5 if series else 4), (
+            path,
+            version,
+        )
+
+
 def read_volumes(package):
-    sys.path.insert(
-        0, str(Path(__file__).resolve().parents[2] / "Benchmarks/RefinedSphere3D")
-    )
-    from block_archive import blocks
 
     volumes = {}
     for directory in package.glob("Level*/Surfels"):
@@ -26,7 +46,7 @@ def read_volumes(package):
         for block in blocks(directory):
             with block.open() as stream:
                 header = next(stream).split()
-                assert header[0] == "LBM3D_EB2_FLUID_V24"
+                assert header[0] == "LBM3D_EB2_FLUID_V25"
                 for _ in range(int(header[2])):
                     i, j, k, value, *_ = next(stream).split()
                     volumes[level, int(i), int(j), int(k)] = float(value)
@@ -69,6 +89,7 @@ def check_shells(points, offsets, ids, end, paired, expected):
 
 
 def read_mesh(path, surface, volumes=None, time=None, *, shells=1):
+    validate_xdmf(path, series=time is not None)
     reader = Xdmf3ReaderT(FileName=[str(path)])
     if time is None:
         reader.UpdatePipeline()

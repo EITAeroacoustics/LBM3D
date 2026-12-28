@@ -30,15 +30,6 @@ GuoSourceFromProjection(amrex::Real cu, amrex::Real weight, int cx, int cy,
   return (amrex::Real(1.0) - amrex::Real(0.5) / tau) * weight *
          (amrex::Real(3.0) * (cf - uf) + amrex::Real(9.0) * cu * cf);
 }
-
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real
-GuoSource(amrex::Real weight, int cx, int cy, int cz, Moments const& moments,
-          amrex::GpuArray<amrex::Real, 3> const& impulse,
-          amrex::Real tau) noexcept {
-  return GuoSourceFromProjection(cx * moments.ux + cy * moments.uy +
-                                     cz * moments.uz,
-                                 weight, cx, cy, cz, moments, impulse, tau);
-}
 } // namespace lbm3d
 
 #endif

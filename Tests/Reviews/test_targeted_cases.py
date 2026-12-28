@@ -141,9 +141,9 @@ class TargetedCases(unittest.TestCase):
                     else "0 0 4 4 5 5"
                 )
                 (package / "Header").write_text(
-                    f"LBM3D_CASE_V24\nunits\n{types}\n0\n0 0 0\n"
+                    f"LBM3D_CASE_V25\nunits\n{types}\n0\n0 0 0\n"
                 )
-                (package / "Complete").write_text("LBM3D_CASE_V24\n")
+                (package / "Complete").write_text("LBM3D_CASE_V25\n")
                 return subprocess.CompletedProcess(cmd, 0)
             return subprocess.CompletedProcess(
                 cmd,
@@ -178,7 +178,7 @@ class TargetedCases(unittest.TestCase):
         def prepare(command, cwd, **kwargs):
             package = cwd / "package"
             package.mkdir()
-            (package / "Complete").write_text("LBM3D_CASE_V24")
+            (package / "Complete").write_text("LBM3D_CASE_V25")
 
         self.launch.side_effect = prepare
         for options, count, preflight in (

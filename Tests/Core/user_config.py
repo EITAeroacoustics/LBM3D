@@ -214,7 +214,7 @@ boundary.z_max.type = periodic
     launch(preprocess, "preprocess.inputs", 2, check=False)
     package = work / "package"
     assert (package / "Complete").is_file()
-    assert (package / "Header").read_text().startswith("LBM3D_CASE_V24")
+    assert (package / "Header").read_text().startswith("LBM3D_CASE_V25")
     if "input" in selected:
         launch(preprocess, "preprocess.inputs", error="must be a new directory")
     if selected & {"input", "probes"}:
@@ -658,7 +658,7 @@ boundary.z_max.type = periodic
         )
         result = launch(preprocess, "side.inputs", check=False)
         assert "periodic = 1 0 1" in result
-        assert (work / "side-package/Header").read_text().startswith("LBM3D_CASE_V24")
+        assert (work / "side-package/Header").read_text().startswith("LBM3D_CASE_V25")
         shutil.rmtree(work / "side-package")
 
         independent = (
@@ -680,7 +680,7 @@ boundary.z_max.type = periodic
         )
         launch(preprocess, "faces.inputs", check=False)
         header = (work / "face-package/Header").read_text().splitlines()
-        assert header[0] == "LBM3D_CASE_V24"
+        assert header[0] == "LBM3D_CASE_V25"
         assert header[2].split() == list("004600")
         assert list(map(float, header[7].split())) == [1.01, 0.01, 0, 0]
         bad.write_text(
@@ -695,10 +695,10 @@ boundary.z_max.type = periodic
         for filename in ("Complete", "Header"):
             path = work / "face-package" / filename
             path.write_text(
-                path.read_text().replace("LBM3D_CASE_V24", "LBM3D_CASE_V19")
+                path.read_text().replace("LBM3D_CASE_V25", "LBM3D_CASE_V19")
             )
-        launch(solver, bad.name, error="Complete requires LBM3D_CASE_V24")
-        (work / "face-package/Complete").write_text("LBM3D_CASE_V24\n")
+        launch(solver, bad.name, error="Complete requires LBM3D_CASE_V25")
+        (work / "face-package/Complete").write_text("LBM3D_CASE_V25\n")
         launch(solver, bad.name, error="differs from Complete")
         for line, invalid, expected in [
             (2, "0 1 4 6 0 0", "unsupported boundary face pairing"),

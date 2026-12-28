@@ -429,7 +429,7 @@ def main():
             print("T82_SELECTED_PASS", *sorted(targets))
             return
         index = (checkpoint / "ProbeSegments").read_text().splitlines()
-        assert index[0].startswith("LBM3D_PROBES_V1 ")
+        assert index[0].startswith("LBM3D_PROBES_V2 ")
         run(BASE + GROUPS.format(name="next") + "restart.path = state_2\n", reader)
         records = [shlex.split(line) for line in index[1:]]
         assert [r[:3] for r in records] == [["fast", "1", "2"], ["slow", "3", "0"]]

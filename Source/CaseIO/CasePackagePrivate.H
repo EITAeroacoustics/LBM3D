@@ -17,11 +17,11 @@
 
 namespace lbm3d::case_io::detail {
 
-inline constexpr char const* case_version_v24 = "LBM3D_CASE_V24";
+inline constexpr char const* case_version_v25 = "LBM3D_CASE_V25";
 
-inline constexpr char const* case_version_vismf = "LBM3D_CASE_VISMF_1";
+inline constexpr char const* case_version_vismf = "LBM3D_CASE_VISMF_2";
 inline bool SupportedCase(std::string const& version) {
-  return version == case_version_v24 || version == case_version_vismf;
+  return version == case_version_v25 || version == case_version_vismf;
 }
 // Called collectively before reading a package or a standalone package field.
 std::string ReadCaseVersion(std::string const& directory);

@@ -24,7 +24,7 @@ namespace {
 namespace pd = amrex::ParallelDescriptor;
 std::string Key(JointState const& s) {
   std::ostringstream out;
-  out << "FWH_JOINT_1 " << s.package << " " << s.step << " " << s.domains.size()
+  out << "FWH_JOINT_2 " << s.package << " " << s.step << " " << s.domains.size()
       << " " << s.manifest;
   for (auto [id, state] : s.domains)
     out << " " << id << " " << state;
@@ -401,7 +401,7 @@ std::string DomainPath(std::string const& path, int id) {
 }
 std::string Metadata(JointState const& s) {
   std::ostringstream out;
-  out << "LBM3D_JOINT_2 mpio " << sizeof(Population) << " " << s.package << " "
+  out << "LBM3D_JOINT_3 mpio " << sizeof(Population) << " " << s.package << " "
       << s.step << " " << s.domains.size();
   for (auto [id, value] : s.domains)
     out << " " << id << " " << value;
@@ -445,7 +445,7 @@ JointRestart::JointRestart(std::string path, std::uint64_t package,
   std::uint64_t stored;
   in >> version;
   std::string driver;
-  if (version != "LBM3D_JOINT_2" || !(in >> driver) || driver != "mpio")
+  if (version != "LBM3D_JOINT_3" || !(in >> driver) || driver != "mpio")
     throw std::runtime_error("unsupported joint checkpoint version or driver");
   storage = case_io::Driver::Mpio;
   if (!(in >> size >> stored >> state.step >> count) || state.step <= 0 ||

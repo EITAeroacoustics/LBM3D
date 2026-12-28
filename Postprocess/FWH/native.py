@@ -40,30 +40,24 @@ def rotor_bytes(panels):
 
 
 def reserve_window(hello, env, devices, required):
-    # CPU, managed memory and older workers don't advertise a device limit.
-    if hello in (b"FWH1 cpu\n", b"FWH1 cuda\n"):
-        return hello.split()[1].decode()
+    if hello == b"FWH2 cpu\n":
+        return "cpu"
+    if hello == b"FWH2 managed\n":
+        return "cuda"
     fields = hello.split()
     if (
-        len(fields) not in (4, 5)
-        or fields[:2] != [b"FWH1", b"cuda"]
+        len(fields) != 5
+        or fields[:2] != [b"FWH2", b"cuda"]
         or not hello.endswith(b"\n")
     ):
-        raise ValueError("FW-H native worker initialization failed")
-    ordinal, capacity = map(int, fields[2:4])
+        raise ValueError("FW-H native worker initialization failed: FWH2 required")
+    ordinal, capacity, alignment = map(int, fields[2:])
     if ordinal < 0 or capacity <= 0:
         raise ValueError("invalid FW-H worker device information")
-    if len(fields) == 5:
-        alignment = int(fields[4])
-        if alignment <= 0 or not isinstance(required, tuple):
-            raise ValueError("invalid FW-H worker allocation alignment")
-        # Exact growth still rounds each independent allocation. Use this
-        # worker's alignment, never a compile-time assumption in Python.
-        required = sum(
-            (size + alignment - 1) // alignment * alignment for size in required
-        )
-    elif isinstance(required, tuple):
-        required = sum(required)  # older worker only reports physical capacity
+    if alignment <= 0:
+        raise ValueError("invalid FW-H worker allocation alignment")
+    # AMReX rounds each allocation independently, even with exact growth.
+    required = sum((size + alignment - 1) // alignment * alignment for size in required)
     # Ordinals are local to the inherited CUDA mapping in this job.
     key = env.get("CUDA_VISIBLE_DEVICES"), env.get("CUDA_DEVICE_ORDER"), ordinal
     total = devices.get(key, 0) + required
@@ -86,12 +80,8 @@ class Worker:
         self._rotor = None
 
     def __enter__(self):
-        # Older workers only check presence. New workers also check the
-        # window against this budget before allocating their AMReX buffers.
-        request = "1"
-        if isinstance(self.required, tuple):
-            request = "window=" + ",".join(map(str, self.required))
-        env = dict(os.environ, EXAFLOW_FWH_DEVICE_INFO=request)
+        request = "window=" + ",".join(map(str, self.required))
+        env = dict(os.environ, EXAFLOW_FWH_WINDOW_V2=request)
         self.child = subprocess.Popen(
             [self.executable, "amrex.the_arena_init_size=0", "amrex.verbose=0"],
             stdin=subprocess.PIPE,
@@ -138,11 +128,9 @@ class Worker:
         return result
 
     def _check_window(self, buffers):
-        # Check the actual input on the Python side even with an older worker.
-        required = buffers if isinstance(self.required, tuple) else sum(buffers)
-        if self.required != required:
+        if self.required != buffers:
             raise ValueError(
-                f"FW-H native window requires {required} bytes, planned {self.required}"
+                f"FW-H native window requires {buffers} bytes, planned {self.required}"
             )
 
     def fixed(self, rays, c, m, start, dt, end):

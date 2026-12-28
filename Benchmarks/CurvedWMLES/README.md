@@ -18,7 +18,7 @@ python3 -B "$src/Benchmarks/CurvedWMLES/production_check.py" d48/package product
 
 [生产复验脚本](production_check.py)逐块读取有效 AA 记录，按全局块号核对摘要，按面元编号比较 HDF5。省略 `--solver` 时只回读既有输出。加 `--reference` 指向含 `fixed-spalding-D48`、`fixed-pge-D48` 的原 J 记录目录可比较旧载荷。
 
-[独立试验脚本](j_fixed.py)使用开启测试钩子的构建。工作目录须有对应的 `d48`、`d72`、`d96`，各目录含 `test.inputs` 与 V24 包。可用 [fixture.py](fixture.py) 的 `--matched` 生成对应前处理输入，再用 CPU 验证程序写包。
+[独立试验脚本](j_fixed.py)使用开启测试钩子的构建。工作目录须有对应的 `d48`、`d72`、`d96`，各目录含 `test.inputs` 与 V25 包。可用 [fixture.py](fixture.py) 的 `--matched` 生成对应前处理输入，再用 CPU 验证程序写包。
 
 ```bash
 python3 -B "$src/Benchmarks/CurvedWMLES/j_fixed.py" 96 --law pge --startup-ranks 2 --solver "$test/lbm3d_refined_surfel_contract"

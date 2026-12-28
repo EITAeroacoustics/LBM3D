@@ -404,7 +404,7 @@ GeometryRoutes BuildGeometryRoutes(amrex::BoxArray const& boxes,
 } // namespace
 
 // EB2 fine-grid aperture arrays are transient. Exchange only nonregular
-// cells and the V24 polygon loops needed across this partition boundary.
+// cells and the V25 polygon loops needed across this partition boundary.
 // All bodies occlude rays even when only one surface was requested.
 Obstacles GatherObstacles(amrex::BoxArray const& boxes,
                           amrex::DistributionMapping const& mapping,

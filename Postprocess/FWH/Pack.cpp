@@ -5,10 +5,12 @@
 #include <string_view>
 
 int main(int argc, char** argv) {
-  if (argc != 3 && argc != 4)
+  if (argc != 4 || std::string_view(argv[3]) != "mpio-v2") {
+    std::fprintf(
+        stderr,
+        "Expected INPUT OUTPUT mpio-v2. Use the matching ExaFlow tools.\n");
     return 2;
-  if (argc == 4 && std::string_view(argv[3]) != "mpio")
-    return 2;
+  }
   // Paths are positional, never ParmParse inputs. Repair uses a single
   // writer, so reject a multi-rank launch before touching either file.
   amrex::Init_minimal();

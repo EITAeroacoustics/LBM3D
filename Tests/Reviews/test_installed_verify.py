@@ -13,7 +13,7 @@ SPEC = importlib.util.spec_from_file_location("exaflow_verify", SCRIPT)
 verify = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(verify)
 
-PACKAGE_HEADER = "LBM3D_CASE_V24\nsphere metadata\n"
+PACKAGE_HEADER = "LBM3D_CASE_V25\nsphere metadata\n"
 
 
 class VerificationTest(unittest.TestCase):
@@ -210,7 +210,7 @@ class VerificationTest(unittest.TestCase):
     @staticmethod
     def snapshot(path, step, ranks, bad_clock=False, replace=None):
         content = (
-            f"LBM3D_RESTART_HDF5_2 {step} 4 mpio storage=1\n"
+            f"LBM3D_RESTART_HDF5_3 {step} 4 mpio storage=2\n"
             + "".join(f"{ranks * 10 + level}\n" for level in range(4))
             + "".join(
                 f"{level} {(step << level) + int(bad_clock and level == 3)}\n"
@@ -225,7 +225,7 @@ class VerificationTest(unittest.TestCase):
         content = content.encode()
         (path / "Header").write_bytes(content)
         (path / "Complete").write_text(
-            f"LBM3D_RESTART_HDF5_2 {verify.header_checksum(content)}\n"
+            f"LBM3D_RESTART_HDF5_3 {verify.header_checksum(content)}\n"
         )
 
     def run_sphere(self, restart):
@@ -346,7 +346,7 @@ class VerificationTest(unittest.TestCase):
             verify.check_snapshot(self.root, 1, PACKAGE_HEADER)
 
     def test_retired_checkpoint_driver_always_rejected(self):
-        self.snapshot(self.root, 1, 1, replace=("mpio storage=1", "subfiling"))
+        self.snapshot(self.root, 1, 1, replace=("mpio storage=2", "subfiling"))
         with self.assertRaises(ValueError):
             verify.check_snapshot(self.root, 1, PACKAGE_HEADER, driver="subfiling")
         with self.assertRaises(ValueError):
@@ -354,8 +354,8 @@ class VerificationTest(unittest.TestCase):
 
     def test_wrong_metadata_rejected_with_recomputed_marker(self):
         for change in (
-            ("mpio storage=1", "mpio"),
-            ("mpio storage=1", "mpio storage=2"),
+            ("mpio storage=2", "mpio"),
+            ("mpio storage=2", "mpio storage=1"),
             ("coarse_fine=chen2006_v1", ""),
             ("coarse_fine=chen2006_v1", "coarse_fine=chen2006_v2"),
             ("static=11", "coarse_fine=previous static=11"),

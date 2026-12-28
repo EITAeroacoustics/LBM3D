@@ -29,8 +29,8 @@ def signature(folder, expected_driver=None):
         raise ValueError(f"Invalid checkpoint header in {folder}")
     magic, step, levels, tag = header[0].split(maxsplit=3)
     if (
-        magic != b"LBM3D_RESTART_HDF5_2"
-        or tag != b"mpio storage=1\n"
+        magic != b"LBM3D_RESTART_HDF5_3"
+        or tag != b"mpio storage=2\n"
         or expected_driver not in (None, "mpio")
         or (folder / "Complete").read_bytes()
         != magic + f" {archive_digest(raw, 0)}\n".encode()

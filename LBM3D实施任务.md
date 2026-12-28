@@ -46,7 +46,7 @@
 |---|---|---|
 | 风洞 P0 | [V24 完整复验通过](Tests/Reviews/v24_4329fc5f/README.md)，含改来流、离线改测点、双向跨卡续算和两例细步实测 | 仅覆盖固定单体 32 帧短窗。未验证第三方上手、长期统计或声级精度。 |
 | 单节点架构 | [单节点专项验收](Tests/Reviews/architecture_9aa02384.md)覆盖八项条件。[后续并行优化](Tests/Reviews/amrex_premerge_6218d2f6.md)已合入 `e12d5804`。 | 每次结论限对应构建、配置和实测规模。 |
-| 案例包版本 | 基于 `e12d5804` 的[架构集成回归](Tests/Reviews/architecture_t2_e12d5804.md)和后续 [V24 迁移回归](Tests/Reviews/case_v24_e12d5804.md)分别通过。V24 已随 `bc664773` 合入主线，独立 FW-H 工具命名已合入 `9f1a61cd`。 | [当前读取端](Source/CaseIO/CasePackage.cpp#L302)要求 V24。保留原 V23 安装包的历史验收范围，新候选按实际制品和差异补测。 |
+| 案例包版本 | 基于 `e12d5804` 的[架构集成回归](Tests/Reviews/architecture_t2_e12d5804.md)和后续 [V24 迁移回归](Tests/Reviews/case_v24_e12d5804.md)分别通过。V24 已随 `bc664773` 合入主线，独立 FW-H 工具命名已合入 `9f1a61cd`。 | [当前读取端](Source/CaseIO/CasePackage.cpp)只接受 V25 和本代 VisMF 试用格式，旧包须重新生成。保留原 V23 安装包的历史验收范围，新候选按实际制品和差异补测。 |
 
 P1 物理验证暂停。P2 仍需目标集群实测。P3 的方案比较依赖同工况参考数据和误差评估。单机软件回归、集群测试和物理验收分别记录。
 

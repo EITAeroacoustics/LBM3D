@@ -32,23 +32,28 @@ def commit(root: Path, ref: str) -> str:
     return git(root, "rev-parse", "--verify", "--end-of-options", ref + "^{commit}")
 
 
-def versions(source: str) -> set[int]:
+def versions(source: str) -> set[str]:
     # This project declares one string constant per version in a private header.
     source = re.sub(r"/\*.*?\*/|//[^\n]*", " ", source, flags=re.S)
     pairs = DECLARATION.findall(source)
+    native = re.findall(
+        r'\bcase_version_vismf\s*=\s*"LBM3D_CASE_VISMF_(\d+)"\s*;', source
+    )
     if (
         not pairs
-        or len(pairs) != source.count('"LBM3D_CASE_V')
+        or len(pairs) + len(native) != source.count('"LBM3D_CASE_V')
+        or len(native) > 1
+        or len(native) != len(re.findall(r"\bcase_version_vismf\s*=(?!=)", source))
         or len(pairs) != len(re.findall(ASSIGNMENT, source))
     ):
         raise ValueError(f"Unrecognized case declarations in {HEADER}")
     numbers = {int(value) for _, value in pairs}
     if len(numbers) != len(pairs) or any(key != value for key, value in pairs):
         raise ValueError(f"Duplicate or mismatched case declarations in {HEADER}")
-    return numbers
+    return {f"V{n}" for n in numbers} | {f"VISMF_{n}" for n in native}
 
 
-def local_versions(root: Path, staged: bool = False) -> set[int]:
+def local_versions(root: Path, staged: bool = False) -> set[str]:
     if git(root, "ls-files", "-u", "--", HEADER):
         raise ValueError(f"Unmerged {root / HEADER}")
     if staged:
@@ -56,8 +61,8 @@ def local_versions(root: Path, staged: bool = False) -> set[int]:
     return versions((root / HEADER).read_text(encoding="utf-8"))
 
 
-def labels(numbers: set[int]) -> str:
-    return ", ".join(f"V{number}" for number in sorted(numbers)) or "-"
+def labels(numbers: set[str]) -> str:
+    return ", ".join(sorted(numbers)) or "-"
 
 
 def compare(args: argparse.Namespace) -> int:

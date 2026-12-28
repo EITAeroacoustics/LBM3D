@@ -162,7 +162,7 @@ void Schema(std::string const& path, SurfaceList const& boxes,
       Check(LinkCount(f, "/Surfaces") == boxes.size(), path + " surface set");
     }
     auto m = OpenGroup(f, "/Metadata", !read);
-    text(m, "format", "EXAFLOW_FWH_V1");
+    text(m, "format", "EXAFLOW_FWH_V2");
     if (read)
       Check(HasAttribute(m, "integrity"),
             path + " missing integrity declaration");
@@ -170,14 +170,7 @@ void Schema(std::string const& path, SurfaceList const& boxes,
     number(m, "sampling_signature", signature);
     number(m, "time_step", dt);
     number(m, "surface_count", I(boxes.size()));
-    // Producer version is provenance. The format and field meanings govern
-    // compatibility.
-    if (read) {
-      auto producer = Get<std::string>(m, "solver_version");
-      Check(producer.find_first_not_of(" \t\r\n") != std::string::npos,
-            path + " solver_version");
-    } else
-      Text(m, "solver_version", "exaflow-" LBM_VERSION);
+    text(m, "solver_version", "exaflow-" LBM_VERSION);
     text(m, "units", "dimensionless");
     text(m, "geometry_frame", "inertial_zero_phase");
     text(m, "velocity_frame", "inertial_absolute");
@@ -402,7 +395,7 @@ void Publish(std::string const& path, SurfaceList const& boxes, I count,
       out << "<Information Name=\"" << key << "\" Value=\"" << value
           << "\"/>\n";
     };
-    info("Format", "EXAFLOW_FWH_V1");
+    info("Format", "EXAFLOW_FWH_V2");
     info("Integrity", Profile(boxes));
     info("SamplingSignature", std::to_string(signature));
     info("Metadata", name + "/Metadata");

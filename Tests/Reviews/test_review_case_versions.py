@@ -81,6 +81,16 @@ class CaseVersionsTest(unittest.TestCase):
         self.git("commit", "-qam", "face states")
         self.check(1, "--against", "geometry")
 
+    def test_vismf_and_mpio_versions_are_independent(self):
+        for root in (self.root, self.peer):
+            with (root / HEADER).open("a") as stream:
+                stream.write('auto case_version_vismf = "LBM3D_CASE_VISMF_2";\n')
+        self.assertIn(
+            "New on both sides   VISMF_2", self.check(1, "--peer", str(self.peer))
+        )
+        write_header(self.root, 13, 17, 2)
+        self.check(0, "--peer", str(self.peer))
+
     def test_inherited_numbers_are_not_new(self):
         self.check(0, "--against", "HEAD")
         self.check(0, "--peer", str(self.peer))

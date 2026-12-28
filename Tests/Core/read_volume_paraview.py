@@ -1,4 +1,4 @@
-"""pvpython read_volume_paraview.py OUTPUT SOLVER_LOG [--package V24] [--reference OUTPUT]."""
+"""pvpython read_volume_paraview.py OUTPUT SOLVER_LOG [--package V25] [--reference OUTPUT]."""
 
 import argparse
 import hashlib
@@ -11,7 +11,7 @@ from paraview.simple import Xdmf3ReaderT, Threshold, Delete
 from vtkmodules.util.numpy_support import vtk_to_numpy
 
 from T79_volume_layout import leaves
-from read_xdmf_paraview import read_volumes
+from read_xdmf_paraview import read_volumes, validate_xdmf
 
 if not __debug__:
     raise RuntimeError("Verification requires enabled Python assertions")
@@ -22,6 +22,7 @@ def array(grid, name):
 
 
 def read_slice(path):
+    validate_xdmf(path)
     reader = Xdmf3ReaderT(FileName=[str(path)])
     reader.UpdatePipeline()
     mesh = servermanager.Fetch(reader)
@@ -39,6 +40,7 @@ def read_slice(path):
 
 
 def read(root, volumes):
+    validate_xdmf(root / "volume.xdmf")
     reader = Xdmf3ReaderT(FileName=[str(root / "volume.xdmf")])
     reader.UpdatePipeline()
     mesh = servermanager.Fetch(reader)

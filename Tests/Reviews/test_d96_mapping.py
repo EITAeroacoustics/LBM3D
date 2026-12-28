@@ -105,13 +105,13 @@ class RankTotalsTest(unittest.TestCase):
         with TemporaryDirectory() as folder:
             package = Path(folder)
             manifest = package / "Manifest"
-            manifest.write_text("LBM3D_CASE_V24 levels=1 eb2=0 sponge=0\n")
+            manifest.write_text("LBM3D_CASE_V25 levels=1 eb2=0 sponge=0\n")
             check_route_cut(package, "", levels, profile_only=True)
             row["route_send_bytes"] = 8
             with self.assertRaisesRegex(ValueError, "non-EB"):
                 check_route_cut(package, "", levels, profile_only=True)
             row["route_send_bytes"] = 0
-            manifest.write_text("LBM3D_CASE_V24 levels=1 eb2=1 sponge=0\n")
+            manifest.write_text("LBM3D_CASE_V25 levels=1 eb2=1 sponge=0\n")
             with self.assertRaises(FileNotFoundError):
                 check_route_cut(package, "", levels, profile_only=True)
 

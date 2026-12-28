@@ -9,7 +9,7 @@
 
 随附的 `run.inputs` 默认使用普通反射。若要研究固定加密单体的壁面剪切，先核对[曲壁 WMLES 的适用条件和配置](../InputNames.md#固定曲壁-wmles)。`surface.output` 写出质心密度，`wall.output` 另写曲壁诊断。
 
-两个工况都使用 V24。请保留 `EbWork` 和全部档案。旧版固定 STL 包需重新前处理。若要检查各层负载与内存，在 `run.inputs` 加入 `log.resource_usage = 1`，参见[资源统计](../InputNames.md#资源统计前处理和求解均可选)。
+两个工况都使用 V25。请保留 `EbWork` 和全部档案。旧版固定 STL 包需重新前处理。若要检查各层负载与内存，在 `run.inputs` 加入 `log.resource_usage = 1`，参见[资源统计](../InputNames.md#资源统计前处理和求解均可选)。
 
 两个工况分别使用新目录。下面以外流为例。复现全周期工况时将前处理文件名换为 `preprocess.inputs`。
 

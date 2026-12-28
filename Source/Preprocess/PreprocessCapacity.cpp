@@ -193,9 +193,9 @@ void CheckFieldCapacity(input::InputSession const& session,
     cells += global.Cells(l);
     leaves += leaf;
   }
-  // V24 stores six 64-bit Index words and six Boxes bounds per field patch.
+  // V25 stores six 64-bit Index words and six Boxes bounds per field patch.
   // VisMF uses text headers with layout-dependent lengths. Count payload
-  // only for that lower bound, never the V24 binary index.
+  // only for that lower bound, never the V25 binary index.
   auto const index =
       native ? 0 : (boxes + patches) * 12 * sizeof(std::uint64_t);
   auto const strength = global.Sponge() * sizeof(amrex::Real);

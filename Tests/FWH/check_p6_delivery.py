@@ -45,8 +45,8 @@ def check(args, temp):
     source = temp / "exaflow-fwh"
     manifest = json.loads((source / "manifest.json").read_text())
     assert manifest["name"] == "exaflow-fwh"
-    assert manifest["version"] == "1.0"
-    assert manifest["format"] == "EXAFLOW_FWH_V1"
+    assert manifest["version"] == "2.0"
+    assert manifest["format"] == "EXAFLOW_FWH_V2"
     modules = {"acoustic", "job", "rotating", "motion", "replay", "repair", "mpio"}
     modules.add("native")
     expected = {f"lib/Postprocess/FWH/{n}.py" for n in modules} | {
@@ -87,7 +87,7 @@ def check(args, temp):
             cmd, env=env, cwd=cwd, timeout=60, text=True, capture_output=True
         )
         assert (r.returncode != 0) == error, (cmd, r.stdout, r.stderr)
-        return r.stdout
+        return r.stderr if error else r.stdout
 
     print(
         run(
@@ -99,6 +99,13 @@ def check(args, temp):
     )
     target = temp / "installed kit"
     installer = (python, "-IB", source / "install.py", target)
+    descriptor = source / "manifest.json"
+    saved = descriptor.read_bytes()
+    for key, value in (("version", "1.0"), ("format", "EXAFLOW_FWH_V1")):
+        descriptor.write_text(json.dumps({**json.loads(saved), key: value}))
+        assert "expected ExaFlow FW-H kit 2.0" in run(*installer, error=True)
+        assert not target.exists()
+    descriptor.write_bytes(saved)
     # A worker in the job directory must not override the installation.
     launch = target / "bin/fwh"
     fixed = target / "examples/fixed"

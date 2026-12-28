@@ -1,4 +1,4 @@
-"""Exercise V24 field comparisons with small single-file MPIO archives."""
+"""Exercise V25 field comparisons with small single-file MPIO archives."""
 
 from math import nextafter
 from pathlib import Path
@@ -30,13 +30,13 @@ def write_field(folder, components, last, reverse):
     data = second + first if reverse else first + second
     folder.mkdir()
     with h5py.File(folder / "Blocks.h5", "w", userblock_size=512) as archive:
-        archive.attrs.create("exaflow_mpio", 1, dtype="uint8")
+        archive.attrs.create("exaflow_mpio", 2, dtype="uint8")
         archive.create_dataset("Values", data=data, dtype="float64")
         archive.create_dataset("Index", data=index, dtype="uint64")
         bounds = [0, 0, 0, 0, 0, 0, 2, 0, 0, 3, 0, 0]
         archive.create_dataset("Boxes", data=bounds, dtype="int64")
     (folder / "Identity").write_text(
-        f"LBM3D_HDF5_1 Values 2 {8 * len(data)} {identity}\n"
+        f"LBM3D_HDF5_2 Values 2 {8 * len(data)} {identity}\n"
     )
     return folder
 
@@ -62,7 +62,7 @@ class SpatialFields(unittest.TestCase):
             for folder in (reference, fine, sponge):
                 folder.mkdir()
                 (folder / "Manifest").write_text(
-                    "LBM3D_CASE_V24 levels=2 eb2=1 sponge=1\n"
+                    "LBM3D_CASE_V25 levels=2 eb2=1 sponge=1\n"
                 )
                 reverse = folder != reference
                 uz = -0.0 if folder == fine else 0.0

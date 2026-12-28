@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 project(LBM3DPackageConsumer LANGUAGES CXX)
 
-find_package(LBM3D 0.1 CONFIG REQUIRED)
+find_package(LBM3D 0.2.0 EXACT CONFIG REQUIRED)
 
 # Both backends install a flat public include directory. Compile one translation
 # unit per installed header so a preceding include cannot hide a missing dependency.

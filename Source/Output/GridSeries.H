@@ -45,7 +45,7 @@ public:
               throw std::runtime_error("Cannot reserve volume directory " +
                                        root);
             index->Stream()
-                << "EXAFLOW_VOLUME_1 "
+                << "EXAFLOW_VOLUME_2 "
                 << (request.format == VolumeFormat::Plotfile ? "plotfile"
                                                              : "cgns")
                 << '\n'

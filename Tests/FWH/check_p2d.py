@@ -1,4 +1,4 @@
-"""Motion checks through real V1 archives, with independent +x component oracles."""
+"""Motion checks through real V2 archives, with independent +x component oracles."""
 
 import hashlib
 from itertools import combinations

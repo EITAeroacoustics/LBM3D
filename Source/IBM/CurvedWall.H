@@ -12,7 +12,7 @@
 
 namespace lbm3d::ibm::detail {
 
-// Stationary EB2 wall-function closure on V24 cut cells. The transport rows
+// Stationary EB2 wall-function closure on V25 cut cells. The transport rows
 // already own all 18 moving successors of every partially filled cell.
 // The rest slot is local on both AA phases and has no transport row.
 using FaceMasks = std::map<case_io::CellIndex, int>;

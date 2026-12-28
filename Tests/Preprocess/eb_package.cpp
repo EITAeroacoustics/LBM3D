@@ -1,7 +1,9 @@
 #include "EbCodecCheck.H"
 #include "EbTestRuntime.H"
 #include "EbAudit.H"
+#include <CasePackageWriter.H>
 #include <EbPackage.H>
+#include <filesystem>
 #include <OwnedRecordIndex.H>
 #include <SurfelPackage.H>
 #include <SurfaceSupportArchive.H>
@@ -11,6 +13,48 @@
 #include <AMReX_ParallelDescriptor.H>
 
 namespace {
+// Exercise the public transport callback with an independently supplied set
+// of records. The source is a small, previously verified, sponge-free case.
+void Republish(std::string const& directory,
+               lbm3d::LoadedCasePackage const& src,
+               std::filesystem::path const& transport) {
+  using namespace lbm3d;
+  namespace fs = std::filesystem;
+  std::vector<RefinedLevelInput> levels;
+  for (auto const& level : src.refined_levels)
+    levels.push_back({level.coarse_region, level.boxes,
+                      amrex::DistributionMapping(level.boxes)});
+  WriteRefinedCasePackage(
+      transport.string() + ".out", CaseGeometry(src), src.boxes,
+      amrex::DistributionMapping(src.boxes), levels,
+      [&](int l, amrex::MultiFab& field, auto const&) {
+        ReadLevelInitialMacros(directory, l, field);
+      },
+      src.boundary, src.uniform_body_force, src.blocking_factor,
+      src.max_grid_size,
+      [&](int l, auto const&, auto const& dm, auto const&, auto const*) {
+        auto rows = ReadRefinedFluidBoxes(directory, src, l, dm);
+        if (l == src.surfel_level) {
+          auto facets = ReadRefinedSurfelFacetBoxes(directory, src, dm);
+          AMREX_ALWAYS_ASSERT(rows.size() == facets.size());
+          for (std::size_t i = 0; i < rows.size(); ++i) {
+            AMREX_ALWAYS_ASSERT(rows[i].box_id == facets[i].box_id);
+            rows[i].facets = std::move(facets[i].facets);
+          }
+        }
+        return rows;
+      },
+      true,
+      [&](int, std::string const& output, auto const&, auto const&,
+          auto const&) {
+        if (amrex::ParallelDescriptor::IOProcessor())
+          for (auto const& item : fs::directory_iterator(transport))
+            fs::copy(item.path(), fs::path(output) / item.path().filename(),
+                     fs::copy_options::recursive);
+      },
+      1, {}, src.eb_subdivisions, src.bodies);
+}
+
 void CheckLocalRecords(amrex::BoxArray const& boxes,
                        amrex::DistributionMapping const& mapping) {
   using namespace lbm3d::case_io;
@@ -47,6 +91,11 @@ int main(int argc, char** argv) {
     std::string directory;
     amrex::ParmParse("package").get("path", directory);
     auto const package = ReadCasePackage(directory);
+    std::string transport;
+    if (amrex::ParmParse("test").query("transport", transport)) {
+      Republish(directory, package, transport);
+      return;
+    }
     int const level = package.surfel_level;
     auto const& boxes = LevelBoxes(package, level);
     auto const geometry = LevelGeometry(package, level);
@@ -68,7 +117,7 @@ int main(int argc, char** argv) {
         count += block.facets.size();
       mpi::ReduceLongSum(count);
       AMREX_ALWAYS_ASSERT(count > 0);
-      amrex::Print() << "V24_SURFACE_OK facets=" << count << '\n';
+      amrex::Print() << "V25_SURFACE_OK facets=" << count << '\n';
     }
     auto const blocks = ReadEbBlocks(directory, package, mapping);
     if (check_surface)
@@ -116,7 +165,7 @@ int main(int argc, char** argv) {
     mpi::ReduceRealSum(area);
     mpi::ReduceRealSum(volume);
     AMREX_ALWAYS_ASSERT(sources > 0 && volume > 0.);
-    amrex::Print() << "V24 n=" << package.eb_subdivisions
+    amrex::Print() << "V25 n=" << package.eb_subdivisions
                    << " sources=" << sources << " boundaries=" << boundaries
                    << " multiple=" << multiple << " area=" << area
                    << " max_repeat=" << max_repeat_fraction

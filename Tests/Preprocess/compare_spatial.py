@@ -1,4 +1,4 @@
-"""Compare V24 EB2 packages with the same grid, initial data and native stencils.
+"""Compare V25 EB2 packages with the same grid, initial data and native stencils.
 
 Use after package validation. Writer partitions and physical offsets may differ.
 Compare logical fields and EB data, without replacing the reader's checks of
@@ -21,7 +21,7 @@ def check_identity(folder: Path, key: str, index, size: int) -> bytes:
     checksum = 0
     for row in index:
         checksum ^= int(row[5])
-    line = f"LBM3D_HDF5_1 {key} {len(index)} {size} {checksum}".encode()
+    line = f"LBM3D_HDF5_2 {key} {len(index)} {size} {checksum}".encode()
     if (folder / "Identity").read_bytes() != line + b"\n":
         raise ValueError(f"{folder}: identity differs from index")
     return line
@@ -39,12 +39,12 @@ def field_layout(package: Path) -> tuple[int, bool]:
         version, levels, eb, sponge, *_ = manifest.readline().split()
     count = int(levels.removeprefix("levels="))
     if (
-        version != "LBM3D_CASE_V24"
+        version != "LBM3D_CASE_V25"
         or count < 1
         or eb != "eb2=1"
         or sponge not in ("sponge=0", "sponge=1")
     ):
-        raise ValueError(f"{package}: expected a V24 EB2 manifest")
+        raise ValueError(f"{package}: expected a V25 EB2 manifest")
     return count, sponge == "sponge=1"
 
 

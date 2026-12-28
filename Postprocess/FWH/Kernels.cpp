@@ -43,12 +43,13 @@ struct WindowBuffer {
   Size count;
 };
 
-// Opt in only for clients supplying the individual buffer sizes. Older
-// clients omit the private device-info request or use "1".
+// Reject old clients before accepting any binary payload.
 std::string WindowRequest() {
-  auto const* request = std::getenv("EXAFLOW_FWH_DEVICE_INFO");
+  auto const* request = std::getenv("EXAFLOW_FWH_WINDOW_V2");
   std::string const info = request ? request : "";
-  return info.rfind("window=", 0) == 0 ? info : "";
+  if (info.rfind("window=", 0) != 0 || info.size() == 7)
+    throw std::runtime_error("FW-H worker requires a v2 window request");
+  return info;
 }
 
 // One worker owns exactly one window. Check and allocate from the same
@@ -72,7 +73,7 @@ void AllocateWindow(std::initializer_list<WindowBuffer> arrays) {
     aligned += capacity;
   }
   auto const request = WindowRequest();
-  if (!request.empty() && request != layout)
+  if (request != layout)
     throw std::runtime_error("native window requires " + layout + ", planned " +
                              request);
 #ifdef AMREX_USE_GPU
@@ -297,20 +298,19 @@ struct Rotor {
 
 void Run(FILE* out) {
   Check(amrex::ParallelDescriptor::NProcs() == 1);
+  WindowRequest();
 #ifdef AMREX_USE_GPU
-  // Older clients expect the exact two-word greeting. Only a dedicated
-  // arena imposes a common physical limit on concurrent worker arrays.
-  std::string hello = "FWH1 cuda";
   auto const capacity = DeviceCapacity();
-  if (std::getenv("EXAFLOW_FWH_DEVICE_INFO") && capacity) {
-    hello += " " + std::to_string(amrex::Gpu::Device::deviceId()) + " " +
-             std::to_string(capacity);
-    if (!WindowRequest().empty())
-      hello += " " + std::to_string(amrex::Arena::align(1));
+  if (capacity) {
+    auto const hello =
+        "FWH2 cuda " + std::to_string(amrex::Gpu::Device::deviceId()) + " " +
+        std::to_string(capacity) + " " + std::to_string(amrex::Arena::align(1));
+    Acknowledge(out, hello.c_str());
+  } else {
+    Acknowledge(out, "FWH2 managed");
   }
-  Acknowledge(out, hello.c_str());
 #else
-  Acknowledge(out, "FWH1 cpu");
+  Acknowledge(out, "FWH2 cpu");
 #endif
   Transfer transfer;
   Fixed fixed;

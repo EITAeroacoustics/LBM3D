@@ -7,7 +7,7 @@
 // the solver. Only the storage component sees the packed integer FABs.
 namespace lbm3d::native_aa {
 using Word = std::uint64_t;
-inline constexpr char Magic[] = "LBM3D_RESTART_IFAB_1";
+inline constexpr char Magic[] = "LBM3D_RESTART_IFAB_2";
 inline constexpr Word HardLimit = Word(256) << 20;
 
 Word BlockSize(amrex::Box const& box, amrex::Geometry const& geom, int step);

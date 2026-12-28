@@ -28,7 +28,7 @@ def check_repair_space(work, root):
     data = work / "fwh.h5"
     original = data.read_bytes()
     with archive_fixture(data) as f:
-        memory = repair.v1.check_replay(f, 8)
+        memory = repair.replay.check_replay(f, 8)
         size = 3 * 1024 * 8
         for surface in f["Surfaces"].values():
             size += sum(a.nbytes for a in surface["Geometry"].values())
@@ -60,12 +60,12 @@ def check_repair_space(work, root):
     # A later change to host headroom must also prevent publication.
     for limits in ([memory - 1], [memory, memory - 1]):
         with (
-            patch.object(repair.v1, "available", side_effect=limits),
+            patch.object(repair.replay, "available", side_effect=limits),
             patch.object(repair, "copy_prefix", wraps=repair.copy_prefix) as copy,
         ):
             try:
                 repair.repair(work / "state_8", root / "no_memory")
-            except repair.v1.BudgetError as exc:
+            except repair.replay.BudgetError as exc:
                 assert "memory required=" in str(exc)
             else:
                 raise AssertionError(limits)
@@ -97,7 +97,7 @@ def check(args, root, prepared=None):
     # guard, one writer could still win exclusive creation and leave a file.
     invalid = root / "multiple writers.h5"
     result = subprocess.run(
-        ["mpirun", "-np", "2", "exaflow_fwh_pack", data, invalid, "mpio"],
+        ["mpirun", "-np", "2", "exaflow_fwh_pack", data, invalid, "mpio-v2"],
         capture_output=True,
         text=True,
         timeout=30,
@@ -238,7 +238,7 @@ def check(args, root, prepared=None):
     (state / "Complete").write_bytes(marker(changed))
     recover("baddigest", reason="authorized prefix checksum mismatch")
     # A retired MPIO header must still fail even with a valid complete marker.
-    retired = saved.replace(b" mpio storage=1\n", b" mpio\n", 1)
+    retired = saved.replace(b" mpio storage=2\n", b" mpio\n", 1)
     assert retired != saved
     head.write_bytes(retired)
     (state / "Complete").write_bytes(marker(retired))

@@ -18,7 +18,7 @@ using case_io::EbDirection;
 using case_io::EbRoute;
 using case_io::EbTransportCell;
 
-// V24 alternates low/high within each axis. AMReX's integer orientation
+// V25 alternates low/high within each axis. AMReX's integer orientation
 // instead groups all low faces together. Never use that integer as a slot.
 inline constexpr std::array<amrex::Orientation, 6> eb_faces{{
     {amrex::Direction::x, amrex::Orientation::low},

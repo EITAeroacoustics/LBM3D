@@ -65,7 +65,7 @@ SolverInput ReadSolverInput() {
       auto origin = [](auto const& v) { return v ? "(input)" : "(default)"; };
       amrex::Print msg;
       msg << std::setprecision(17)
-          << "EB_WMLES geometry=eb2_v24 reconstruction=j_v1 filter=1 "
+          << "EB_WMLES geometry=eb2_v25 reconstruction=j_v1 filter=1 "
              "isolate_solid=1 rest_solid=1 law="
           << (e.pge ? "pge" : "spalding") << origin(eb.law)
           << " height=" << e.height << origin(eb.height)

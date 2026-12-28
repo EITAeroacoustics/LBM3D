@@ -143,7 +143,7 @@ def verify(entry):
     require(
         xml_info(domain)
         == {
-            "Format": "EXAFLOW_FWH_V1",
+            "Format": "EXAFLOW_FWH_V2",
             "Storage": "PortableExample",
             "Integrity": "PORTABLE_ROWS_1",
             "Metadata": "fwh.h5:/Metadata",
@@ -158,7 +158,7 @@ def verify(entry):
         require(set(file) == {"Metadata", "Time", "Regions", "Surfaces"}, list(file))
         meta = file["Metadata"].attrs
         for key, value in {
-            "format": "EXAFLOW_FWH_V1",
+            "format": "EXAFLOW_FWH_V2",
             "solver_version": "P2-A-synthetic",
             "geometry_frame": "inertial_zero_phase",
             "velocity_frame": "inertial_absolute",

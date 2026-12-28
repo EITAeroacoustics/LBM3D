@@ -45,7 +45,7 @@ struct Domain {
   }
   // Even AA clocks store physical directions locally. Independently invert
   // the half-step transverse impulse before offering relative velocities.
-  void Decode(int b, std::string const& bytes, bool raw) {
+  void Decode(int b, std::string_view bytes, bool raw) {
     auto const& box = boxes[b];
     auto size = box.numPts();
     std::vector<double> values(4 * size);
@@ -123,11 +123,11 @@ struct Fixture {
     auto s = source.State();
     Check(s.step == step && !(step % 2), "invalid joint clock");
     for (auto& [id, d] : domains) {
-      case_io::ReadStateArchive(
+      case_io::ReadStateViews(
           case_io::StateStorage::Hdf5Float, s.domains[id],
           dir + "/Domain_" + std::to_string(id), d.field,
           [&](int b) { return d.boxes[b].numPts() * 19 * sizeof(float); },
-          [&](int b, std::string const& data) {
+          [&](int b, std::string_view data) {
             if (id)
               d.Decode(b, data, raw);
           },

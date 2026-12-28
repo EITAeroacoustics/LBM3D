@@ -4,10 +4,15 @@ import argparse
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 
-import h5py
 import numpy as np
+
+sys.path.insert(
+    0, str(Path(__file__).resolve().parents[2] / "Benchmarks/RefinedSphere3D")
+)
+from block_archive import open_archive  # noqa: E402
 
 
 def attr(group, key):
@@ -132,29 +137,34 @@ def compare(stream, regions, step, time):
     return sum(m.size for m in seen.values()), layout
 
 
-def check(reader, h5, root, ranks, required):
+def volume_manifest(root):
     fmt = {".plt": "plotfile", ".cgns": "cgns"}[root.suffix]
     magic, *rows = (root / "Complete").read_text().splitlines()
-    assert magic == f"EXAFLOW_VOLUME_1 {fmt}"
-    with h5py.File(h5) as source, tempfile.TemporaryDirectory() as tmp:
+    assert magic == f"EXAFLOW_VOLUME_2 {fmt}" and rows, (root, magic)
+    return fmt, rows
+
+
+def check(reader, h5, root, ranks, required):
+    fmt, rows = volume_manifest(root)
+    with open_archive(h5) as source, tempfile.TemporaryDirectory() as tmp:
         layout = attr(source, "layout_version")
-        assert layout in (2, 3)
+        assert layout in (4, 5)
         frames = (
             [source]
-            if layout == 2
+            if layout == 4
             else sorted(source.values(), key=lambda g: attr(g, "coarse_step"))
         )
         steps = [attr(f, "coarse_step") for f in frames]
         assert len(rows) == len(steps) == len(set(steps)) and rows
         names = {f"Step_{step}" for step in steps}
         assert {p.name for p in root.glob("Step_*")} == names
-        if layout == 3:
+        if layout == 5:
             assert set(source) == names
         target = Path(tmp) / "blocks"
         identity = None
         for frame, step, row in zip(frames, steps, rows):
             number, physical, levels, writers = row.split()
-            if layout == 3:
+            if layout == 5:
                 assert frame.name == f"/Step_{step}"
             time = attr(frame, "time")
             assert int(number) == step and np.isfinite(time) and float(physical) == time

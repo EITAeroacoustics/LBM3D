@@ -1,4 +1,4 @@
-"""Exercise production EB2 input, V24 publication and remapped CPU readback."""
+"""Exercise production EB2 input, V25 publication and remapped CPU readback."""
 
 from __future__ import annotations
 
@@ -87,7 +87,7 @@ def check_geometry(
                         )
     measured = math.fsum(solid)
     if not math.isclose(measured, float(fields["volume"]), rel_tol=1e-9):
-        raise AssertionError("V24 reader and integrated solid volume disagree")
+        raise AssertionError("V25 reader and integrated solid volume disagree")
     errors = (
         abs(measured / volume - 1),
         abs(float(fields["area"]) / area - 1),
@@ -181,6 +181,51 @@ case.kind = uniform
                     raise RuntimeError("Published an incomplete archive")
             print("ARCHIVE_CONTRACT_OK")
 
+    def check_publication(case: Path) -> None:
+        import h5py
+
+        # The SDK callback owns its input. Supply a separate copy so that
+        # faults never touch the published fixture that the writer reads.
+        for fault, expected in (
+            ("clean", ""),
+            ("identity", "EB2/Identity"),
+            ("marker", "SurfaceSupportV2/Blocks.h5"),
+            ("route", "EbRoutes"),
+            ("samples", "EbSamples"),
+        ):
+            transport = root / ("callback_" + fault)
+            transport.mkdir()
+            for name in ("EB2", "SurfaceSupportV2"):
+                shutil.copytree(case / name, transport / name)
+            for name in ("EbWork", "EbRoutes", "EbSamples"):
+                shutil.copyfile(case / name, transport / name)
+            if fault == "marker":
+                with h5py.File(transport / expected, "r+") as f:
+                    f.attrs.modify("exaflow_mpio", 1)
+            elif expected:
+                path = transport / expected
+                before = path.read_text()
+                after = before.replace("LBM3D_HDF5_2", "LBM3D_HDF5_1", 1)
+                assert before != after
+                path.write_text(after)
+            run(
+                1,
+                reader,
+                f"package.path={case}",
+                f"test.transport={transport}",
+                failure=expected,
+            )
+            out = transport.with_suffix(".out")
+            if expected:
+                for name in ("Manifest", "Complete", "Complete.tmp"):
+                    assert not (out / name).exists(), (fault, name)
+            else:
+                run(2, reader, f"package.path={out}", "test.check_surface=1")
+                assert (out / "Manifest").read_bytes() == (
+                    case / "Manifest"
+                ).read_bytes()
+        print("SDK transport publication guards passed", flush=True)
+
     def check_corruption(case: Path) -> None:
         bad = blocks(case / "EB2")[1].file
         content = bad.read_bytes()
@@ -250,7 +295,7 @@ case.kind = uniform
             *extra,
         )
         elapsed = time.monotonic() - start
-        if (case / "Complete").read_text().strip() != "LBM3D_CASE_V24":
+        if (case / "Complete").read_text().strip() != "LBM3D_CASE_V25":
             raise AssertionError("Incorrect version")
         check_surface = shape == "sphere" and n == 2
         rows = run(
@@ -259,12 +304,14 @@ case.kind = uniform
             f"package.path={case}",
             f"test.check_surface={int(check_surface)}",
         )
+        if check_surface and write_ranks == 1:
+            check_publication(case)
         if check_surface:
             (surface,) = [
-                line for line in rows.splitlines() if line.startswith("V24_SURFACE_OK ")
+                line for line in rows.splitlines() if line.startswith("V25_SURFACE_OK ")
             ]
             print(f"surface {write_ranks}->{read_ranks} {surface}", flush=True)
-        (row,) = [line for line in rows.splitlines() if line.startswith("V24 ")]
+        (row,) = [line for line in rows.splitlines() if line.startswith("V25 ")]
         fields = dict(item.split("=") for item in row.split()[1:])
         # Independent legacy AA identity, including the open case's sponge.
         # Do not derive the expected checksum from the new Manifest reader.
@@ -334,22 +381,23 @@ case.kind = uniform
     output = run(4, reader, "package.path=single_case")
     if (
         output.count("target_rows=0") != 3
-        or "V24 n=2 sources=1711 boundaries=764" not in output
+        or "V25 n=2 sources=1711 boundaries=764" not in output
     ):
         raise AssertionError(output)
-    print("V24 empty owners passed", flush=True)
+    print("V25 empty owners passed", flush=True)
 
     for key in ("surface.eb_wall_guard", "surface.eb_wall_sampling"):
-        run(
-            1,
-            writer,
-            "inputs",
-            "surface.stl_file=sphere.stl",
-            "refinement.layout_file=single",
-            f"{key}=1",
-            "package.path=unsupported",
-            failure="excluded from the LES baseline",
-        )
+        for value in (0, 1):
+            run(
+                1,
+                writer,
+                "inputs",
+                "surface.stl_file=sphere.stl",
+                "refinement.layout_file=single",
+                f"{key}={value}",
+                "package.path=unsupported",
+                failure="obsolete option",
+            )
 
     for shape, reason in [
         ("thin", "unresolved wall or gap"),
@@ -386,7 +434,7 @@ exec "$@"
     )
     if any((root / "failed" / key).exists() for key in ("Complete", "Complete.tmp")):
         raise AssertionError("Failed archive was published")
-    print("V24 rejection checks passed")
+    print("V25 rejection checks passed")
 
 
 def main() -> None:

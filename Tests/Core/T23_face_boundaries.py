@@ -1,4 +1,4 @@
-"""Check V24 face data, mixed edges and AA consistency across GPU counts."""
+"""Check V25 face data, mixed edges and AA consistency across GPU counts."""
 
 import argparse
 import math
@@ -196,7 +196,7 @@ def main():
                 check=True,
                 timeout=60,
             )
-            assert (package / "Complete").read_text().strip() == "LBM3D_CASE_V24"
+            assert (package / "Complete").read_text().strip() == "LBM3D_CASE_V25"
             for steps in (1, 2, 10):
                 baseline = None
                 for ranks in (1, 2, 4):

@@ -34,7 +34,7 @@ class PackageTargetTest(unittest.TestCase):
                 self.assertFalse(check)
                 package = work / text.split("package.directory = ")[1].splitlines()[0]
                 package.mkdir()
-                version = "LBM3D_CASE_V24\n"
+                version = "LBM3D_CASE_V25\n"
                 if "sphere_static" in text:
                     self.assertEqual(ranks, 2)
                     self.assertIn("initial.velocity = 0 0 0", text)
@@ -52,7 +52,7 @@ class PackageTargetTest(unittest.TestCase):
                     (package / "Complete").write_text(version)
                     (package / "Header").write_text(version + "a\nb\nc\n0 0 0\n")
                     (package / "Manifest").write_text(
-                        "LBM3D_CASE_V24 levels=1 eb2=0 sponge=0 storage=mpio\n"
+                        "LBM3D_CASE_V25 levels=1 eb2=0 sponge=0 storage=mpio\n"
                     )
                     (package / "InitialMacros").mkdir()
                     (package / "InitialMacros/Blocks.h5").write_text("data")
@@ -86,7 +86,7 @@ class PackageTargetTest(unittest.TestCase):
 
     def test_default_mapping_keeps_all_manifest_checks(self):
         calls = self.exercise("manifest", default_only=True)
-        self.assertEqual(len(calls), 14)
+        self.assertEqual(len(calls), 15)
         for _, text, *_ in calls:
             self.assertNotIn("run.mapping", text)
         self.assertEqual(
@@ -133,8 +133,8 @@ class PackageTargetTest(unittest.TestCase):
         full = self.exercise(*package_test.TARGETS)
         union = Counter()
         for name, expected in [
-            ("single", 25),
-            ("manifest", 14),
+            ("single", 26),
+            ("manifest", 15),
             ("control", 6),
             ("input", 6),
             ("inlet", 4),
@@ -143,8 +143,8 @@ class PackageTargetTest(unittest.TestCase):
             self.assertEqual(len(part), expected, name)
             union |= Counter(part)
         self.assertEqual(Counter(full), union)
-        self.assertEqual(len(full), 53)
-        self.assertEqual(sum(bool(call[-1]) for call in full), 41)
+        self.assertEqual(len(full), 55)
+        self.assertEqual(sum(bool(call[-1]) for call in full), 43)
 
     def test_default_and_explicit_targets_keep_distinct_reports(self):
         for options, expected in [

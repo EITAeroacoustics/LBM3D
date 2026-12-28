@@ -187,7 +187,7 @@ void ModelOptions::AppendIdentity(std::ostream& out) const {
                 ? "shifted_centered_v1"
                 : "same_cell_v1");
   } else if (wall == WallModel::EbWmles) {
-    out << "eb_wmles=v1 geometry=eb2_v24 reconstruction=j_v1 "
+    out << "eb_wmles=v1 geometry=eb2_v25 reconstruction=j_v1 "
            "sample=connected_v1 height="
         << eb.height << " law=" << (eb.pge ? "pge" : "spalding")
         << " inner_kappa=" << eb.inner.kappa

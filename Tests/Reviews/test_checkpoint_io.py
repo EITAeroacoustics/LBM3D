@@ -24,15 +24,15 @@ class CheckpointSummaryTest(unittest.TestCase):
             state = Path(tmp)
             for tag, expected in (
                 ("mpio", None),
-                ("mpio storage=2", None),
+                ("mpio storage=1", None),
                 ("subfiling", None),
                 ("subfiling", "mpio"),
-                ("mpio storage=1", "subfiling"),
+                ("mpio storage=2", "subfiling"),
             ):
-                raw = f"LBM3D_RESTART_HDF5_2 1 1 {tag}\n5\n0 1\n".encode()
+                raw = f"LBM3D_RESTART_HDF5_3 1 1 {tag}\n5\n0 1\n".encode()
                 (state / "Header").write_bytes(raw)
                 (state / "Complete").write_text(
-                    f"LBM3D_RESTART_HDF5_2 {digest(raw, 0)}\n"
+                    f"LBM3D_RESTART_HDF5_3 {digest(raw, 0)}\n"
                 )
                 with self.assertRaisesRegex(ValueError, "Invalid checkpoint identity"):
                     signature(state, expected)

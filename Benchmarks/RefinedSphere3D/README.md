@@ -1,10 +1,10 @@
 # RefinedSphere3D：固定分层球体案例
 
-当前固定边界使用 V24 案例包。前处理生成稀疏矩形块 2:1 层级、逐层初始宏观场与流体体积／质心、最细层 EB2 边界和 D3Q19 反射计划。y/z 侧面和稀疏缓冲由包内设置决定。求解器以本次 `DistributionMapping` 分布式读取并执行 AA 推进。
+当前固定边界使用 V25 案例包。前处理生成稀疏矩形块 2:1 层级、逐层初始宏观场与流体体积／质心、最细层 EB2 边界和 D3Q19 反射计划。y/z 侧面和稀疏缓冲由包内设置决定。求解器以本次 `DistributionMapping` 分布式读取并执行 AA 推进。
 
 | 适用版本 | 使用范围 |
 |---|---|
-| V24 | 新算例须重建旧包。按[项目限制](../../Docs/LBM-project-constraints.md#测试范围与资源限制)只测试 D96 及以下，优先小球或 D48。见[GPU 验证](../../Tests/IBM/eb_gpu_20261212.md) |
+| V25 | 新算例须重建旧包。按[项目限制](../../Docs/LBM-project-constraints.md#测试范围与资源限制)只测试 D96 及以下，优先小球或 D48。见[GPU 验证](../../Tests/IBM/eb_gpu_20261212.md) |
 | V18 | [Re=250 验收协议](ACCEPTANCE.md)保留原判据和适用条件。短程逐位一致不能证明长程物理结果通过 |
 | V13／V15／V17 | [Re=100／300 协议](RE100_RE300_ACCEPTANCE.md)采用 V13 布局，其他旧包结果按各自版本查阅。文中的 D144、D192 及 [EB10–13 试验](../../Tests/IBM/eb_delivery_20261212.md)仅供追溯，不得据此新建或运行超限算例 |
 
@@ -20,7 +20,7 @@
 
 | 脚本 | 检查内容 |
 | --- | --- |
-| `T33_sparse_sphere.py` | 生成 V24 包、分布式读写、静态几何与短程运行；可选末态球心 `x-z`／`x-y` 截面 XDMF |
+| `T33_sparse_sphere.py` | 生成 V25 包、分布式读写、静态几何与短程运行；可选末态球心 `x-z`／`x-y` 截面 XDMF |
 | `T34_sparse_sphere_bits.py` | 0／1／2／10 粗步 × 1／2／4 rank 的全部有效区 19 分量逐位一致；y/z 周期且无缓冲时核对质量和动量账本，其他边界组合可比较载荷 |
 | `T35_re250_sparse.py` | 读取完成包做指定 Re、步数和载荷窗口的物理试算；可输出真实粗细网格的末态球心 `x-z`／`x-y` 截面 |
 | `T36_near_wall.py` | 从完成包准备切割格采样点，再分析近壁速度符号与体积加权统计 |
@@ -64,9 +64,9 @@ T34 使用 T33 输出的 `inputs`、已完成包和输入二进制 STL，从逐�
 
 ## 开放侧面开发门槛
 
-`sphere.boundary_y=far_field` 和 `sphere.boundary_z=far_field` 配合 `geometry.is_periodic=0 0 0` 生成 V24 包；x-low 采用速度入口，x-high 采用固定密度出口。`T61_side_far_field_sphere.py` 使用小球四层包运行 0／1／2／10 粗步、1／2／4 rank 的整场逐位检查。[历史边界记录](v15_velocity_density_refined_bits_20261210.json)使用重新链接的求解器和契约程序。该结构门槛不等于 Re=250／300 的物理验收；侧面距离、反射和长程升阻力仍需对照。
+`sphere.boundary_y=far_field` 和 `sphere.boundary_z=far_field` 配合 `geometry.is_periodic=0 0 0` 生成 V25 包；x-low 采用速度入口，x-high 采用固定密度出口。`T61_side_far_field_sphere.py` 使用小球四层包运行 0／1／2／10 粗步、1／2／4 rank 的整场逐位检查。[历史边界记录](v15_velocity_density_refined_bits_20261210.json)使用重新链接的求解器和契约程序。该结构门槛不等于 Re=250／300 的物理验收；侧面距离、反射和长程升阻力仍需对照。
 
-将球体输入改为 `sphere.boundary_y=symmetry` 和 `sphere.boundary_z=symmetry`，保持 `sphere.inlet_outlet=1` 与 `geometry.is_periodic=0 0 0`，可生成 y/z 四面镜面对称的 V24 分层包。本对照的对称面不设置海绵层。`T61_side_far_field_sphere.py --side-symmetry` 使用相同小球四层网格检查 0／1／2／10 粗步的 1／2／4 rank 全层逐位一致。
+将球体输入改为 `sphere.boundary_y=symmetry` 和 `sphere.boundary_z=symmetry`，保持 `sphere.inlet_outlet=1` 与 `geometry.is_periodic=0 0 0`，可生成 y/z 四面镜面对称的 V25 分层包。本对照的对称面不设置海绵层。`T61_side_far_field_sphere.py --side-symmetry` 使用相同小球四层网格检查 0／1／2／10 粗步的 1／2／4 rank 全层逐位一致。
 
 [D96/Re=300 对称侧面长程记录](v13_re300_d96_side_symmetry_t100_20261210.json)使用 0.001 初始扰动、无海绵层、x 速度入口／密度出口和 y/z 四面镜面对称，4 卡完成 12,000 粗步至 `t*=100`。除 `Header` 和 `Complete` 外，新旧 1.5 GB 案例包的静态文件逐字节相同；最终 x-z、x-y 中心截面各有 106,752 个真实分层网格单元。小球四层的 [0／1／2／10 步多卡逐位记录](v13_side_symmetry_refined_bits_20261210.json)通过。与 V15 远场侧面的 [同窗对比](v13_vs_v15_re300_d96_side_boundary_20261210.json)使用 `t*=80`～100 的 121 个载荷样本：平均 `C_D` 为 0.663995／0.664295，标准差为 0.001822／0.008491；平均 `C_{L,y}` 为 -0.068074／-0.067954。对称侧面明显增大阻力波动，后期均值接近。两次可执行程序哈希不同，且侧面物理条件不同；这是边界敏感性证据，不是球体物理验收。
 
@@ -76,9 +76,9 @@ T34 使用 T33 输出的 `inputs`、已完成包和输入二进制 STL，从逐�
 
 [V15 无缓冲四层逐位记录](v15_no_sponge_refined_bits_20261210.json)覆盖 0／1／2／10 粗步 × 1／2／4 rank，核对所有层有效区的 19 个分布函数。
 
-`T61_side_far_field_sphere.py --sparse-sponge` 生成 V24 小球包，其中 x-min 与 y-min 两个 L0 贴边缓冲区在角部重叠，同样检查 0／1／2／10 粗步与 1／2／4 rank 的全层分布函数逐位一致。V24 的强度场由前处理预计算并按块保存，具体输入见[前处理说明](../../Source/Preprocess/README.md)。这项短程检查也不代替反射率、载荷和网格敏感性验收。
+`T61_side_far_field_sphere.py --sparse-sponge` 生成 V25 小球包，其中 x-min 与 y-min 两个 L0 贴边缓冲区在角部重叠，同样检查 0／1／2／10 粗步与 1／2／4 rank 的全层分布函数逐位一致。V25 的强度场由前处理预计算并按块保存，具体输入见[前处理说明](../../Source/Preprocess/README.md)。这项短程检查也不代替反射率、载荷和网格敏感性验收。
 
-给 T61 传入 `--solver /path/to/lbm3d_solver_contract` 时，还会用生产程序检查有效包可启动，并分别对 V24 无缓冲或稀疏缓冲构造首层 patch 重叠的坏包，确认读包阶段拒绝。该检查验证 L0 patch 隔离约束；Surfel 格点与支撑留在最细有效区的约束由读包时的静态记录检查负责。
+给 T61 传入 `--solver /path/to/lbm3d_solver_contract` 时，还会用生产程序检查有效包可启动，并分别对 V25 无缓冲或稀疏缓冲构造首层 patch 重叠的坏包，确认读包阶段拒绝。该检查验证 L0 patch 隔离约束；Surfel 格点与支撑留在最细有效区的约束由读包时的静态记录检查负责。
 
 ### T34 和 T61 退出取证
 

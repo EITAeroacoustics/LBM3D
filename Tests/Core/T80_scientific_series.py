@@ -54,23 +54,22 @@ def compare_planes(directory):
     """Match T67 native polygons to volume slabs without loading a 3-D field."""
     if not __debug__:
         raise RuntimeError("Verification requires enabled Python assertions")
-    import h5py
     import numpy as np
-    from check_grid_formats import attr, vector
+    from check_grid_formats import attr, open_archive, vector
 
     def frames(file):
         layout = attr(file, "layout_version")
-        assert layout in (2, 3)
+        assert layout in (4, 5)
         return (
             [file]
-            if layout == 2
+            if layout == 4
             else sorted(file.values(), key=lambda f: attr(f, "coarse_step"))
         )
 
     for axis, stem in ((1, "center_y"), (2, "center_z")):
         with (
-            h5py.File(directory / "volume.h5") as volume,
-            h5py.File(directory / (stem + ".h5")) as plane,
+            open_archive(directory / "volume.h5") as volume,
+            open_archive(directory / (stem + ".h5")) as plane,
         ):
             fields, slices = frames(volume), frames(plane)
             grid, mesh = fields[0], slices[0]

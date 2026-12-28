@@ -160,10 +160,9 @@ PreprocessConfig::PreprocessConfig(std::string& directory) {
                                        has_stl_surface,
                                    "This case requires surface.stl_file.");
   for (auto key : {"eb_wall_guard", "eb_wall_sampling"}) {
-    int enabled = 0;
-    surface_pp.query(key, enabled);
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        enabled == 0, "curved WMLES is excluded from the LES baseline");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!surface_pp.contains(key),
+                                     "obsolete option, remove surface." +
+                                         std::string(key));
   }
   if (has_stl_surface) {
     surface_pp.query("eb_subdivisions", subdivisions);
@@ -221,7 +220,7 @@ void PreprocessConfig::ReadRefinement(bool has_stl_surface) {
       "refinement.n_levels must be between 1 and 17.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       !has_stl_surface || (has_layout && !explicit_levels) || levels > 1,
-      "STL Surfels require a sparse refined layout and V24 EB2 reflected "
+      "STL Surfels require a sparse refined layout and V25 EB2 reflected "
       "transport.");
   if (has_layout && !explicit_levels)
     levels = 0; // Read the count from the layout header.
