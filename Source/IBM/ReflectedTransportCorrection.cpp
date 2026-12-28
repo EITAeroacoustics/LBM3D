@@ -358,17 +358,13 @@ struct ReflectedTransportCorrection::Impl {
       odd_routes->ReleaseRouteRecords();
       even_writer = std::make_unique<ReflectedTargetWriter>(
           *even_rows, samples, distribution, even_routes->TargetCount(),
-          ReflectedTargetWriter::Samples::Borrow);
-      if (response)
-        even_writer->PlanReturn(*even_rows, response->Routes(true), samples,
-                                distribution);
+          ReflectedTargetWriter::Samples::Borrow,
+          response ? &response->Routes(true) : nullptr);
       even_rows.reset();
       odd_writer = std::make_unique<ReflectedTargetWriter>(
           *odd_rows, samples, distribution, odd_routes->TargetCount(),
-          ReflectedTargetWriter::Samples::Borrow);
-      if (response)
-        odd_writer->PlanReturn(*odd_rows, response->Routes(false), samples,
-                               distribution);
+          ReflectedTargetWriter::Samples::Borrow,
+          response ? &response->Routes(false) : nullptr);
       odd_rows.reset();
     }
     gather->ReleaseCellMetadata();
@@ -508,6 +504,10 @@ void ReflectedTransportCorrection::Prepare(
     stats->odd_target_slots = state.odd_writer->TargetSlots();
     stats->even_target_boxes = state.even_writer->TargetBoxes();
     stats->odd_target_boxes = state.odd_writer->TargetBoxes();
+    if (state.response && !stats->return_even_plan) {
+      stats->return_even_plan = &state.response->Routes(true);
+      stats->return_odd_plan = &state.response->Routes(false);
+    }
 #endif
   }
   auto const& masses = [&]() -> auto const& {

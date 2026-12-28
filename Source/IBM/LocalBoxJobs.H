@@ -97,6 +97,22 @@ public:
     plan.Upload(jobs);
     return boxes;
   }
+
+  // Build both tables from one binding. The first upload releases its host
+  // jobs before the second starts. Each cursor now points past its last job.
+  template <class First, class Second, class StartsCell, class BuildFirst,
+            class BuildSecond>
+  std::size_t UploadPair(lbm3d::detail::BoundaryPlan<First>& first,
+                         lbm3d::detail::BoundaryPlan<Second>& second,
+                         StartsCell starts_cell, BuildFirst build_first,
+                         BuildSecond build_second) {
+    auto const boxes = Upload(first, starts_cell, build_first);
+    // Recover counts from exclusive ends, including empty local FABs.
+    for (auto i = m_cursor.size(); i > 1; --i)
+      m_cursor[i - 1] -= m_cursor[i - 2];
+    Upload(second, starts_cell, build_second);
+    return boxes;
+  }
 };
 
 } // namespace lbm3d::ibm::detail

@@ -28,8 +28,9 @@ def run(directory, ranks, binary, config, *, gpu=False, reject=None):
     if reject:
         if (
             result.returncode
-            and reject in result.stdout
-            and not (directory / "package/Complete").exists()
+            and re.search(reject, result.stdout)
+            and "MPI_ERR_" not in result.stdout
+            and (gpu or not (directory / "package/Complete").exists())
         ):
             return
         raise AssertionError(result.stdout)
@@ -71,7 +72,29 @@ def compare(a, b):
         raise AssertionError((a, b))
 
 
-def main(pre, solver):
+def check_missing_source(path, solver, reader):
+    from T70_eb_package import copy_transport
+
+    copy_transport(path / "package", path / "transport")
+    subprocess.run(
+        [reader, "package.path=package", "test.transport=transport", "test.body_gap=1"],
+        cwd=path,
+        timeout=60,
+        check=True,
+    )
+    inputs = (path / "run.inputs").read_text().replace("= package", "= transport.out")
+    (path / "gap.inputs").write_text(inputs)
+    run(
+        path,
+        2,
+        solver,
+        "gap.inputs",
+        gpu=True,
+        reject=r"IBM body loads step=0 rank=[01]: EB2 source outside named body supports",
+    )
+
+
+def main(pre, solver, reader=None):
     with TemporaryDirectory() as temp:
         path = Path(temp) / "example"
         shutil.copytree(ROOT / "Examples/Assembly", path)
@@ -99,6 +122,8 @@ def main(pre, solver):
             ).items():
                 compare(reference[key], value)
         print("Named EB2 bodies, loads and restart passed", reference)
+        if reader:
+            check_missing_source(path, solver, reader)
 
 
 if __name__ == "__main__":

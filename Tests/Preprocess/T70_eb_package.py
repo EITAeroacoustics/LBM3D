@@ -100,6 +100,15 @@ def check_geometry(
     return errors
 
 
+def copy_transport(case: Path, transport: Path) -> None:
+    # Faults in the SDK callback must never touch the published source.
+    transport.mkdir()
+    for name in ("EB2", "SurfaceSupportV2"):
+        shutil.copytree(case / name, transport / name)
+    for name in ("EbWork", "EbRoutes", "EbSamples"):
+        shutil.copyfile(case / name, transport / name)
+
+
 def exercise(root: Path, build: Path, launcher: str) -> None:
     write_sphere_stl(root / "sphere.stl", (8.1, 8.2, 7.95), 3.17, 4)
     for shape in ("corner", "aligned", "u", "gap", "thin", "split"):
@@ -184,8 +193,6 @@ case.kind = uniform
     def check_publication(case: Path) -> None:
         import h5py
 
-        # The SDK callback owns its input. Supply a separate copy so that
-        # faults never touch the published fixture that the writer reads.
         for fault, expected in (
             ("clean", ""),
             ("identity", "EB2/Identity"),
@@ -194,11 +201,7 @@ case.kind = uniform
             ("samples", "EbSamples"),
         ):
             transport = root / ("callback_" + fault)
-            transport.mkdir()
-            for name in ("EB2", "SurfaceSupportV2"):
-                shutil.copytree(case / name, transport / name)
-            for name in ("EbWork", "EbRoutes", "EbSamples"):
-                shutil.copyfile(case / name, transport / name)
+            copy_transport(case, transport)
             if fault == "marker":
                 with h5py.File(transport / expected, "r+") as f:
                     f.attrs.modify("exaflow_mpio", 1)

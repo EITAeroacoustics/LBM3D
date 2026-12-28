@@ -185,7 +185,7 @@ A5 的 `--build-for smaginput` 必须使用 CPU 的 exaflow_preprocess 和 GPU �
 
 ### 按案例合跑
 
-`--build-for` 为 aa、channel、user、10、75、82、83、smaginput 各生成一条包含本批全部子项的命令，JSON 对应 `build_batch.fixture_commands`。T75、T83 的生成命令携带 `--default-mapping-only`。手动运行见[默认分区下的选测](#默认分区下的选测)。其余任务仍按计划执行。编号重复或多个文件触发同一脚本时只运行这条合并命令一次。保留独立的预检、实跑、失败注入和跨分区比较。默认只在脚本内共享输入。不同候选、不同批次不复用临时包。
+`--build-for` 为 aa、bodies、channel、user、10、75、82、83、smaginput 各生成一条包含本批全部子项的命令，JSON 对应 `build_batch.fixture_commands`。bodies 需要四卡，第三个参数为 CPU 的 `lbm3d_eb_package_contract`，用于重发遗漏单个反射源的具名支撑并核对双秩拒绝。T75、T83 的生成命令携带 `--default-mapping-only`。手动运行见[默认分区下的选测](#默认分区下的选测)。其余任务仍按计划执行。编号重复或多个文件触发同一脚本时只运行这条合并命令一次。保留独立的预检、实跑、失败注入和跨分区比较。默认只在脚本内共享输入。不同候选、不同批次不复用临时包。
 
 完整回归或共享存储驱动、FW-H 归档链路变更时，已选的 P3 R1、R2 和 P5 联合恢复命令直接使用同步 MPIO。核对父档授权前缀、恢复后的新归档和独立修复结果。
 
@@ -490,6 +490,8 @@ python3 Tests/Core/T83_package_contract.py "$PREPROCESS" "$SOLVER" --default-map
 **显存预留。** 安装模板的分层原生对照显式传入 `amrex.the_arena_init_size=0`，与用户配置的按需分配方式一致。T81 单独验证显式预留，容量与性能测试沿用各自规定的设置。
 
 **修复与定版。** 对照上次候选清单和失败记录，先复现原问题，再验证受影响路径。整项目定版按[软件定版检查表](stabilization_workflow.md#软件定版检查表)核对全部证据。仅在同一候选相关源码、二进制、依赖、脚本、输入、判据、硬件和分区相符时复用。缺失或失效的证据要补测。未选中、未运行、历史参考和本次通过分别记录。
+
+**曲壁通信诊断。** 改动 T74 的 IBM 计数、壁速或压力交换、质量路由及其回读时，保留普通反射检查，另用[曲壁 D48](../Benchmarks/CurvedWMLES/README.md)的四层包跑双卡 10 步预热、20 步采集。用测试构建的 `lbm3d_solver_contract`，沿用[分层案例诊断](../Source/README.md#自选分层案例的通信诊断)，设置 `physics.nu=0.000012 turbulence.model=smagorinsky turbulence.cs=0.16 wall.model=eb_wmles wall.law=pge`。用 `Tests/Core/T74_mpi_profile.py LOG --ranks 2 --levels 4 --ibm-odd batched` 核对四张路由表和壁面交换。切换为 `wall.law=spalding` 后压力交换应为零。普通方管不经过这两条路径。
 
 ## 球体规模
 

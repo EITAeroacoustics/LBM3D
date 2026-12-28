@@ -60,13 +60,13 @@ def check_staging(payloads, halos, ranks, levels):
                 assert device == halo_peak, (row, halo_peak)
 
 
-def check_resource_windows(records, ranks):
+def check_resource_windows(records, ranks, restart_step=None):
+    start_phase = "initialize" if restart_step is None else "restore"
     devices = set()
     for rank in range(ranks):
         rows = [row for row in records if int(row["rank"]) == rank]
-        assert {"initialize", "run", "finalize_outputs"} <= {
-            row["phase"] for row in rows
-        }, rows
+        phases = {row["phase"] for row in rows}
+        assert {start_phase, "run", "finalize_outputs"} <= phases, rows
         uuid = rows[0]["gpu_uuid"]
         assert len(uuid) == 32 and int(uuid, 16) > 0, uuid
         devices.add(uuid)
@@ -85,7 +85,8 @@ def check_resource_windows(records, ranks):
             for key in keys:
                 peaks[key] = max(peaks.get(key, 0), int(row[key]))
                 assert int(row["sampled_peak_" + key]) == peaks[key], row
-            if row["phase"] == "initialize":
+            if row["phase"] == start_phase:
+                assert int(row["step"]) == (restart_step or 0), row
                 window = "run"
                 peaks.clear()
     # launch_prefix assigns a distinct GPU per local rank.
@@ -110,7 +111,9 @@ def fluid_plan_bytes(package, levels):
     return sum(cells) * struct.calcsize("@4id")
 
 
-def check_accounting(log, ranks, levels, executing, sponge=False, fluid_bytes=0):
+def check_accounting(
+    log, ranks, levels, executing, sponge=False, fluid_bytes=0, *, restart_step=None
+):
     def records(marker):
         return [
             dict(item.split("=", 1) for item in line.split()[1:])
@@ -124,11 +127,18 @@ def check_accounting(log, ranks, levels, executing, sponge=False, fluid_bytes=0)
     assert len(loads) == 1 and len(layouts) == levels * ranks, log
     updates = [0] * ranks
     peak = [0] * ranks
+    planned = {}
     for row in sorted(layouts, key=lambda item: int(item["level"])):
         rank, level = int(row["rank"]), int(row["level"])
+        assert 0 <= rank < ranks and 0 <= level < levels, row
+        assert (rank, level) not in planned, row
         updates[rank] += int(row["valid_cells"]) * 2**level
         assert int(row["cumulative_cell_updates"]) == updates[rank], row
-        peak[rank] = int(row["cumulative_aa_bytes"])
+        cumulative = int(row["cumulative_aa_bytes"])
+        planned[rank, level] = cumulative - peak[rank]
+        if not int(row["valid_cells"]):
+            assert planned[rank, level] == 0, row
+        peak[rank] = cumulative
     for key, values in (("cell_updates", updates), ("aa", peak)):
         ratio = float(loads[0][key + "_max_over_mean"])
         assert abs(ratio - max(values) * ranks / sum(values)) < 1e-6, log
@@ -165,7 +175,7 @@ def check_accounting(log, ranks, levels, executing, sponge=False, fluid_bytes=0)
                         payload["pinned_bytes"]
                     )
     if not executing:
-        return
+        return combined[0]
     assert any(int(row["ibm_device_bytes"]) for row in totals) == sponge, totals
     for phase in ("initialize", "run"):
         rows = [row for row in totals if row["phase"] == phase]
@@ -178,11 +188,13 @@ def check_accounting(log, ranks, levels, executing, sponge=False, fluid_bytes=0)
         for row in rows:
             assert reserved[row["rank"]] >= int(row["device_bytes"]), row
             assert 0 <= int(row["fluid_plan_device_bytes"]) <= int(row["ibm_device_bytes"])
-    check_resource_windows(records("LBM_RESOURCE"), ranks)
+    check_resource_windows(records("LBM_RESOURCE"), ranks, restart_step)
     check_staging(payloads, records("LBM_HALO_EXCHANGE"), ranks, levels)
     for rank in range(ranks):
         rows = [row for row in payloads if int(row["rank"]) == rank]
         assert sorted(int(row["level"]) for row in rows) == list(range(levels)), log
+        for row in rows:
+            assert int(row["aa_bytes"]) == planned[rank, int(row["level"])], row
         assert sum(int(row["aa_bytes"]) for row in rows) == peak[rank], rows
         snapshots = [r for r in totals if int(r["rank"]) == rank]
         assert [r["phase"] for r in snapshots] == ["initialize", "run"], snapshots
@@ -221,6 +233,7 @@ def check_accounting(log, ranks, levels, executing, sponge=False, fluid_bytes=0)
     assert any(int(row["interface_field_bytes"]) for row in payloads) == (levels > 1)
     assert any(int(row["sponge_bytes"]) for row in payloads) == sponge
     assert any(int(row["odd_links"]) for row in payloads) == sponge
+    return combined[0]
 
 
 def main():
@@ -322,6 +335,61 @@ def main():
             timeout=120,
         )
 
+    def check_exact_limit(folder):
+        # A single 62³ box has exactly one MiB per FP32 direction with ghosts.
+        # Write the odd checkpoint on two ranks (one idle), then read it on one.
+        folder.mkdir()
+        source = ROOT / "Examples/UniformFlow/preprocess.inputs"
+        (folder / "preprocess.inputs").write_text(
+            source.read_text()
+            .replace("128 64 64", "62 62 62")
+            .replace("grid.max_block_size_cells = 32", "grid.max_block_size_cells = 64")
+            .replace("grid.blocking_factors = 8 8 8", "grid.blocking_factors = 2 2 2")
+        )
+        preprocess(folder)
+        aa = 19 * 2**20
+        for ranks, budget, step in ((2, 18, 1), (2, 19, 1), (1, 19, 2)):
+            restoring = step == 2
+            state = (
+                "restart.path = state_1" if restoring else "checkpoint.prefix = state"
+            )
+            (folder / "budget.inputs").write_text(
+                "package.directory = package\nfluid.kinematic_viscosity = 0.02\n"
+                f"run.max_steps = {step}\n{state}\nlog.resource_usage = 1\n"
+                f"run.population_budget_mib = {budget}\n"
+            )
+            for flag in ("--check-config", "--config"):
+                result = run(folder, ranks, flag)
+                log = result.stdout
+                if budget == 18:
+                    assert result.returncode != 0, log
+                    assert "AA population budget exceeded on rank" in log, log
+                    assert "LBM_RUN " not in log, log
+                    assert not (folder / "state_1").exists(), log
+                    continue
+                assert result.returncode == 0 and " blocks=1 " in log, log
+                executing = flag == "--config"
+                marker = (
+                    f"CASE PACKAGE completed step={step} "
+                    if executing
+                    else "CONFIG_OK solve"
+                )
+                assert marker in log and f" idle_ranks={ranks - 1} " in log, log
+                if restoring:
+                    assert " restart_step=1 " in log, log
+                layout = check_accounting(
+                    log, ranks, 1, executing, restart_step=1 if restoring else None
+                )
+                # Only a fresh start holds the four FP64 macros on host and
+                # a single FAB on device. Checkpoint I/O has its own workspace.
+                macro = 0 if restoring else 62**3 * struct.calcsize("4d")
+                assert f"initial_macro_host_bytes={macro} " in log, log
+                assert f"max_population_bytes={aa} budget_bytes={aa}" in log, log
+                for prefix in ("", "job_"):
+                    assert int(layout[prefix + "host_bytes"]) == macro, layout
+                    assert int(layout[prefix + "device_bytes"]) == aa + macro, layout
+        print("PASS exact 19 MiB AA budget, idle rank and 2->1 restore", flush=True)
+
     def check_sponge_layout(folder):
         # Allocating L0 sponge FABs before assigning finer levels can alter
         # AMReX's memory-based rank ordering. Compare the two entry points
@@ -364,6 +432,7 @@ def main():
         print("PASS asymmetric L0 sponge and four-level preflight layout", flush=True)
 
     with tempfile.TemporaryDirectory() as tmp:
+        check_exact_limit(Path(tmp) / "exact")
         # UniformFlow uses 16 blocks of 32³. Both RefinedTGV levels use 8
         # blocks of 16³. Count the separate ghost layer of every FAB.
         for name, width, levels, layouts in (

@@ -75,6 +75,46 @@ void CheckLocalOrder(lbm3d::DistributionFab const& state) {
   for (int i = 0; i < n; ++i)
     AMREX_ALWAYS_ASSERT(ids[2 * i] == n - 1 - i &&
                         ids[2 * i + 1] == 2 * n - 1 - i);
+
+  // Two directions on the last FAB, one on the first, none in between.
+  // Check both tables against the known order, including an idle plan.
+  for (bool active : {false, true}) {
+    if (active && n < 2)
+      continue;
+    lbm3d::ibm::detail::LocalBoxJobs paired(state, active ? 3 : 0, 2);
+    if (active) {
+      for (int local : {n - 1, 0}) {
+        int const grid = state.IndexArray()[local];
+        auto const box = state.boxArray()[grid];
+        auto const& lo = box.smallEnd();
+        AMREX_ALWAYS_ASSERT(paired.Add({lo[0], lo[1], lo[2]}, grid));
+        if (local)
+          paired.RepeatCell();
+      }
+    }
+    using Slot = std::array<int, 2>;
+    lbm3d::detail::BoundaryPlan<Slot> slots;
+    lbm3d::detail::BoundaryPlan<int> ranges;
+    auto const used = paired.UploadPair(
+        slots, ranges, [](std::size_t i) { return i != 1; },
+        [](Slot& s, std::size_t i, int local) { s = {local, int(i + 1)}; },
+        [](int& first, std::size_t i, int) { first = int(3 * i); });
+    AMREX_ALWAYS_ASSERT(used == (active ? 2u : 0u));
+    if (!active) {
+      AMREX_ALWAYS_ASSERT(slots.empty() && ranges.empty());
+      continue;
+    }
+    AMREX_ALWAYS_ASSERT(slots.size() == 3 && ranges.size() == 3);
+    std::array<Slot, 3> actual;
+    std::array<int, 3> first;
+    amrex::Gpu::copy(amrex::Gpu::deviceToHost, slots.data(), slots.data() + 3,
+                     actual.begin());
+    amrex::Gpu::copy(amrex::Gpu::deviceToHost, ranges.data(), ranges.data() + 3,
+                     first.begin());
+    std::array<Slot, 3> const expected{{{0, 3}, {n - 1, 1}, {n - 1, 2}}};
+    AMREX_ALWAYS_ASSERT(actual == expected);
+    AMREX_ALWAYS_ASSERT(first[0] == 6 && first[1] == 0 && first[2] == 3);
+  }
 }
 
 void CheckRankOrder() {

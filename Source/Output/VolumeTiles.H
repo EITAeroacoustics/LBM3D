@@ -2,11 +2,13 @@
 #define LBM3D_VOLUME_TILES_H_
 
 #include "ScientificFields.H"
+#include "VolumeFormat.H"
 #include <ArrayCapacity.H>
 #include <Moments.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_BoxArray.H>
 #include <AMReX_DistributionMapping.H>
+#include <algorithm>
 #include <functional>
 #include <span>
 #include <limits>
@@ -24,6 +26,16 @@ inline std::size_t VolumePayload(amrex::Box const& box) {
   for (int d = 0; d < 3; ++d)
     bytes = ArrayCapacity::Bytes(bytes, box.length(d));
   return bytes;
+}
+
+// Plotfile retains all local FABs across levels. CGNS reuses one zone
+// buffer. XDMF streams batches without expanding a block.
+inline void IncludeVolumeStaging(std::size_t& bytes, VolumeFormat format,
+                                 amrex::Box const& box) {
+  if (format == VolumeFormat::Plotfile)
+    bytes = ArrayCapacity::Sum(bytes, VolumePayload(box));
+  else if (format == VolumeFormat::Cgns)
+    bytes = std::max(bytes, VolumePayload(box));
 }
 
 struct VolumeLevel {

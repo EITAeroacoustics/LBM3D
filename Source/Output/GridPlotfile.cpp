@@ -98,7 +98,7 @@ void WriteGridPlotfile(std::string const& path,
     if (amrex::AsyncOut::UseAsyncOut() ||
         amrex::FArrayBox::getFormat() != amrex::FABio::FAB_NATIVE)
       throw std::runtime_error("Plotfile requires synchronous native FP64 I/O");
-    bytes = detail::StagingBytes(levels, pd::MyProc(), true);
+    bytes = detail::StagingBytes(levels, pd::MyProc(), VolumeFormat::Plotfile);
     for (auto const& grid : levels) {
       minmax_bytes =
           std::max(minmax_bytes,

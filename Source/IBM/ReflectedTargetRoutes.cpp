@@ -339,35 +339,34 @@ RoutedMassView ReflectedTargetRoutes::RouteDevice(
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       source.size() == m_source_count,
       "Device mass buffers must match the AA routing plan.");
+  double* phase = nullptr;
   if (auto* stats = profile::current) {
-    // AA slot ownership can change with parity. The legacy counter is
-    // the maximum fan-out of either plan executed in this window.
+    // A curved wall uses physical odd arrivals on both steps. Its two
+    // return tables have independent peers and message sizes.
+    auto const* response =
+        m_even ? stats->return_even_plan : stats->return_odd_plan;
+    auto& plan = this == response
+                     ? (m_even ? stats->return_even : stats->return_odd)
+                     : (m_even ? stats->route_even : stats->route_odd);
+    phase = &plan.mpi_s;
     ++stats->route_calls;
-    auto& calls = m_even ? stats->route_even_calls : stats->route_odd_calls;
-    if (calls++ == 0) {
-      auto& send =
-          m_even ? stats->route_even_send_peers : stats->route_odd_send_peers;
-      auto& recv =
-          m_even ? stats->route_even_recv_peers : stats->route_odd_recv_peers;
-      auto& peak =
-          m_even ? stats->route_even_max_bytes : stats->route_odd_max_bytes;
-      send += m_exchange.SendPeers();
-      recv += m_exchange.ReceivePeers();
-      peak = std::max(peak, double(m_exchange.MaxSendCount()) * sizeof(double));
-      stats->route_send_peers = std::max(stats->route_send_peers, send);
+    if (plan.calls++ == 0) {
+      plan.send_peers = m_exchange.SendPeers();
+      plan.recv_peers = m_exchange.ReceivePeers();
+      plan.max_bytes = double(m_exchange.MaxSendCount()) * sizeof(double);
+      stats->route_send_peers =
+          std::max(stats->route_send_peers, plan.send_peers);
     }
-    (m_even ? stats->route_even_send_bytes : stats->route_odd_send_bytes) +=
-        m_device_send_indices.size() * sizeof(double);
-    (m_even ? stats->route_even_recv_bytes : stats->route_odd_recv_bytes) +=
-        m_receive_count * sizeof(double);
+    auto const sent = m_device_send_indices.size() * sizeof(double);
+    auto const received = m_receive_count * sizeof(double);
+    plan.send_bytes += sent;
+    plan.recv_bytes += received;
     stats->routes += source.size();
-    stats->route_send_bytes += m_device_send_indices.size() * sizeof(double);
-    stats->route_recv_bytes += m_receive_count * sizeof(double);
-    stats->route_d2h_bytes += m_device_send_indices.size() * sizeof(double);
-    stats->route_h2d_bytes += m_receive_count * sizeof(double);
+    stats->route_send_bytes += sent;
+    stats->route_recv_bytes += received;
+    stats->route_d2h_bytes += sent;
+    stats->route_h2d_bytes += received;
   }
-  auto const phase = m_even ? &profile::Metrics::route_even_mpi_s
-                            : &profile::Metrics::route_odd_mpi_s;
   {
     profile::HostTimer const timer(&profile::Metrics::route_mpi_s);
     profile::HostTimer const parity(phase);

@@ -44,7 +44,7 @@ struct SampleStorage : ArrayCapacity {
                           std::size_t d = 0)
       : ArrayCapacity{h, p, d} {}
   // Collective before AA binding and the first frame. Only hard limits fail.
-  void CheckCapacity(bool report, char const* phase = nullptr) const;
+  void CheckCapacity(bool report) const;
 
   void Report(char const* phase) const {
     amrex::AllPrint() << "LBM_OUTPUT_STORAGE phase=" << phase

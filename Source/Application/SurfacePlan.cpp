@@ -767,6 +767,12 @@ void AttachSurfaces(PreparedDiagnostics& prepared, std::string const& directory,
       throw std::runtime_error("unbound surface_sampling geometry " + box.name);
     observer->slots.push_back(it - names.begin());
   }
+  // Even the latest possible stop precedes the next sample. Release only
+  // the envelope producers. The sink still verifies and publishes history.
+  if (frames == 0) {
+    observer->samplers.clear();
+    observer->slots.resize(observer->walls.size());
+  }
   std::sort(geometry.begin(), geometry.end(),
             [](auto const& a, auto const& b) { return a.name < b.name; });
   ReportSampling(path, window, checkpoint.StartStep(), run.stop, bounded,

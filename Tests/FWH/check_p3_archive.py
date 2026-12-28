@@ -150,6 +150,14 @@ def check(args, root):
             assert not list(w.glob("fwh.*"))
         return log
 
+    def sampling_capacity(log):
+        (capacity,) = [
+            dict(pair.split("=", 1) for pair in line.split()[1:])
+            for line in log.splitlines()
+            if line.startswith("SAMPLING_CAPACITY ")
+        ]
+        return capacity
+
     original = job("original", save)
     assert "FWH_BATCH " not in original and "FWH_BUFFER " not in original
     assert "FWH_QUEUE " not in original
@@ -173,6 +181,8 @@ def check(args, root):
     wall = job("wall", check=True, stop=None)
     assert "clock_upper_bound=1" in wall
     assert wall.split("required_payload_bytes=")[1].split()[0] == "0"
+    # The first poll may stop before any frame, but later frames are possible.
+    assert int(sampling_capacity(wall)["job_device_bytes"]) > 0
     bounded = job(
         "bounded",
         control=sample + "surface_sampling.end_step = 5\n",
@@ -202,13 +212,27 @@ def check(args, root):
     window = sample + "surface_sampling.start_step = 3\nsurface_sampling.end_step = 5\n"
     job("window", save, control=window)
     for start in (3, 6):
-        job(
-            f"window{start}", f"restart.path = {root}/window/state_{start}\n", 2, window
+        log = job(
+            f"window{start}",
+            f"restart.path = {root}/window/state_{start}\nlog.resource_usage = 1\n",
+            2,
+            window,
         )
-        replay = list(read_frames(root / f"window{start}/fwh.xdmf"))
-        assert [(x.step, x.segment_start) for x in replay] == [(4, True)]
-        for key, array in replay[0].fields["outer"].items():
-            np.testing.assert_array_equal(array, reference[1].fields["outer"][key])
+        # Both resumes validate the same two surfaces. Only the first
+        # computes step 4. The second must copy its authorized prefix.
+        assert "FWH_PLAN envelope " in log and "FWH_PLAN outer " in log
+        capacity = sampling_capacity(log)
+        assert int(capacity["job_host_bytes"]) > 0
+        if start == 3:
+            assert "FWH_WINDOW new_frames=1 prefix_frames=0 " in log
+            assert log.count("FWH_BATCH rank=") == 2
+            assert int(capacity["job_device_bytes"]) > 0
+        else:
+            assert "FWH_WINDOW new_frames=0 prefix_frames=1 " in log
+            assert "FWH_RESTORE frames=1 " in log and "FWH_BATCH " not in log
+            assert int(capacity["job_device_bytes"]) == 0
+            assert int(capacity["job_pinned_subset_bytes"]) == 0
+        verify_pair(root / f"window{start}/fwh.xdmf", reference[1:2], [0], steps=(4,))
     defaults = sample.replace("surface_sampling.interval_steps = 2\n", "")
     # The first frame after a full batch must survive a partial batch commit.
     checkpoint_step = 9
@@ -255,11 +279,7 @@ def check(args, root):
     assert batches.keys() == requested.keys() == {0, 1}
     # Affine surfaces have one device layout and one reading per batch.
     # Their separate arena allocations can both exceed the logical payload.
-    (capacity,) = [
-        dict(pair.split("=", 1) for pair in line.split()[1:])
-        for line in log.splitlines()
-        if line.startswith("SAMPLING_CAPACITY ")
-    ]
+    capacity = sampling_capacity(log)
     assert int(capacity["device_bytes"]) == max(bound_device.values())
     assert int(capacity["job_device_bytes"]) == sum(bound_device.values())
     assert int(capacity["device_rank"]) == max(
@@ -364,6 +384,8 @@ def check(args, root):
         "future", control=inner + "surface_sampling.start_step = 10\n", check=True
     )
     assert "no new samples" in zero and "new_frames=0" in zero
+    assert "FWH_PLAN envelope " in zero
+    assert int(sampling_capacity(zero)["job_device_bytes"]) == 0
     equal = job("equal", control=inner + options(SPEC, "copy", ""), check=True)
     assert "coincides with" in equal
     job(

@@ -530,6 +530,7 @@ void CheckReadback(std::array<int, 6> const& counts, bool split_moments) {
 // device limit must also fail on peers with no shell storage.
 void CheckShellCapacity() {
   using namespace lbm3d;
+  using lbm3d::detail::CheckArrayBudget;
   namespace pd = amrex::ParallelDescriptor;
   amrex::BoxArray boxes(amrex::Box(amrex::IntVect(0), amrex::IntVect(639)));
   boxes.maxSize(64);
@@ -538,7 +539,8 @@ void CheckShellCapacity() {
   assert(cells == (pd::MyProc() ? 0u : 1000u * 70 * 70 * 70));
   // CPU-only AMReX has no dedicated device or pinned-memory ceiling.
   assert(lbm3d::detail::DeviceByteLimit() == address_limit);
-  assert(MomentHeadroom() == address_limit && MarkLimit() == address_limit);
+  assert(MomentHeadroom() == address_limit &&
+         lbm3d::detail::PinnedByteLimit() == address_limit);
   // Synthetic capacities only. Never allocate at the address limit.
   struct SyntheticArray {
     std::size_t count;
@@ -595,12 +597,12 @@ void CheckShellCapacity() {
   auto const once = shared.Total(geometry);
   auto const both = joint.Total(geometry);
   assert(once.device == cells * moment_bytes && both.device == 2 * once.device);
-  CheckSamplingBudget(once, 0, 10976000000ULL, false);
-  CheckSamplingBudget(both, 0, 21952000000ULL, false);
+  CheckArrayBudget(once, false, nullptr, 10976000000ULL, 0);
+  CheckArrayBudget(both, false, nullptr, 21952000000ULL, 0);
   auto reject_combined = [](SampleStorage const& bytes, std::size_t pinned,
                             std::size_t device) {
     try {
-      CheckSamplingBudget(bytes, pinned, device, false);
+      CheckArrayBudget(bytes, false, nullptr, device, pinned);
       assert(false);
     } catch (std::runtime_error const& e) {
       assert(std::string(e.what()).find("sampling capacity exceeded rank=0") !=
@@ -610,6 +612,19 @@ void CheckShellCapacity() {
   reject_combined(both, 0, 21952000000ULL - 1);
   reject_combined({0, 0, pd::MyProc() ? 0 : address_limit + 1}, 0,
                   std::numeric_limits<std::size_t>::max());
+  if (pd::NProcs() > 1) {
+    // Only rank 1 fails. Every peer must receive its counts and phase.
+    auto const local =
+        pd::MyProc() == 1 ? ArrayCapacity{11, 3, 7} : ArrayCapacity{};
+    try {
+      CheckArrayBudget(local, false, "layout", 6, 3);
+      assert(false);
+    } catch (std::runtime_error const& e) {
+      assert(std::string(e.what()) ==
+             "combined capacity exceeded phase=layout rank=1 host_bytes=14 "
+             "pinned_bytes=3 pinned_limit=3 device_bytes=7 device_limit=6");
+    }
+  }
   // Complementary peaks, metadata only. The first wall has the longest
   // weights and pageable readback. The second grows the batch, row starts
   // and pinned readback. Both index widths stay live in the shared frame.
@@ -633,7 +648,7 @@ void CheckShellCapacity() {
   assert(peaks.host == (pd::MyProc() ? 0 : 4800 * sizeof(double)));
   assert(peaks.pinned == (pd::MyProc() ? 0 : 6400 * sizeof(double)));
   assert(peaks.device == (pd::MyProc() ? 0 : expected));
-  CheckSamplingBudget(peaks, 6400 * sizeof(double), expected, false);
+  CheckArrayBudget(peaks, false, nullptr, expected, 6400 * sizeof(double));
   reject_combined(peaks, 6400 * sizeof(double), expected - 1);
   SampleStorage drains;
   drains.Peak({32, 8, 0});
@@ -641,7 +656,7 @@ void CheckShellCapacity() {
   assert(drains.host == 32 && drains.pinned == 32);
   if (pd::MyProc())
     drains = {};
-  CheckSamplingBudget(drains, 32, 0, false);
+  CheckArrayBudget(drains, false, nullptr, 0, 32);
   reject_combined(drains, 31, 0);
   drains.Add({pd::MyProc() ? 0 : address_limit});
   reject_combined(drains, 32, 0);

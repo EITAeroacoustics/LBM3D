@@ -168,7 +168,9 @@ mpiexec -n 1 exaflow --config restart.inputs
 
 ## 升级旧算例包
 
-**所有旧案例包和断点均需重新生成。** 标准构建写入 `LBM3D_CASE_V25`，主清单首行末尾须有 `storage=mpio`。即使原 V24 也是同步 MPIO，仍须重新前处理。试用格式的代次见[数据契约](../Source/README.md#数据代次)。
+**所有旧案例包和断点均需重新生成。** 标准构建写入 `LBM3D_CASE_V25`，主清单首行末尾须有 `storage=mpio`。即使原 V24 也是同步 MPIO，仍须重新前处理。
+
+仅当试用构建启用 `LBM_NATIVE_CASE_FIELDS` 且前处理配置省略 `io.hdf5_driver` 时，才写出 VisMF 算例包。包标识为 `LBM3D_CASE_VISMF_2`，规则场标识为 `LBM3D_VISMF_2`，其余记录仍使用 MPIO。
 
 1. 保留原程序、包、断点和历史输出。将原始配置、几何、加密布局和测点输入复制到新目录。删除 `surface.eb_wall_guard`、`surface.eb_wall_sampling`，包括取值为零的设置。
 2. 将两份配置的 `package.directory` 指向同一新目录。删除旧的 `restart.path`，更换断点前缀、探针、科学场和 FW-H 输出路径。

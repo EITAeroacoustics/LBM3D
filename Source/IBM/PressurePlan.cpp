@@ -2,6 +2,7 @@
 #include "CurvedWall.H"
 #include "IncidentReturn.H"
 #include <GridQuery.H>
+#include <MpiProfile.H>
 #include <AMReX_Print.H>
 #include <map>
 
@@ -237,11 +238,22 @@ void PressurePlan::Bind(ReflectedSampleIndex const& samples,
 PressureStress const* PressurePlan::Evaluate(
     WallReturn::Job const* jobs, PostCollisionCellValues const* samples,
     double const* velocities, double nu, EbWallParameters parameters) {
-  exchange.Begin(staging.receive.data());
+  if (auto* stats = profile::current) {
+    ++stats->wall_pressure_calls;
+    stats->wall_pressure_send_bytes += pack.size() * sizeof(double);
+    stats->wall_pressure_recv_bytes += staging.receive.size() * sizeof(double);
+  }
+  {
+    profile::HostTimer const timer(&profile::Metrics::wall_pressure_mpi_s);
+    exchange.Begin(staging.receive.data());
+  }
   ReflectedExchange::Pack(pack, staging, [=] AMREX_GPU_DEVICE(int i) noexcept {
     return PatchDensity(samples[i]);
   });
-  exchange.Finish(staging.send.data());
+  {
+    profile::HostTimer const timer(&profile::Metrics::wall_pressure_mpi_s);
+    exchange.Finish(staging.send.data());
+  }
   if (!staging.receive.empty())
     amrex::Gpu::copyAsync(amrex::Gpu::hostToDevice, staging.receive.begin(),
                           staging.receive.end(), staging.device.begin());

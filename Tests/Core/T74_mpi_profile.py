@@ -7,30 +7,84 @@ from pathlib import Path
 import re
 import statistics
 
+ROUTES = ("route_even_", "route_odd_")
+RETURNS = ("return_even_", "return_odd_")
+WALL_FIELDS = ("calls", "send_bytes", "recv_bytes", "mpi_s")
+ROUTE_FIELDS = (*WALL_FIELDS, "send_peers", "recv_peers", "max_bytes")
+WALL_WIDTH = {"wall_velocity_": 24, "wall_pressure_": 8}
 
-def check_route_phases(group, ranks):
-    phases = ("route_even_", "route_odd_")
-    fields = (
-        "calls",
-        "send_peers",
-        "recv_peers",
-        "max_bytes",
-        "send_bytes",
-        "recv_bytes",
-        "mpi_s",
-    )
-    keys = {p + k for p in phases for k in fields}
+
+def wall_plans(log, rows, ranks):
+    # Plans are printed once at setup, independently of the timed counters.
+    plans = {}
+    for name, line in re.findall(r"\b(WALL_RETURN|WALL_SAMPLING|PGE_PLAN) (.*)", log):
+        if name in plans:
+            raise ValueError("duplicate wall plan " + name)
+        plans[name] = line
+    remote = {}
+    if plans:
+        if not {"WALL_RETURN", "WALL_SAMPLING"} <= plans.keys():
+            raise ValueError("incomplete wall plans")
+        for name, prefix in (
+            ("WALL_SAMPLING", "wall_velocity_"),
+            ("PGE_PLAN", "wall_pressure_"),
+        ):
+            if name in plans:
+                counts = re.findall(r"\bremote=(\d+)(?=\s|$)", plans[name])
+                if len(counts) != 1 or (ranks == 1 and int(counts[0])):
+                    raise ValueError("invalid wall remote count " + name)
+                remote[prefix] = int(counts[0])
+    # Old ordinary logs have neither plans nor extra columns. Mixed curved
+    # routes cannot be reconstructed from their aggregate traffic.
+    keys = {p + k for p in RETURNS for k in ROUTE_FIELDS}
+    keys.update(p + k for p in WALL_WIDTH for k in WALL_FIELDS)
+    if (plans or any(keys.intersection(r) for r in rows)) and not all(
+        keys.issubset(r) for r in rows
+    ):
+        raise ValueError("partial wall counters")
+    return remote
+
+
+def check_wall_exchange(group, steps, remote):
+    for prefix, width in WALL_WIDTH.items():
+        calls = steps if prefix in remote else 0
+        if any(row[prefix + "calls"] != calls for row in group):
+            raise ValueError("invalid wall calls " + prefix)
+        if not calls and any(row[prefix + "mpi_s"] for row in group):
+            raise ValueError("unexpected wall timing " + prefix)
+        for side in ("send_bytes", "recv_bytes"):
+            sizes = [row[prefix + side] for row in group]
+            if sum(sizes) != remote.get(prefix, 0) * width * steps or any(
+                size % (width * steps) for size in sizes
+            ):
+                raise ValueError("inconsistent wall bytes " + prefix)
+
+
+def check_route_phases(group, ranks, *, wall=False):
+    phases = ROUTES + RETURNS if wall else ROUTES
+    keys = {p + k for p in phases for k in ROUTE_FIELDS}
     for r in group:
         if not keys.issubset(r) or "route_calls" not in r:
             raise ValueError("partial AA route counters")
+        # The physical odd table supplies arrivals every step. Only even
+        # steps need another physical transfer before the AA write.
+        half = r["steps"] // 2 if wall else r["route_calls"] / 2
+        if sum(r[p + "calls"] for p in phases) != r["route_calls"]:
+            raise ValueError("inconsistent AA route calls")
         for p in phases:
             calls = r[p + "calls"]
-            if calls != r["route_calls"] / 2:
+            if calls != (2 * half if wall and p == "route_odd_" else half):
                 raise ValueError("invalid AA route calls")
             for side in ("send", "recv"):
                 peers = r[p + side + "_peers"]
                 size = r[p + side + "_bytes"]
-                if peers >= ranks or bool(peers) != bool(size) or (size and not calls):
+                if (
+                    peers >= ranks
+                    or peers % 1
+                    or bool(peers) != bool(size)
+                    or (size and (not calls or size % (8 * calls)))
+                    or size < 8 * calls * peers
+                ):
                     raise ValueError("invalid AA route peer count")
             peak = r[p + "max_bytes"]
             size = r[p + "send_bytes"]
@@ -38,12 +92,15 @@ def check_route_phases(group, ranks):
             # sent once per call, and bounds every other peer's message.
             if (
                 bool(peak) != bool(size)
-                or peak * calls > size
+                or peak % 8
+                or (peak + 8 * max(0, r[p + "send_peers"] - 1)) * calls > size
                 or peak * calls * r[p + "send_peers"] < size
             ):
                 raise ValueError("invalid AA route maximum")
         if max(r[p + "send_peers"] for p in phases) != r["route_send_peers"]:
             raise ValueError("invalid AA route fan-out")
+        if wall and sum(r[p + "mpi_s"] for p in phases) > r["route_mpi_s"]:
+            raise ValueError("AA route timing exceeds MPI time")
         for k in ("send_bytes", "recv_bytes"):
             if sum(r[p + k] for p in phases) != r["route_" + k]:
                 raise ValueError("inconsistent AA route bytes")
@@ -64,6 +121,8 @@ def summarize(log: str, ranks: int, levels: int) -> list[dict]:
         row = {
             key: float(value) for key, value in (item.split("=", 1) for item in fields)
         }
+        if len(row) != len(fields):
+            raise ValueError("duplicate profile counter")
         key = (row["level"], row["rank"])
         if key in rows or not all(math.isfinite(v) and v >= 0 for v in row.values()):
             raise ValueError(f"invalid or duplicate profile row {key}")
@@ -72,20 +131,31 @@ def summarize(log: str, ranks: int, levels: int) -> list[dict]:
         raise ValueError(
             "profile must contain every requested level and rank exactly once"
         )
+    remote = wall_plans(log, rows.values(), ranks)
     result = []
     for level in range(levels):
         group = [rows[level, rank] for rank in range(ranks)]
+        steps = 20 * 2**level
+        wall = remote if level == levels - 1 else {}
+        if remote and any(row.get("corrected_odd_splits") != 0 for row in group):
+            raise ValueError("curved wall cannot use a corrected odd split")
+        if "wall_velocity_calls" in group[0]:
+            check_wall_exchange(group, steps, wall)
+            if not wall and any(
+                r[p + k] for r in group for p in RETURNS for k in ROUTE_FIELDS
+            ):
+                raise ValueError("unexpected wall return counters")
         # Phase maxima can belong to different ranks. Form each rank's
         # exposed MPI time before reducing.
         for row in group:
             if not {"ibm_wait_s", "sample_mpi_s", "route_mpi_s"} <= row.keys():
                 raise ValueError("partial IBM MPI timing")
             total = row["sample_mpi_s"] + row["route_mpi_s"]
+            total += sum(row[p + "mpi_s"] for p in wall)
             if row["ibm_wait_s"] > total:
                 raise ValueError("IBM wait exceeds MPI time")
             row["ibm_mpi_s"] = total
             row["ibm_post_s"] = total - row["ibm_wait_s"]
-        steps = 20 * 2**level
         for row in group:
             if (
                 row["steps"] != steps
@@ -116,8 +186,11 @@ def summarize(log: str, ranks: int, levels: int) -> list[dict]:
         }
         if not all(extended.issubset(row) for row in group):
             raise ValueError("partial communication counters")
-        calls = {row[key] for row in group for key in ("sample_calls", "route_calls")}
-        if calls not in ({0}, {steps}) or (level != levels - 1 and calls != {0}):
+        calls = {(row["sample_calls"], row["route_calls"]) for row in group}
+        expected = (steps, 5 * steps // 2 if wall else steps)
+        if level != levels - 1 or (not wall and calls == {(0, 0)}):
+            expected = (0, 0)
+        if calls != {expected}:
             raise ValueError("inconsistent IBM collective calls")
         for row in group:
             for kind in ("sample", "route"):
@@ -133,7 +206,7 @@ def summarize(log: str, ranks: int, levels: int) -> list[dict]:
                 and (level == levels - 1 or row["odd_link_updates"] % (steps // 2))
             ):
                 raise ValueError("invalid odd boundary link counts")
-        check_route_phases(group, ranks)
+        check_route_phases(group, ranks, wall=bool(wall))
         for send, recv in [
             ("parent_messages", "parent_recv_messages"),
             ("parent_send_bytes", "parent_recv_bytes"),
@@ -176,6 +249,9 @@ def check_ibm_odd(levels, mode):
         raise ValueError("corrected split outside finest level")
     active = False
     for row in levels[-1]["rows"]:
+        wall = bool(row.get("wall_velocity_calls"))
+        if wall and mode == "split":
+            raise ValueError("curved wall cannot use a corrected odd split")
         remote = row["send_messages"] or row["recv_messages"]
         split = mode == "split" and remote
         expected = row["steps"] // 2 if split else 0
@@ -185,7 +261,7 @@ def check_ibm_odd(levels, mode):
             )
         if (
             row["sample_calls"] != row["steps"]
-            or row["route_calls"] != row["steps"]
+            or row["route_calls"] != (5 * row["steps"] // 2 if wall else row["steps"])
             or min(row["corrected_even_s"], row["corrected_odd_s"]) <= 0
             or (not remote and row["odd_producer_cells"] != 0)
             or row["odd_producer_cells"] + row["odd_interior_cells"] != row["cells"]

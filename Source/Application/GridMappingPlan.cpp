@@ -4,6 +4,7 @@
 #include "SurfacePlan.H"
 #include <array>
 #include <ArchiveCollectives.H>
+#include <ArrayCapacity.H>
 #include <CasePackage.H>
 #include <EbPackage.H>
 #include <LBM3D.H>
@@ -568,6 +569,15 @@ PartitionOptions ReadPartitionOptions() {
   return options;
 }
 
+std::size_t GridMappingPlan::PopulationBytes(amrex::Box const& box) {
+  return ArrayCapacity::Bytes(amrex::grow(box, LBM3D::nghost).numPts(),
+                              sizeof(Population) * d3q19::ndir);
+}
+
+std::size_t GridMappingPlan::InitialMacroBytes(amrex::Long valid_cells) {
+  return ArrayCapacity::Bytes(valid_cells, 4 * sizeof(amrex::Real));
+}
+
 amrex::DistributionMapping
 GridMappingPlan::SelectLevel(std::string const& directory,
                              LoadedCasePackage const& package, int level) {
@@ -591,7 +601,6 @@ GridMappingPlan::SelectLevel(std::string const& directory,
   if (options.population_budget_mib || options.estimate_storage) {
     // Use the actual processor map. No cost or memory table is replicated.
     namespace mpi = amrex::ParallelDescriptor;
-    constexpr amrex::Long bytes_per_cell = sizeof(Population) * d3q19::ndir;
     amrex::Long const limit = options.population_budget_mib
                                   ? amrex::Long(options.population_budget_mib)
                                         << 20
@@ -603,21 +612,20 @@ GridMappingPlan::SelectLevel(std::string const& directory,
       amrex::Vector<amrex::Long> valid(mpi::NProcs(), 0);
       for (int b = 0; b < boxes.size(); ++b) {
         auto& used = m_rank_bytes[mapping[b]];
-        auto const cells = amrex::grow(boxes[b], LBM3D::nghost).numPts();
-        if (cells > (limit - used) / bytes_per_cell) {
+        auto const bytes = PopulationBytes(boxes[b]);
+        if (bytes > std::size_t(limit - used)) {
           exceeded = mapping[b];
           failed_level = level;
           break;
         }
-        used += cells * bytes_per_cell;
+        used += static_cast<amrex::Long>(bytes);
         valid[mapping[b]] += boxes[b].numPts();
       }
       if (options.report_resources)
         m_rank_updates.resize(mpi::NProcs(), 0);
       // Each initial macro field is released before the next level is read.
       for (int rank = 0; exceeded < 0 && rank < mpi::NProcs(); ++rank) {
-        auto bytes =
-            valid[rank] * 4 * static_cast<amrex::Long>(sizeof(amrex::Real));
+        auto const bytes = InitialMacroBytes(valid[rank]);
         if (bytes > m_peak_macro_bytes) {
           m_peak_macro_bytes = bytes;
           m_peak_macro_rank = rank;

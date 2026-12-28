@@ -359,6 +359,9 @@ class SelectionTest(unittest.TestCase):
                 "routes4",
                 "gradient-contract",
             },
+            "Source/IBM/PressurePlan.cpp": {"74", "eb-wmles", "71", "T71-les"},
+            "Source/IBM/WallVelocityPlan.cpp": {"74", "eb-wmles", "71", "T71-les"},
+            "Source/IBM/ReflectedTargetRoutes.cpp": {"74", "T76", "eb-wmles"},
             "Source/Case/BlockCellLookup.H": {
                 "27",
                 "31",
@@ -757,6 +760,36 @@ class SelectionTest(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 regression.build_batch(plan, jobs)
+
+    def test_named_body_sdk_reader(self):
+        for script in ("T70_eb_package.py", "named_bodies.py", "eb_package.cpp"):
+            plan = regression.plan([f"Tests/Preprocess/{script}"])
+            batch = regression.build_batch(plan, ["bodies"])
+            reader = "lbm3d_eb_package_contract"
+            self.assertIn(reader, batch["targets"]["CPU"])
+            self.assertIn(reader, batch["fixture_commands"]["bodies"])
+
+    def test_gather_contract(self):
+        target = "lbm3d_reflected_population_gather_contract"
+        test = regression.plan(["Tests/IBM/reflected_population_gather.cpp"])
+        self.assertTrue({"33", "73"} <= test["jobs"].keys())
+        self.assertIn(target, regression.build_batch(test, [])["targets"]["GPU"])
+        for path in (
+            "Source/IBM/LocalBoxJobs.H",
+            "Source/IBM/ReflectedStorage.H",
+            "Source/IBM/ReflectedPopulationGather.cpp",
+            "Source/IBM/PostCollisionCellSampler.H",
+            "Source/LBM3D/BoundaryPlan.H",
+            "Tests/Core/TestMesh.H",
+            "Tests/IBM/inputs_reflected_16",
+        ):
+            plan = regression.plan([path])
+            self.assertEqual(
+                regression.build_batch(plan, ["gather-contract"])["targets"],
+                {"GPU": [target]},
+                path,
+            )
+        self.assertIn("gather-contract", regression.plan([], full=True)["additional"])
 
     def test_gradient_contracts(self):
         test = regression.plan(["Tests/IBM/population_gradient_plan.cpp"])
@@ -1324,6 +1357,15 @@ class SelectionTest(unittest.TestCase):
                 self.assertFalse(plan["unmapped"])
                 self.assertLessEqual(jobs, plan["jobs"].keys())
 
+    def test_shared_array_budget(self):
+        plan = regression.plan(["Source/Sampling/ArrayBudget.H"])
+        self.assertFalse(plan["unmapped"])
+        self.assertLessEqual({"81", "22", "67", "75", "80", "82"}, plan["jobs"].keys())
+        self.assertLessEqual(
+            {"grid-formats", "fwh-p3", "fwh-p4", "fwh-p5"}, plan["additional"].keys()
+        )
+        self.assertNotIn("consumer", plan["jobs"])
+
     def test_sampling_storage(self):
         plan = regression.plan(["Source/Sampling/SampleStorage.H"])
         self.assertFalse(plan["unmapped"])
@@ -1603,7 +1645,7 @@ class SelectionTest(unittest.TestCase):
             )
             self.assertFalse(sample["unmapped"])
             self.assertIn("smagsamples", sample["excluded" if core else "jobs"])
-        for name in ("rotors.inputs", "regions.cpp", "kernel.cpp"):
+        for name in ("rotors.inputs", "regions.cpp", "kernel.cpp", "fwh.cpp"):
             path = f"Tests/PackageConsumer/{name}"
             result = regression.plan([path], core_only=True)
             self.assertEqual(result["jobs"], {"consumer": [path]})
@@ -2048,6 +2090,7 @@ class SelectionTest(unittest.TestCase):
                 "75",
             },
             "Tests/IBM/T67_surfel_centroid_density.py": {"67", "73", "pv"},
+            "Tests/Preprocess/eb_package.cpp": {"70", "71", "T71-les", "72", "bodies"},
             "Tests/Core/T74_mpi_profile.py": {"74", "T76", "T77", "78write"},
             "Tests/Core/T77_checkpoint_io.py": {"T77", "78write", "installed"},
         }.items():
@@ -2297,6 +2340,19 @@ class SelectionTest(unittest.TestCase):
 
 
 class SelectionCoverageTest(unittest.TestCase):
+    def test_accounting_units_and_integration(self):
+        for job, name in (("74", "mpi_profile"), ("81", "population_budget")):
+            with self.subTest(job=job):
+                script = f"Tests/Core/T{job}_{name}.py"
+                test = f"Tests/Reviews/test_{name}.py"
+                command = f"local:python3 -B -m unittest Tests.Reviews.test_{name}"
+                unit = regression.plan([test])
+                self.assertEqual(unit["selection"]["required"], {command: [test]})
+                for paths in ([script], [test, script]):
+                    required = regression.plan(paths)["selection"]["required"]
+                    self.assertEqual(required[command], sorted(paths))
+                    self.assertIn(job, required)
+
     def test_input_reader_unit_precedes_integration(self):
         command = "local:python3 -B -m unittest Tests.Reviews.test_user_input"
         test = "Tests/Reviews/test_user_input.py"
@@ -2475,7 +2531,7 @@ class SelectionCoverageTest(unittest.TestCase):
             "IBM/reflected_population_gpu.cpp": "build 33 73 gradient-contract",
             "IBM/ReflectedPopulationReference.H": "gradient-contract",
             "IBM/ReflectedPopulationReference.cpp": "gradient-contract",
-            "IBM/inputs_reflected_16": "gradient-contract",
+            "IBM/inputs_reflected_16": "gradient-contract gather-contract",
             "Core/inputs_wall_box_16": "13",
             "Core/inputs_far_field_response": regression.FAR_FIELD,
             "Core/inputs_equilibrium_sponge_response": regression.EQUILIBRIUM,

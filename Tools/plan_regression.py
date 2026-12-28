@@ -82,6 +82,7 @@ EXTRA = {
     "p0-substeps": "按 Tools/AcousticTunnel/README.md 核对细步证据与候选身份，仅补受影响的诊断",
     "p0-evidence": "核对 P0 归档的输入、程序、结果摘要及可追溯性，不覆盖原始证据",
     "gradient-contract": "CPU 运行 lbm3d_population_gradient_plan_contract，CUDA 运行 lbm3d_reflected_population_gpu_contract Tests/IBM/inputs_reflected_16",
+    "gather-contract": "CUDA 以 1、2、4 秩运行 lbm3d_reflected_population_gather_contract Tests/IBM/inputs_reflected_16，核对局部顺序、单向收发和空任务",
     "preprocess-capacity": 'python3 -B Tools/incremental_build.py "$CPU" lbm3d_preprocess_capacity_contract && "$CPU/lbm3d_preprocess_capacity_contract"',
     "stl-contract": "CPU 运行 lbm3d_surface_intersection_contract，1／2／4 进程运行 lbm3d_{distributed_records,distributed_surface_validation,stl_shard}_contract，分片测试传入临时 STL 路径",
     "mesh-contract": "运行四进程 lbm3d_mesh_field_contract 及 Tests/Core/check_mesh_field.py，覆盖空进程与新增字段",
@@ -108,7 +109,10 @@ EXTRA = {
     "fwh-p2c": "python3 -B Tests/FWH/check_p2c.py",
     "fwh-p2b": "python3 -B Tests/FWH/check_p2b.py --pvpython <pvpython>",
     "fwh-p2a": "python3 -B Tests/FWH/check_p2a.py",
-    "bodies": "python3 Tests/Preprocess/named_bodies.py <exaflow_preprocess> <exaflow>",
+    "bodies": (
+        'python3 -B Tests/Preprocess/named_bodies.py "$CPU/exaflow_preprocess" '
+        '"$GPU/exaflow" "$CPU/lbm3d_eb_package_contract"'
+    ),
     "correction": "运行 lbm3d_step_correction_contract Tests/Core/inputs_contract_16，核对单步修正和 AA 奇偶步",
     "wmles": "用 Tools/wmles_regression.py 展开本次变更涉及的模型专项",
     "T16": "方管强弱扩展，本机四卡选 workstation.json（UCX），128 效率仅参考，256 和 512 用于验收",
@@ -181,7 +185,7 @@ COARSE_FINE = f"{REFINEMENT} diag shear density 34 74 T76"
 ROUTES = "routes1 routes2 routes3 routes4"
 SPHERE = "61-base 61-side-symmetry 61-sparse-sponge 61-mixed-sponge"
 REFLECTION = f"{ROUTES} 33 34 71 73 61-sparse-sponge"
-REFLECTED_EXCHANGE = f"bodies {REFLECTION} {SPHERE} 74 T76 eb-wmles"
+REFLECTED_EXCHANGE = f"bodies {REFLECTION} {SPHERE} 74 T76 eb-wmles gather-contract"
 RECORD_EXCHANGE = (
     "stl-contract 33 34 58 67 69 70 71 72 73 78 80 82@probes fwh-p3 "
     "fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4 fwh-p5"
@@ -224,6 +228,7 @@ SOURCE = {
         "RunPlan run": "08 10 17 22 27 34 75 80 81 82 83 user installed T84 verify@sphere fwh-p3 fwh-p4 fwh-planar grid-formats",
     },
     "Sampling": {
+        "ArrayBudget": "81 22 67 75 80 82 grid-formats fwh-p3 fwh-p4 fwh-p5",
         "SampleStorage": f"{FIELDS} {PROBE_SERIES} 67 82@probes field-io fwh-p3 fwh-p4 fwh-p5",
         "SurfelSampler CentroidFit SurfaceSupport CentroidBudget": "67 73 78 80 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4",
         # Keep selection for the old header when a baseline diff deletes it.
@@ -286,7 +291,7 @@ SOURCE = {
         "PhysicalPopulationValidation": "08 11 14 17 22 27 34 78 82",
         "PhysicalPopulations": "aa 08 11 14 17 22 27 34 78 82",
         "Forcing": "aa 08 14 sponge_force_exclusion-1 24",
-        "BoundaryPlan": f"{REFLECTING_FACES} {OPEN_FACES} {REFLECTION} bodies 74 T76",
+        "BoundaryPlan": f"{REFLECTING_FACES} {OPEN_FACES} {REFLECTION} bodies 74 T76 gather-contract",
         "ArrayCapacity": (
             f"{CORE} {COARSE_FINE} {REFLECTION} {FIELDS} {PROBE_SERIES} "
             "bodies 18 67 81 82@probes field-io fwh-p3 fwh-p4 fwh-p5"
@@ -312,13 +317,16 @@ SOURCE = {
         "CoarseFineStateAccess VolumetricTransfer": COARSE_FINE,
     },
     "IBM": {
-        "CurvedWall IncidentReturn PressurePlan WallReturn WallStressProjection WallVelocityPlan": f"eb-wmles {REFLECTION} T71-les",
+        "CurvedWall IncidentReturn WallReturn WallStressProjection": f"eb-wmles {REFLECTION} T71-les",
+        "PressurePlan WallVelocityPlan": f"eb-wmles {REFLECTION} T71-les 74",
         "WallObservation": "eb-wmles 67 75@refined",
         "ReflectedLoadProbe": "eb-wmles 34 gradient-contract",
-        "ReflectedStorage": f"81 34 {ROUTES} gradient-contract",
+        "ReflectedStorage": f"81 34 {ROUTES} gradient-contract gather-contract",
         "ReflectedSampleIndex ReflectedExchange LocalBoxJobs MpiOffsets": REFLECTED_EXCHANGE,
-        "ReflectedTargetRoutes ReflectedTargetRows ReflectedTargetWriter SurfelGrid": f"{REFLECTION} {SPHERE} T76 eb-wmles",
-        "ReflectedPopulationGather ReflectedPopulationGpu ReflectedTransportCorrection PostCollisionCellSampler": f"bodies {REFLECTION} 74 T76 eb-wmles",
+        "ReflectedTargetRoutes": f"{REFLECTION} {SPHERE} 74 T76 eb-wmles",
+        "ReflectedTargetRows ReflectedTargetWriter SurfelGrid": f"{REFLECTION} {SPHERE} T76 eb-wmles",
+        "ReflectedPopulationGather PostCollisionCellSampler": f"bodies {REFLECTION} 74 T76 eb-wmles gather-contract",
+        "ReflectedPopulationGpu ReflectedTransportCorrection": f"bodies {REFLECTION} 74 T76 eb-wmles",
         "CompositeFluidVolumeCorrection": "27 31 33 34 71 81 82",
         "SurfelGpuSampler": "34 67 71 78 80 81",
     },
@@ -531,11 +539,11 @@ SCRIPTS = {
     "Tests/Core/inputs_six_face_sponge_response": "multiface-response",
     "Tests/Core/oblique_sponge_response.cpp": "build 65",
     "Tests/IBM/population_gradient_plan.cpp": "gradient-contract",
-    "Tests/IBM/reflected_population_gather.cpp": "build 33 73",
+    "Tests/IBM/reflected_population_gather.cpp": "gather-contract 33 73",
     "Tests/IBM/reflected_population_gpu.cpp": "build 33 73 gradient-contract",
     "Tests/IBM/ReflectedPopulationReference.H": "gradient-contract",
     "Tests/IBM/ReflectedPopulationReference.cpp": "gradient-contract",
-    "Tests/IBM/inputs_reflected_16": "gradient-contract",
+    "Tests/IBM/inputs_reflected_16": "gradient-contract gather-contract",
     "Benchmarks/TGV3D/T00_case_suite.py": "08 15 14 61-mixed-sponge",
     "Benchmarks/RefinedSphere3D/T40_re250_fixed_gates.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/T53_re100_re300_fixed_gates.py": "sphere-layout-unit",
@@ -648,6 +656,7 @@ SCRIPTS = {
     "Tests/PackageConsumer/rotors.inputs": "consumer fwh-p5",
     "Tests/PackageConsumer/regions.cpp": "consumer fwh-p5",
     "Tests/PackageConsumer/kernel.cpp": "consumer",
+    "Tests/PackageConsumer/fwh.cpp": "consumer",
     "Tests/Core/smagorinsky_samples.py": "smagsamples",
     "Tests/Core/channel_wmles.py": "channel",
     "Tests/Preprocess/capacity.cpp": "preprocess-capacity",
@@ -655,7 +664,7 @@ SCRIPTS = {
     "Tests/Preprocess/distributed_surface_validation.cpp": "stl-contract",
     "Tests/Preprocess/stl_shard.cpp": "stl-contract",
     "Tests/Preprocess/surface_intersection.cpp": "stl-contract",
-    "Tests/Preprocess/T70_eb_package.py": "70",
+    "Tests/Preprocess/T70_eb_package.py": "70 bodies",
     "Tests/Preprocess/archive_contract.cpp": "70",
     "Tests/Preprocess/compare_native_fields.py": "62 67 70 75 83",
     "Tests/Preprocess/compare_spatial.py": "33 34 67 70 stl-contract",
@@ -666,7 +675,7 @@ SCRIPTS = {
     "Tests/Preprocess/eb_rank_profile.cpp": "72",
     "Tests/Preprocess/EbTestRuntime.H": "69 70 72",
     "Tests/Preprocess/EbCodecCheck.H": "70",
-    "Tests/Preprocess/eb_package.cpp": "70 72",
+    "Tests/Preprocess/eb_package.cpp": "70 71 T71-les 72 bodies",
     "Tests/Preprocess/eb_transport.cpp": "69",
     "Tests/IBM/reflected_target_routes.cpp": ROUTES,
     "Tests/IBM/refined_surfel_contract.cpp": "34 61-sparse-sponge eb-wmles",
@@ -1302,6 +1311,8 @@ def selection(result: dict, review: dict, changes: list[str]) -> dict:
         )
     unit_sources = {
         "incremental_build": ("Tools/incremental_build.py",),
+        "mpi_profile": ("Tests/Core/T74_mpi_profile.py",),
+        "population_budget": ("Tests/Core/T81_population_budget.py",),
         "time_regression": ("Tools/time_regression.py",),
         "targeted_cases": (
             "Tests/Core/T10_lifecycle_contract.py",
@@ -1406,6 +1417,7 @@ def plan(
             "sponge-guard",
             "composite-force",
             "gradient-contract",
+            "gather-contract",
             "stl-contract",
             "preprocess-capacity",
             "mesh-contract",
@@ -1706,6 +1718,8 @@ _BUILD_TARGETS = {
     "71": _EB_GPU,
     "T71-les": _EB_GPU,
     "73": _CONTRACT,
+    "bodies": {**_RUNTIME, "CPU": "exaflow_preprocess lbm3d_eb_package_contract"},
+    "gather-contract": {"GPU": "lbm3d_reflected_population_gather_contract"},
     **{
         key: {"GPU": "lbm3d_reflected_target_routes_contract"} for key in ROUTES.split()
     },
@@ -1778,6 +1792,8 @@ def build_batch(result: dict, requested: list[str]) -> dict:
     if "aa" in batch:
         target = _BUILD_TARGETS["aa"]["GPU"]
         runs["aa"] = " ".join([f'"$GPU/{target}"', *result["arguments"].get("aa", [])])
+    if "bodies" in batch:
+        runs["bodies"] = EXTRA["bodies"]
     # Each driver owns its temporary directory. Keep all of its selected
     # checks in a single invocation, even when several changes requested them.
     for job, script in (

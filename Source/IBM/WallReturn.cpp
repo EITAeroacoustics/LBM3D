@@ -184,6 +184,7 @@ void WallReturn::Plan(std::vector<case_io::TransportSourceData> const& sources,
       // Two canonical keys retain source order when several cuts share
       // one donor. This is an address table, not an incident direction.
       src.incoming_direction = row.traction_only ? 2 : 1;
+      src.targets.reserve(d3q19::ndir - 1);
       for (int q = 1; q < d3q19::ndir; ++q)
         src.targets.push_back({target, q, {}});
     };
@@ -205,12 +206,15 @@ void WallReturn::Plan(std::vector<case_io::TransportSourceData> const& sources,
     max_ratio = std::max(max_ratio, job.area_dt / volume);
   }
   pending.swap(expanded);
+  std::vector<Job>().swap(expanded);
   std::vector<Cell>().swap(donors);
   pd::ReduceRealMax(max_ratio);
   amrex::Print() << "WALL_SUPPORT shared=1"
                  << " max_area_dt_over_volume=" << max_ratio << '\n';
   even = std::make_unique<ReflectedTargetRoutes>(addresses, boxes, mapping,
                                                  geometry, true);
+  // The opposite phase uses the canonical keys now owned by even.
+  decltype(addresses)().swap(addresses);
   odd =
       std::make_unique<ReflectedTargetRoutes>(*even, boxes, mapping, geometry);
   increments.resize(18 * pending.size(), amrex::GrowthStrategy::Exact);

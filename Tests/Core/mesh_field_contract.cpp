@@ -72,10 +72,13 @@ void StagingContract() {
                       {fine, refined, mapping, 6, 3., ids}};
   int const rank = amrex::ParallelDescriptor::MyProc();
   constexpr auto bytes = 9 * sizeof(double);
-  AMREX_ALWAYS_ASSERT(detail::StagingBytes(grids, rank, true) ==
+  auto staging = [&](VolumeFormat format) {
+    return detail::StagingBytes(grids, rank, format);
+  };
+  AMREX_ALWAYS_ASSERT(staging(VolumeFormat::Plotfile) ==
                       (rank ? 0 : 18 * bytes));
-  AMREX_ALWAYS_ASSERT(detail::StagingBytes(grids, rank, false) ==
-                      (rank ? 0 : 16 * bytes));
+  AMREX_ALWAYS_ASSERT(staging(VolumeFormat::Cgns) == (rank ? 0 : 16 * bytes));
+  AMREX_ALWAYS_ASSERT(staging(VolumeFormat::Xdmf) == 0);
   auto reject = [](auto run, std::string_view reason) {
     try {
       run();
@@ -87,10 +90,10 @@ void StagingContract() {
     AMREX_ALWAYS_ASSERT(false);
   };
   grids[1].step = 5;
-  reject([&] { detail::StagingBytes(grids, rank, false); }, "refinement");
+  reject([&] { staging(VolumeFormat::Cgns); }, "refinement");
   grids[1].step = 6;
   grids[1].time = 2.5;
-  reject([&] { detail::StagingBytes(grids, rank, true); }, "time");
+  reject([&] { staging(VolumeFormat::Plotfile); }, "time");
 
   // Emit two one-cell tiles in reverse order. Repeating the first tile
   // preserves the byte count while leaving the other cell unwritten.

@@ -42,7 +42,131 @@ def record(
     )
 
 
+def wall_log(pge=True):
+    # Static messages per call, in bytes. Only a return plan reaches two peers.
+    plans = {
+        "route_even": (10, [(2, 0, 16)]),
+        "route_odd": (20, [(0, 2, 8)]),
+        "return_even": (10, [(0, 1, 8), (0, 2, 16)]),
+        "return_odd": (10, [(1, 0, 8)]),
+    }
+    lines = ["WALL_RETURN sources=2", "WALL_SAMPLING remote=1"]
+    if pge:
+        lines.append("PGE_PLAN remote=2")
+    for rank in range(3):
+        row = dict(item.split("=") for item in record(0, rank, 10).split()[1:])
+        row.update(
+            sample_calls=20,
+            route_calls=50,
+            routes=100,
+            route_send_peers=(2, 1, 1)[rank],
+            route_send_bytes=(400, 80, 160)[rank],
+            route_recv_bytes=(240, 80, 320)[rank],
+            route_d2h_bytes=(400, 80, 160)[rank],
+            route_h2d_bytes=(240, 80, 320)[rank],
+            sample_mpi_s=0.125,
+            route_mpi_s=0.25,
+            wall_velocity_calls=20,
+            wall_velocity_send_bytes=(480, 0, 0)[rank],
+            wall_velocity_recv_bytes=(0, 480, 0)[rank],
+            wall_velocity_mpi_s=0.125,
+            wall_pressure_calls=20 if pge else 0,
+            wall_pressure_send_bytes=320 if pge and rank == 1 else 0,
+            wall_pressure_recv_bytes=320 if pge and rank == 2 else 0,
+            wall_pressure_mpi_s=0.25 if pge else 0,
+            ibm_wait_s=0.625 if pge else 0.5,
+            corrected_odd_splits=0,
+            corrected_even_s=0.1,
+            corrected_odd_s=0.1,
+            odd_producer_cells=0,
+            odd_interior_cells=10,
+            even_target_slots=1,
+            odd_target_slots=1,
+            even_target_boxes=1,
+            odd_target_boxes=1,
+        )
+        for phase, (calls, messages) in plans.items():
+            sent = [n for src, _, n in messages if src == rank]
+            received = [n for _, dst, n in messages if dst == rank]
+            row[phase + "_calls"] = calls
+            row[phase + "_send_peers"] = len(sent)
+            row[phase + "_recv_peers"] = len(received)
+            row[phase + "_send_bytes"] = sum(sent) * calls
+            row[phase + "_recv_bytes"] = sum(received) * calls
+            row[phase + "_max_bytes"] = max(sent, default=0)
+            row[phase + "_mpi_s"] = 0.03125
+        fields = " ".join(f"{key}={value}" for key, value in row.items())
+        lines.append("LBM_MPI_PROFILE " + fields)
+    return "\n".join(lines)
+
+
 class MpiProfileTest(unittest.TestCase):
+    def test_inactive_wall_columns(self):
+        fields = wall_log().splitlines()[-1].split()
+        extra = "".join(
+            " " + field.split("=")[0] + "=0"
+            for field in fields
+            if field.startswith(("wall_", "return_"))
+        )
+        coarse = record(0, 0, 10) + extra
+        fine = record(1, 0, 20, exchange=True)
+        with self.assertRaisesRegex(ValueError, "partial wall"):
+            summarize(coarse + "\n" + fine, 1, 2)
+        log = coarse + "\n" + fine + extra
+        self.assertEqual(summarize(log, 1, 2)[1]["rows"][0]["route_calls"], 40)
+        dirty = log.replace("return_even_calls=0", "return_even_calls=10", 1)
+        with self.assertRaisesRegex(ValueError, "unexpected wall"):
+            summarize(dirty, 1, 2)
+
+    def test_wall_routes_and_wait(self):
+        for pge in (False, True):
+            levels = summarize(wall_log(pge), 3, 1)
+            metrics = levels[0]["metrics"]
+            self.assertEqual(metrics["route_send_peers"]["max"], 2)
+            self.assertEqual(metrics["ibm_mpi_s"]["max"], 0.75 if pge else 0.5)
+            self.assertEqual(metrics["ibm_post_s"]["min"], 0.125 if pge else 0)
+            check_ibm_odd(levels, "batched")
+            with self.assertRaisesRegex(ValueError, "split"):
+                check_ibm_odd(levels, "split")
+
+    def test_invalid_wall_profile(self):
+        log = wall_log()
+        for before, after, error in (
+            ("WALL_RETURN", "missing", "wall plans"),
+            ("WALL_SAMPLING", "missing", "wall plans"),
+            ("PGE_PLAN", "missing", "wall calls"),
+            ("corrected_odd_splits=0", "corrected_odd_splits=10", "odd split"),
+            ("remote=1", "remote=2", "wall bytes"),
+            ("remote=2", "remote=1", "wall bytes"),
+            ("wall_velocity_calls=20", "wall_velocity_calls=0", "wall calls"),
+            ("pressure_recv_bytes=320", "pressure_recv_bytes=0", "wall bytes"),
+            ("wall_pressure_mpi_s=0.25", "", "partial wall"),
+            ("return_odd_mpi_s=0.03125", "", "partial wall"),
+            ("ibm_wait_s=0.625", "ibm_wait_s=0.8", "wait exceeds"),
+            ("route_calls=50", "route_calls=20", "collective calls"),
+            ("route_odd_calls=20", "route_odd_calls=10", "AA route calls"),
+            ("return_even_calls=10", "return_even_calls=20", "AA route calls"),
+            ("return_odd_max_bytes=8", "return_odd_max_bytes=16", "route maximum"),
+            ("even_send_bytes=240", "even_send_bytes=320", "route bytes"),
+            ("return_even_recv_peers=1", "return_even_recv_peers=0", "peer count"),
+            ("route_send_peers=2", "route_send_peers=1", "fan-out"),
+            ("return_even_mpi_s=0.03125", "return_even_mpi_s=1", "route timing"),
+        ):
+            with self.subTest(field=before), self.assertRaisesRegex(ValueError, error):
+                summarize(log.replace(before, after, 1), 3, 1)
+        with self.assertRaisesRegex(ValueError, "wall calls"):
+            summarize("PGE_PLAN remote=0\n" + wall_log(False), 3, 1)
+        # Swap two receives on rank 0. All aggregate bytes still balance.
+        bad = log.replace("route_even_recv_bytes=160", "route_even_recv_bytes=80")
+        bad = bad.replace("return_odd_recv_bytes=80", "return_odd_recv_bytes=160")
+        with self.assertRaisesRegex(ValueError, "unbalanced AA route bytes"):
+            summarize(bad, 3, 1)
+        legacy = record(0, 0, 10, exchange=True)
+        with self.assertRaisesRegex(ValueError, "partial wall"):
+            summarize("WALL_RETURN sources=1\nWALL_SAMPLING remote=0\n" + legacy, 1, 1)
+        with self.assertRaisesRegex(ValueError, "collective calls"):
+            summarize(legacy.replace("route_calls=20", "route_calls=50"), 1, 1)
+
     def test_ibm_odd_plan_and_execution(self):
         rank = dict(
             rank=0,

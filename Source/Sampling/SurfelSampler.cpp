@@ -1,4 +1,5 @@
 #include <SampleStorage.H>
+#include "ArrayBudget.H"
 #include "SurfaceData.H"
 #include <ArchiveCollectives.H>
 #include "CentroidFit.H"
@@ -41,7 +42,6 @@
 #include <utility>
 #include <variant>
 #include <vector>
-#include <unistd.h>
 
 namespace lbm3d {
 
@@ -220,18 +220,6 @@ void CheckShell(std::size_t cells, std::size_t width, std::size_t limit,
   support::CheckRanks(error);
 }
 
-// Pinning cannot exceed physical RAM. Current system free memory is not
-// a hard limit, and page-lock quotas differ across accelerator backends.
-std::size_t MarkLimit() {
-#if defined(AMREX_USE_GPU) && defined(_SC_PHYS_PAGES)
-  auto const pages = sysconf(_SC_PHYS_PAGES);
-  auto const size = sysconf(_SC_PAGESIZE);
-  if (pages > 0 && size > 0 && std::size_t(pages) <= address_limit / size)
-    return std::size_t(pages) * size;
-#endif
-  return address_limit;
-}
-
 std::size_t MomentHeadroom() {
   auto const total = detail::DeviceByteLimit();
 #ifdef AMREX_USE_GPU
@@ -249,74 +237,6 @@ std::size_t MomentHeadroom() {
   }
 #endif
   return total;
-}
-
-void CheckSamplingBudget(SampleStorage const& bytes, std::size_t pin_limit,
-                         std::size_t device_limit, bool report,
-                         char const* phase = nullptr) {
-  namespace pd = amrex::ParallelDescriptor;
-  auto const host = bytes.HostBytes();
-  auto const owner = case_io::FirstFailure(
-      !detail::FitsArrayBudget(bytes, device_limit, pin_limit));
-  if (owner != pd::NProcs()) {
-    auto const reason = "host_bytes=" + std::to_string(host) +
-                        " pinned_bytes=" + std::to_string(bytes.pinned) +
-                        " pinned_limit=" + std::to_string(pin_limit) +
-                        " device_bytes=" + std::to_string(bytes.device) +
-                        " device_limit=" + std::to_string(device_limit);
-    throw std::runtime_error(
-        (phase ? std::string("combined capacity exceeded phase=") + phase +
-                     " rank="
-               : std::string("sampling capacity exceeded rank=")) +
-        std::to_string(owner) + " " + case_io::FailureMessage(owner, reason));
-  }
-  if (report) {
-    amrex::Long local[]{amrex::Long(host), amrex::Long(bytes.pinned),
-                        amrex::Long(bytes.device)};
-    amrex::Long peak[3];
-    std::copy_n(local, 3, peak);
-    pd::ReduceLongMax(peak, 3);
-    int rank[3];
-    for (int i = 0; i < 3; ++i)
-      rank[i] = local[i] == peak[i] ? pd::MyProc() : pd::NProcs();
-    pd::ReduceIntMin(rank, 3);
-    // Rank counts are int. Summing the high and low 32-bit halves cannot
-    // overflow Long even for synthetic layouts near the address limit.
-    amrex::Long parts[6];
-    for (int i = 0; i < 3; ++i) {
-      parts[2 * i] = local[i] >> 32;
-      parts[2 * i + 1] = local[i] & 0xffffffffLL;
-    }
-    pd::ReduceLongSum(parts, 6);
-    auto total = [&](int i) -> amrex::Long {
-      auto hi = parts[2 * i] + (parts[2 * i + 1] >> 32);
-      return hi > (std::numeric_limits<amrex::Long>::max() >> 32)
-                 ? -1
-                 : (hi << 32) + (parts[2 * i + 1] & 0xffffffffLL);
-    };
-    amrex::Print() << (phase ? std::string("COMBINED_CAPACITY phase=") + phase
-                             : std::string("SAMPLING_CAPACITY"))
-                   << " host_bytes=" << peak[0] << " host_rank=" << rank[0]
-                   << " pinned_subset_bytes=" << peak[1]
-                   << " pinned_rank=" << rank[1] << " device_bytes=" << peak[2]
-                   << " device_rank=" << rank[2]
-                   << " job_host_bytes=" << total(0)
-                   << " job_pinned_subset_bytes=" << total(1)
-                   << " job_device_bytes=" << total(2)
-                   << (phase ? " scope=known_arrays"
-                             : " excludes=solver_AA,halo,optional_cache,"
-                               "fab_padding,pool_reservation,runtime_overhead")
-                   << '\n';
-    if (phase)
-      return;
-    // No promise that a snapshot stays valid until first use. Only advise
-    // here; the first-frame shell guard still checks at allocation time.
-    int const limited = case_io::FirstFailure(bytes.device > MomentHeadroom());
-    if (limited != pd::NProcs())
-      amrex::Print()
-          << "WARNING sampling arrays exceed current device headroom rank="
-          << limited << "\n";
-  }
 }
 
 // Count and materialize from the same ordered intersection. A direct
@@ -568,13 +488,21 @@ SampleStorage SurfaceSamplingPlan::FrameSize::Total() const {
   return bytes;
 }
 
-void SampleStorage::CheckCapacity(bool report, char const* phase) const {
-  CheckSamplingBudget(*this, MarkLimit(), detail::DeviceByteLimit(), report,
-                      phase);
+void SampleStorage::CheckCapacity(bool report) const {
+  detail::CheckArrayBudget(*this, report);
+  if (report) {
+    // No promise that a snapshot stays valid until first use. Only advise
+    // here; the first-frame shell guard still checks at allocation time.
+    int const limited = case_io::FirstFailure(device > MomentHeadroom());
+    if (limited != amrex::ParallelDescriptor::NProcs())
+      amrex::Print()
+          << "WARNING sampling arrays exceed current device headroom rank="
+          << limited << "\n";
+  }
 }
 
 void MomentFrame::CheckAvailable(SampleStorage const& pending) {
-  CheckSamplingBudget(pending, MarkLimit(), MomentHeadroom(), false);
+  detail::CheckArrayBudget(pending, false, nullptr, MomentHeadroom());
 }
 
 bool MomentFrame::HasSource(bool direct) const {
@@ -821,7 +749,7 @@ static void BindGrid(std::span<SurfaceSamplingPlan* const> plans,
   }
 
   auto const cells = LocalShellCells(grid->patches, grid->mapping);
-  CheckShell(cells, sizeof(int), MarkLimit(), "surface binding");
+  CheckShell(cells, sizeof(int), detail::PinnedByteLimit(), "surface binding");
   // SumBoundary also uses AMReX internal temporaries in the default
   // arena. Keep GPU execution enabled even with host-staged MPI.
   amrex::Gpu::LaunchSafeGuard launch(true);

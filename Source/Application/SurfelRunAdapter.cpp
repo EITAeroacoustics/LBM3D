@@ -12,6 +12,7 @@
 #include "SurfelSurfaceDensity.H"
 
 #include <CasePackage.H>
+#include <CollectiveCallback.H>
 #include <CompositeFluidVolumeCorrection.H>
 #include <GridLayout.H>
 #include <LBM3D.H>
@@ -179,8 +180,13 @@ void SurfelRunAdapter::Initialize(std::vector<LBM3D const*> const& levels) {
   }
   m_reflected->Initialize(levels.back()->DistributionState());
   PlanWallSample(levels);
-  if (m_load_interval > 0 && !m_package.bodies.empty())
-    m_reflected->PlanBodyLoads(m_package.bodies);
+  if (m_load_interval > 0 && !m_package.bodies.empty()) {
+    // An uncovered source is local. Agree before reducing the fluid volume.
+    detail::CollectiveCallback(amrex::ParallelDescriptor::Communicator(),
+                               "IBM body loads", levels.front()->Step(), [&] {
+                                 m_reflected->PlanBodyLoads(m_package.bodies);
+                               });
+  }
   if (m_load_interval > 0)
     m_reflected->SetCollectLoads(levels.front()->Step() % m_load_interval ==
                                  m_load_interval - 1);

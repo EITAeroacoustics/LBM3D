@@ -199,7 +199,7 @@ void WriteGridCgns(std::string const& path, std::span<VolumeLevel const> levels,
   std::size_t bytes = 0;
   std::vector<unsigned char> owners;
   detail::CollectiveCallback(comm, "CGNS preflight", step, [&] {
-    bytes = detail::StagingBytes(levels, rank, false);
+    bytes = detail::StagingBytes(levels, rank, VolumeFormat::Cgns);
     if (amrex::ParallelDescriptor::IOProcessor()) {
       owners.resize(amrex::ParallelDescriptor::NProcs());
       for (auto const& grid : levels)

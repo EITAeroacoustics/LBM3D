@@ -83,13 +83,16 @@ def verify_side_outputs(reference, candidate):
 
 def verify_capacity(directory, fmt, ranks, frames):
     pattern = r" rank=(\d+) staging_bytes=(\d+) max_staging_bytes=(\d+)"
+    preflight = (directory / "check-config.log").read_text()
     log = (directory / "config.log").read_text()
+    planned = re.findall("LBM_VOLUME_CAPACITY" + pattern, preflight)
     budget = re.findall("LBM_VOLUME_CAPACITY" + pattern, log)
     used = re.findall("LBM_" + fmt.upper() + pattern, log)
     assert len(budget) == ranks and {int(r) for r, _, _ in budget} == set(
         range(ranks)
     ), budget
     assert all(int(amount) <= int(limit) for _, amount, limit in budget)
+    assert sorted(planned) == sorted(budget), (planned, budget)
     assert sorted(used) == sorted(budget * frames), (budget, used)
     if directory.name == "start":
         check_output_capacity(log, ranks)

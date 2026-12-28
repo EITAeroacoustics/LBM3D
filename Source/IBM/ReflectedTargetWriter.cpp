@@ -34,7 +34,8 @@ ReflectedTargetWriter::ReflectedTargetWriter(
 ReflectedTargetWriter::ReflectedTargetWriter(
     ReflectedTargetRows const& rows,
     detail::ReflectedSampleIndex const& sample_cells,
-    DistributionFab const& distribution, std::size_t route_count, Samples mode)
+    DistributionFab const& distribution, std::size_t route_count, Samples mode,
+    ReflectedTargetRoutes* extra)
     : m_mode(mode) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       route_count <= std::size_t(std::numeric_limits<int>::max()) &&
@@ -85,27 +86,51 @@ ReflectedTargetWriter::ReflectedTargetWriter(
   static_assert(d3q19::ndir - 1 <= std::numeric_limits<unsigned char>::max());
   // Upload visits input rows in order, including the first missing sample.
   int next_request = 0;
-  m_target_boxes =
-      order.Upload(m_jobs, starts_cell, [&](auto& job, auto index, int local) {
-        auto const& row = targets[index];
-        job.slot_cell = row.slot_cell;
-        job.local_box = local;
-        job.slot_component = static_cast<unsigned char>(row.slot_component);
-        job.first_route = row.first_route;
-        job.end_route = row.end_route;
-        job.implicit_volume = row.implicit_volume;
-        job.target_volume = row.target_volume;
-        if (row.has_implicit_predecessor) {
-          auto const& request = requests[next_request];
-          if (request.sample_index < 0)
-            throw std::out_of_range("Missing implicit reflected sample cell.");
-          job.implicit_direction =
-              static_cast<unsigned char>(request.direction);
-          job.implicit_sample_index =
-              mode == Samples::Borrow ? request.sample_index : next_request;
-          ++next_request;
-        }
-      });
+  auto build_slot = [&](SlotJob& job, std::size_t index, int local) {
+    auto const& row = targets[index];
+    job.slot_cell = row.slot_cell;
+    job.local_box = local;
+    job.slot_component = static_cast<unsigned char>(row.slot_component);
+    job.first_route = row.first_route;
+    job.end_route = row.end_route;
+    job.implicit_volume = row.implicit_volume;
+    job.target_volume = row.target_volume;
+    if (row.has_implicit_predecessor) {
+      auto const& request = requests[next_request];
+      if (request.sample_index < 0)
+        throw std::out_of_range("Missing implicit reflected sample cell.");
+      job.implicit_direction = static_cast<unsigned char>(request.direction);
+      job.implicit_sample_index =
+          mode == Samples::Borrow ? request.sample_index : next_request;
+      ++next_request;
+    }
+  };
+  if (extra) {
+    // Each corrective mass has exactly one physical row. Retain the original
+    // direction order within each FAB for both device tables.
+    auto const routes = extra->TargetRoutes();
+    std::size_t k = 0;
+    auto build_range = [&](ReturnRange& span, std::size_t i, int) {
+      auto const& t = targets[i];
+      span.first = int(k);
+      while (k < routes.size()) {
+        auto const& r = routes[k];
+        if (r.slot_cell != t.slot_cell || r.slot_component != t.slot_component)
+          break;
+        AMREX_ALWAYS_ASSERT(r.target_cell == t.target_cell &&
+                            r.outgoing_direction == t.outgoing_direction);
+        ++k;
+      }
+      span.end = int(k);
+    };
+    m_target_boxes = order.UploadPair(m_jobs, m_return, starts_cell, build_slot,
+                                      build_range);
+    AMREX_ALWAYS_ASSERT(k == routes.size() && m_return.size() == m_jobs.size());
+    extra->ReleaseHostTargets();
+    extra->ReleaseRouteRecords();
+  } else {
+    m_target_boxes = order.Upload(m_jobs, starts_cell, build_slot);
+  }
   if (!rows.Blocked().empty()) {
     auto const& blocked = rows.Blocked();
     detail::LocalBoxJobs solid(distribution, blocked.size());
@@ -122,39 +147,6 @@ ReflectedTargetWriter::ReflectedTargetWriter(
     m_first_failure.Define();
   if (mode == Samples::Snapshot)
     m_implicit_values.resize(requests.size(), amrex::GrowthStrategy::Exact);
-}
-
-void ReflectedTargetWriter::PlanReturn(
-    ReflectedTargetRows const& rows, ReflectedTargetRoutes& extra,
-    detail::ReflectedSampleIndex const& samples, DistributionFab const& state) {
-  // Mirror the writer's local-box ordering. The regular plan retains its
-  // original job width. Each corrective mass has exactly one physical row.
-  auto const& targets = rows.Rows();
-  auto const routes = extra.TargetRoutes();
-  detail::LocalBoxJobs order(state, targets.size(), targets.size());
-  std::size_t cursor = 0;
-  for (auto const& row : targets) {
-    bool const found =
-        order.Add(row.slot_cell, samples.MatchSlot(row.slot_cell, cursor).grid);
-    AMREX_ALWAYS_ASSERT(found);
-  }
-  std::size_t k = 0;
-  order.Upload(m_return, [&](ReturnRange& span, std::size_t i, int) {
-    auto const& t = targets[i];
-    span.first = int(k);
-    while (k < routes.size()) {
-      auto const& r = routes[k];
-      if (r.slot_cell != t.slot_cell || r.slot_component != t.slot_component)
-        break;
-      AMREX_ALWAYS_ASSERT(r.target_cell == t.target_cell &&
-                          r.outgoing_direction == t.outgoing_direction);
-      ++k;
-    }
-    span.end = int(k);
-  });
-  AMREX_ALWAYS_ASSERT(k == routes.size() && m_return.size() == m_jobs.size());
-  extra.ReleaseHostTargets();
-  extra.ReleaseRouteRecords();
 }
 
 void ReflectedTargetWriter::PrepareImplicit(

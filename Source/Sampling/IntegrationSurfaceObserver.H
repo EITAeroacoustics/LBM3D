@@ -300,6 +300,10 @@ public:
     outgoing.resize(4 * send_index.size(), amrex::GrowthStrategy::Exact);
     PlanOverlap();
     Validate(faces, counts, grid[level].geometry, window);
+    // Keep the host validation peak in PlannedStorage. With no due step,
+    // no owned reads need device offsets or a four-component frame.
+    if (frames == 0)
+      std::vector<OwnedPoint>().swap(owned);
   }
 
 private:

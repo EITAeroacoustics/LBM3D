@@ -10,6 +10,12 @@
 // Test builds only. One host thread advances one level at a time per rank.
 namespace lbm3d::profile {
 
+// A fixed routing table has one fan-out and one largest send per call.
+struct RouteMetrics {
+  double calls{}, send_peers{}, recv_peers{}, max_bytes{};
+  double send_bytes{}, recv_bytes{}, mpi_s{};
+};
+
 struct Metrics {
   double steps{}, boxes{}, cells{}, sponge_patch_cells{};
   double level_s{}, halo_calls{}, reverse_calls{}, send_messages{},
@@ -34,20 +40,15 @@ struct Metrics {
   double odd_link_updates{}, odd_link_bytes{}, odd_save_ms{}, odd_restore_ms{},
       odd_restore_wait_s{};
   double sample_calls{}, sample_send_peers{}, route_calls{}, route_send_peers{};
-  double route_even_calls{};
-  double route_even_send_peers{};
-  double route_even_recv_peers{};
-  double route_even_max_bytes{};
-  double route_even_send_bytes{};
-  double route_even_recv_bytes{};
-  double route_even_mpi_s{};
-  double route_odd_calls{};
-  double route_odd_send_peers{};
-  double route_odd_recv_peers{};
-  double route_odd_max_bytes{};
-  double route_odd_send_bytes{};
-  double route_odd_recv_bytes{};
-  double route_odd_mpi_s{};
+  RouteMetrics route_even, route_odd, return_even, return_odd;
+  // Identity only, local to this level and profiling window. Never read
+  // through these pointers or include them in gathered rows.
+  void const* return_even_plan{};
+  void const* return_odd_plan{};
+  double wall_velocity_calls{}, wall_velocity_send_bytes{},
+      wall_velocity_recv_bytes{}, wall_velocity_mpi_s{};
+  double wall_pressure_calls{}, wall_pressure_send_bytes{},
+      wall_pressure_recv_bytes{}, wall_pressure_mpi_s{};
   double ibm_sample_storage_bytes{};
   double ibm_slot_storage_bytes{};
   double ibm_wait_s{}, interface_wait_s{}, parent_wait_s{};
@@ -84,9 +85,10 @@ private:
 
 class HostTimer {
 public:
+  explicit HostTimer(double* total)
+      : m_total(total), m_start(m_total ? amrex::second() : 0) {}
   explicit HostTimer(double Metrics::* field, bool active = true)
-      : m_total(current && active ? &(current->*field) : nullptr),
-        m_start(m_total ? amrex::second() : 0) {}
+      : HostTimer(current && active ? &(current->*field) : nullptr) {}
   ~HostTimer() {
     if (m_total)
       *m_total += amrex::second() - m_start;
@@ -113,6 +115,7 @@ struct LevelScope {
   explicit LevelScope(int) {}
 };
 struct HostTimer {
+  explicit HostTimer(double*) {}
   explicit HostTimer(double Metrics::*, bool = true) {}
 };
 struct StreamTimer {

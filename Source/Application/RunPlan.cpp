@@ -5,6 +5,7 @@
 #include "PackageInitialState.H"
 #include "RunDiagnostics.H"
 #include "VolumeTiles.H"
+#include <ArrayBudget.H>
 #include <CollectiveCallback.H>
 #include "StateMetrics.H"
 #include "SolverInput.H"
@@ -254,7 +255,7 @@ struct RunPlan {
 // reused level by level and are absent on restart. The AA user budget
 // remains independent of this physical capacity check.
 void CheckLayoutCapacity(RunPlan const& plan, VolumeRequest const& volume,
-                         SampleStorage samples, std::size_t locations,
+                         ArrayCapacity samples, std::size_t locations,
                          bool report) {
   using A = ArrayCapacity;
   std::size_t aa = 0, init = 0, staging = 0;
@@ -267,14 +268,10 @@ void CheckLayoutCapacity(RunPlan const& plan, VolumeRequest const& volume,
       if (layout.mapping[i] != amrex::ParallelDescriptor::MyProc())
         continue;
       auto const& box = layout.boxes[i];
-      if (volume.format == VolumeFormat::Plotfile)
-        staging = A::Sum(staging, VolumePayload(box));
-      else if (volume.format == VolumeFormat::Cgns)
-        staging = std::max(staging, VolumePayload(box));
-      aa = A::Sum(aa, A::Bytes(amrex::grow(box, LBM3D::nghost).numPts(),
-                               sizeof(Population) * d3q19::ndir));
+      IncludeVolumeStaging(staging, volume.format, box);
+      aa = A::Sum(aa, GridMappingPlan::PopulationBytes(box));
       if (!plan.checkpoint.Restarting()) {
-        auto bytes = A::Bytes(box.numPts(), 4 * sizeof(amrex::Real));
+        auto const bytes = GridMappingPlan::InitialMacroBytes(box.numPts());
         macro = A::Sum(macro, bytes);
         scratch = std::max(scratch, bytes);
       }
@@ -298,7 +295,7 @@ void CheckLayoutCapacity(RunPlan const& plan, VolumeRequest const& volume,
                         << " max_staging_bytes=" << volume.MaxBytes() << '\n';
   }
   samples.device = std::max(init, A::Sum(samples.device, aa));
-  samples.CheckCapacity(report, "layout");
+  detail::CheckArrayBudget(samples, report, "layout");
 }
 
 void LogCapacity(amrex::AllPrint& log, char const* prefix,
@@ -314,7 +311,7 @@ struct RunSession {
   std::optional<FixedHierarchyDriver> hierarchy;
   input::ResourceLog resources;
   StepObserver::Levels levels;
-  SampleStorage sampling_capacity;
+  ArrayCapacity sampling_capacity;
   RunDiagnostics diagnostics;
   CheckpointPlan const& checkpoint;
   CheckpointWriter writer;
@@ -346,8 +343,8 @@ struct RunSession {
       plans = ArrayCapacity::Sum(plans, level->PlanDeviceBytes());
     return plans;
   }
-  SampleStorage SolverCapacity(std::size_t plans, bool bound) const {
-    SampleStorage total{0, fixed.reserved_pinned,
+  ArrayCapacity SolverCapacity(std::size_t plans, bool bound) const {
+    ArrayCapacity total{0, fixed.reserved_pinned,
                         ArrayCapacity::Sum(fixed.reserved_device, plans)};
     if (bound && surface && surface->Correction()) {
       auto const ibm = surface->Correction()->StorageCapacity();
@@ -363,7 +360,7 @@ struct RunSession {
     auto const solver = SolverCapacity(plans, bound);
     auto total = solver;
     total.Add(sampling_capacity);
-    total.CheckCapacity(resources.Enabled(), phase);
+    detail::CheckArrayBudget(total, resources.Enabled(), phase);
     if (resources.Enabled()) {
       amrex::AllPrint log;
       log << "LBM_PHASE_CAPACITY phase=" << phase
@@ -429,8 +426,8 @@ struct RunSession {
     initial_mass = mass;
   }
 
-  void CheckOutputs(char const* phase, SampleStorage const& grid,
-                    SampleStorage const& mesh) const {
+  void CheckOutputs(char const* phase, ArrayCapacity const& grid,
+                    ArrayCapacity const& mesh) const {
     // Aggregate coexisting owners on this rank. The native surface frame
     // includes its shared tables, so do not add the sampling envelope.
     auto total = SolverCapacity(PlanDeviceBytes(), true);
@@ -438,7 +435,7 @@ struct RunSession {
     total.Add(grid);
     total.Add(mesh);
     total.Add({archive});
-    total.CheckCapacity(false, phase);
+    detail::CheckArrayBudget(total, false, phase);
     if (resources.Enabled()) {
       amrex::AllPrint log;
       log << "LBM_OUTPUT_CAPACITY phase=" << phase
@@ -454,7 +451,7 @@ struct RunSession {
 
   void CheckRetained(char const* phase) const {
     CheckOutputs(phase, diagnostics.GridStorage(),
-                 surface ? surface->FrameStorage() : SampleStorage{});
+                 surface ? surface->FrameStorage() : ArrayCapacity{});
   }
 
   void Sample(bool final = false) {
@@ -564,13 +561,13 @@ struct RunSession {
     };
     int const interval = diagnostics.StepInterval();
     int const series_interval = diagnostics.SeriesInterval();
+    bool const observe_surface = surface && surface->ObservesSteps();
     bool const observe = interval > 0 || series_interval > 0 ||
-                         (surface && surface->ObservesSteps()) ||
-                         checkpoint.Periodic();
-    // Surface and balance require continuity only if a callback is registered.
+                         observe_surface || checkpoint.Periodic();
+    // Only load and wall sampling need a surface callback between outputs.
     // The wall clock is polled independently of this schedule.
     detail::ObserverSchedule const schedule(
-        surface || balance ? 1 : interval, series_interval,
+        observe_surface || balance ? 1 : interval, series_interval,
         checkpoint.FirstPeriodicStep(plan.window.stop.end));
     auto run = [&](auto& driver, PopulationStepCorrection* correction) {
       detail::RunControl::Bind(driver, plan.window, schedule);

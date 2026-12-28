@@ -33,17 +33,16 @@ public:
                         std::size_t route_count);
   // Borrowed samples must remain immutable through Apply's device fence.
   enum class Samples { Snapshot, Borrow };
+  // Consume the optional wall route records in the same AA slot order.
   ReflectedTargetWriter(ReflectedTargetRows const& rows,
                         detail::ReflectedSampleIndex const& sample_cells,
                         DistributionFab const& distribution,
                         std::size_t route_count,
-                        Samples mode = Samples::Snapshot);
+                        Samples mode = Samples::Snapshot,
+                        ReflectedTargetRoutes* extra = nullptr);
 
   void PrepareImplicit(
       amrex::Gpu::DeviceVector<PostCollisionCellValues> const& cell_values);
-  void PlanReturn(ReflectedTargetRows const& rows, ReflectedTargetRoutes& extra,
-                  detail::ReflectedSampleIndex const& samples,
-                  DistributionFab const& state);
   void Apply(DistributionFab& state, RoutedMassView masses,
              RoutedMassView const* correction = nullptr);
 

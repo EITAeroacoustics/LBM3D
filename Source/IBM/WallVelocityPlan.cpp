@@ -1,6 +1,7 @@
 #include "CurvedWall.H"
 #include "MpiOffsets.H"
 #include <GridQuery.H>
+#include <MpiProfile.H>
 #include <PhysicalPopulations.H>
 #include <AMReX_Print.H>
 #include <AMReX_BoxIterator.H>
@@ -252,7 +253,15 @@ void WallVelocityPlan::Bind(DistributionFab const& field) {
 
 double const* WallVelocityPlan::Gather(PhysicalPopulationReader const& reader) {
   AMREX_ALWAYS_ASSERT(state);
-  exchange.Begin(staging.receive.data());
+  if (auto* stats = profile::current) {
+    ++stats->wall_velocity_calls;
+    stats->wall_velocity_send_bytes += pack.size() * sizeof(double);
+    stats->wall_velocity_recv_bytes += unpack.size() * sizeof(double);
+  }
+  {
+    profile::HostTimer const timer(&profile::Metrics::wall_velocity_mpi_s);
+    exchange.Begin(staging.receive.data());
+  }
   double* result = velocity.data();
   auto const fields = state->const_arrays();
   reads.Submit([=] AMREX_GPU_DEVICE(Read const& job, int) noexcept {
@@ -266,7 +275,10 @@ double const* WallVelocityPlan::Gather(PhysicalPopulationReader const& reader) {
   ReflectedExchange::Pack(
       pack, staging,
       [=] AMREX_GPU_DEVICE(int slot) noexcept { return result[slot]; });
-  exchange.Finish(staging.send.data());
+  {
+    profile::HostTimer const timer(&profile::Metrics::wall_velocity_mpi_s);
+    exchange.Finish(staging.send.data());
+  }
   if (!unpack.empty()) {
     amrex::Gpu::copyAsync(amrex::Gpu::hostToDevice, staging.receive.begin(),
                           staging.receive.begin() + unpack.size(),

@@ -8,11 +8,36 @@
 #include <SurfelPackage.H>
 #include <SurfaceSupportArchive.H>
 #include <AMReX.H>
+#include <AMReX_BoxList.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 #include <AMReX_ParallelDescriptor.H>
 
 namespace {
+// Publish valid, disjoint SDK regions with exactly one routed source
+// uncovered. Only its owner can detect the gap when binding named loads.
+std::vector<lbm3d::BodyRegion> BodyGap(std::string const& directory,
+                                       lbm3d::LoadedCasePackage const& src) {
+  using namespace lbm3d;
+  AMREX_ALWAYS_ASSERT(amrex::ParallelDescriptor::NProcs() == 1);
+  auto const& boxes = LevelBoxes(src, src.surfel_level);
+  auto const domain = LevelGeometry(src, src.surfel_level).Domain();
+  auto const blocks =
+      ReadEbBlocks(directory, src, amrex::DistributionMapping(boxes));
+  std::vector<BodyRegion> bodies;
+  for (auto block = blocks.rbegin(); block != blocks.rend(); ++block)
+    for (auto const& source : block->sources)
+      for (auto const& dir : source.directions)
+        if (!dir.routes.empty()) {
+          amrex::IntVect const cell(source.source);
+          for (auto const& piece : amrex::boxDiff(domain, {cell, cell}))
+            bodies.push_back({"body" + std::to_string(bodies.size()), piece});
+          return bodies;
+        }
+  amrex::Abort("Missing routed source for body gap test");
+  return {};
+}
+
 // Exercise the public transport callback with an independently supplied set
 // of records. The source is a small, previously verified, sponge-free case.
 void Republish(std::string const& directory,
@@ -24,6 +49,8 @@ void Republish(std::string const& directory,
   for (auto const& level : src.refined_levels)
     levels.push_back({level.coarse_region, level.boxes,
                       amrex::DistributionMapping(level.boxes)});
+  bool gap = false;
+  amrex::ParmParse("test").query("body_gap", gap);
   WriteRefinedCasePackage(
       transport.string() + ".out", CaseGeometry(src), src.boxes,
       amrex::DistributionMapping(src.boxes), levels,
@@ -52,7 +79,7 @@ void Republish(std::string const& directory,
             fs::copy(item.path(), fs::path(output) / item.path().filename(),
                      fs::copy_options::recursive);
       },
-      1, {}, src.eb_subdivisions, src.bodies);
+      1, {}, src.eb_subdivisions, gap ? BodyGap(directory, src) : src.bodies);
 }
 
 void CheckLocalRecords(amrex::BoxArray const& boxes,

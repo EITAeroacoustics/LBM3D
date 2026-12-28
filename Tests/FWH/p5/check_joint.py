@@ -37,10 +37,13 @@ def launch(folder, binary, tag, mode, ranks=1):
             ROOT / "Benchmarks/TGV3D/rank_gpu.py",
             *cmd,
         ]
+    # This fixture initializes AMReX without the production input session.
+    env = dict(os.environ, CUDA_VISIBLE_DEVICES=gpu, LBM_GPU_MAP=gpu)
+    env.setdefault("AMREX_THE_ARENA_INIT_SIZE", "0")
     return subprocess.run(
         cmd,
         cwd=folder,
-        env=dict(os.environ, CUDA_VISIBLE_DEVICES=gpu, LBM_GPU_MAP=gpu),
+        env=env,
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,

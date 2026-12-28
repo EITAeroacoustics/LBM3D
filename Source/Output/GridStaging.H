@@ -11,14 +11,15 @@
 
 namespace lbm3d::detail {
 inline std::size_t StagingBytes(std::span<VolumeLevel const> levels, int rank,
-                                bool all_blocks) {
+                                VolumeFormat format) {
   if (levels.empty() || levels.size() > detail::max_clock_levels)
     throw std::runtime_error("Invalid volume level count");
   std::size_t bytes = 0;
   int blocks = 0;
   VolumeLevel const* parent = nullptr;
   for (auto const& grid : levels) {
-    if (all_blocks && !FitsPlotfileExtrema(grid.boxes.size()))
+    if (format == VolumeFormat::Plotfile &&
+        !FitsPlotfileExtrema(grid.boxes.size()))
       throw std::overflow_error("Too many boxes for Plotfile min/max offsets");
     auto const& g = grid.geometry;
     if (grid.boxes.empty() || !grid.boxes.ixType().cellCentered() ||
@@ -44,13 +45,12 @@ inline std::size_t StagingBytes(std::span<VolumeLevel const> levels, int rank,
         auto const box = grid.boxes[id];
         if (!box.ok() || !g.Domain().contains(box))
           throw std::runtime_error("Invalid volume block bounds");
-        if (!all_blocks && blocks == std::numeric_limits<int>::max())
-          throw std::overflow_error("Too many CGNS zones");
-        if (!all_blocks)
+        if (format == VolumeFormat::Cgns) {
+          if (blocks == std::numeric_limits<int>::max())
+            throw std::overflow_error("Too many CGNS zones");
           ++blocks;
-        auto const add = VolumePayload(box);
-        bytes =
-            all_blocks ? ArrayCapacity::Sum(bytes, add) : std::max(bytes, add);
+        }
+        IncludeVolumeStaging(bytes, format, box);
       }
     }
     parent = &grid;

@@ -1,11 +1,13 @@
 #ifndef LBM3D_APPLICATION_GRID_MAPPING_PLAN_H_
 #define LBM3D_APPLICATION_GRID_MAPPING_PLAN_H_
 
+#include <AMReX_Box.H>
 #include <AMReX_DistributionMapping.H>
 #include <AMReX_Vector.H>
 
 #include "SurfacePlan.H"
 #include <array>
+#include <cstddef>
 #include <string>
 
 namespace lbm3d {
@@ -37,6 +39,10 @@ public:
 
   std::string StorageSummary(bool restarting) const;
 
+  // AA includes each FAB's ghosts. Fresh starts use only valid macro cells.
+  static std::size_t PopulationBytes(amrex::Box const& box);
+  static std::size_t InitialMacroBytes(amrex::Long valid_cells);
+
 private:
   PartitionOptions m_options;
   SurfaceHints m_hints;
@@ -46,7 +52,7 @@ private:
   std::array<int, 2> m_limit_failure{-1, -1};
   // Only present on the I/O rank with resource logging enabled.
   amrex::Vector<long double> m_rank_updates;
-  amrex::Long m_peak_macro_bytes = 0;
+  std::size_t m_peak_macro_bytes = 0;
   int m_peak_macro_rank = 0;
   int m_peak_macro_level = 0;
 };

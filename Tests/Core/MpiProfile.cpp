@@ -53,11 +53,11 @@ std::vector<Metrics> rows;
 std::vector<Interval> intervals;
 std::size_t used = 0;
 
-struct Column {
+template <class Row, class Value = double> struct Column {
   char const* name;
-  double Metrics::* field;
+  Value Row::* field;
 };
-constexpr Column columns[] = {
+constexpr Column<Metrics> columns[] = {
     {"steps", &Metrics::steps},
     {"boxes", &Metrics::boxes},
     {"cells", &Metrics::cells},
@@ -120,20 +120,14 @@ constexpr Column columns[] = {
     {"sample_send_peers", &Metrics::sample_send_peers},
     {"route_calls", &Metrics::route_calls},
     {"route_send_peers", &Metrics::route_send_peers},
-    {"route_even_calls", &Metrics::route_even_calls},
-    {"route_even_send_peers", &Metrics::route_even_send_peers},
-    {"route_even_recv_peers", &Metrics::route_even_recv_peers},
-    {"route_even_max_bytes", &Metrics::route_even_max_bytes},
-    {"route_even_send_bytes", &Metrics::route_even_send_bytes},
-    {"route_even_recv_bytes", &Metrics::route_even_recv_bytes},
-    {"route_even_mpi_s", &Metrics::route_even_mpi_s},
-    {"route_odd_calls", &Metrics::route_odd_calls},
-    {"route_odd_send_peers", &Metrics::route_odd_send_peers},
-    {"route_odd_recv_peers", &Metrics::route_odd_recv_peers},
-    {"route_odd_max_bytes", &Metrics::route_odd_max_bytes},
-    {"route_odd_send_bytes", &Metrics::route_odd_send_bytes},
-    {"route_odd_recv_bytes", &Metrics::route_odd_recv_bytes},
-    {"route_odd_mpi_s", &Metrics::route_odd_mpi_s},
+    {"wall_velocity_calls", &Metrics::wall_velocity_calls},
+    {"wall_velocity_send_bytes", &Metrics::wall_velocity_send_bytes},
+    {"wall_velocity_recv_bytes", &Metrics::wall_velocity_recv_bytes},
+    {"wall_velocity_mpi_s", &Metrics::wall_velocity_mpi_s},
+    {"wall_pressure_calls", &Metrics::wall_pressure_calls},
+    {"wall_pressure_send_bytes", &Metrics::wall_pressure_send_bytes},
+    {"wall_pressure_recv_bytes", &Metrics::wall_pressure_recv_bytes},
+    {"wall_pressure_mpi_s", &Metrics::wall_pressure_mpi_s},
     {"ibm_sample_storage_bytes", &Metrics::ibm_sample_storage_bytes},
     {"ibm_slot_storage_bytes", &Metrics::ibm_slot_storage_bytes},
     {"ibm_wait_s", &Metrics::ibm_wait_s},
@@ -162,6 +156,21 @@ constexpr Column columns[] = {
     {"sample_h2d_bytes", &Metrics::sample_h2d_bytes},
     {"route_d2h_bytes", &Metrics::route_d2h_bytes},
     {"route_h2d_bytes", &Metrics::route_h2d_bytes},
+};
+constexpr Column<Metrics, RouteMetrics> plans[] = {
+    {"route_even_", &Metrics::route_even},
+    {"route_odd_", &Metrics::route_odd},
+    {"return_even_", &Metrics::return_even},
+    {"return_odd_", &Metrics::return_odd},
+};
+constexpr Column<RouteMetrics> plan_columns[] = {
+    {"calls", &RouteMetrics::calls},
+    {"send_peers", &RouteMetrics::send_peers},
+    {"recv_peers", &RouteMetrics::recv_peers},
+    {"max_bytes", &RouteMetrics::max_bytes},
+    {"send_bytes", &RouteMetrics::send_bytes},
+    {"recv_bytes", &RouteMetrics::recv_bytes},
+    {"mpi_s", &RouteMetrics::mpi_s},
 };
 } // namespace
 
@@ -242,14 +251,19 @@ void Finish(double elapsed) {
   getrusage(RUSAGE_SELF, &usage);
   auto const device_used = input::DeviceUsedBytes();
   // One compact row per rank at a time on the I/O rank, outside timing.
-  constexpr int width = 4 + int(std::size(columns));
+  constexpr int width =
+      4 + std::size(columns) + std::size(plans) * std::size(plan_columns);
   std::vector<double> received(
       pd::IOProcessor() ? std::size_t(width) * pd::NProcs() : 0);
   for (std::size_t level = 0; level < rows.size(); ++level) {
     double local[width]{elapsed, double(usage.ru_maxrss), double(device_used),
                         double(amrex::TotalBytesAllocatedInFabsHWM())};
-    for (std::size_t i = 0; i < std::size(columns); ++i)
-      local[4 + i] = rows[level].*columns[i].field;
+    int next = 4;
+    for (auto const& column : columns)
+      local[next++] = rows[level].*column.field;
+    for (auto const& plan : plans)
+      for (auto const& column : plan_columns)
+        local[next++] = (rows[level].*plan.field).*column.field;
     BL_MPI_REQUIRE(MPI_Gather(local, width, MPI_DOUBLE, received.data(), width,
                               MPI_DOUBLE, pd::IOProcessorNumber(),
                               pd::Communicator()));
@@ -263,8 +277,12 @@ void Finish(double elapsed) {
              << " peak_rss_kib=" << row[1]
              << " device_used_end_bytes=" << row[2]
              << " peak_fab_bytes=" << row[3];
-      for (std::size_t i = 0; i < std::size(columns); ++i)
-        output << " " << columns[i].name << "=" << row[4 + i];
+      next = 4;
+      for (auto const& column : columns)
+        output << " " << column.name << "=" << row[next++];
+      for (auto const& plan : plans)
+        for (auto const& column : plan_columns)
+          output << " " << plan.name << column.name << "=" << row[next++];
       output << '\n';
     }
   }
