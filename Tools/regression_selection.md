@@ -4,6 +4,14 @@
 
 验收使用默认 Python 模式或 `PYTHONOPTIMIZE=0`。依赖断言的入口在 `-O` 和 `-OO` 下拒绝运行。复用结果前核对解释器设置，无法确认时重跑受影响的子项。
 
+## 默认分区下的选测
+
+按[默认分区原则](../Docs/LBM-project-constraints.md#默认分区)核对实际启动参数。保留显式接口契约和非法输入检查。不能按默认分区执行的子项记录为待适配、待验证，保留原判据。
+
+- 手动运行 T75、T77、T81、T83 时加 `--default-mapping-only`，保留原有进程数矩阵。T77 回读也使用默认分区。
+- T71 和选测器列出的 `T71-les` 均须显式选择子项。检查静止和输运时加 `--only rest --only transport`，保留原有模型参数。省略 `--only` 会进入分区比较。单列未执行的 `mapping` 子项。用户配置测试同样须核对显式设置。
+- T76 即使使用 `--profile-only` 也会遍历多种映射。现阶段用 [T74 诊断](../Source/README.md#自选分层案例的通信诊断)核对默认分区下的实际负载和通信。T76 完整验收待脚本适配后补做。
+
 ## 后端和多格式整场输出
 
 CPU 与 CUDA 的同源执行、地址借用和归约探针见 [BackendProbe](../Tests/Core/BackendProbe.md)。探针不能替代 AA、IBM 和多卡通信验收。
@@ -85,7 +93,7 @@ python3 Tests/Core/installed_cases.py "$EXAFLOW_ROOT/bin/exaflow_preprocess" \
 
 ## 计算后端选测
 
-[CPU 与 CUDA 共用计算探针](../Tests/Core/BackendProbe.md)覆盖 AA 和 Halo 的线性索引解码、单胞碰撞及诊断归约。生产 AA 顺序和通信仍由双缓冲参考、T11、T18 等检查。T75、T77、T81、T83 加 `--default-mapping-only` 保留进程数矩阵并沿用默认布局。
+[CPU 与 CUDA 共用计算探针](../Tests/Core/BackendProbe.md)覆盖 AA 和 Halo 的线性索引解码、单胞碰撞及诊断归约。生产 AA 顺序和通信仍由双缓冲参考、T11、T18 等检查。
 
 ## 增量构建与选测
 
@@ -164,7 +172,7 @@ A5 的 `--build-for smaginput` 必须使用 CPU 的 exaflow_preprocess 和 GPU �
 
 ### 按案例合跑
 
-`--build-for` 为 aa、channel、user、10、75、82、83、smaginput 各生成一条包含本批全部子项的命令，JSON 对应 `build_batch.fixture_commands`。T75、T83 的生成命令携带 `--default-mapping-only`。手动运行 T75、T77、T81、T83 时也加此开关，保留原有跨进程数检查。其余任务仍按计划执行。编号重复或多个文件触发同一脚本时只运行这条合并命令一次。保留独立的预检、实跑、失败注入和跨分区比较。默认只在脚本内共享输入。不同候选、不同批次不复用临时包。
+`--build-for` 为 aa、channel、user、10、75、82、83、smaginput 各生成一条包含本批全部子项的命令，JSON 对应 `build_batch.fixture_commands`。T75、T83 的生成命令携带 `--default-mapping-only`。手动运行见[默认分区下的选测](#默认分区下的选测)。其余任务仍按计划执行。编号重复或多个文件触发同一脚本时只运行这条合并命令一次。保留独立的预检、实跑、失败注入和跨分区比较。默认只在脚本内共享输入。不同候选、不同批次不复用临时包。
 
 完整回归或共享存储驱动、FW-H 归档链路变更时，已选的 P3 R1、R2 和 P5 联合恢复命令直接使用同步 MPIO。核对父档授权前缀、恢复后的新归档和独立修复结果。
 
@@ -475,13 +483,13 @@ python3 Tests/Core/T83_package_contract.py "$PREPROCESS" "$SOLVER" --default-map
 D 表示球直径除以最细层格宽。日常优先小球或 D48。需要规模验证时使用[五层 D96](../Benchmarks/RefinedSphere3D/generate_d96_box_wake.py)，直径 12、最细层格宽 0.125，L0 全域 192×96×96。各开放面设 12 格 L0 缓冲，重叠处只计一次。以下任务按改动独立选用。
 
 - [T72](../Tests/Preprocess/T72_eb_scale.py) 用 1／2／4 rank 写包，由 4／1／2 rank 分别回读。双卡从四进程包推进两粗步。核查几何摘要、工作量和峰值内存。
-- [T76](../Tests/Core/T76_d96_mapping.py) 默认在四卡上核查分区、通信和计时。与 T72 同轮时可读取已核验的 `np4/package`，单独选中时只准备一份同布局的 D96 包。通用 `--profile-only` 诊断其他布局时仍遵守球体上限。
+- [T76](../Tests/Core/T76_d96_mapping.py) 的分层负载与通信检查遵循[默认分区原则](../Docs/LBM-project-constraints.md#默认分区)。与 T72 同轮时可读取已核验的 `np4/package`，单独选中时只准备一份同布局的 D96 包。当前执行范围见[默认分区下的选测](#默认分区下的选测)。
 
 不生成或计算 D144、D192，不按旧调度脚本回放。历史报告与合成标量的格式检查可保留。D96 与旧规模的负载、表面离散和缓冲布局不同，不能直接比较耗时。该限制仅用于测试，不改变生产求解器。TGV 规模和 T16 方管 128／256／512 三档保持原规则，128 档效率仅供参考。
 
 M3 的 `m3-windows` 重算冻结窗口。原单文件断点与跨版本 STL 对照仅用于历史复验。当前固定 STL、科学场及跨分区恢复分别使用安装案例、installed_fields 和 T77。命令与数据条件见 [M3 集成复核](../Tests/Reviews/les_main_20261219/M3.md)。T67、T80、T82 使用 `--two-gpu` 限制为 0、1 卡。T80 配套的 read_series_paraview.py 也要传同一选项，继续检查末帧落在采样整步和非整步的两条路径。T82 可将生产安装程序与 `--contract-solver <GPU构建目录>/lbm3d_solver_contract` 同用，仅原生 AMReX 参数用例改走测试入口。
 
-T75、T84 加 `--two-gpu` 将原有 2→4 续算切换成 2→1。T17 的批次边界和截面改用双进程，T22 和 user_config 保留单、双进程对照。省略该开关保留各自完整矩阵。T84 可叠加 `--quick`。T77 使用 `--ranks 2 --read-ranks 1 --gpu-map 0,1 --repeats 1` 做短程正确性检查。四卡和性能验证另列。
+T75、T84 加 `--two-gpu` 将原有 2→4 续算切换成 2→1。T17 的批次边界和截面改用双进程，T22 和 user_config 保留单、双进程对照。省略该开关保留各自完整矩阵。T84 可叠加 `--quick`。T77 使用 `--default-mapping-only --ranks 2 --read-ranks 1 --gpu-map 0,1 --repeats 1` 做短程正确性检查。四卡和性能验证另列。
 
 ## FW-H 人工参考
 

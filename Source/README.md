@@ -470,11 +470,11 @@ mpirun -np 4 exaflow --config resume.inputs
 
 多 GPU 须按机器设置每进程可见的 GPU。应用层在启动时统一读取分区模式、四项权重和详细日志开关，配置检查与正式运行使用相同的分区逻辑。省略 `run.mapping` 时使用 `weighted_sfc`，四项额外成本默认均为 1。无反射面的案例包无需 `EbWork`，有反射面时只在对应层读取该表计算分区成本。显式指定 `automatic` 可恢复原默认分区，由 AMReX 直接分配，不接受 `run.mapping_weights`。
 
-求解器当前按 MPI rank 分区，`DistributionMapping.node_size` 省略或设为 `0`，显式传入非零值会在分区前报错。普通 MPI 分区可跨节点运行。[按节点分组的两级分区](../LBM3D实施任务.md#多节点两级分区)留到集群验证阶段评估。
+求解器当前按 MPI rank 分区，`DistributionMapping.node_size` 省略或设为 `0`，显式传入非零值会在分区前报错。普通 MPI 分区可跨节点运行。[多节点扩展验证](../LBM3D实施任务.md#多节点扩展验证)沿用默认分区。
 
 **按 rank 限制 AA 存储**。在求解配置中设置 `run.population_budget_mib = 16384`，表示每个 rank 至多使用 16 GiB 存放 AA 分布函数。示例值需要按设备和工作量调整。常规求解与 `--check-config` 走同一检查，预检使用与正式作业相同的 rank 数、绑定和分区配置。未指定上限时，普通用户配置仍会由 I/O 进程根据已有映射统计存储量，不为估算增加通信。开发接口为 `lbm3d.population_budget_mib`。
 
-设块的有效边长分别为 nx、ny、nz。默认 FP32 偏差存储时，每块按 `(nx+2)(ny+2)(nz+2) × 19 × 4` 字节累计。每层都计算完整有效区及每个块独立的 ghost，覆盖粗格仍占存储。开启预算时，I/O rank 逐层按实际归属累加，每层广播一个整数报告是否超限。最后输出 `CASE_MAPPING_MEMORY max_population_bytes=… budget_bytes=…`。超限时在分布函数分配前报告 rank 和层号，不自动换分区。可增加 rank 数、调整分块或修改分区方式后重做预检。
+设块的有效边长分别为 nx、ny、nz。默认 FP32 偏差存储时，每块按 `(nx+2)(ny+2)(nz+2) × 19 × 4` 字节累计。每层都计算完整有效区及每个块独立的 ghost，覆盖粗格仍占存储。开启预算时，I/O rank 逐层按实际归属累加，每层广播一个整数报告是否超限。最后输出 `CASE_MAPPING_MEMORY max_population_bytes=… budget_bytes=…`。超限时在分布函数分配前报告 rank 和层号，不自动换分区。可增加 rank 数后按默认分区重做预检。
 
 此预算只约束分布函数数据本身。它不包括内存对齐、Arena 预留、Halo、层间暂存、稀疏几何与诊断，不能保证整项作业不发生 OOM。多 rank 共用一块 GPU 时需在各 rank 之间划分预算。默认精度的单层与两层检查见 [T81](../Tests/Core/T81_population_budget.py)。
 
@@ -490,17 +490,17 @@ mpirun -np 4 exaflow --config resume.inputs
 
 配置 `run.mapping = locality_sfc` 时，单进程在完成分区输入校验后直接接管全部块。多进程时，I/O rank 在求解启动的 CPU 阶段按层调用 AMReX SFC，比较六种坐标顺序和 rank 循环移位。以原轴序、按格数切分且不重排 rank 的 SFC 为参照，逐层限制单 rank 的格数、加权工作量、反射源、到达路线和带 ghost 格数峰值。这个参照与 `automatic` 可能不同，工作量沿用 `run.mapping_weights`。显存预算仍按实际分区检查。
 
-评分使用相邻块接触格数与反射密度、2:1 父子重叠格数，以及固定单域透声积分面按归档 rank 分层抽样的八格支撑。反射层额外比较加权切分，并在约束内逐块尝试一次向依赖更强的 rank 移动。只广播最终归属，案例包不保存 rank 信息。EB2 包使用必备的 `EbRoutes` 表时，再进行一次受限移块，只接受奇偶步合计跨 rank 反射路由数严格下降且综合评分改善的移动。路由数来自真实路径。有跨块路由时按 `EbSamples`，最后一次扫描按同格同方向的请求 rank 并集核算梯度和奇步隐式前驱。只允许奇偶步合计采样量严格下降、反射路由量不增加、综合评分改善的移动。层间、Halo 和积分面仍使用几何估计，未预测硬件延迟。应按实际案例比较通信和无剖析单步耗时后启用。
+评分使用相邻块接触格数与反射密度、2:1 父子重叠格数，以及固定单域透声积分面按归档 rank 分层抽样的八格支撑。反射层额外比较加权切分，并在约束内逐块尝试一次向依赖更强的 rank 移动。只广播最终归属，案例包不保存 rank 信息。EB2 包使用必备的 `EbRoutes` 表时，再进行一次受限移块，只接受奇偶步合计跨 rank 反射路由数严格下降且综合评分改善的移动。路由数来自真实路径。有跨块路由时按 `EbSamples`，最后一次扫描按同格同方向的请求 rank 并集核算梯度和奇步隐式前驱。只允许奇偶步合计采样量严格下降、反射路由量不增加、综合评分改善的移动。层间、Halo 和积分面仍使用几何估计，未预测硬件延迟。
 
 #### 静态分区的专项验证
 
-[T76](../Tests/Core/T76_d96_mapping.py) 用 `--profile-only 5` 和同一份五层包检查四种映射，三种加权映射均用单位权重。常规计时模式会另行校准算例权重，校准结果不写回求解器默认配置。比较版本前先核对权重与 `layout_sha256`，跨分区还须比较实际场数据。Linux 单机可加 `--bind-local-core`，选核方式与 [T16](../Benchmarks/SquareDuctScaling/README.md#分区与绑核诊断) 相同。
+按[默认分区原则](../Docs/LBM-project-constraints.md#默认分区)开展版本对照，先核对案例包、权重和实际块归属，改变进程数后还须比较实际场数据。历史 [T76](../Tests/Core/T76_d96_mapping.py) 脚本会遍历多种映射，常规计时还会校准权重。以下统计字段供读取已有记录使用。Linux 单机可加 `--bind-local-core`，选核方式与 [T16](../Benchmarks/SquareDuctScaling/README.md#分区与绑核诊断) 相同。
 
 `static_cut` 按实际块归属复用包内 `EbRoutes` 和 `EbSamples`，输出偶、奇相位跨进程发送槽数和一对 AA 子步的远程字节数。只统计反射路由与采样，不含 Halo 和跨层通信。`summary` 分开记录整个剖析窗口内三类发送量及最大发送进程负载。比较候选时同时看最慢进程步时、峰值存储与实际数据交换量。统计只在测试端执行，不在求解循环中建表。
 
 #### 其他分区与断点
 
-多层 `weighted_sfc` 使用 AMReX 加权分段并关闭各层独立的负载重排序，以减少粗细层间的远程交换。单层也使用 AMReX 加权 SFC，分段后按负载排序。按[实测分区](../Benchmarks/Refinement/m45_20261213.md)核对通信和单步时间后选择。开发接口用 `lbm3d.mapping` 和 `lbm3d.mapping_weights`，其余断点键与配置文件相同。默认不保存，纯计时禁止读写断点。每层通过并行 HDF5 写一个包含数据和索引的文件。开启后在同步的整粗步保存各层有效区 19 个原始 AA 存储分量，保持偏差编码、精度及奇偶相位。奇数步另存物理边界上位于本块有效区外的入射槽。粗细限制可能改变开放边界外推用的内层值，恢复时在 Halo 重建之后回填这些槽。普通 ghost 和界面暂存不入档。探针和载荷历史分段保留。启用探针时，应用在断点发布前汇集并刷新各组的 CSV 缓存，在 `ProbeSegments` 记录有效前缀。该清单独立于 AA 恢复状态，不改变断点格式。恢复操作见[用户输入说明](../Examples/InputNames.md)。
+多层 `weighted_sfc` 使用 AMReX 加权分段并关闭各层独立的负载重排序，以减少粗细层间的远程交换。单层也使用 AMReX 加权 SFC，分段后按负载排序。[历史记录](../Benchmarks/Refinement/m45_20261213.md)仅供追溯。开发接口用 `lbm3d.mapping` 和 `lbm3d.mapping_weights`，其余断点键与配置文件相同。默认不保存，纯计时禁止读写断点。每层通过并行 HDF5 写一个包含数据和索引的文件。开启后在同步的整粗步保存各层有效区 19 个原始 AA 存储分量，保持偏差编码、精度及奇偶相位。奇数步另存物理边界上位于本块有效区外的入射槽。粗细限制可能改变开放边界外推用的内层值，恢复时在 Halo 重建之后回填这些槽。普通 ghost 和界面暂存不入档。探针和载荷历史分段保留。启用探针时，应用在断点发布前汇集并刷新各组的 CSV 缓存，在 `ProbeSegments` 记录有效前缀。该清单独立于 AA 恢复状态，不改变断点格式。恢复操作见[用户输入说明](../Examples/InputNames.md)。
 
 `Header` 绑定案例包头、静态几何及缓冲数据标识、黏度、格式、步号和各层时间尺度。`Complete` 最后发布并绑定头与各层索引。需保留原案例包，支持更换 rank 数和块归属，禁止改变分块和时间步。写入失败应从前一次完整目录恢复，文件系统故障下不保证断电持久性。
 
@@ -543,10 +543,12 @@ cmake --build build-lbm-h5 --target lbm3d
 
 T75 用 `--section restart`、`--section integrity`、`--section model` 分别检查逐位恢复、完整性和模型身份。完整性检查包含拒绝退役驱动配置且不生成断点。T77 对照 MPIO 的逻辑块、峰值 RSS 和读写耗时。普通关闭耗时不能代表掉电持久化吞吐。
 
+按[默认分区下的选测](../Tools/regression_selection.md#默认分区下的选测)运行 T75 和 T77。改变读写进程数时保留默认分区，不传入其他映射或权重。
+
 ```sh
-python3 Tests/Core/T75_checkpoint.py "$writer" "$solver"
+python3 Tests/Core/T75_checkpoint.py "$writer" "$solver" --default-mapping-only
 python3 Tests/Core/T77_checkpoint_io.py "$solver" "$package" "$out" \
-  --nu 0.0048 --ranks 4 --read-ranks 2 --repeats 3
+  --nu 0.0048 --ranks 4 --read-ranks 2 --repeats 3 --default-mapping-only
 ```
 
 ### 普通 AA 的 AMReX 原生断点试用
@@ -583,30 +585,35 @@ mpirun --map-by ppr:2:node --rank-by node --bind-to none -np 4 \
   lbm3d.timing=1 lbm3d.progress_interval=60 package.mapping_detail=1 \
   lbm3d.mpi_profile=1 > profile.log 2>&1
 python3 Tests/Core/T74_mpi_profile.py profile.log --ranks 4 --levels 1 --min-nodes 2
-python3 Tests/Core/T77_checkpoint_io.py "$solver" "$package" "$out" \
-  --nu "$nu" --ranks 4 --read-ranks 2 --min-nodes 2 --gpu-map 0,1 \
-  --mpi-options="--map-by node --bind-to none" --repeats 3
 ```
 
-使用已分配的两个节点，先确认所有节点均可读程序、脚本和同一包。上例用单层全周期 TGV，`nu` 取该工况的无量纲黏度。T77 要求输出目录为共享文件系统上的新目录，允许加载测试用的 RSS 采集库。分别检查写入、回读的节点数量和 GPU 标识，任何阶段不满足条件均失败。记录驱动、文件系统类型、条带、缓存状态、文件数及各 rank 的 RSS。按脚本记录的字节数除以写入时间或对应层总读回时间，得到应用层有效速率。不同节点可能共享缓存。用 T75 另测损坏和缺片，按调度器允许的方式注入单 rank 失败，确认无挂起及错误发布。节点内与跨节点字节数仍需单独测量，尚未启用节点两级分区。
+在两个节点上使用 T77，按默认分区由四个进程写出、两个进程读回。
+
+```sh
+python3 Tests/Core/T77_checkpoint_io.py "$solver" "$package" "$out" \
+  --nu "$nu" --ranks 4 --read-ranks 2 --min-nodes 2 --gpu-map 0,1 \
+  --mpi-options="--map-by node --bind-to none" --repeats 3 --default-mapping-only
+```
+
+使用已分配的两个节点，先确认所有节点均可读程序、脚本和同一包。上例用单层全周期 TGV，`nu` 取该工况的无量纲黏度。T77 要求输出目录为共享文件系统上的新目录，允许加载测试用的 RSS 采集库。分别检查写入、回读的节点数量和 GPU 标识，任何阶段不满足条件均失败。记录驱动、文件系统类型、条带、缓存状态、文件数及各 rank 的 RSS。按脚本记录的字节数除以写入时间或对应层总读回时间，得到应用层有效速率。不同节点可能共享缓存。用 T75 另测损坏和缺片，按调度器允许的方式注入单 rank 失败，确认无挂起及错误发布。节点内与跨节点字节数仍需单独测量。
 
 ### 性能剖析
 
 开发接口设置 `lbm3d.sample_plane_path=center_y lbm3d.sample_plane_axis=1 lbm3d.sample_plane_position=96`。第二截面使用 `sample_plane2_*`。输出仅含未被细层覆盖的单元，保留各层实际格宽，HDF5 数据与 XDMF 入口须一起移动。CPU 测试目标 `lbm3d_plane_reference` 用 MultiFabUtil 的切片和细层遮罩作独立计数。GPU 路径直接采样物理宏观量。
 
-使用启用 TinyProfiler 的独立 AMReX 安装可查看 `LBM.*` 区间。测试构建的 `lbm3d.mpi_profile=1` 与 `lbm3d.timing=1` 配合，按层输出 10 步预热后 20 步的逐 rank 统计。正式计时关闭剖析。分区默认使用 `weighted_sfc`，自定义权重仅供实测调优，见 [T76](../Tests/Core/T76_d96_mapping.py)。
+使用启用 TinyProfiler 的独立 AMReX 安装可查看 `LBM.*` 区间。测试构建的 `lbm3d.mpi_profile=1` 与 `lbm3d.timing=1` 配合，按层输出 10 步预热后 20 步的逐 rank 统计。正式计时关闭剖析。剖析与正式计时均使用[默认分区](../Docs/LBM-project-constraints.md#默认分区)。
 
-[回归选测](../Tools/regression_selection.md)中球体上限为 D96。默认 T76 计时使用五层六面缓冲案例，启动前核对案例包。可复用同一候选 [T72](../Tests/Preprocess/T72_eb_scale.py) 的 `np4/package`。复用静态数据时仍分别取证前处理、跨分区读取与推进计时。
+[回归选测](../Tools/regression_selection.md)中球体上限为 D96。五层六面缓冲案例启动前核对案例包。可复用同一候选 [T72](../Tests/Preprocess/T72_eb_scale.py) 的 `np4/package`。复用静态数据时仍分别取证前处理、跨分区读取与推进计时。
 
 ### 自选分层案例的通信诊断
 
-使用验证构建和现有案例包，可对实际映射比较各进程的更新量、通信字节和等待时间。例如对四层案例运行以下命令，输出目录须为新目录，黏度按算例设置。
+使用验证构建和现有案例包，按[多节点验收准备](#多节点验收准备)中的方式启动求解器并绑定 GPU。保留默认分区，开启 `package.mapping_detail=1`、`lbm3d.timing=1` 和 `lbm3d.mpi_profile=1`。按实际进程数和层数检查日志，例如四进程五层案例使用以下命令。
 
 ```sh
-python3 Tests/Core/T76_d96_mapping.py /path/to/test/lbm3d_solver_contract /path/to/package profile --profile-only 4 --nu 0.02
+python3 -B Tests/Core/T74_mpi_profile.py profile.log --ranks 4 --levels 5
 ```
 
-此模式使用单位权重，对比自动、加权 SFC 和加权背包分区，调用 T74 校验收发平衡。与默认 D96 流程分开，不校准权重或判定扩展效率。`sample_send_peers` 和 `route_send_peers` 表示向多少其他进程发送 IBM 数据，调用次数另计。`odd_link_bytes` 是本地奇数步边界链接存储，`odd_link_updates` 是窗口内累计更新次数。保存、恢复和等待耗时分别记录，不计为 MPI 传输量。生产配置的资源日志见[用户手册](../Examples/InputNames.md#资源统计前处理和求解均可选)。
+该命令核对通信和逐秩负载，只用于诊断，不代替 T76 的完整检查或正式计时。`sample_send_peers` 和 `route_send_peers` 表示向多少其他进程发送 IBM 数据，调用次数另计。`odd_link_bytes` 是本地奇数步边界链接存储，`odd_link_updates` 是窗口内累计更新次数。保存、恢复和等待耗时分别记录，不计为 MPI 传输量。生产配置的资源日志见[用户手册](../Examples/InputNames.md#资源统计前处理和求解均可选)。
 
 ### 终态 Parallel HDF5 与 XDMF 3.0
 

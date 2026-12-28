@@ -52,7 +52,7 @@ T34 使用 T33 输出的 `inputs`、已完成包和输入二进制 STL，从逐�
 
 [分布式 STL 的 D48 T33 记录](v13_distributed_stl_t33_r2_20261211.json)完成两 rank 前处理和两粗步求解，是旧 ASCII STL 几何的历史验收；[对应 T34 记录](v13_distributed_stl_t34_ranks_20261211.json)覆盖 0／1／2／10 粗步 × 1／2／4 rank，各步整场及逐层哈希一致。当前 T33/T34 使用二进制 STL 文件中实际保存的 FP32 顶点计算独立体积参考，并核对默认 D48 网格的固定 SHA256；旧记录不能作为新二进制几何的逐位基准。此前四 rank 使用 GPU `0,1,2,2`，即两 rank 共用一张卡。此 D48 布局的 `max-rank-routed=8192` 等于 STL 总面数，因此该测试证明数值一致性，不证明最大 rank 几何内存已下降；独立四卡性能及更大模型内存仍需另测。
 
-**代码回归与定版审查最多使用 D96。** 按[变更范围](../../Tools/regression_selection.md)先选小球或 D48。规模复核使用 [T72](../../Tests/Preprocess/T72_eb_scale.py) 与 [T76](../../Tests/Core/T76_d96_mapping.py) 共用的五层六面缓冲球体。球直径 12，最细层格宽 0.125。L0 的 192×96×96 是全域格数。T72 核查 1／2／4 rank 写包、4／1／2 rank 交叉回读和双卡两粗步。T76 对照实际分区和通信。D144、D192 只保留历史资料，以下研究方案不纳入代码审查。
+**代码回归与定版审查最多使用 D96。** 按[变更范围](../../Tools/regression_selection.md)先选小球或 D48。规模复核使用 [T72](../../Tests/Preprocess/T72_eb_scale.py) 与 [T76](../../Tests/Core/T76_d96_mapping.py) 共用的五层六面缓冲球体。球直径 12，最细层格宽 0.125。L0 的 192×96×96 是全域格数。T72 核查 1／2／4 rank 写包、4／1／2 rank 交叉回读和双卡两粗步。当前按[默认分区诊断](../../Source/README.md#自选分层案例的通信诊断)核对实际块归属和通信，T76 完整验收仍待适配。D144、D192 只保留历史资料，以下研究方案不纳入代码审查。
 
 `--export-center-plane` 在求解结束时写出 `center_y.xdmf`（`x-z`）和 `center_z.xdmf`（`x-y`），两者均为末步瞬时宏观场；载荷采样由 `--load-interval` 控制，当前 Re=250 稳定性检查须用 `--load-interval 1`。历史稀疏采样不能用于逐步波动复核。
 
@@ -116,7 +116,7 @@ python3 -B Benchmarks/RefinedSphere3D/T61_side_far_field_sphere.py \
 
 ## D96 分区验证
 
-`python3 Benchmarks/RefinedSphere3D/generate_d96_box_wake.py /tmp/d96 --tagged` 生成六面缓冲、近壁及尾流加密的前处理输入。进入新目录运行 `exaflow_preprocess --config preprocess.inputs`，由 AMReX 生成分块并写出 `tagged.txt`。为保持原有对照，该输入显式关闭固体粗化。省略 `--tagged` 时复用 T34 冻结的 [D96 分块](sphere_d96_box_layout.txt)，通过原生 `inputs` 文件进行历史复现。使用验证构建执行 `python3 Tests/Core/T76_d96_mapping.py /path/to/lbm3d_solver_contract /tmp/d96/package /tmp/d96-timing`。四卡轮换三个分区方案，分别记录剖析和独立的 10+20 步时间窗。只比较同一输入、构建及硬件。加权成本由本次自动分区的测量估算，没有改写默认分区。
+`python3 Benchmarks/RefinedSphere3D/generate_d96_box_wake.py /tmp/d96 --tagged` 生成六面缓冲、近壁及尾流加密的前处理输入。进入新目录运行 `exaflow_preprocess --config preprocess.inputs`，由 AMReX 生成分块并写出 `tagged.txt`。为保持原有对照，该输入显式关闭固体粗化。省略 `--tagged` 时复用 T34 冻结的 [D96 分块](sphere_d96_box_layout.txt)，通过原生 `inputs` 文件进行历史复现。使用验证构建按[默认分区诊断](../../Source/README.md#自选分层案例的通信诊断)核对四卡日志。正式计时须关闭剖析，固定输入、构建和硬件，单独记录 10+20 步时间窗。现有 T76 脚本的限制见[选测说明](../../Tools/regression_selection.md#默认分区下的选测)。
 
 ### 用 ParaView 读取终态 HDF5 输出
 
