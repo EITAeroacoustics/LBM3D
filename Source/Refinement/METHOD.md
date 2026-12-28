@@ -178,16 +178,9 @@ All ranks advance the MPI tag sequence, including those with no links.
 The phase waits for its requests and current CUDA stream before reusing
 buffers. See the [M4 regression and timings](../../Benchmarks/Refinement/m4_20261213.md).
 
-The shell owner still uses a geometric estimate of coarse and fine locality.
-For each shell box, the plan counts source valid
-cells inside the two-cell snapshot reach and selects the rank with the most
-cells. A tie keeps the initial AMReX owner when it is among the maxima;
-otherwise the lowest-rank maximum wins. This uses the actual level
-mapping and applies to any partition direction. The shell geometry and AA
-slots do not change. During plan construction, coverage differences use the
-existing `BoxArray` objects instead of rebuilding them for each box.
-The owner choice is local to each shell box; it does not limit shell work or
-memory per rank, so performance must be checked for each new layout.
+AMReX `MakeSimilarDM` assigns shell boxes using the parent boxes, their
+actual distribution and a one-cell growth vector. The refined shell uses
+the same owners. This choice does not bound work or memory per rank.
 
 All eight initial sources of a restriction at T for direction q have the
 same coarse index T-e_q. The layout check requires complete 2:1 coverage,
@@ -221,12 +214,21 @@ then restore them after it finishes. Reconstructing the boundary again would
 use a potentially restricted donor. Checkpoints use the same off-box link
 traversal. This local operation sends no additional messages.
 
-For a shell box B, snapshot storage component s only inside the bounding
-box of B and B+e_s grown by one. For physical direction q, interpolation
+For a shell box B, keep the entire donor box spanning B and B+e_s for
+snapshot storage component s. For physical direction q, interpolation
 and restriction use coarse indices offset by either zero or -e_q per axis.
 When s=q the read shifts by e_q. When s=opposite[q] it stays at the donor.
 Both cases lie in the same component-specific box including mixed diagonal
-offsets. One extra cell accounts for axial slope reads. A parent hit outside
+offsets and uncovered donors outside the shell.
+
+Only a centered difference can read farther. Both neighbors must belong
+to the global shell. Let H bound the shell cells within two cells of B,
+including remote boxes and internal holes. An axial sample is stored in
+H or H+e_s, depending on AA parity. Intersecting their bounding box with
+the donor box grown by one gives the bounding box of G and G+e_s, where
+G is H intersected with B grown by one. Because G contains B, all center
+reads survive this cut. Both endpoints compute it from the same global
+`BoxArray`. The rest direction uses B alone. A parent hit outside
 the donor box is clipped to the adjacent face, excluding edge and corner
 extensions. Hits overlapping the donors keep one bounding rectangle to
 avoid fragmenting the device plan. The shell retains

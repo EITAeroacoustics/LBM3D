@@ -330,6 +330,15 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
     int const index = is_remote ? next->first : *own++;
     auto const region = coarse_shell.boxArray()[index];
     auto const neighborhood = amrex::grow(region, 2);
+    // Both endpoints use the global shell, including internal holes.
+    // Only shell cells can supply a centered gradient. Bound those reads
+    // before accounting for AA streaming, retaining all of region.
+    hits.clear();
+    coarse_shell.boxArray().intersections(neighborhood, hits);
+    Box support = region;
+    for (auto const& hit : hits)
+      support.minBox(hit.second);
+    support &= amrex::grow(region, 1);
     if (is_remote) {
       // The reverse hit clips the shell, not the parent. Reclip the
       // original parent against the expanded shell for both AA plans.
@@ -350,7 +359,8 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
       IntVect const delta(d3q19::cx[q], d3q19::cy[q], d3q19::cz[q]);
       donors[q] = amrex::shift(region, delta);
       donors[q].minBox(region);
-      footprint[q] = amrex::grow(donors[q], 1);
+      footprint[q] = amrex::shift(support, delta);
+      footprint[q].minBox(support);
     }
     int const destination = bind(coarse_shell, index);
     for (auto const& [parent_index, overlap] : hits) {
@@ -362,7 +372,7 @@ CoarseFineExchange::CoarseFineExchange(DistributionFab const& level,
             AMREX_D_DECL(d3q19::cx[q], d3q19::cy[q], d3q19::cz[q]));
         // In storage component q, all donors lie between B and B+e_q
         // for either AA parity. A diagonal can also use the mixed offsets.
-        // Enlarge by one axial neighbor for centered shell differences.
+        // The footprint also includes the supported axial differences.
         Box needed = footprint[q] & overlap;
         // Keep a single rectangular copy per hit. Outside the donor box
         // only a face can contribute an axial slope. Clipping tangentially

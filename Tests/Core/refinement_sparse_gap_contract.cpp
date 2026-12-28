@@ -161,8 +161,9 @@ int main(int argc, char* argv[]) {
         "Translating a sparse gap across zero changed the transfer.");
     amrex::Real const half_difference =
         std::abs(marked.half_step_target - baseline.half_step_target);
-    amrex::Real const full_difference =
-        std::abs(marked.full_step_target - baseline.full_step_target);
+    amrex::Real const full_increment =
+        marked.full_step_target - baseline.full_step_target;
+    amrex::Real const full_difference = std::abs(full_increment);
     amrex::Real const mass_drift =
         std::abs(marked.mass_final - marked.mass_initial) / marked.mass_initial;
     // The two fine islands cover only two parent cells. Their bounding box
@@ -191,6 +192,11 @@ int main(int argc, char* argv[]) {
         full_difference > 1.e-5,
         "The diagonal source must reach the second fine island at the full "
         "step.");
+    // At rest the diagonal carries 1/36 of the density increment. The
+    // virtual gap passes the first outgoing population without collision.
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        std::abs(full_increment - marked_density_increase / 36) < 1.e-8,
+        "Sparse gap must preserve the signed diagonal density increment.");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         mass_drift < 1.e-6,
         "Sparse diagonal transfer must conserve composite mass.");
