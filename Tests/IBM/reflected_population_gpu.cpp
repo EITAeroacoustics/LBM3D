@@ -399,6 +399,25 @@ void CheckMergedPaths() {
     CheckNear(mass.reflected_first_mass_moment[0], odd ? 0.0075 : 0., 1.);
     for (int axis = 1; axis < 3; ++axis)
       CheckNear(mass.reflected_first_mass_moment[axis], odd ? 0.005 : 0., 1.);
+
+    // The first path has base mass 1/8 and correction -(x-1/4)/8.
+    // A tolerance would miss a spurious limiter at the threshold.
+    auto values = samples;
+    for (double x :
+         {std::nextafter(1.25, 0.), 1.25, std::nextafter(1.25, 2.)}) {
+      for (std::size_t i = 0; i < cells.size(); ++i)
+        values[i].populations[incoming_direction] = cells[i][0] ? x : 0.25;
+      double const expected =
+          x <= 1.25 ? 1. : std::nextafter(1. / (x - 0.25), 0.);
+      AMREX_ALWAYS_ASSERT(gpu.Compute(values).source_masses.at(0).limiter ==
+                          expected);
+    }
+    for (std::size_t i = 0; i < cells.size(); ++i)
+      values[i].populations[incoming_direction] = cells[i][0] ? 1. : 0.;
+    auto const& zero = gpu.Compute(values);
+    AMREX_ALWAYS_ASSERT(zero.source_masses.at(0).limiter == 0. &&
+                        zero.route_masses.size() == 1 &&
+                        zero.route_masses[0] == 0.);
   }
 }
 

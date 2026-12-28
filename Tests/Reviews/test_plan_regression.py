@@ -798,6 +798,8 @@ class SelectionTest(unittest.TestCase):
         shared = regression.plan(["Source/Preprocess/PopulationGradientPlan.H"])
         self.assertIn("gradient-contract", shared["additional"])
         self.assertIn("69", shared["jobs"])
+        kernel = regression.plan(["Source/IBM/ReflectedPopulationGpu.cpp"])
+        self.assertIn("gradient-contract", kernel["additional"])
 
     def test_stl_contracts(self):
         test = regression.plan(["Tests/Preprocess/distributed_records.cpp"])
