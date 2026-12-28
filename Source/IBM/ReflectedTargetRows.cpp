@@ -137,10 +137,9 @@ template <typename T>
 std::vector<T> ExchangeRecords(detail::RankedRecords<T> outgoing) {
   std::vector<T> send_values;
   auto const send_offsets =
-      detail::GroupByRank(std::move(outgoing), send_values, sizeof(T));
+      detail::GroupByRank(std::move(outgoing), send_values);
   auto const receive_offsets = detail::ReceiveOffsets(
-      send_offsets, sizeof(T),
-      "Received reflected target rows exceed MPI count range.");
+      send_offsets, "Received reflected target rows exceed MPI count range.");
   return detail::ExchangePayload(send_values, send_offsets, receive_offsets);
 }
 
@@ -152,10 +151,9 @@ auto ExchangeVolumes(detail::RankedRecords<int> queries,
                      std::vector<ReflectedTargetRow> const& rows,
                      bool old_step_even, std::vector<int>& indices, Read read) {
   using Reply = decltype(read(CellIndex{}));
-  constexpr int width = std::max(sizeof(CellIndex), sizeof(Reply));
-  auto const send = detail::GroupByRank(std::move(queries), indices, width);
+  auto const send = detail::GroupByRank(std::move(queries), indices);
   auto const receive = detail::ReceiveOffsets(
-      send, width, "Received reflected volume queries exceed MPI count range.");
+      send, "Received reflected volume queries exceed MPI count range.");
   std::vector<Reply> replies;
   {
     std::vector<CellIndex> cells;

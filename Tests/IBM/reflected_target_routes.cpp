@@ -42,6 +42,37 @@ lbm3d::CaseDefinition InitialCase() {
   return definition;
 }
 
+// Exchange descriptor counts only. Rank zero and the owner contribute to
+// the same prefix. Any additional ranks have neither sends nor receives.
+void CheckRecordLimits() {
+  namespace pd = amrex::ParallelDescriptor;
+  namespace ibm = lbm3d::ibm::detail;
+  constexpr int last = std::numeric_limits<int>::max();
+  constexpr int width = sizeof(lbm3d::ibm::ReflectedTargetRoute);
+  constexpr int old = last / width;
+  int const owner = 1 % pd::NProcs();
+  for (int n : {0, old - 1, old, old + 1, last - 1, last}) {
+    std::vector<int> send(pd::NProcs() + 1);
+    int const mine = (pd::MyProc() == 0 ? n / 2 : 0) +
+                     (pd::MyProc() == owner ? n - n / 2 : 0);
+    std::fill(send.begin() + owner + 1, send.end(), mine);
+    auto const from = ibm::ReceiveOffsets(send, "Route count overflow.");
+    AMREX_ALWAYS_ASSERT(from.back() == (pd::MyProc() == owner ? n : 0));
+    std::size_t const bytes = std::size_t(from.back()) * width;
+    std::size_t next = 0;
+    lbm3d::PeerChunks<char>{bytes}.ForEach([&](std::size_t offset, int count) {
+      AMREX_ALWAYS_ASSERT(offset == next && count > 0);
+      next += count;
+    });
+    AMREX_ALWAYS_ASSERT(next == bytes);
+  }
+  for (int fields : {1, 3, 19}) {
+    int const limit = last / fields;
+    AMREX_ALWAYS_ASSERT(lbm3d::peer_layout::Fits(limit - 1, 1, fields) &&
+                        !lbm3d::peer_layout::Fits(limit, 1, fields));
+  }
+}
+
 void CheckAppendPayload() {
   namespace pd = amrex::ParallelDescriptor;
   namespace ibm = lbm3d::ibm::detail;
@@ -49,8 +80,8 @@ void CheckAppendPayload() {
   int const peer = 1 % pd::NProcs();
   auto exchange = [](ibm::RankedRecords<Row> records, std::vector<Row>& rows) {
     std::vector<Row> send;
-    auto const to = ibm::GroupByRank(std::move(records), send, sizeof(Row));
-    auto const from = ibm::ReceiveOffsets(to, sizeof(Row), "Row overflow.");
+    auto const to = ibm::GroupByRank(std::move(records), send);
+    auto const from = ibm::ReceiveOffsets(to, "Row overflow.");
     ibm::AppendPayload(send, to, from, rows);
   };
 
@@ -548,6 +579,7 @@ void CheckImplicitPopulationRejected(TestMesh const& mesh, bool old_step_even) {
 int main(int argc, char* argv[]) {
   amrex::Initialize(argc, argv);
   {
+    CheckRecordLimits();
     CheckAppendPayload();
     CheckShiftAtIndexLimits();
     CheckOneWayVolumeQueries();

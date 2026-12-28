@@ -1,5 +1,6 @@
 #include "PreprocessGrid.H"
 #include "CapacityLimits.H"
+#include <ArchiveCollectives.H>
 #include <RefinementBoxLimits.H>
 #include <StagedTextFile.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -179,6 +180,15 @@ void WriteLayout(std::string const& path, amrex::AmrMesh const& mesh) {
           out << " " << box.bigEnd(d) + 1;
         out << "\n";
       }
+    }
+    // Only publish layouts that the AMReX text reader can broadcast.
+    auto const bytes = file.FlushAndCheck();
+    if (bytes < 0)
+      return false;
+    if (!case_io::FitsBroadcastText(bytes)) {
+      amrex::Print() << "Layout exceeds AMReX broadcast limit: " << path
+                     << '\n';
+      return false;
     }
     return file.Finish(path);
   };

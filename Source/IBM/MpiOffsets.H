@@ -20,12 +20,13 @@ namespace lbm3d::ibm::detail {
 
 // Cache each destination at its only ownership lookup. Consume this flat
 // staging list before exchanging payloads, preserving input order within
-// each rank. Width bounds the later exchange, offsets remain in records.
+// each rank. Width bounds later int indexing (e.g. velocity components),
+// not bytes. The peer transport chunks byte spans using size_t offsets.
 template <class T> using RankedRecords = std::vector<std::pair<int, T>>;
 
 template <class T>
 std::vector<int> GroupByRank(RankedRecords<T> records, std::vector<T>& values,
-                             int width) {
+                             int width = 1) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       records.size() <= std::size_t(std::numeric_limits<int>::max()) &&
           peer_layout::Fits(0, static_cast<int>(records.size()), width),
@@ -67,7 +68,8 @@ inline std::vector<int> RecordCounts(std::vector<int> const& offsets,
 // Initialization uses global AMReX rank order, including empty peers. Keep
 // offsets in records so one-to-one replies can reverse them at a new width.
 inline std::vector<int> ReceiveOffsets(std::vector<int> const& send,
-                                       int max_width, char const* error) try {
+                                       char const* error,
+                                       int max_width = 1) try {
   auto const counts = RecordCounts(send, max_width);
   std::vector<int> offsets(send.size());
   peer_layout::ExchangeCounts(counts, std::span<int>(offsets).subspan(1));
@@ -83,7 +85,8 @@ inline std::vector<int> ReceiveOffsets(std::vector<int> const& send,
 }
 
 // Use the shared AMReX chunked exchange for packed masks and records.
-// Keep the original element limits and order, including self and empty peers.
+// Bound packed int fields separately from byte counts. Both vectors must
+// fit their allocator before any byte offsets are evaluated.
 template <int fields = 1, class T>
 void AppendPayload(std::vector<T> const& values,
                    std::vector<int> const& outgoing,
@@ -96,9 +99,8 @@ void AppendPayload(std::vector<T> const& values,
       &values != &result && outgoing.size() == incoming.size() &&
       outgoing.size() == std::size_t(amrex::ParallelDescriptor::NProcs()) + 1 &&
       values.size() == std::size_t(outgoing.back()) * fields);
-  constexpr int stride = integers ? fields : int(sizeof(T));
-  CheckMpiOffsets(outgoing, stride);
-  CheckMpiOffsets(incoming, stride);
+  CheckMpiOffsets(outgoing, fields);
+  CheckMpiOffsets(incoming, fields);
   // Keep receive displacements relative to the new tail. Resizing can move
   // the local prefix, so take the destination only after the final resize.
   auto const prefix = result.size();

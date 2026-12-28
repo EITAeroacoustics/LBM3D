@@ -19,9 +19,9 @@ struct Requests {
   std::vector<Cell> outgoing, incoming;
   std::vector<int> to, from;
 
-  explicit Requests(RankedRecords<Cell> remote) {
-    to = GroupByRank(std::move(remote), outgoing, sizeof(Cell));
-    from = ReceiveOffsets(to, sizeof(Cell), "Wall sample MPI count overflow.");
+  explicit Requests(RankedRecords<Cell> remote, int width = 1) {
+    to = GroupByRank(std::move(remote), outgoing, width);
+    from = ReceiveOffsets(to, "Wall sample MPI count overflow.", width);
     incoming = ExchangePayload(outgoing, to, from);
   }
 };
@@ -108,6 +108,8 @@ void CurvedWall::SelectOuter(std::vector<case_io::EbBlock> const& blocks,
   AMREX_ALWAYS_ASSERT(parameters.Valid());
   auto const height = parameters.height;
   AMREX_ALWAYS_ASSERT(!outer && !field && height > 0 && height <= 2 && h > 0);
+  AMREX_ALWAYS_ASSERT(sites.size() <=
+                      std::size_t(std::numeric_limits<int>::max()));
   auto const faces = OpenFaces(blocks, fluid, boxes, mapping);
   std::map<Cell, case_io::Point3> centers;
   for (auto const& box : blocks)
@@ -181,8 +183,9 @@ void CurvedWall::SelectOuter(std::vector<case_io::EbBlock> const& blocks,
     ordered[id] = cell;
   outer = std::make_unique<WallVelocityPlan>();
   outer->Define(ordered, boxes, mapping);
-  int counts[]{int(sites.size()), int(slots.size()), int(outer->RemoteCells())};
-  pd::ReduceIntSum(counts, 3);
+  amrex::Long counts[]{amrex::Long(sites.size()), amrex::Long(slots.size()),
+                       amrex::Long(outer->RemoteCells())};
+  pd::ReduceLongSum(counts, 3);
   pd::ReduceRealMin(minimum);
   pd::ReduceRealMax(maximum);
   pd::ReduceRealMax(max_offset);
@@ -220,7 +223,7 @@ void WallVelocityPlan::Define(std::vector<Cell> const& requests,
   for (auto const& cell : requests)
     insert(cell, true);
   AMREX_ALWAYS_ASSERT(slots.size() == requests.size());
-  Requests query(std::move(remote));
+  Requests query(std::move(remote), 3);
   std::vector<int> send, receive;
   auto append = [](std::vector<int>& list, int slot) {
     for (int d = 0; d < 3; ++d)

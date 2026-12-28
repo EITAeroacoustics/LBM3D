@@ -89,7 +89,7 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       requested_values.size() <=
           std::size_t(std::numeric_limits<int>::max() / components),
-      "Too many reflected population samples for MPI_Alltoallv.");
+      "Too many reflected population samples for component indexing.");
 
   // Replay the routed grids during binding, including standalone calls.
   std::vector<int> scratch_grids;
@@ -127,8 +127,8 @@ ReflectedPopulationGather::ReflectedPopulationGather(
   }
   static_assert(width <= components);
   auto const incoming_offsets = detail::ReceiveOffsets(
-      outgoing_offsets, components,
-      "Too many incoming reflected population samples for MPI_Alltoallv.");
+      outgoing_offsets, "Too many incoming reflected population components.",
+      components);
   auto receive_cells = detail::ExchangePayload<width>(
       send_cells, outgoing_offsets, incoming_offsets);
 

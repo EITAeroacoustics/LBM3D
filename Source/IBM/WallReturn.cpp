@@ -25,9 +25,8 @@ using Candidate = WallReturn::Candidate;
 
 std::map<Cell, Candidate> SelectPatches(RankedRecords<Candidate> choices) {
   std::vector<Candidate> sent;
-  auto const to = GroupByRank(std::move(choices), sent, sizeof(Candidate));
-  auto const from =
-      ReceiveOffsets(to, sizeof(Candidate), "Too many wall return candidates");
+  auto const to = GroupByRank(std::move(choices), sent);
+  auto const from = ReceiveOffsets(to, "Too many wall return candidates");
   std::map<Cell, Candidate> selected;
   auto const proposals = ExchangePayload(sent, to, from);
   for (auto const& proposal : proposals) {
@@ -43,9 +42,8 @@ std::map<Cell, Candidate> SelectPatches(RankedRecords<Candidate> choices) {
 std::map<Cell, double> DistributeArea(RankedRecords<Share> shares,
                                       std::map<Cell, double> const& area_dt) {
   std::vector<Share> work;
-  auto const to = GroupByRank(std::move(shares), work, sizeof(Share));
-  auto const from =
-      ReceiveOffsets(to, sizeof(Share), "Too many wall return weights");
+  auto const to = GroupByRank(std::move(shares), work);
+  auto const from = ReceiveOffsets(to, "Too many wall return weights");
   auto const received = ExchangePayload(work, to, from);
   std::map<Cell, double> total;
   {
@@ -110,6 +108,10 @@ void WallReturn::Define(RankedRecords<Candidate> choices,
       }
     }
     auto const area = DistributeArea(std::move(shares), area_dt);
+    // Plan can expand each source into two jobs with 18 directions each.
+    AMREX_ALWAYS_ASSERT(pending.empty() &&
+                        area.size() <=
+                            std::size_t(std::numeric_limits<int>::max() / 36));
     for (auto const& [cell, value] : area) {
       auto const& p = selected.at(cell);
       Job job{};
@@ -132,8 +134,8 @@ void WallReturn::Define(RankedRecords<Candidate> choices,
   }
   if (pressure)
     pressure->Define(pending, blocks, fluid, boxes, mapping, h);
-  int count = int(pending.size());
-  pd::ReduceIntSum(count);
+  amrex::Long count = pending.size();
+  pd::ReduceLongSum(count);
   pd::ReduceRealSum(accounted);
   pd::ReduceRealSum(reference);
   AMREX_ALWAYS_ASSERT(std::abs(accounted - reference) < 1.e-11 * reference);
@@ -145,9 +147,8 @@ void WallReturn::Plan(std::vector<case_io::TransportSourceData> const& sources,
                       amrex::BoxArray const& boxes,
                       amrex::DistributionMapping const& mapping,
                       amrex::Geometry const& geometry, Point const& center) {
-  AMREX_ALWAYS_ASSERT(
-      pending.size() <= std::size_t(std::numeric_limits<int>::max() / 36) &&
-      sources.size() <= std::size_t(std::numeric_limits<int>::max()));
+  AMREX_ALWAYS_ASSERT(sources.size() <=
+                      std::size_t(std::numeric_limits<int>::max()));
   // Only the slot mapping is needed. No synthetic volume enters the EB2
   // transport, and no synthesized value is included in its positivity limiter.
   std::vector<case_io::TransportSourceData> addresses;

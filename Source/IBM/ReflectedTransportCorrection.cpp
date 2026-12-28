@@ -155,11 +155,11 @@ struct WallObservationExchange {
       }
       if (pd::NProcs() > 1) {
         std::vector<int> order;
-        to = detail::GroupByRank(std::move(destinations), order, sizeof(Row));
+        to = detail::GroupByRank(std::move(destinations), order);
         for (int slot = 0; slot < to.back(); ++slot)
           remote[order[slot]].slot = slot;
         from = detail::ReceiveOffsets(
-            to, sizeof(Row), "EB2 wall observation MPI count overflow.");
+            to, "EB2 wall observation MPI count overflow.");
       }
     }
     AMREX_ALWAYS_ASSERT(rows.size() == std::size_t(jobs));

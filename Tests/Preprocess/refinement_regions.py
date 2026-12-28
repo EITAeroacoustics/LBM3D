@@ -196,6 +196,18 @@ def exercise(root, writer, solver):
     final = root / "actual.txt"
     partial = root / "actual.txt.partial"
 
+    # A sparse file represents the first unbroadcastable length. AMReX
+    # needs an extra byte for its terminator, even in preflight.
+    (root / "bad.inputs").write_text(BASE + REPLAY)
+    with final.open("xb") as stream:
+        stream.truncate(2**31 - 2)
+    launch(
+        root, 2, writer, "--check-config", "bad.inputs", failure="AMReX broadcast limit"
+    )
+    assert final.stat().st_size == 2**31 - 2
+    assert not partial.exists() and not (root / "package").exists()
+    final.unlink()
+
     def reject_layout(
         mode="--check-config", package="package", error="refinement.layout_output:"
     ):

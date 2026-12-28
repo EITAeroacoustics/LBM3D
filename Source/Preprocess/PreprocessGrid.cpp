@@ -2,12 +2,12 @@
 #include "CapacityLimits.H"
 #include "MemoryInputBuffer.H"
 
+#include <CaseInput.H>
 #include <RefinementBoxLimits.H>
 
 #include <AMReX.H>
 #include <AMReX_BoxList.H>
 #include <AMReX_Print.H>
-#include <AMReX_ParallelDescriptor.H>
 
 #include <algorithm>
 #include <istream>
@@ -25,7 +25,7 @@ std::vector<amrex::BoxArray> ReadSparseLayout(std::string const& path,
   std::vector<amrex::Vector<amrex::Box>> listed;
   {
     amrex::Vector<char> buffer;
-    amrex::ParallelDescriptor::ReadAndBcastFile(path, buffer);
+    case_io::detail::ReadArchiveText(path, buffer);
     lbm3d::case_io::MemoryInputBuffer input_buffer(buffer.data(),
                                                    buffer.size() - 1);
     std::istream input(&input_buffer);

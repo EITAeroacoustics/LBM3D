@@ -232,25 +232,24 @@ void ReflectedTargetRoutes::BindSlots(
   }
   m_source_count = m_source_routes.size();
   // Local routes never enter the MPI payload.
-  auto const send_offsets = detail::GroupByRank(
-      std::move(remote), m_send_indices, sizeof(ReflectedTargetRoute));
+  auto const send_offsets =
+      detail::GroupByRank(std::move(remote), m_send_indices);
+  auto const receive_offsets = detail::ReceiveOffsets(
+      send_offsets, "Too many received reflected routes for local indices.");
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      m_target_sources.size() <=
+          std::size_t(std::numeric_limits<int>::max() - receive_offsets.back()),
+      "Too many local and received reflected routes for GPU indices.");
   std::vector<ReflectedTargetRoute> send_routes;
   send_routes.reserve(m_send_indices.size());
   for (int index : m_send_indices) {
     send_routes.push_back(m_source_routes[index]);
   }
-  auto const receive_offsets = detail::ReceiveOffsets(
-      send_offsets, sizeof(ReflectedTargetRoute),
-      "Too many received reflected routes for MPI_Alltoallv.");
   m_received_routes =
       detail::ExchangePayload(send_routes, send_offsets, receive_offsets);
   decltype(send_routes)().swap(send_routes);
   // Keep local entries first, then received entries in MPI order. Sort
   // the gather indices directly, using the same encoding as RoutedMassView.
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      m_target_sources.size() <= std::size_t(std::numeric_limits<int>::max()) -
-                                     m_received_routes.size(),
-      "Too many local and received reflected routes for GPU indices.");
   m_target_sources.reserve(m_target_sources.size() + m_received_routes.size());
   for (int rank = 0; rank < ranks; ++rank) {
     for (int index = receive_offsets[rank]; index < receive_offsets[rank + 1];

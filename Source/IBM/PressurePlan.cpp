@@ -118,9 +118,8 @@ std::vector<int> GatherGeometry(std::map<Cell, Patch>& geometry,
     else
       requests.emplace_back(mapping[box], cell);
   }
-  auto to = GroupByRank(std::move(requests), asked, sizeof(Patch));
-  auto const from =
-      ReceiveOffsets(to, sizeof(Patch), "PGE geometry halo overflow.");
+  auto to = GroupByRank(std::move(requests), asked);
+  auto const from = ReceiveOffsets(to, "PGE geometry halo overflow.");
   auto const queries = ExchangePayload(asked, to, from);
   std::vector<Patch> answers;
   answers.reserve(queries.size());
@@ -194,8 +193,7 @@ void PressurePlan::Define(std::vector<WallReturn::Job>& jobs,
   // Density requests are a subset of the geometry halo. Empty peers and
   // ranks with only exports still participate in the separate exchange.
   SelectDensities(asked, to, neighbors, pending_terms);
-  auto const from =
-      ReceiveOffsets(to, sizeof(Cell), "PGE density halo overflow.");
+  auto const from = ReceiveOffsets(to, "PGE density halo overflow.");
   pending_send = ExchangePayload(asked, to, from);
   exchange.Define(from, to, staging);
   pd::ReduceRealMax(error);
