@@ -70,7 +70,8 @@ def summarize(lines, ranks):
             if devices.setdefault(rank, device) != device:
                 raise ValueError(f"GPU changed for rank {rank}")
         elif name in ("LBM_PAYLOAD", "LBM_OUTPUT_STORAGE"):
-            window = "init" if phase in ("initialize", "restore") else "run"
+            # Probe buffers are bound before initialization or restart completes.
+            window = "init" if phase in ("initialize", "restore", "probes") else "run"
         index = 0
         if name == "FWH_BATCH":
             index = ordinal[level, rank]

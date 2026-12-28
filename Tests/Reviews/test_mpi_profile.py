@@ -104,6 +104,31 @@ def wall_log(pge=True):
 
 
 class MpiProfileTest(unittest.TestCase):
+    def test_refined_cells_and_rank_windows(self):
+        lines = ["LBM_RUN_REFINED ranks=2 levels=2 level_cells=30,40"]
+        for rank in range(2):
+            for level, cells in enumerate(((10, 0), (20, 40))[rank]):
+                row = record(level, rank, cells, halo_calls=40 if level else 30)
+                lines.append(row.replace("window_s=1", f"window_s={rank + 1}"))
+        lines.append("LBM_REFINED_TIMING steps=20 elapsed_max_s=2")
+        log = "\n".join(lines)
+        self.assertEqual(len(summarize(log, 2, 2)), 2)
+        for old, new, reason in (
+            ("window_s=1", "window_s=2", "timing window"),
+            ("cells=10", "cells=9", "level_cells"),
+            ("30,40", "30", "level_cells"),
+            ("ranks=2", "ranks=3", "ranks"),
+            ("elapsed_max_s=2", "elapsed_max_s=1", "elapsed_max_s"),
+        ):
+            with self.subTest(old=old), self.assertRaisesRegex(ValueError, reason):
+                summarize(log.replace(old, new, 1), 2, 2)
+
+    def test_single_level_header(self):
+        log = "LBM_RUN ranks=1 cells=2,3,4\n" + record(0, 0, 24)
+        self.assertEqual(len(summarize(log, 1, 1)), 1)
+        with self.assertRaisesRegex(ValueError, "cells"):
+            summarize(log.replace("cells=24", "cells=23"), 1, 1)
+
     def test_inactive_wall_columns(self):
         fields = wall_log().splitlines()[-1].split()
         extra = "".join(

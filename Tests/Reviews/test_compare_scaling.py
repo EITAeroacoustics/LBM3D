@@ -27,6 +27,7 @@ from Benchmarks.SquareDuctScaling.T16_square_duct_scaling import (
     pure_step_timing,
     reflecting_work,
     run_mode,
+    sha256,
     solver_mapping,
     timing_summary,
 )
@@ -64,6 +65,8 @@ class ScalingSetupTest(unittest.TestCase):
         else:
             print(
                 "turbulence.model = laminar\nwall.model = resolved\nCASE PACKAGE mapping=weighted_sfc",
+                f"LBM_RUN package=package ranks={ranks} boxes=4 cells=8,32,8",
+                sep="\n",
                 file=stdout,
             )
             per_rank = 4 // ranks
@@ -119,6 +122,29 @@ class ScalingSetupTest(unittest.TestCase):
             moved.mkdir()
             (root / "strong").rename(moved / "strong")
             verify_files(report, moved)
+            path = moved / "strong/4gpu-r1/run.log"
+            text = path.read_text()
+            four = next(run for run in mode["runs"] if run["gpus"] == 4)
+            for changed, reason in (
+                (text.replace("cells=512", "cells=511", 1), "cell count"),
+                (text.replace("box_ids=1", "box_ids=0"), "more than once"),
+                (text.replace("rank=1 boxes", "rank=0 boxes", 1), "rank-to-box"),
+                (text.replace("boxes=4 cells", "boxes=5 cells"), "incomplete"),
+                (
+                    text.replace("box_ids=0", "box_ids=x")
+                    .replace("box_ids=1", "box_ids=0")
+                    .replace("box_ids=x", "box_ids=1"),
+                    "mapping changed",
+                ),
+            ):
+                path.write_text(changed)
+                with (
+                    self.subTest(reason=reason),
+                    patch.dict(four, log_sha256=sha256(path)),
+                    self.assertRaisesRegex(ValueError, reason),
+                ):
+                    verify_files(report, moved)
+            path.write_text(text)
             run = mode["runs"][0]
             with patch.dict(run, elapsed_max_s=0.4, sec_per_step=0.02):
                 with self.assertRaisesRegex(ValueError, "timing"):
@@ -386,7 +412,18 @@ class ScalingComparisonTest(unittest.TestCase):
         # Synthetic qualification for the comparison unit tests only.
         self.archived = copy.deepcopy(self.old)
         self.old["timed_steps"] = 20
-        for mode in self.old["modes"].values():
+        for name, mode in self.old["modes"].items():
+            # The old 128-wide fixture has no wall records. Each y slice has
+            # 508 wall cells, with 512 strong or 128*ranks weak slices.
+            mode["reflecting_work"] = {
+                str(n): {
+                    "per_rank": [
+                        {"cells": 508 * (512 // n if name == "strong" else 128)}
+                        for _ in range(n)
+                    ]
+                }
+                for n in (1, 2, 4)
+            }
             for run in mode["runs"]:
                 run["elapsed_max_s"] = run["sec_per_step"] * 20
         self.old.update(
@@ -740,6 +777,25 @@ class ScalingComparisonTest(unittest.TestCase):
         self.new["timed_steps"] = 50
         with self.assertRaisesRegex(ValueError, "10\\+20"):
             compare(self.old, self.new)
+
+    def test_invalid_workload_on_either_side(self):
+        for name in ("strong", "weak"):
+            mode = self.new["modes"][name]
+            for row, field in (
+                (mode, "cells_per_gpu_at_four_ranks"),
+                (mode["reflecting_work"]["2"]["per_rank"][0], "cells"),
+            ):
+                with (
+                    self.subTest(name=name, field=field),
+                    patch.dict(row, {field: row[field] - 1}),
+                ):
+                    for pair in (
+                        (self.old, self.new),
+                        (self.new, self.old),
+                        (self.new, self.new),
+                    ):
+                        with self.assertRaisesRegex(ValueError, "cell"):
+                            compare(*pair)
 
     def test_matching_inconsistent_reports_are_rejected(self):
         mode = self.new["modes"]["strong"]

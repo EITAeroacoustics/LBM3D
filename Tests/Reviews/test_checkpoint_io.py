@@ -115,6 +115,7 @@ class ResourceSummaryTest(unittest.TestCase):
         ]
         report = summarize(lines, 2)
         self.assertEqual([r["phase"] for r in report], ["grid", "surface", "probes"])
+        self.assertEqual([r["window"] for r in report], ["run", "run", "init"])
         for row in report:
             self.assertEqual(row["metrics"]["host_bytes"]["rank_sum"], 12)
             self.assertEqual(row["metrics"]["device_bytes"]["max_rank"], 0)

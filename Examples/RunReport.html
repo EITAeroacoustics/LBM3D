@@ -88,7 +88,7 @@ function signed(fields,key) {
     return n;
 }
 function count(fields, key) { return value(fields, key, true); }
-const phases = ["surface_read","surface_fluid","surface_eb","surface_plans","ibm_plan","initialize","restore","run","checkpoint","frame","finalize_outputs"];
+const phases = ["surface_read","surface_fluid","surface_eb","surface_plans","sampling_plan","ibm_plan","initialize","restore","run","checkpoint","frame","finalize_outputs"];
 // MPI output may interleave ranks. Keep each rank's order, compare step
 // membership across ranks, and retain no time series of physical samples.
 class Report {

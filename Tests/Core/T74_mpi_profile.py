@@ -110,6 +110,53 @@ def check_route_phases(group, ranks, *, wall=False):
                 raise ValueError("unbalanced AA route " + k)
 
 
+def check_window(log, rows, ranks, levels):
+    # Every level repeats the same rank-local window. Different ranks need
+    # not have identical wall times.
+    if any(
+        row["window_s"] != rows[0, rank]["window_s"] for (_, rank), row in rows.items()
+    ):
+        raise ValueError("inconsistent per-rank timing window across levels")
+
+    # Standalone profile fragments have no application header or timing line.
+    headers = re.findall(r"\bLBM_RUN(?:_REFINED)? (.*)", log)
+    if headers:
+        if len(headers) != 1:
+            raise ValueError("multiple run headers")
+        fields = dict(
+            re.findall(r"\b(ranks|levels|level_cells|cells)=(\S+)", headers[0])
+        )
+        if (
+            int(fields.get("ranks", 0)) != ranks
+            or int(fields.get("levels", 1)) != levels
+        ):
+            raise ValueError("profile ranks or levels disagree with run header")
+        if levels == 1:
+            shape = fields.get("cells", "").split(",")
+            if len(shape) != 3:
+                raise ValueError("missing grid dimensions")
+            expected = [math.prod(map(int, shape))]
+        else:
+            expected = [int(n) for n in fields.get("level_cells", "").split(",") if n]
+        counts = [
+            sum(rows[level, r]["cells"] for r in range(ranks))
+            for level in range(levels)
+        ]
+        if counts != expected:
+            raise ValueError("profile cells disagree with cells or level_cells")
+
+    timings = re.findall(r"\bLBM_(?:REFINED|SINGLE_LEVEL)_TIMING (.*)", log)
+    if timings:
+        elapsed = re.findall(r"\bsteps=20 elapsed_max_s=(\S+)", timings[0])
+        peak = max(rows[0, rank]["window_s"] for rank in range(ranks))
+        if (
+            len(timings) != 1
+            or len(elapsed) != 1
+            or not math.isclose(peak, float(elapsed[0]), rel_tol=1e-8)
+        ):
+            raise ValueError("profile window disagrees with elapsed_max_s")
+
+
 def summarize(log: str, ranks: int, levels: int) -> list[dict]:
     if ranks < 1 or levels < 1:
         raise ValueError("positive rank and level counts required")
@@ -131,6 +178,7 @@ def summarize(log: str, ranks: int, levels: int) -> list[dict]:
         raise ValueError(
             "profile must contain every requested level and rank exactly once"
         )
+    check_window(log, rows, ranks, levels)
     remote = wall_plans(log, rows.values(), ranks)
     result = []
     for level in range(levels):

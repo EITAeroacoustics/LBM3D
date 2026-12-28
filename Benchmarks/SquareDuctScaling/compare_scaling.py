@@ -13,6 +13,10 @@ else:
     import T16_square_duct_scaling as t16
 
 
+def duct_length(mode, name, ranks):
+    return mode["grid_size"] * (mode["strong_y_factor"] if name == "strong" else ranks)
+
+
 def check_windows(mode, name, steps=20):
     runs = mode["runs"]
     expected = [
@@ -29,9 +33,19 @@ def check_windows(mode, name, steps=20):
         raise ValueError(f"{name} invalid step time or elapsed time")
     if mode.get("summary") != t16.timing_summary(runs, name):
         raise ValueError(f"{name} summary disagrees with measured windows")
+    grid = mode["grid_size"]
+    if mode["cells_per_gpu_at_four_ranks"] * 4 != grid**2 * duct_length(mode, name, 4):
+        raise ValueError(f"{name} inconsistent four-rank cell count")
     for ranks in t16.RANKS:
         if sorted(mode["y_slab_owners"][str(ranks)]) != list(range(ranks)):
             raise ValueError(f"{name} invalid y_slab_owners for {ranks} GPUs")
+        # Each rank owns a complete slab. Count each x/z corner just once.
+        length = duct_length(mode, name, ranks)
+        walls = mode["reflecting_work"][str(ranks)]["per_rank"]
+        if len(walls) != ranks or any(
+            row["cells"] * ranks != (4 * grid - 4) * length for row in walls
+        ):
+            raise ValueError(f"{name} inconsistent reflecting cells for {ranks} GPUs")
 
 
 def step_times(mode, ranks):
@@ -247,6 +261,7 @@ def verify_files(report, root):
         if len(records) != len(jobs):
             raise ValueError(f"{directory}: incomplete or extra commands")
         work = {}
+        mappings = {}
         for record, (ranks, run) in zip(records, jobs):
             key = str(ranks)
             stage = "solve" if run else "preprocess"
@@ -279,9 +294,9 @@ def verify_files(report, root):
             text = log.read_text(errors="replace")
             if f' stage={stage} ranks={ranks} input={source} cwd="{cwd}"' not in text:
                 raise ValueError(f"unexpected stage, rank count or input: {log}")
+            grid = mode["grid_size"]
+            length = duct_length(mode, name, ranks)
             if not run:
-                grid = mode["grid_size"]
-                length = grid * (mode["strong_y_factor"] if name == "strong" else ranks)
                 block = mode["max_grid_size_xz"]
                 expected = {
                     "case.type = square_duct",
@@ -294,6 +309,20 @@ def verify_files(report, root):
                         f"incomplete preprocessing or grid mismatch: {log}"
                     )
                 continue
+            # The package Header need not survive relocation. Check the logged
+            # domain, complete box ownership and repeatability without assuming
+            # that adjacent box IDs occupy the same slab.
+            boxes = re.findall(
+                rf"\bLBM_RUN .*? ranks={ranks} boxes=(\d+) cells={grid},{length},{grid}\b",
+                text,
+            )
+            if len(boxes) != 1 or not 0 < int(boxes[0]) <= len(text):
+                raise ValueError(f"invalid solver domain: {log}")
+            owners = t16.solver_mapping(
+                text, ranks, int(boxes[0]), slab_cells=grid**2 * length // ranks
+            )
+            if mappings.setdefault(ranks, owners) != owners:
+                raise ValueError(f"solver mapping changed between repeats: {log}")
             if (
                 t16.pure_step_timing(
                     log, text, expected_mapping=mode.get("mapping", "automatic")

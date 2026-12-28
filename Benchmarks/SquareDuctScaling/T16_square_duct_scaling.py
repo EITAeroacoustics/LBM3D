@@ -35,7 +35,7 @@ BOX = re.compile(
 )
 # MPI stdout may place another rank's mapping after text on the same line.
 CASE_MAPPING = re.compile(
-    r"CASE_MAPPING rank=(\d+) boxes=(\d+) cells=\d+ "
+    r"CASE_MAPPING rank=(\d+) boxes=(\d+) cells=(\d+) "
     r"box_ids=([0-9,]*)(?=\s|$)",
 )
 HALO = re.compile(
@@ -201,13 +201,17 @@ def grid_boxes(header: Path) -> list[re.Match[str]]:
     return boxes
 
 
-def solver_mapping(content: str, ranks: int, box_count: int) -> list[int]:
+def solver_mapping(
+    content: str, ranks: int, box_count: int, *, slab_cells: int | None = None
+) -> list[int]:
     owners = [-1] * box_count
     seen_ranks = set()
     for match in CASE_MAPPING.finditer(content):
         rank = int(match[1])
         count = int(match[2])
-        box_ids = [int(value) for value in match[3].split(",") if value]
+        if slab_cells is not None and int(match[3]) != slab_cells:
+            raise ValueError(f"unexpected cell count for rank {rank}")
+        box_ids = [int(value) for value in match[4].split(",") if value]
         if rank >= ranks or rank in seen_ranks or count != len(box_ids):
             raise ValueError("invalid solver rank-to-box report")
         seen_ranks.add(rank)
@@ -431,8 +435,10 @@ def run_mode(
                 raise RuntimeError(f"unexpected timing output: {work}")
             elapsed, seconds = pure_step_timing(log, content)
             boxes = grid_boxes(package / "Header")
-            owners = solver_mapping(content, ranks, len(boxes))
             y_cells = strong_y_cells if mode == "strong" else ranks * grid
+            owners = solver_mapping(
+                content, ranks, len(boxes), slab_cells=grid**2 * y_cells // ranks
+            )
             slabs = check_y_slabs(boxes, owners, ranks, y_cells)
             devices = device_placement(content, ranks, launch.bind_local_core)
             workload = reflecting_work(content, ranks)
