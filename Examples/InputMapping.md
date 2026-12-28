@@ -29,7 +29,9 @@
 | `plane.output`、`plane.axis`、`plane.cell_index` | `lbm3d.sample_plane_path`、`lbm3d.sample_plane_axis`、`lbm3d.sample_plane_index` | 单层截面前缀，x/y/z 映射为 0/1/2 |
 | `plane.position` | `lbm3d.sample_plane_position` | XDMF 物理位置，替代索引。第二截面将 plane 换为 plane2 |
 | `series.interval_steps` | `lbm3d.series_interval_steps` | 可选正整数，全部 XDMF 项按完整粗步同步采样，保留起点与终点 |
-| `volume.output` | `lbm3d.volume_path` | 单层或分层三维终态，XDMF + Parallel HDF5，默认关闭 |
+| `volume.output` | `lbm3d.volume_path` | 单层或分层三维体场前缀，默认关闭 |
+| `volume.format` | `lbm3d.volume_format` | `xdmf`（默认）、`plotfile` 或构建时启用的 `cgns`，须指定前缀 |
+| `volume.max_staging_mib` | `lbm3d.volume_max_staging_mib` | 仅限后两者，每秩格式展开上限，正整数 MiB，默认 2048 |
 | `surface.output` | `lbm3d.surfel_density_path` | 分层 EB2 表面面元质心密度，XDMF |
 | `domain.lower_corner`、`domain.upper_corner` | `geometry.prob_lo`、`geometry.prob_hi` | 三个物理坐标 |
 | `grid.cell_counts` | `amr.n_cell` | 三个正整数 |

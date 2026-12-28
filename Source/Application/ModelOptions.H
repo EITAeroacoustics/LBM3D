@@ -12,7 +12,7 @@ namespace lbm3d {
 namespace input {
 class OptionReader;
 } // namespace input
-struct LoadedCasePackage;
+struct CaseInput;
 
 enum class WallModel { Resolved, Spalding, EbWmles };
 
@@ -200,7 +200,7 @@ struct ModelOptions {
   // identity.
   PhysicsParameters Parameters() const;
   // Check every level even when no preflight report is requested.
-  void ValidatePackage(LoadedCasePackage const& package, double nu,
+  void ValidatePackage(CaseInput const& source, double nu,
                        std::ostream* report) const;
   void AppendIdentity(std::ostream& out) const;
 };

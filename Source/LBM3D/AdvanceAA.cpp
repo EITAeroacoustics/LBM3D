@@ -3,6 +3,7 @@
 #include "LBM3D.H"
 #include <MpiProfile.H>
 #include "AAWorkPlan.H"
+#include "CellOffset.H"
 #include "Collision.H"
 #include "HaloExchange.H"
 #include "PopulationStepCorrection.H"
@@ -118,11 +119,8 @@ void LaunchAABatchedImpl(DistributionFab& distribution,
                               unsigned(index % detail::aa_group_size);
         if (cell >= unsigned(group.cell_count))
           return;
-        unsigned const row = cell / unsigned(group.nx);
-        unsigned const plane = row / unsigned(group.ny);
-        int const i = group.lo_x + int(cell - row * group.nx);
-        int const j = group.lo_y + int(row - plane * group.ny);
-        int const k = group.lo_z + int(plane);
+        auto const [i, j, k] = detail::CellFromOffset(
+            cell, {group.lo_x, group.lo_y, group.lo_z}, group.nx, group.ny);
         Real const strength =
             Sponge ? strengths[group.strength_box](i, j, k, 0) : 0.;
         AdvanceCell<Even, Forced, Sponge>(states[group.local_box], i, j, k,

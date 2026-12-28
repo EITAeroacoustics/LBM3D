@@ -11,15 +11,25 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <string_view>
 
 namespace lbm3d::case_io::detail {
 
+// Reader-only bindings. Borrow the input buffer only during manifest
+// validation.
+struct ManifestRead {
+  LoadedCasePackage const& package;
+  std::string_view header;
+  std::uint64_t facets = 0, support = 0, static_identity = 0;
+  bool prepared = false;
+};
+
 // Only the I/O rank visits these small metadata files. The archive readers
 // still verify the distributed indexes and each owned block on actual read.
-inline std::string
-PackageManifest(std::string const& directory, int levels, bool eb, bool sponge,
-                std::string const& version, LoadedCasePackage const* reading,
-                std::array<std::uint64_t, 3>* wall = nullptr) {
+inline std::string PackageManifest(std::string const& directory, int levels,
+                                   bool eb, bool sponge,
+                                   std::string const& version,
+                                   ManifestRead* reading) {
   std::ostringstream out;
   bool const vismf = version == case_version_vismf;
   out << version << " levels=" << levels << " eb2=" << eb
@@ -44,7 +54,17 @@ PackageManifest(std::string const& directory, int levels, bool eb, bool sponge,
     out << name << " " << hash << '\n';
     return hash;
   };
-  bind("Header");
+  if (reading) {
+    // Verify exactly the parsed bytes, without AMReX's trailing NUL.
+    auto const header = reading->header;
+    out << "Header "
+        << Digest(header.data(), header.size(), Digest("Header", 6)) << '\n';
+  } else {
+    bind("Header");
+  }
+  // The AA identity XORs exactly the path-prefixed hashes of EB2, each
+  // fluid-volume archive and the sponge. It excludes initial fields and facets.
+  std::uint64_t static_identity = 0;
   auto archive = [&](std::string const& name, int components = 0,
                      amrex::BoxArray const* expected = nullptr) {
     auto const hash = bind(name + "/Identity", vismf && components);
@@ -72,7 +92,7 @@ PackageManifest(std::string const& directory, int levels, bool eb, bool sponge,
   };
   for (int level = 0; level < levels; ++level) {
     archive(InitialMacrosName(level), 4,
-            reading ? &LevelBoxes(*reading, level) : nullptr);
+            reading ? &LevelBoxes(reading->package, level) : nullptr);
     if (eb) {
       auto const base = "Level" + std::to_string(level) + "/";
       auto const support = archive(base + "Surfels");
@@ -80,28 +100,34 @@ PackageManifest(std::string const& directory, int levels, bool eb, bool sponge,
           std::filesystem::exists(directory + "/" + base + "SurfelFacets")
               ? archive(base + "SurfelFacets")
               : 0;
-      if (wall && level == levels - 1)
-        *wall = {facets, support, 0};
+      static_identity ^= support;
+      if (reading && level == levels - 1) {
+        reading->facets = facets;
+        reading->support = support;
+      }
       if (vismf && !reading)
         Sync(directory + "/" + base, true);
     }
   }
   if (eb) {
-    archive("EB2");
+    static_identity ^= archive("EB2");
     bind("EbWork");
     bind("EbRoutes");
     bind("EbSamples");
     // Geometry without a usable native stencil remains valid for flow only.
     bool const prepared =
         std::filesystem::exists(directory + "/SurfaceSupportV2");
-    if (wall)
-      (*wall)[2] = prepared;
+    if (reading)
+      reading->prepared = prepared;
     if (prepared)
       archive("SurfaceSupportV2");
   }
   if (sponge)
-    archive("SpongeStrength", 1,
-            reading ? &reading->sponge_layout.boxes : nullptr);
+    static_identity ^=
+        archive("SpongeStrength", 1,
+                reading ? &reading->package.sponge_layout.boxes : nullptr);
+  if (reading)
+    reading->static_identity = static_identity;
   return out.str();
 }
 } // namespace lbm3d::case_io::detail

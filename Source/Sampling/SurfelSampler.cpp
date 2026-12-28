@@ -223,7 +223,7 @@ void CheckShell(std::size_t cells, std::size_t width, std::size_t limit,
 // Pinning cannot exceed physical RAM. Current system free memory is not
 // a hard limit, and page-lock quotas differ across accelerator backends.
 std::size_t MarkLimit() {
-#if defined(AMREX_USE_CUDA) && defined(_SC_PHYS_PAGES)
+#if defined(AMREX_USE_GPU) && defined(_SC_PHYS_PAGES)
   auto const pages = sysconf(_SC_PHYS_PAGES);
   auto const size = sysconf(_SC_PAGESIZE);
   if (pages > 0 && size > 0 && std::size_t(pages) <= address_limit / size)
@@ -232,15 +232,14 @@ std::size_t MarkLimit() {
   return address_limit;
 }
 
-std::size_t MomentLimit([[maybe_unused]] bool first_frame) {
-#ifdef AMREX_USE_CUDA
-  auto const* arena = amrex::The_Arena();
-  if (!arena->isHostAccessible()) {
-    std::size_t const total = amrex::Gpu::Device::totalGlobalMem();
-    // Initial temporaries may be released before sampling. Recheck after
-    // solver and CSR allocation, crediting reusable arena space only once.
-    auto const* pool = dynamic_cast<amrex::CArena const*>(arena);
-    if (!first_frame || !pool)
+std::size_t MomentHeadroom() {
+  auto const total = detail::DeviceByteLimit();
+#ifdef AMREX_USE_GPU
+  // Initial temporaries may be released before sampling. Recheck after
+  // solver and CSR allocation, crediting reusable arena space only once.
+  if (total < address_limit) {
+    auto const* pool = dynamic_cast<amrex::CArena const*>(amrex::The_Arena());
+    if (!pool)
       return total;
     std::size_t const reserved = pool->heap_space_used();
     std::size_t const used = pool->heap_space_actually_used();
@@ -249,7 +248,7 @@ std::size_t MomentLimit([[maybe_unused]] bool first_frame) {
     return free + std::min(total - free, reusable);
   }
 #endif
-  return address_limit;
+  return total;
 }
 
 void CheckSamplingBudget(SampleStorage const& bytes, std::size_t pin_limit,
@@ -258,8 +257,7 @@ void CheckSamplingBudget(SampleStorage const& bytes, std::size_t pin_limit,
   namespace pd = amrex::ParallelDescriptor;
   auto const host = bytes.HostBytes();
   auto const owner = case_io::FirstFailure(
-      host > address_limit || bytes.pinned > pin_limit ||
-      bytes.device > address_limit || bytes.device > device_limit);
+      !detail::FitsArrayBudget(bytes, device_limit, pin_limit));
   if (owner != pd::NProcs()) {
     auto const reason = "host_bytes=" + std::to_string(host) +
                         " pinned_bytes=" + std::to_string(bytes.pinned) +
@@ -313,7 +311,7 @@ void CheckSamplingBudget(SampleStorage const& bytes, std::size_t pin_limit,
       return;
     // No promise that a snapshot stays valid until first use. Only advise
     // here; the first-frame shell guard still checks at allocation time.
-    int const limited = case_io::FirstFailure(bytes.device > MomentLimit(true));
+    int const limited = case_io::FirstFailure(bytes.device > MomentHeadroom());
     if (limited != pd::NProcs())
       amrex::Print()
           << "WARNING sampling arrays exceed current device headroom rank="
@@ -423,7 +421,7 @@ void FillMomentShell(Source const& solver, OutputMask const& mask,
   if constexpr (N == 4) {
     if (!frame.checked_first_frame) {
       CheckShell(std::max(frame.peak_shell_cells, plan.local_shell_cells),
-                 moment_bytes, MomentLimit(true), "FW-H first frame");
+                 moment_bytes, MomentHeadroom(), "FW-H first frame");
       frame.checked_first_frame = true;
     }
   }
@@ -571,11 +569,12 @@ SampleStorage SurfaceSamplingPlan::FrameSize::Total() const {
 }
 
 void SampleStorage::CheckCapacity(bool report, char const* phase) const {
-  CheckSamplingBudget(*this, MarkLimit(), MomentLimit(false), report, phase);
+  CheckSamplingBudget(*this, MarkLimit(), detail::DeviceByteLimit(), report,
+                      phase);
 }
 
 void MomentFrame::CheckAvailable(SampleStorage const& pending) {
-  CheckSamplingBudget(pending, MarkLimit(), MomentLimit(true), false);
+  CheckSamplingBudget(pending, MarkLimit(), MomentHeadroom(), false);
 }
 
 bool MomentFrame::HasSource(bool direct) const {
@@ -598,7 +597,8 @@ void MomentFrame::PlanStorage(std::size_t peak_cells, bool sample,
                               bool report) {
   storage->peak_shell_cells = peak_cells;
   if (sample)
-    CheckShell(peak_cells, moment_bytes, MomentLimit(false), "FW-H plan");
+    CheckShell(peak_cells, moment_bytes, detail::DeviceByteLimit(),
+               "FW-H plan");
   if (!report)
     return;
   namespace pd = amrex::ParallelDescriptor;
@@ -676,7 +676,7 @@ std::size_t CentroidBudget::Cache(SurfaceSamplingPlan& plan) {
   if (!remaining)
     remaining = std::min<std::size_t>(
         32u << 20, amrex::Gpu::Device::freeMemAvailable() / 64);
-  auto const available = MomentLimit(true);
+  auto const available = MomentHeadroom();
   auto const spare = available - std::min(available, frame_bytes);
   auto const limit = std::min(*remaining, spare);
   auto left = limit;

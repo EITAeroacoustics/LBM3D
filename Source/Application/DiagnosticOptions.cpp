@@ -1,5 +1,6 @@
 #include "DiagnosticOptions.H"
 #include "ProbeSeries.H"
+#include "VolumeFormat.H"
 
 #include <UserInput.H>
 
@@ -46,19 +47,47 @@ void DeclareProbe(input::FilePlan& files, std::string const& key,
   files.Output(key, ProbeSeries::PartialOutputPath(output), "probe output");
 }
 
-void DeclareField(input::FilePlan& files, std::string const& key,
-                  std::string const& path) {
-  if (path.empty())
-    return;
+static void CheckFieldPrefix(std::string const& key, std::string const& path) {
   auto const name = std::filesystem::path(path).filename();
   if (name.empty() || name == "." || name == ".." || name.has_extension())
     throw std::runtime_error(
         key + ": expected an output prefix without a file extension");
   if (name.string().find_first_of("<>&\":\r\n") != std::string::npos)
     throw std::runtime_error("Invalid XDMF output filename: " + path);
+}
+
+void DeclareField(input::FilePlan& files, std::string const& key,
+                  std::string const& path) {
+  if (path.empty())
+    return;
+  CheckFieldPrefix(key, path);
   auto const xml = path + ".xdmf";
   for (auto const& target : {xml, xml + ".tmp", path + ".h5"})
     files.Output(key, target, "plane output, surface or volume", true);
+}
+
+VolumeFormat ParseVolumeFormat(std::string const& name) {
+  if (name == "xdmf")
+    return VolumeFormat::Xdmf;
+  if (name == "plotfile")
+    return VolumeFormat::Plotfile;
+  if (name == "cgns") {
+#if LBM_ENABLE_CGNS
+    return VolumeFormat::Cgns;
+#else
+    throw std::runtime_error(
+        "volume.format = cgns requires LBM_ENABLE_CGNS=ON");
+#endif
+  }
+  throw std::runtime_error("volume.format expects xdmf, plotfile or cgns");
+}
+
+void DeclareVolume(input::FilePlan& files, std::string const& key,
+                   VolumeRequest const& request) {
+  if (request.format == VolumeFormat::Xdmf)
+    return DeclareField(files, key, request.prefix);
+  CheckFieldPrefix(key, request.prefix);
+  files.Output(key, request.Directory(), "volume directory", true);
 }
 
 namespace {
@@ -257,9 +286,25 @@ void ReadDiagnosticOptions(input::OptionReader& options) {
   if (options.Has("series.interval_steps"))
     options.Read("series.interval_steps", "lbm3d.series_interval_steps")
         .Integer(1);
+  if (options.Has("volume.output") || options.Has("volume.format") ||
+      options.Has("volume.max_staging_mib")) {
+    VolumeRequest request;
+    request.prefix =
+        options.Read("volume.output", "lbm3d.volume_path").words.front();
+    if (options.Has("volume.format"))
+      request.format = ParseVolumeFormat(
+          options.Read("volume.format", "lbm3d.volume_format").words.front());
+    if (options.Has("volume.max_staging_mib")) {
+      auto const& limit = options.Read("volume.max_staging_mib",
+                                       "lbm3d.volume_max_staging_mib");
+      if (request.format == VolumeFormat::Xdmf)
+        limit.Fail("volume.max_staging_mib requires plotfile or cgns");
+      limit.Integer(1);
+    }
+    DeclareVolume(options.Files(), "volume.output", request);
+  }
   for (auto const& [key, target] :
-       {std::pair{"volume.output", "lbm3d.volume_path"},
-        std::pair{"surface.output", "lbm3d.surfel_density_path"},
+       {std::pair{"surface.output", "lbm3d.surfel_density_path"},
         std::pair{"wall.output", "lbm3d.wall_path"}}) {
     if (!options.Has(key))
       continue;

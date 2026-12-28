@@ -13,7 +13,7 @@ from Tests.Core import T83_package_contract as package_test
 
 
 class PackageTargetTest(unittest.TestCase):
-    def exercise(self, *targets):
+    def exercise(self, *targets, default_only=False):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         work = Path(directory.name)
@@ -23,7 +23,8 @@ class PackageTargetTest(unittest.TestCase):
             calls.append((binary, text, ranks, check, error))
             if error in ("EbRoutes", "EbSamples"):
                 self.assertEqual((ranks, check), (2, True))
-                self.assertIn("run.mapping = locality_sfc", text)
+                if not default_only:
+                    self.assertIn("run.mapping = locality_sfc", text)
                 hint = work / "package" / error
                 if hint.exists():
                     self.assertEqual(hint.read_bytes(), b"AA1 fixtureextra")
@@ -74,9 +75,24 @@ class PackageTargetTest(unittest.TestCase):
             redirect_stdout(io.StringIO()),
         ):
             package_test.check_targets(
-                work, launch, "preprocess", "solve", set(targets)
+                work,
+                launch,
+                "preprocess",
+                "solve",
+                set(targets),
+                default_only=default_only,
             )
         return calls
+
+    def test_default_mapping_keeps_all_manifest_checks(self):
+        calls = self.exercise("manifest", default_only=True)
+        self.assertEqual(len(calls), 14)
+        for _, text, *_ in calls:
+            self.assertNotIn("run.mapping", text)
+        self.assertEqual(
+            [row[2:] for row in calls],
+            [row[2:] for row in self.exercise("manifest")],
+        )
 
     def test_input_only_does_not_write_a_package(self):
         calls = self.exercise("input")

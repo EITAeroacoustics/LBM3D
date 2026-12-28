@@ -3,7 +3,8 @@
 #include "ModelOptions.H"
 #include "RunPlan.H"
 #include <ArchiveDriver.H>
-#include <CasePackage.H>
+#include <CaseInput.H>
+#include <utility>
 #include <InputSession.H>
 
 #include <AMReX.H>
@@ -59,9 +60,10 @@ int main(int argc, char* argv[]) {
                      lbm3d::case_io::DriverName(driver));
     amrex::ParmParse package_pp("package");
     package_pp.get("path", directory);
-    auto package = lbm3d::ReadCasePackage(directory);
+    lbm3d::CaseInput source(directory);
+    auto const& package = source.package;
     if (session.Enabled()) {
-      auto const geometry = lbm3d::LevelGeometry(package, 0);
+      auto const& geometry = source.geometries.front();
       std::ostringstream summary;
       summary << std::setprecision(17) << "# package=" << package.version
               << " levels=" << lbm3d::LevelCount(package)
@@ -95,7 +97,7 @@ int main(int argc, char* argv[]) {
       }
       session.Report(summary.str());
     }
-    lbm3d::RunPackage(directory, package, session);
+    lbm3d::RunPackage(std::move(source), session);
   } catch (std::exception const& error) {
     amrex::Abort(
         "LBM3D rank " + std::to_string(amrex::ParallelDescriptor::MyProc()) +

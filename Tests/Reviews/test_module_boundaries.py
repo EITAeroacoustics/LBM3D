@@ -48,7 +48,9 @@ class ModuleBoundariesTest(unittest.TestCase):
         )
 
     def test_mpi_lifecycle_and_shared_driver(self):
-        entry = self.write("Preprocess/preprocess.cpp", "amrex::Initialize(argc, argv);")
+        entry = self.write(
+            "Preprocess/preprocess.cpp", "amrex::Initialize(argc, argv);"
+        )
         driver = self.write("CaseIO/Mpio.H", "pd::ReduceIntMax(failed);")
         self.assertFalse(check_repository(self.root))
         entry.write_text(
@@ -64,6 +66,17 @@ class ModuleBoundariesTest(unittest.TestCase):
             "Mpio.H:1 route MPI_Allreduce",
         ):
             self.assertTrue(any(site in f for f in findings), findings)
+
+    def test_optional_driver_and_native_device_calls(self):
+        self.write("Output/GridCgns.cpp", "#include <cgnslib.h>\ncg_open(path);")
+        self.write("Input/DeviceTelemetry.H", "cudaGetDeviceProperties(p, d);")
+        self.write("Solver/Read.H", '// cg_close(f);\n"cudaMalloc()";')
+        self.write(
+            "Output/Series.cpp", "#include <cgnslib.h>\ncg_close(f);\ncudaFree(p);"
+        )
+        findings = [f for f in check_repository(self.root) if " isolate " in f]
+        self.assertEqual(len(findings), 3, findings)
+        self.assertTrue(all("Series.cpp" in f for f in findings))
 
     def test_preprocess_mpi_boundaries(self):
         self.writer.write_text(

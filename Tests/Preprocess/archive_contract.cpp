@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <exception>
 #include <filesystem>
+#include <future>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -196,6 +197,67 @@ void CheckSizeFailure(io::RecordLayout const& layout) {
   LBM_TEST_CHECK(!fs::exists("bad-record/Blocks.h5"));
 }
 
+void CheckPackedRecords(io::RecordLayout const& layout) {
+  auto scratch = io::HostStorage<char>();
+  auto fixed = [](int) { return 1; };
+  auto fill = [](int id, std::span<char> data) {
+    std::fill(data.begin(), data.end(), static_cast<char>('a' + id));
+  };
+  std::future<bool> task;
+  ExpectRejection("Invalid record packing on rank 1", [&] {
+    io::WritePackedRecords(
+        "packed-task", layout, fixed,
+        {scratch, fill, pd::MyProc() == 1 ? &task : nullptr});
+  });
+  LBM_TEST_CHECK(!fs::exists("packed-task"));
+  ExpectRejection("index capacity on rank 2", [&] {
+    io::WritePackedRecords("packed-zero", layout,
+                           [](int id) { return id == 2 ? 0 : 1; },
+                           {scratch, fill});
+  });
+  LBM_TEST_CHECK(!fs::exists("packed-zero/Blocks.h5"));
+  ExpectRejection("Parallel HDF5 transfer failed", [&] {
+    io::WritePackedRecords("packed-fail", layout, fixed,
+                           {scratch, [](int id, std::span<char> data) {
+                              if (id == 0)
+                                throw Fault::Access;
+                              data.front() = 'x';
+                            }});
+  });
+  LBM_TEST_CHECK(!fs::exists("packed-fail/Identity"));
+
+  // A multi-slice record between two short records is filled only once.
+  constexpr std::size_t window = 32u << 20;
+  auto length = [](int id) {
+    return id == 2 ? window + 13 : std::size_t(id + 1);
+  };
+  std::size_t sizes = 0, fills = 0, reads = 0;
+  io::WritePackedRecords("packed-rows", layout,
+                         [&](int id) {
+                           ++sizes;
+                           return length(id);
+                         },
+                         {scratch, [&](int id, std::span<char> data) {
+                            ++fills;
+                            LBM_TEST_CHECK(data.size() == length(id));
+                            fill(id, data);
+                          }});
+  auto const& ids = layout.Ids();
+  LBM_TEST_CHECK(sizes == ids.size() && fills == ids.size());
+  LBM_TEST_CHECK(scratch.size() <= window);
+  io::ReadRecordViews(
+      "packed-rows", layout,
+      [&](int id, std::string_view data) {
+        LBM_TEST_CHECK(reads < ids.size() && id == ids[reads]);
+        ++reads;
+        LBM_TEST_CHECK(data.size() == length(id));
+        LBM_TEST_CHECK(std::all_of(data.begin(), data.end(),
+                                   [id](char c) { return c == 'a' + id; }));
+      },
+      io::RecordBatch::Standard);
+  LBM_TEST_CHECK(reads == ids.size());
+}
+
 void Verify(bool close_failure, bool marker_failure) {
   LBM_TEST_CHECK(pd::NProcs() == 3);
   int const rank = pd::MyProc();
@@ -225,6 +287,7 @@ void Verify(bool close_failure, bool marker_failure) {
     amrex::Abort("Missed dataset failure");
   }
   CheckSizeFailure(layout);
+  CheckPackedRecords(layout);
   CheckStateDriver(false);
   CheckStateDriver(true);
   auto validate = [] { io::ValidateDriver(io::Driver::Mpio); };

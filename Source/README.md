@@ -12,6 +12,10 @@
 
 固定浸入边界的几何来源已确定为 CPU 前处理的 [AMReX EB2](../LBM3D实施任务.md#p2-ibm-eb2)。前处理写出 V24，`ReadRefinedFluidBoxes` 读取各层流体记录，`ReadEbBlocks` 读取最细层边界、梯度和输运计划。固定边界只接受 V24，早于 V24 的包须重新前处理。[GPU 反射和载荷](../Tests/IBM/eb_gpu_20261212.md)已接入，含 EB2 面片的 V24 支持 `lbm3d.surfel_density_path`。求解器继续从案例包获取几何，不在 GPU 端二次重建。
 
+V24 案例包在发布后视为不可变。读取端以同一份广播的 `Header` 字节解析并核验 `Manifest`，仅在校验成功后将来源、格式与静态摘要交给 `CaseFiles`。延迟初始化按值保留这份小描述，独立的按路径读取接口仍检查完成标记。AA 身份沿用 EB2、各层流体记录和海绵强度的带路径校验值异或，断点仍嵌入原始头，不常驻保存整包。使用已安装的 C++ SDK 时需一并重编依赖 `LoadedCasePackage` 的调用方。
+
+EB2 先按同一编码顺序校验并计长，再填充同步写入的一批记录。批次上限不限制单条超大记录的连续编码空间，该情况下按单条占用暂存并分段传输。每个进程仅为无序输入建立本地块排列，AMReX 布局直接使用本地槽。T70 用已有归档逐块核对长度、字节、短缓冲拒绝及旧静态身份，T83 检查损坏元数据被拒绝。
+
 求解器构建要求三维 CUDA、MPI、并行 HDF5 和双精度 AMReX。场点采样使用 AMReX 的格心插值头文件，构建 AMReX 时需启用 `AMReX_PARTICLES=ON` 和 `AMReX_PARTICLES_PRECISION=DOUBLE`。既有 TGV 物理验收基于二阶平衡态构建，三阶平衡态下须重新验证。周期体积力方管已通过[三阶平衡态 T14 解析剖面检查](../Benchmarks/SquareDuct/README.md)。问题无关的数值核心采用 D3Q19、三阶平衡态、BGK 和原地 Alternating Access（AA），支持均匀体积力以及静止无滑移壁面与周期面的组合。固定 2:1 局部加密的 V24 路径用于全周期无 Surfel 场；V24 在稀疏层级的最细层支持固定 EB2 边界的反射输运，可配 y/z 开放远场、镜面对称或周期面，L0 可在开放面设置稀疏缓冲；球体物理尚未验收。求解器通过 AMReX 的 `ParallelFor`、`amrex::Gpu` 和 `MultiFab` 接口执行 GPU 计算与数据管理。
 
 三阶平衡态采用 [Ribeiro 等《Blade-resolved and actuator line simulations of rotor wakes》式 (7)](https://doi.org/10.1016/j.compfluid.2024.106477) 在 D3Q19 的格子声速平方 `1/3` 下的展开：在原二阶式上增加 `+4.5(c·u)^3−4.5|u|²(c·u)`。初始化与碰撞共用 `Equilibrium()`，入口／出口按同一平衡态的对向差重建未知分量；不另设二阶运行分支。
@@ -188,6 +192,8 @@ Halo 标签只保存本地 FAB 下标，借用分布函数场的 AMReX 数组表
 探针与积分面按同一分区一次生成点位网格。Application 通过 `Sampling/PointLayout.H` 准备各组，设备批次与归集细节由采样模块处理。两个计划绑定完成后即可释放临时网格描述。观察器持有跨组串行复用的探针缓冲，固壁缓存预算由 Sampling 在首帧统一分配。
 
 表面采样返回的行视图仅在 Frame 调用期间有效。Output 按进程复用一个可容纳最大本地面的字段缓冲区。每面数据传输返回后即可复用，空行也按原面序参与集体操作。逐帧写入与按批提交的界限见[表面采样协议](SurfaceSampling.md)。协议中“后续 P6”是当时的规划，离线回放现已独立交付。安装与运行见[FW-H 使用说明](../Docs/FWH-install.md)，历史任务和交付记录见[声学归档](../Docs/Archive/README.md#采样与声学)。
+
+内部 `CaseInput` 在一次启动中保存通过校验的原始 Header 和固定层几何。运行计划接管几何，断点预检对同一份原始字节核对身份。需要写断点的根进程保留编码后的元数据，其余临时头在分配 AA 之前释放。SDK 继续用 `ReadCasePackage`，不要求外部持有启动状态。案例目录在读取和运行期间必须保持不变。新写出的案例包和断点 Header 在发布前预留 AMReX 广播所需的结尾字节，超限时拒绝发布。
 
 `ReadRunConfig` 汇总本次运行的 `RunConfig`，其中 `PartitionOptions` 由 `GridMappingPlan` 用于请求 AMReX 分区。`RunPlan` 确定映射、停止条件和断点计划，`CheckpointPlan` 校验续算元数据和输出路径。预检和实际运行共用这些检查，按需准备几何掩码与探针归属（`PreparedDiagnostics`）。预检到此结束，不创建推进对象。只有正式运行才建立 `RunSession`，由诊断和断点写入对象维护采样进度及已保存步号。完整 AA 载荷的校验仍在各进程读入所属数据块时进行。
 

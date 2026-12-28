@@ -255,6 +255,7 @@ def check(
     two_gpu=False,
     sections=None,
     native_aa=False,
+    default_mapping_only=False,
 ):
     selected = sections or selected_sections(None, core_only)
     reader = 1 if two_gpu else 4
@@ -588,12 +589,13 @@ def check(
             (3, 2, "automatic"),
         ]:
             name = f"resume{step}"
+            mapping = () if default_mapping_only else (f"lbm3d.mapping={mode}",)
             resumed = solve(
                 ranks,
                 name,
                 4,
                 f"restart.path=base_{step}",
-                f"lbm3d.mapping={mode}",
+                *mapping,
                 "checkpoint.interval=1",
             )
             if native_aa:
@@ -615,7 +617,8 @@ def check(
                     )
             for end in range(step + 1, 5):
                 compare(f"base_{end}", f"{name}_{end}")
-            print(f"refined={refined} step={step} 2->{ranks} {mode} exact", flush=True)
+            label = "default" if default_mapping_only else mode
+            print(f"refined={refined} step={step} 2->{ranks} {label} exact", flush=True)
         solve(reader, "copy", 1, "restart.path=base_1")
         compare("base_1", "copy_1")
     if "integrity" not in selected:
@@ -629,7 +632,9 @@ def check(
     marker = (checkpoint / "Complete").read_bytes()
     mutations = []
     if not native_aa:
-        mutations.append((b" mpio storage=1\n", b" mpio\n", "Unsupported historical MPIO"))
+        mutations.append(
+            (b" mpio storage=1\n", b" mpio\n", "Unsupported historical MPIO")
+        )
     if refined:
         mutations.extend(
             (contract, replacement, "coarse_fine=chen2006_v1")
@@ -719,6 +724,11 @@ def main():
         action="store_true",
         help="Require native FP32 AA and legacy MPIO recovery",
     )
+    parser.add_argument(
+        "--default-mapping-only",
+        action="store_true",
+        help="Keep all rank counts but omit explicit solver mapping overrides",
+    )
     args = parser.parse_args()
     try:
         selected = selected_sections(args.section, args.core_only)
@@ -738,6 +748,7 @@ def main():
                 two_gpu=args.two_gpu,
                 sections=selected,
                 native_aa=args.native_aa,
+                default_mapping_only=args.default_mapping_only,
             )
     if args.section:
         print(

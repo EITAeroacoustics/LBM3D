@@ -9,6 +9,7 @@ option(LBM_DISTRIBUTION_FP32 "Store D3Q19 rest-equilibrium deviations in FP32" O
 option(LBM_PREPROCESS_ONLY "Build the MPI/OpenMP preprocessor without the CUDA solver" OFF)
 option(LBM_NATIVE_CASE_FIELDS "Pilot VisMF for CPU case fields when no HDF5 driver is specified" OFF)
 option(LBM_NATIVE_AA_CHECKPOINT "Pilot AMReX integer FAB storage for ordinary FP32 AA checkpoints" OFF)
+option(LBM_ENABLE_CGNS "Enable the optional 64-bit ADF CGNS volume writer and test reader" OFF)
 option(LBM_ENABLE_TEST_HOOKS "Enable benchmark timing and FIFO field stream" OFF)
 
 # AMReX invokes FindHDF5. With a static-only HDF5 config the default
@@ -21,34 +22,67 @@ if (NOT DEFINED HDF5_USE_STATIC_LIBRARIES AND NOT HDF5_NO_FIND_PACKAGE_CONFIG_FI
     endif ()
 endif ()
 find_package(AMReX REQUIRED)
-if (NOT TARGET AMReX::amrex_3d)
-    message(FATAL_ERROR "LBM3D requires a 3D AMReX installation")
+include(cmake/LBM3DBackend.cmake)
+# Keep the standalone ADF implementation independent of the parallel HDF5
+# used by CaseIO. Do not put an optional dependency on installed SDK targets.
+if (LBM_ENABLE_CGNS)
+    find_path(LBM_CGNS_INCLUDE_DIR NAMES cgnslib.h REQUIRED)
+    find_library(LBM_CGNS_LIBRARY NAMES cgns REQUIRED)
+    include(CheckCXXSourceCompiles)
+    include(CMakePushCheckState)
+    cmake_push_check_state(RESET)
+    set(CMAKE_REQUIRED_INCLUDES "${LBM_CGNS_INCLUDE_DIR}")
+    set(CMAKE_REQUIRED_LIBRARIES "${LBM_CGNS_LIBRARY}")
+    unset(LBM_CGNS_COMPATIBLE CACHE)
+    check_cxx_source_compiles([=[
+        #include <cgnsconfig.h>
+        #include <cgnslib.h>
+        #if !defined(CG_BUILD_HDF5) || CG_BUILD_HDF5 || CGNS_VERSION < 3400
+        #error Require CGNS 3.4+ standalone ADF
+        #endif
+        static_assert(sizeof(cgsize_t) == 8, "64-bit indices required");
+        int main() { return cg_set_file_type(CG_FILE_ADF); }
+    ]=] LBM_CGNS_COMPATIBLE)
+    cmake_pop_check_state()
+    if (NOT LBM_CGNS_COMPATIBLE)
+        message(FATAL_ERROR "LBM_ENABLE_CGNS requires CGNS 3.4+ with 64-bit indices and ADF only")
+    endif()
+    add_library(CGNS::ADF UNKNOWN IMPORTED)
+    set_target_properties(CGNS::ADF PROPERTIES
+        IMPORTED_LOCATION "${LBM_CGNS_LIBRARY}"
+        INTERFACE_INCLUDE_DIRECTORIES "${LBM_CGNS_INCLUDE_DIR}")
+endif()
+
+if (LBM_PREPROCESS_ONLY)
+    set(LBM_PACKAGE_BACKEND OPENMP)
+else ()
+    set(LBM_PACKAGE_BACKEND CUDA)
 endif ()
-if (NOT AMReX_MPI)
-    message(FATAL_ERROR "LBM3D requires AMReX with MPI")
-endif ()
-if (NOT AMReX_PRECISION STREQUAL "DOUBLE")
-    message(FATAL_ERROR "LBM3D requires AMReX with DOUBLE precision")
+lbm3d_backend_error("${LBM_PACKAGE_BACKEND}" _lbm3d_error)
+if (_lbm3d_error)
+    message(FATAL_ERROR "${_lbm3d_error}")
 endif ()
 find_package(Threads REQUIRED)
 if (LBM_PREPROCESS_ONLY)
-    if (NOT AMReX_OMP OR AMReX_CUDA OR NOT AMReX_EB)
-        message(FATAL_ERROR "MPI/OpenMP preprocessing requires a CPU/OpenMP AMReX build with EB")
-    endif ()
-    if (NOT AMReX_MPI_THREAD_MULTIPLE)
-        message(FATAL_ERROR
-            "Rebuild the CPU AMReX dependency with -DAMReX_MPI_THREAD_MULTIPLE=ON for preprocessing")
-    endif ()
     find_package(OpenMP REQUIRED)
 else ()
-    if (NOT AMReX_CUDA)
-        message(FATAL_ERROR "LBM3D solver requires AMReX with CUDA")
-    endif ()
     if (NOT AMReX_PARTICLES OR NOT AMReX_PARTICLES_PRECISION STREQUAL "DOUBLE")
         message(FATAL_ERROR "Sampling requires AMReX with double-precision particle interpolation")
     endif ()
     enable_language(CUDA)
     include(AMReXTargetHelpers)
+endif ()
+
+# One opt-in source exercises host and device execution without linking
+# the production solver, or adding CUDA to the CPU preprocessor.
+add_executable(lbm3d_backend_probe EXCLUDE_FROM_ALL Tests/Core/backend_probe.cpp)
+target_link_libraries(lbm3d_backend_probe PRIVATE AMReX::amrex_3d)
+target_include_directories(lbm3d_backend_probe PRIVATE Source/LBM3D Source/Model)
+target_compile_features(lbm3d_backend_probe PRIVATE cxx_std_20)
+target_compile_definitions(lbm3d_backend_probe PRIVATE LBM_DISTRIBUTION_FP32=1)
+if (NOT LBM_PREPROCESS_ONLY)
+    target_include_directories(lbm3d_backend_probe PRIVATE Source/Input)
+    setup_target_for_cuda_compilation(lbm3d_backend_probe)
 endif ()
 
 add_library(lbm3d_input STATIC
@@ -87,10 +121,6 @@ target_include_directories(lbm3d_caseio PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Model>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>)
 target_link_libraries(lbm3d_caseio PUBLIC AMReX::amrex_3d)
-if (NOT AMReX_HDF5 OR (DEFINED HDF5_IS_PARALLEL AND NOT HDF5_IS_PARALLEL)
-        OR (DEFINED HDF5_ENABLE_PARALLEL AND NOT HDF5_ENABLE_PARALLEL))
-    message(FATAL_ERROR "Both production targets require AMReX with parallel HDF5")
-endif ()
 set(lbm3d_caseio_headers
     Source/CaseIO/ArchiveDriver.H
     Source/Case/BodyRegion.H
@@ -153,14 +183,20 @@ if (LBM_PREPROCESS_ONLY)
         endif ()
         add_dependencies(fwh_archive_contract fwh_frame_contract)
     endif ()
+    add_executable(read_grid_formats EXCLUDE_FROM_ALL Tests/Core/read_grid_formats.cpp)
+    target_compile_features(read_grid_formats PRIVATE cxx_std_20)
+    target_link_libraries(read_grid_formats PRIVATE AMReX::amrex_3d)
+    if (LBM_ENABLE_CGNS)
+        target_compile_definitions(read_grid_formats PRIVATE LBM_ENABLE_CGNS=1)
+        target_link_libraries(read_grid_formats PRIVATE CGNS::ADF)
+    endif()
     add_executable(lbm3d_mesh_field_contract EXCLUDE_FROM_ALL Tests/Core/mesh_field_contract.cpp)
-    target_include_directories(lbm3d_mesh_field_contract PRIVATE Source/Output Source/Input)
+    target_include_directories(lbm3d_mesh_field_contract PRIVATE Source/Output Source/Input Source/LBM3D)
     target_link_libraries(lbm3d_mesh_field_contract PRIVATE lbm3d_caseio)
     install(TARGETS lbm3d_caseio lbm3d_caseio_writer EXPORT LBM3DTargets
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
     install(FILES ${lbm3d_caseio_headers}
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/lbm3d)
-    set(LBM_PACKAGE_BACKEND OPENMP)
     include(cmake/ExportPackage.cmake)
     return()
 endif ()
@@ -191,6 +227,8 @@ target_include_directories(lbm3d_kernel
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>)
 if (LBM_ENABLE_TEST_HOOKS)
     target_sources(lbm3d_kernel PRIVATE Tests/Core/MpiProfile.cpp)
+    set_property(SOURCE Tests/Core/MpiProfile.cpp APPEND PROPERTY
+        INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/Source/Input")
 endif ()
 setup_target_for_cuda_compilation(lbm3d_kernel)
 
@@ -276,6 +314,7 @@ add_library(exaflow_diagnostics OBJECT
     Source/Output/SamplePlane.cpp
     Source/Output/ScientificOutput.cpp
     Source/Output/VolumeOutput.cpp
+    Source/Output/GridPlotfile.cpp
     Source/Sampling/SamplePointPlan.cpp
     Source/Sampling/SamplePoints.cpp
     Source/Output/ProbeSeries.cpp)
@@ -285,6 +324,14 @@ add_library(exaflow_observers OBJECT
     Source/Application/RunDiagnosticsInput.cpp)
 target_link_libraries(exaflow_diagnostics PUBLIC lbm3d_input lbm3d_caseio lbm3d_hierarchy)
 target_link_libraries(exaflow_observers PUBLIC lbm3d_input lbm3d_caseio lbm3d_hierarchy)
+if (LBM_ENABLE_CGNS)
+    target_sources(exaflow_diagnostics PRIVATE Source/Output/GridCgns.cpp)
+    target_link_libraries(exaflow_diagnostics PUBLIC CGNS::ADF)
+    # T17 can compile the observer source directly in a verification build.
+    set_property(SOURCE Source/Application/DiagnosticOptions.cpp
+        Source/Output/GridCgns.cpp Source/Output/VolumeOutput.cpp
+        APPEND PROPERTY COMPILE_DEFINITIONS LBM_ENABLE_CGNS=1)
+endif()
 foreach(target IN ITEMS exaflow_diagnostics exaflow_observers)
     target_include_directories(${target} PRIVATE Source/Application Source/Sampling Source/Output)
     setup_target_for_cuda_compilation(${target})
@@ -477,7 +524,6 @@ install(FILES
     Source/IBM/ReflectedTransportCorrection.H
     ${lbm3d_caseio_headers}
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/lbm3d)
-set(LBM_PACKAGE_BACKEND CUDA)
 include(cmake/ExportPackage.cmake)
 
 add_executable(lbm3d_p4_affine EXCLUDE_FROM_ALL Tests/FWH/P4Affine.cu)

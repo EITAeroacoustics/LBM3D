@@ -1,4 +1,5 @@
 #include "MpiProfile.H"
+#include "DeviceTelemetry.H"
 
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
@@ -45,6 +46,7 @@ void ReportInterface(double dx, amrex::BoxArray const& boxes,
 namespace {
 struct Interval {
   cudaEvent_t start{}, stop{};
+  amrex::gpuStream_t stream{};
   double* total{};
 };
 std::vector<Metrics> rows;
@@ -174,13 +176,6 @@ void ReportDevice() {
   BL_MPI_REQUIRE(MPI_Get_processor_name(host, &length));
   auto const* visible = std::getenv("CUDA_VISIBLE_DEVICES");
   using Device = amrex::Gpu::Device;
-  // Process-local ordinals can all be zero after scheduler binding.
-  cudaDeviceProp properties{};
-  AMREX_GPU_SAFE_CALL(cudaGetDeviceProperties(&properties, Device::deviceId()));
-  std::ostringstream uuid;
-  uuid << std::hex << std::setfill('0');
-  for (unsigned char byte : properties.uuid.bytes)
-    uuid << std::setw(2) << static_cast<unsigned>(byte);
   amrex::AllPrint() << "LBM_PROFILE_DEVICE rank="
                     << amrex::ParallelDescriptor::MyProc()
                     << " device_id=" << Device::deviceId()
@@ -188,8 +183,8 @@ void ReportDevice() {
                     << " hardware=" << std::string(host, length) << '|'
                     << Device::deviceName() << '|' << Device::devicePropMajor()
                     << '.' << Device::devicePropMinor() << '|'
-                    << Device::totalGlobalMem() << " uuid=" << uuid.str()
-                    << '\n';
+                    << Device::totalGlobalMem()
+                    << " uuid=" << input::DeviceUUID() << '\n';
 }
 
 void Begin(int levels) {
@@ -208,14 +203,16 @@ StreamTimer::StreamTimer(double Metrics::* field, bool active) {
     return;
   auto& interval = intervals.at(used++);
   interval.total = &(current->*field);
-  m_stop = interval.stop;
-  m_stream = amrex::Gpu::gpuStream();
-  AMREX_GPU_SAFE_CALL(cudaEventRecord(interval.start, m_stream));
+  interval.stream = amrex::Gpu::gpuStream();
+  AMREX_GPU_SAFE_CALL(cudaEventRecord(interval.start, interval.stream));
+  m_slot = used;
 }
 
 StreamTimer::~StreamTimer() {
-  if (m_stop)
-    AMREX_GPU_SAFE_CALL(cudaEventRecord(m_stop, m_stream));
+  if (m_slot) {
+    auto const& interval = intervals[m_slot - 1];
+    AMREX_GPU_SAFE_CALL(cudaEventRecord(interval.stop, interval.stream));
+  }
 }
 
 void CollectStreamTimers() {
@@ -243,15 +240,13 @@ void Finish(double elapsed) {
   namespace pd = amrex::ParallelDescriptor;
   rusage usage{};
   getrusage(RUSAGE_SELF, &usage);
-  std::size_t free_bytes = 0, total_bytes = 0;
-  AMREX_GPU_SAFE_CALL(cudaMemGetInfo(&free_bytes, &total_bytes));
+  auto const device_used = input::DeviceUsedBytes();
   // One compact row per rank at a time on the I/O rank, outside timing.
   constexpr int width = 4 + int(std::size(columns));
   std::vector<double> received(
       pd::IOProcessor() ? std::size_t(width) * pd::NProcs() : 0);
   for (std::size_t level = 0; level < rows.size(); ++level) {
-    double local[width]{elapsed, double(usage.ru_maxrss),
-                        double(total_bytes - free_bytes),
+    double local[width]{elapsed, double(usage.ru_maxrss), double(device_used),
                         double(amrex::TotalBytesAllocatedInFabsHWM())};
     for (std::size_t i = 0; i < std::size(columns); ++i)
       local[4 + i] = rows[level].*columns[i].field;

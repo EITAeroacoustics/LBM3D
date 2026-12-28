@@ -4,6 +4,22 @@
 
 验收使用默认 Python 模式或 `PYTHONOPTIMIZE=0`。依赖断言的入口在 `-O` 和 `-OO` 下拒绝运行。复用结果前核对解释器设置，无法确认时重跑受影响的子项。
 
+## 后端和多格式整场输出
+
+CPU 与 CUDA 的同源执行、地址借用和归约探针见 [BackendProbe](../Tests/Core/BackendProbe.md)。探针不能替代 AA、IBM 和多卡通信验收。
+
+`grid-formats` 使用默认分区 T67 包、生产求解器和独立 CPU 目标 `read_grid_formats`。使用全新输出目录。默认构建检查 Plotfile、未启用 CGNS 时的拒绝路径和对照 HDF5。两端都按[科学输出说明](../Source/ScientificOutputDesign.md)启用 CGNS 时，在前两个命令末尾追加 `--cgns`。第一项默认从两秩恢复为四秩，只有两卡时用 `--two-gpu` 从两秩恢复为一秩。
+
+```sh
+python3 -B Tests/Core/grid_formats.py "$solver" "$reader" "$package" "$work/formats"
+python3 -B Tests/Core/grid_publish_failure.py "$solver" "$package" "$work/collision"
+pvpython Tests/Core/read_grid_paraview.py "$snapshot" "$plot_series" "$cgns_series"
+```
+
+第三项独立读取同一时刻的整场快照和相应新格式目录，未构建 CGNS 时省略最后一个参数。需要 pvpython 可导入 h5py、NumPy 和项目测试依赖。官方 C++ 接口回读和可视化工具验收分列，检查格心场、物理时间、覆盖和坐标。故障试验在首帧后制造路径冲突或多余的 CGNS 分片，须保留已存在文件且不得发布完成标记。
+
+同一目录的 `center_y.h5`、`center_z.h5`、`volume.h5` 可用 `python3 -B Tests/Core/T80_scientific_series.py --compare-planes DIR [DIR ...]` 复查。按层定位切面原生格，逐帧比对物理量与静态掩码，只读涉及的切片。`grid-formats` 已在起步和恢复目录调用。对案例包和断点文本头容量防护，单独执行 `python3 -B Tests/Core/T83_package_contract.py "$preprocess" "$solver" --oversized-metadata`。此项在私有临时目录创建稀疏文件，须使用已具备广播保护的求解器。
+
 ## 静止外形风洞
 
 `additional` 列出需另行执行的检查。只改报告时无需重新推进流场。使用 `--core-only` 会排除这些专项，不能据此判定风洞验收。
@@ -66,6 +82,10 @@ python3 Tests/Core/installed_cases.py "$EXAFLOW_ROOT/bin/exaflow_preprocess" \
 - T15、T23 等整场对照使用 CPU 和 TEST 的测试入口。T75、T77、T82 等含原生参数的脚本使用 CPU 和 GPU 的测试入口。T70、T71、T72 的构建目录也需含相应的测试入口。测试脚本若混合使用配置与原生夹具，配置分支仍调用同一个配置解析器。
 - 通过 `installed_delivery.sh` 检查每个发布命令拒绝位置参数、直接赋值、追加覆盖及缺失文件名，且不生成输出。安装模板测试仅将 `--reference` 指向测试入口，实测对象始终使用安装包。
 
+
+## 计算后端选测
+
+[CPU 与 CUDA 共用计算探针](../Tests/Core/BackendProbe.md)覆盖 AA 和 Halo 的线性索引解码、单胞碰撞及诊断归约。生产 AA 顺序和通信仍由双缓冲参考、T11、T18 等检查。T75、T77、T81 加 `--default-mapping-only` 保留进程数矩阵并沿用默认布局。
 
 ## 增量构建与选测
 
@@ -436,6 +456,7 @@ python3 Tests/Core/T83_package_contract.py "$PREPROCESS" "$SOLVER" --only input 
 
 1. CPU 构建 `lbm3d_mesh_field_contract`，空目录中用 `mpirun -np 4` 启动，再用 `python3 Tests/Core/check_mesh_field.py <目录>/trial.xdmf` 验证三进程空选区、静态节点量与逐帧面元量。
 2. 使用同一 FixedSTL 案例包和关闭测试钩子的两个程序，运行 `python3 Tests/Core/field_io_benchmark.py <基线> <候选> <包> <新目录> --ranks 4 --case mesh`。另换新目录测 `--case all` 和 `--case volume`。按分配限制指定进程数，例如两卡用 `--ranks 2`，保持相同设备映射。交错三轮，保留设备与负载记录，逐轮核对值和结构摘要。追加 `--sync` 时，每轮在求解器退出后、回读前单独计时同步本次输出的 HDF5、XDMF 文件及目录。分开报告最慢进程帧时间、进程墙钟、剩余同步和含同步总时间。默认 30 步。高频体场长窗可在 TGV 64³ 包上用 `--case volume --steps 512 --sync`。每步取最慢进程，去掉首帧和十步预热后计算均值、P95、P99 和最大值。收尾用最慢进程的 `finalize_outputs`，运行加收尾先按进程求和再取最大。测试目录下的 `launch.json` 记录启动参数、进程绑定与选定的设备映射。`--mpi-options` 覆盖两版共用的 MPI 选项，未提供时沿用工作站配置。切换启动参数后另开结果目录，同参数的两版对照与同程序的参数对照分开统计。
+   启动器非零退出或超时，整批不计入性能统计。保留同名日志和 `<样本>.failed/` 内的输入、现场文件、启动参数、设备映射与程序摘要。失败目录可能包含全部已写场数据，重试前核对空间，另用新目录。MPI 退出异常另按[退出取证要求](stabilization_workflow.md)独立复测。
 3. 单独构建 CUDA 目标 `lbm3d_field_io_trace`，在支持 GNU 链接包装的环境以四卡复放双截面、体场、表面，间隔一步、运行三步。逐进程核对 `FIELD_TRACE` 的写入次数、字节、空选区和首帧后的拓扑通信。串行打开每个科学场时，`open_s` 包括创建或重新打开，`write_s`、`flush_s` 和 `close_s` 分别记录 HDF5 调用。仅用于定位，不能替代生产计时或文件同步。
 4. 测量大截面时，使用 `upper_corner` 和 `cell_counts` 均为 `384 352 8` 的 UniformFlow 包，自第 2 步改用 `--case slab --ranks 1 2`。同时写出 z=4、x=192 截面和体场。可在第 2 步任一案例追加 `--trace <lbm3d_field_io_trace>`，配对计时结束后按进程数各回放一次，核对内容、结构与每帧选区字节总量。`r<进程数>-trace.json` 中的 `segments` 统计单次写入内的逻辑连续区间，不能据此推算物理磁盘请求次数。
 

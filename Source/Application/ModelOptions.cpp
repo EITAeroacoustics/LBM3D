@@ -1,6 +1,6 @@
 #include "ModelOptions.H"
 
-#include <CasePackage.H>
+#include <CaseInput.H>
 #include <LBM3D.H>
 #include <UserInput.H>
 
@@ -126,8 +126,9 @@ PhysicsParameters ModelOptions::Parameters() const {
   return physics;
 }
 
-void ModelOptions::ValidatePackage(LoadedCasePackage const& package, double nu,
+void ModelOptions::ValidatePackage(CaseInput const& source, double nu,
                                    std::ostream* report) const {
+  auto const& package = source.package;
   // Use the checkpoint formatter. Emit
   // before restart validation so a rejected configuration is still comparable.
   if (report) {
@@ -135,7 +136,7 @@ void ModelOptions::ValidatePackage(LoadedCasePackage const& package, double nu,
     AppendIdentity(*report);
   }
   for (int level = 0; level < LevelCount(package); ++level) {
-    auto const& geometry = LevelGeometry(package, level);
+    auto const& geometry = source.geometries[level];
     auto const tau = LBM3D::CheckedRelaxationTime(nu, geometry);
     if (!report)
       continue;
@@ -162,7 +163,7 @@ void ModelOptions::ValidatePackage(LoadedCasePackage const& package, double nu,
   if (wall == WallModel::Spalding &&
       (package.has_surfels || LevelCount(package) != 1 ||
        !ChannelWallValid(package.boundary,
-                         LevelGeometry(package, 0).Domain().length(1),
+                         source.geometries.front().Domain().length(1),
                          spalding_layer)))
     throw std::invalid_argument(
         "wall.model=spalding requires one planar channel with periodic x/z "

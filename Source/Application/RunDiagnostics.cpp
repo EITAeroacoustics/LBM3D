@@ -1,6 +1,8 @@
 #include <SampleStorage.H>
 #include "RunDiagnostics.H"
 #include "ScientificOutput.H"
+#include "GridFrame.H"
+#include <CollectiveCallback.H>
 #include "OutputMask.H"
 
 #include "ProbeSeries.H"
@@ -378,11 +380,11 @@ struct RunDiagnostics::FieldPlan {
   };
   std::vector<Plane> planes;
   FieldReadback readback;
-  std::string const& volume;
+  amrex::Vector<GridLevel> frame;
+  VolumeRequest const& volume;
   VolumePlan volume_plan;
 
-  explicit FieldPlan(DiagnosticsConfig const& config)
-      : volume(config.volume_path) {
+  explicit FieldPlan(DiagnosticsConfig const& config) : volume(config.volume) {
     for (auto const& request : config.sample_planes)
       if (!request.path.empty())
         planes.push_back({request, {}});
@@ -391,18 +393,33 @@ struct RunDiagnostics::FieldPlan {
   void Write(StepObserver::Levels const& levels,
              std::vector<amrex::BoxArray> const& covered,
              OutputMask const& mask, int first) {
+    // The fixed hierarchy is bound after construction. Retain only the
+    // descriptor capacity, never a reader across an AA phase change.
+    AMREX_ALWAYS_ASSERT(!levels.empty() && frame.empty());
+    if (frame.capacity() < levels.size())
+      detail::CollectiveCallback(amrex::ParallelDescriptor::Communicator(),
+                                 "grid frame", levels.front()->Step(),
+                                 [&] { frame.reserve(levels.size()); });
+    struct EndFrame {
+      amrex::Vector<GridLevel>& levels;
+      ~EndFrame() { levels.clear(); }
+    } release{frame};
+    for (auto const* level : levels)
+      frame.push_back({level->DomainGeometry(), level->DistributionState(),
+                       level->MakePhysicalPopulationReader(), level->Step(),
+                       level->Time()});
     for (auto& [request, workspace] : planes)
-      WriteNativePlane(levels, covered, request.axis, request.index,
+      WriteNativePlane(frame, covered, request.axis, request.index,
                        request.path, mask, workspace, readback, first);
-    if (!volume.empty())
-      volume_plan.Write(volume, levels, covered, mask, readback, first);
+    if (!volume.prefix.empty())
+      volume_plan.Write(volume, frame, covered, mask, readback, first);
   }
 
   // The first frame binds all immutable tile plans and uses the shared
   // readback for every field. Later frames reuse these same allocations.
   SampleStorage Storage(bool report) const {
     SampleStorage bytes;
-    bytes.host = ArrayCapacity::Sum(CapacityBytes(planes),
+    bytes.host = ArrayCapacity::Sum(CapacityBytes(planes, frame),
                                     readback.encoding.CapacityBytes());
     bytes.pinned = CapacityBytes(readback.host);
     bytes.device = readback.DeviceCapacityBytes();
@@ -420,8 +437,8 @@ struct RunDiagnostics::FieldPlan {
   void Publish() const {
     for (auto const& plane : planes)
       PublishSeries(plane.request.path);
-    if (!volume.empty())
-      PublishSeries(volume);
+    if (!volume.prefix.empty())
+      volume_plan.Publish(volume);
   }
 };
 

@@ -1,0 +1,21 @@
+# Shared by the source build and the installed SDK. Return the diagnostic
+# so find_package(LBM3D QUIET) can reject a mismatch without a fatal error.
+function(lbm3d_backend_error backend result)
+    set(reason "")
+    if (NOT TARGET AMReX::amrex_3d OR NOT AMReX_MPI
+            OR NOT AMReX_PRECISION STREQUAL "DOUBLE")
+        set(reason "LBM3D requires the matching 3D MPI DOUBLE AMReX build")
+    elseif (NOT AMReX_HDF5 OR (DEFINED HDF5_IS_PARALLEL AND NOT HDF5_IS_PARALLEL)
+            OR (DEFINED HDF5_ENABLE_PARALLEL AND NOT HDF5_ENABLE_PARALLEL))
+        set(reason "LBM3D requires AMReX with parallel HDF5")
+    elseif (backend STREQUAL "OPENMP")
+        if (NOT AMReX_OMP OR NOT AMReX_EB OR AMReX_CUDA OR AMReX_HIP OR AMReX_SYCL)
+            set(reason "LBM3D preprocessing requires the matching CPU/OpenMP AMReX build with EB")
+        elseif (NOT AMReX_MPI_THREAD_MULTIPLE)
+            set(reason "LBM3D preprocessing requires CPU AMReX built with -DAMReX_MPI_THREAD_MULTIPLE=ON")
+        endif ()
+    elseif (NOT backend STREQUAL "CUDA" OR NOT AMReX_CUDA)
+        set(reason "LBM3D solver requires the matching CUDA AMReX build")
+    endif ()
+    set(${result} "${reason}" PARENT_SCOPE)
+endfunction()

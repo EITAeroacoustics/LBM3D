@@ -4,6 +4,8 @@
 #include "Checkpoint.H"
 #include "PackageInitialState.H"
 #include "RunDiagnostics.H"
+#include "VolumeTiles.H"
+#include <CollectiveCallback.H>
 #include "StateMetrics.H"
 #include "SolverInput.H"
 #include "SurfelRunAdapter.H"
@@ -11,7 +13,7 @@
 #include <TestObservers.H>
 #endif
 
-#include <CasePackage.H>
+#include <CaseInput.H>
 #include <RunControl.H>
 #include <SingleLevelDriver.H>
 #include <FixedHierarchyDriver.H>
@@ -27,6 +29,7 @@
 #include <cstdlib>
 #include <algorithm>
 #include <iomanip>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -38,11 +41,11 @@ namespace lbm3d {
 namespace {
 // Keep package-dependent input checks identical in preflight and execution.
 // The numerical limits are owned by the core and the hierarchy driver.
-void ValidateRun(LoadedCasePackage const& package, SolverInput const& input,
+void ValidateRun(CaseInput const& source, SolverInput const& input,
                  input::InputSession const& session, bool report) {
   auto const& parameters = input.parameters;
   std::ostringstream summary;
-  input.Model().ValidatePackage(package, parameters.nu,
+  input.Model().ValidatePackage(source, parameters.nu,
                                 report ? &summary : nullptr);
   if (report)
     session.Report(summary.str());
@@ -117,13 +120,13 @@ struct RunConfig {
   bool check_only;
 };
 
-RunConfig ReadRunConfig(LoadedCasePackage const& package,
+RunConfig ReadRunConfig(CaseInput const& source,
                         input::InputSession const& session) {
   RunConfig config{
       ReadSolverInput(),
       ReadPartitionOptions(),
       {},
-      DiagnosticsConfig(LevelGeometry(package, LevelCount(package) - 1),
+      DiagnosticsConfig(source.geometries.back(),
                         session.Enabled() ? &session.Outputs() : nullptr),
       {},
       session.Enabled(),
@@ -158,18 +161,23 @@ struct RunPlan {
   bool reuse_surface = false;
   std::string summary;
 
-  RunPlan(std::string const& directory, LoadedCasePackage const& package,
-          RunConfig const& config)
-      : checkpoint(directory, package, config.physics, config.checkpoint,
+  RunPlan(CaseInput& source, RunConfig const& config)
+      : checkpoint(source, config.physics, config.checkpoint,
                    config.diagnostics),
         window(config.physics.parameters, checkpoint.StartStep(),
-               LevelCount(package), LevelGeometry(package, 0).CellSize(0)),
+               LevelCount(source.package),
+               source.geometries.front().CellSize(0)),
         physics(config.physics.Model().Parameters()) {
+    // Checkpoint identity has consumed the only copy needed during startup.
+    amrex::Vector<char>{}.swap(source.header);
+    auto const& directory = source.directory;
+    auto const& package = source.package;
     auto const& diagnostics = config.diagnostics;
     auto const& input = config.physics;
     auto const& resources = config.resources;
     int const count = window.levels;
-    checkpoint.CheckRestartArchives(package, diagnostics);
+    checkpoint.CheckRestartArchives(source, diagnostics);
+    geometries = std::move(source.geometries);
     checkpoint.CheckPlannedOutputs(
         window.stop, input.parameters.wall_time_limit_s > 0, diagnostics);
     if (count > 1)
@@ -214,7 +222,6 @@ struct RunPlan {
     partition.report_resources = resources.Enabled();
     GridMappingPlan mapping_plan(partition);
     for (int level = 0; level < count; ++level) {
-      geometries.push_back(LevelGeometry(package, level));
       layouts.push_back({LevelBoxes(package, level),
                          mapping_plan.SelectLevel(directory, package, level)});
     }
@@ -246,16 +253,24 @@ struct RunPlan {
 // Only arrays whose lifetimes overlap are added. The initial macros are
 // reused level by level and are absent on restart. The AA user budget
 // remains independent of this physical capacity check.
-void CheckLayoutCapacity(RunPlan const& plan, SampleStorage samples,
-                         std::size_t locations, bool report) {
+void CheckLayoutCapacity(RunPlan const& plan, VolumeRequest const& volume,
+                         SampleStorage samples, std::size_t locations,
+                         bool report) {
   using A = ArrayCapacity;
-  std::size_t aa = 0, init = 0;
+  std::size_t aa = 0, init = 0, staging = 0;
   for (auto const& layout : plan.layouts) {
+    if (volume.format == VolumeFormat::Plotfile &&
+        !FitsPlotfileExtrema(layout.boxes.size()))
+      throw std::overflow_error("Too many boxes for Plotfile min/max offsets");
     std::size_t macro = 0, scratch = 0;
     for (int i = 0; i < layout.boxes.size(); ++i) {
       if (layout.mapping[i] != amrex::ParallelDescriptor::MyProc())
         continue;
       auto const& box = layout.boxes[i];
+      if (volume.format == VolumeFormat::Plotfile)
+        staging = A::Sum(staging, VolumePayload(box));
+      else if (volume.format == VolumeFormat::Cgns)
+        staging = std::max(staging, VolumePayload(box));
       aa = A::Sum(aa, A::Bytes(amrex::grow(box, LBM3D::nghost).numPts(),
                                sizeof(Population) * d3q19::ndir));
       if (!plan.checkpoint.Restarting()) {
@@ -267,6 +282,20 @@ void CheckLayoutCapacity(RunPlan const& plan, SampleStorage samples,
     // The host owns one full level. Each device copy uses one FAB.
     samples.host = std::max(samples.host, A::Sum(locations, macro));
     init = std::max(init, A::Sum(aa, scratch));
+  }
+  if (volume.format != VolumeFormat::Xdmf) {
+    namespace pd = amrex::ParallelDescriptor;
+    detail::CollectiveCallback(
+        pd::Communicator(), "volume budget", plan.window.start, [&] {
+          if (staging > A::limit || staging > volume.MaxBytes())
+            throw std::runtime_error(
+                "Volume staging budget exceeded: " + std::to_string(staging) +
+                " > " + std::to_string(volume.MaxBytes()));
+        });
+    if (report)
+      amrex::AllPrint() << "LBM_VOLUME_CAPACITY rank=" << pd::MyProc()
+                        << " staging_bytes=" << staging
+                        << " max_staging_bytes=" << volume.MaxBytes() << '\n';
   }
   samples.device = std::max(init, A::Sum(samples.device, aa));
   samples.CheckCapacity(report, "layout");
@@ -607,13 +636,18 @@ struct RunSession {
 };
 } // namespace
 
-void RunPackage(std::string const& directory, LoadedCasePackage const& package,
-                input::InputSession const& session) {
-  auto const config = ReadRunConfig(package, session);
-  ValidateRun(package, config.physics, session,
+void RunPackage(CaseInput&& source, input::InputSession const& session) {
+  auto const& directory = source.directory;
+  auto const& package = source.package;
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      !source.header.empty() &&
+          source.geometries.size() == std::size_t(LevelCount(package)),
+      "Missing or previously consumed validated case input.");
+  auto const config = ReadRunConfig(source, session);
+  ValidateRun(source, config.physics, session,
               config.user_mode && !config.diagnostics.timing &&
                   amrex::ParallelDescriptor::IOProcessor());
-  RunPlan plan(directory, package, config);
+  RunPlan plan(source, config);
   // Prepare the same geometry and probe ownership before allocating AA fields.
   // The mask outlives both the observer and the optional Surfel adapter.
   PreparedDiagnostics prepared;
@@ -646,7 +680,8 @@ void RunPackage(std::string const& directory, LoadedCasePackage const& package,
   }
   if (sampling)
     config.resources.Report("sampling_plan", sampling_start);
-  CheckLayoutCapacity(plan, prepared.sampling_capacity,
+  CheckLayoutCapacity(plan, config.diagnostics.volume,
+                      prepared.sampling_capacity,
                       prepared.probes.location_bytes,
                       config.check_only || config.resources.Enabled());
   plan.checkpoint.ValidateExtensions();

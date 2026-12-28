@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -12,6 +14,49 @@ from Tests.Core.field_io_benchmark import frame_summary, sync_outputs, update_di
 
 
 class FieldDigestTest(unittest.TestCase):
+    def test_failed_launcher_retains_inputs_and_status(self):
+        launch = {
+            "mpirun": "mpirun",
+            "mpi_options": "",
+            "rank_options": {},
+            "gpu_maps": {"2": "1,0"},
+        }
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            exe = root / "solver"
+            exe.write_bytes(b"test")
+            for label, error in [
+                ("exit", subprocess.CalledProcessError(1, "mpirun")),
+                ("timeout", subprocess.TimeoutExpired("mpirun", 30)),
+                ("missing", FileNotFoundError("mpirun")),
+            ]:
+                if label == "missing":
+                    exe.unlink()
+                with (
+                    patch.dict(sys.modules, {"h5py": MagicMock()}),
+                    patch.object(
+                        bench.runpy, "run_path", return_value={"archive": None}
+                    ),
+                    patch.object(bench.subprocess, "run", side_effect=error),
+                    self.assertRaises(type(error)) as raised,
+                ):
+                    bench.measure(exe, root, root, label, 2, launch, bench.VOLUME)
+                self.assertIs(raised.exception, error)
+                failed = root / (label + ".failed")
+                self.assertIn(bench.VOLUME, (failed / "run.inputs").read_text())
+                record = json.loads((failed / "failure.json").read_text())
+                self.assertEqual(record["gpu_map"], "1,0")
+                self.assertEqual(
+                    record["command"][-3:], [str(exe), "--config", "run.inputs"]
+                )
+                self.assertEqual(record["returncode"], 1 if label == "exit" else None)
+                if label == "missing":
+                    self.assertIn("binary_hash_error", record)
+                else:
+                    self.assertEqual(
+                        record["binary_sha256"], hashlib.sha256(b"test").hexdigest()
+                    )
+
     def test_frame_summary(self):
         with self.assertRaises(ValueError):
             frame_summary([1] * 11)

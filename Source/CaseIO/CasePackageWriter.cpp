@@ -1,3 +1,4 @@
+#include <ArchiveCollectives.H>
 #include "BlockArchive.H"
 #include "ArchiveSync.H"
 #include <cstdio>
@@ -225,6 +226,9 @@ void PublishPackage(std::string const& directory, bool vismf,
       if (eb)
         header << children.size() << '\n' << 1 << '\n';
     }
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        case_io::FitsBroadcastText(header.tellp()),
+        "Case Header exceeds AMReX broadcast limit or stream failed.");
     header.close();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         header.good(), "Could not finish writing case package Header.");

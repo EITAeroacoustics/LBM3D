@@ -30,6 +30,22 @@ class ReviewTest(unittest.TestCase):
         for path in ("Docs/FWH-install.md", "Docs/fwh-acceptance.csv"):
             self.assertTrue(regression.plan([path])["additional"])
 
+    def test_grid_format_consumers(self):
+        for source in (
+            "Source/Output/GridStaging.H",
+            "Source/Output/GridPlotfile.cpp",
+            "Source/Output/GridCgns.cpp",
+            "Source/Application/RunPlan.cpp",
+            "Tests/Core/grid_publish_failure.py",
+            "Tests/Core/read_grid_paraview.py",
+        ):
+            plan = regression.plan([source])
+            self.assertIn("grid-formats", plan["additional"], source)
+            self.assertEqual(
+                regression.build_batch(plan, ["grid-formats"])["targets"],
+                {"CPU": ["read_grid_formats"], "GPU": ["exaflow"]},
+            )
+
     def test_failure_survives_empty_diff_and_quick_windows(self):
         failed = dict.fromkeys(("long", "08", "24", "T84"), "上轮失败")
         result = regression.plan(
@@ -303,6 +319,10 @@ class BatchReviewTest(unittest.TestCase):
 class SelectionTest(unittest.TestCase):
     def test_layout_callback_and_spatial_contracts(self):
         for path, tasks in {
+            "Source/Input/DeviceTelemetry.H": {"81", "74", "T76", "fwh-p5"},
+            "Source/CaseIO/CaseInput.H": {"75", "83", "T84", "fwh-p5"},
+            "Tests/Core/backend_probe.cpp": {"backend-probe"},
+            "Tests/Core/check_backend_probe.py": {"backend-probe"},
             "Source/LBM3D/CheckedRefinement.H": {"layout-limits", "T76", "thin"},
             "Source/LBM3D/FixedLevelClock.H": {
                 "10",
@@ -522,6 +542,7 @@ class SelectionTest(unittest.TestCase):
         series = "Source/CaseIO/ParallelSeries.H"
         for other in (
             "Source/Output/ParallelSeries.H",
+            "Source/CaseIO/SeriesScalar.H",
             "Source/CaseIO/ParallelSeries.cpp",
         ):
             self.assertEqual(regression.affected(other), regression.affected(series))
@@ -1296,6 +1317,8 @@ class SelectionTest(unittest.TestCase):
             "VolumeStrips.H",
             "ScientificOutput.H",
             "FieldReadback.H",
+            "GridFrame.H",
+            "ScientificFields.H",
         ):
             with self.subTest(source=source):
                 result = regression.plan([f"Source/Output/{source}"])
@@ -1762,7 +1785,7 @@ class SelectionTest(unittest.TestCase):
                         jobs.add("regions")
                     else:
                         jobs.add("08")
-                        extra.update({"verify", "field-replay"})
+                        extra.update({"verify", "field-replay", "grid-formats"})
                         controls.add("control")
                         self.assertEqual(targets["verify"], ["--case", "tgv"])
                     self.assertEqual(set(selected["jobs"]), jobs)

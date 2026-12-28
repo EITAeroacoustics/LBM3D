@@ -7,8 +7,9 @@
 #include <cstddef>
 
 namespace lbm3d {
-// Synchronous HDF5 encoding only. Use pageable CPU memory even on CUDA
-// builds. Each writer overwrites its selected elements before H5Dwrite.
+// Synchronous output scratch. Use pageable CPU memory even on CUDA
+// builds. Each writer overwrites its selected elements before a consumer
+// borrows them.
 template <class T> class FieldBuffer {
   using Allocator = amrex::PolymorphicArenaAllocator<T>;
   amrex::PODVector<T, Allocator> m_values{Allocator{amrex::The_Cpu_Arena()}};

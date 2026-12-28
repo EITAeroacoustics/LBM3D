@@ -1,12 +1,44 @@
+#include "EbCodecCheck.H"
 #include "EbTestRuntime.H"
 #include "EbAudit.H"
 #include <EbPackage.H>
+#include <OwnedRecordIndex.H>
 #include <SurfelPackage.H>
 #include <SurfaceSupportArchive.H>
 #include <AMReX.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 #include <AMReX_ParallelDescriptor.H>
+
+namespace {
+void CheckLocalRecords(amrex::BoxArray const& boxes,
+                       amrex::DistributionMapping const& mapping) {
+  using namespace lbm3d::case_io;
+  struct Row {
+    int box_id;
+  };
+  std::vector<Row> rows;
+  for (int id = boxes.size(); id-- > 0;)
+    if (mapping[id] == amrex::ParallelDescriptor::MyProc())
+      rows.push_back({id});
+  OwnedRecordIndex reversed(boxes, mapping, rows);
+  for (std::size_t i = 0; i < rows.size(); ++i)
+    AMREX_ALWAYS_ASSERT(reversed[rows[i].box_id] == i);
+  if (!rows.empty()) {
+    auto const last = rows.back();
+    rows.pop_back();
+    OwnedRecordIndex incomplete(boxes, mapping, rows);
+    AMREX_ALWAYS_ASSERT(incomplete[last.box_id] == rows.size());
+    rows.push_back(last);
+    rows.push_back(last);
+    try {
+      OwnedRecordIndex duplicate(boxes, mapping, rows, InvalidRecord::Throw);
+      amrex::Abort("Accepted duplicate block ID");
+    } catch (std::out_of_range const&) {
+    }
+  }
+}
+} // namespace
 
 int main(int argc, char** argv) {
   return lbm3d::tests::RunEbTest(argc, argv, [] {
@@ -24,6 +56,7 @@ int main(int argc, char** argv) {
     bool check_surface = false;
     amrex::ParmParse("test").query("check_surface", check_surface);
     if (check_surface) {
+      CheckLocalRecords(boxes, mapping);
       AMREX_ALWAYS_ASSERT(package.has_native_support);
       auto const facets =
           ReadRefinedSurfelFacetBoxes(directory, package, mapping);
@@ -38,6 +71,10 @@ int main(int argc, char** argv) {
       amrex::Print() << "V24_SURFACE_OK facets=" << count << '\n';
     }
     auto const blocks = ReadEbBlocks(directory, package, mapping);
+    if (check_surface)
+      lbm3d::tests::CheckEbCodec(directory, blocks, level,
+                                 package.eb_subdivisions, geometry, boxes,
+                                 mapping);
     auto const fluid =
         ReadRefinedFluidBoxes(directory, package, level, mapping);
     preprocess::AuditEbTransport(boxes, mapping, geometry, fluid, blocks);
@@ -83,6 +120,8 @@ int main(int argc, char** argv) {
                    << " sources=" << sources << " boundaries=" << boundaries
                    << " multiple=" << multiple << " area=" << area
                    << " max_repeat=" << max_repeat_fraction
-                   << " volume=" << volume << "\n";
+                   << " volume=" << volume
+                   << " static=" << package.FilesFor(directory).StaticIdentity()
+                   << "\n";
   });
 }

@@ -2,8 +2,12 @@
 #define LBM3D_EB_BLOCK_CODEC_H_
 
 #include <EbPackage.H>
+#include <cmath>
 #include <cstring>
-#include <fstream>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <span>
 #include <stdexcept>
 #include <string_view>
 #include <type_traits>
@@ -11,13 +15,20 @@
 
 namespace lbm3d::case_io::detail {
 
+// Count via the same schema, including the trailing digest. Validation
+// still runs before the collective open. No payload or hash is built here.
+struct EbBlockSize {
+  std::uint64_t bytes = 0;
+};
+
 // Fixed-width scalars only. The magic also detects wrong byte order.
 // The digest covers the header, all counts and all payload bytes.
 template <class Stream> class EbBlockCodec {
   static constexpr bool reading = std::is_same_v<Stream, std::string_view>;
-  // Advance a private view while the archive callback owns the record.
-  // Writers keep borrowing their original output stream.
-  std::conditional_t<reading, Stream, Stream&> m_stream;
+  static constexpr bool sizing = std::is_same_v<Stream, EbBlockSize>;
+  static_assert(reading || sizing || std::is_same_v<Stream, std::span<char>>);
+  // Each archive callback lends one record. Advance only our local view.
+  std::conditional_t<sizing, Stream&, Stream> m_stream;
   std::uint64_t m_digest = 14695981039346656037ULL;
 
   static void Check(bool valid, char const* reason) {
@@ -30,20 +41,28 @@ template <class Stream> class EbBlockCodec {
     static_assert(sizeof(int) == 4 && sizeof(double) == 8);
     static_assert(std::is_same_v<Value, int> || std::is_same_v<Value, double> ||
                   std::is_same_v<Value, std::uint64_t>);
-    if constexpr (reading) {
+    if constexpr (sizing) {
+      constexpr auto limit = std::numeric_limits<std::ptrdiff_t>::max();
+      Check(m_stream.bytes <= limit - sizeof(value), "record size overflow");
+      m_stream.bytes += sizeof(value);
+    } else {
       Check(m_stream.size() >= sizeof(value), "incomplete I/O");
       // Fixed-width scalars can start at unaligned record offsets.
-      std::memcpy(&value, m_stream.data(), sizeof(value));
-      m_stream.remove_prefix(sizeof(value));
-    } else {
-      m_stream.write(reinterpret_cast<char const*>(&value), sizeof(value));
-      Check(m_stream.good(), "incomplete I/O");
+      if constexpr (reading) {
+        std::memcpy(&value, m_stream.data(), sizeof(value));
+        m_stream.remove_prefix(sizeof(value));
+      } else {
+        std::memcpy(m_stream.data(), &value, sizeof(value));
+        m_stream = m_stream.subspan(sizeof(value));
+      }
     }
     if constexpr (std::is_same_v<Value, double>)
       Check(std::isfinite(value), "non-finite value");
-    auto const* bytes = reinterpret_cast<unsigned char const*>(&value);
-    for (std::size_t i = 0; i < sizeof(value); ++i)
-      m_digest = (m_digest ^ bytes[i]) * 1099511628211ULL;
+    if constexpr (!sizing) {
+      auto const* bytes = reinterpret_cast<unsigned char const*>(&value);
+      for (std::size_t i = 0; i < sizeof(value); ++i)
+        m_digest = (m_digest ^ bytes[i]) * 1099511628211ULL;
+    }
   }
   template <class T> void Match(T expected) {
     T value = expected;
@@ -182,6 +201,8 @@ public:
     Match(m_digest);
     if constexpr (reading)
       Check(m_stream.empty(), "trailing data or read error");
+    else if constexpr (!sizing)
+      Check(m_stream.empty(), "record size mismatch");
   }
 };
 } // namespace lbm3d::case_io::detail

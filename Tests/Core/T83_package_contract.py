@@ -3,6 +3,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import csv
+import mmap
 import os
 from pathlib import Path
 import shutil
@@ -20,7 +21,44 @@ if not __debug__:
 TARGETS = ("single", "manifest", "control", "input", "inlet")
 
 
-def check_targets(work, launch, writer, solver, selected):
+def check_oversized_metadata(work, launch, writer, solver):
+    # Never pass a multi-GiB input to an older solver. A separate opt-in
+    # keeps all ordinary T83 targets usable for baseline comparisons.
+    message = "Archive metadata exceeds AMReX broadcast limit: "
+    with (
+        solver.open("rb") as stream,
+        mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as binary,
+    ):
+        if binary.find(message.encode()) < 0:
+            raise RuntimeError("Refusing oversized inputs without the solver guard")
+
+    flow = (ROOT / "Examples/UniformFlow/preprocess.inputs").read_text()
+    launch(writer, flow)
+    for restart in (False, True):
+        for name in ("Complete", "Header"):
+            # A fresh directory per case, never a hard link or a copied archive.
+            directory = Path(tempfile.mkdtemp(dir=work))
+            if name == "Header":
+                marker = "LBM3D_RESTART_HDF5_2 0" if restart else "LBM3D_CASE_V24"
+                with (directory / "Complete").open("x") as stream:
+                    stream.write(marker + "\n")
+            path = directory / name
+            with path.open("xb") as stream:
+                stream.truncate(2**31 - 2)  # One byte past the accepted payload.
+            assert path.stat().st_blocks < 2048, "Sparse fixture required"
+            package = "package" if restart else directory.name
+            text = (
+                f"package.directory = {package}\n"
+                "fluid.kinematic_viscosity = 0.02\nrun.max_steps = 0\n"
+            )
+            if restart:
+                text += f"restart.path = {directory.name}\n"
+            log = launch(solver, text, ranks=2, check=True, error=message)
+            assert f"{directory.name}/{name}" in log, log
+            print("PASS oversized", "restart" if restart else "case", name)
+
+
+def check_targets(work, launch, writer, solver, selected, *, default_only=False):
     base = "package.directory = package\nfluid.kinematic_viscosity = 0.02\n"
     zero = base + "run.max_steps = 0\n"
     package = work / "package"
@@ -149,7 +187,7 @@ def check_targets(work, launch, writer, solver, selected):
         launch(solver, zero, check=True, error="Missing or inconsistent Manifest")
         legacy.rename(support)
         routes = package / "EbRoutes"
-        locality = zero + "run.mapping = locality_sfc\n"
+        locality = zero if default_only else zero + "run.mapping = locality_sfc\n"
         saved = routes.read_bytes()
         routes.write_bytes(saved + b"extra")
         launch(solver, locality, ranks=2, check=True, error="EbRoutes")
@@ -170,7 +208,7 @@ def check_targets(work, launch, writer, solver, selected):
         first = records[0].split()
         first[-1] = str(int(first[-1]) + 1)
         records[0] = " ".join(first)
-        weighted = zero + "run.mapping = weighted_sfc\n"
+        weighted = zero if default_only else zero + "run.mapping = weighted_sfc\n"
         work_file.write_text("\n".join(records) + "\n")
         for check in (True, False):
             launch(solver, weighted, ranks=2, check=check, error="Manifest")
@@ -236,6 +274,12 @@ probe.inlet.interval_steps = 1
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--default-mapping-only", action="store_true")
+    parser.add_argument(
+        "--oversized-metadata",
+        action="store_true",
+        help="Only test guarded sparse case and restart metadata on two ranks.",
+    )
     parser.add_argument("preprocess", type=Path)
     parser.add_argument("solver", type=Path)
     parser.add_argument(
@@ -248,6 +292,8 @@ def main():
         ),
     )
     args = parser.parse_args()
+    if args.oversized_metadata and args.only:
+        parser.error("--oversized-metadata cannot be combined with --only")
     writer = args.preprocess.resolve(strict=True)
     solver = args.solver.resolve(strict=True)
     env = dict(os.environ, OMP_NUM_THREADS="1")
@@ -284,8 +330,18 @@ def main():
                 assert result.returncode == 0, result.stdout
             return result.stdout
 
+        if args.oversized_metadata:
+            check_oversized_metadata(work, launch, writer, solver)
+            return
         selected = set(args.only or TARGETS)
-        check_targets(work, launch, writer, solver, selected)
+        check_targets(
+            work,
+            launch,
+            writer,
+            solver,
+            selected,
+            default_only=args.default_mapping_only,
+        )
         if args.only:
             print("T83_SELECTED_PASS targets=" + ",".join(sorted(selected)))
 

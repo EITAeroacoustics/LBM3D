@@ -1,18 +1,20 @@
 #include "OutputMask.H"
 #include <AMReX_BLProfiler.H>
 #include "SamplePlane.H"
-#include <LBM3D.H>
+#include "GridFrame.H"
+#include <AMReX_Geometry.H>
 #include <algorithm>
 #include <array>
 #include <limits>
 #include <GridQuery.H>
+#include <OwnedBoxes.H>
 #include <AMReX_BoxList.H>
 #include <AMReX_BoxIterator.H>
 #include <CollectiveCallback.H>
 #include <functional>
 
 namespace lbm3d {
-void WriteNativePlane(std::vector<LBM3D const*> const& levels,
+void WriteNativePlane(std::span<GridLevel const> levels,
                       std::vector<amrex::BoxArray> const& covered, int axis,
                       int index, std::string const& path,
                       OutputMask const& mask, PlanePlan& plan,
@@ -25,7 +27,7 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
   std::size_t capacity = 0, masked = 0, encoded = 0;
   auto build = [&](std::vector<std::uint16_t>& offsets) {
     auto& cells = rows.emplace();
-    auto const& fine = levels.back()->DomainGeometry();
+    auto const& fine = levels.back().geometry;
     int fine_offset = index - fine.Domain().smallEnd(axis);
     constexpr std::size_t batch_limit = 64 * 1024;
     std::size_t samples = 0, visible_cells = 0, cached = 0;
@@ -144,9 +146,8 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
     };
     views.reserve(levels.size());
     for (int level = 0; level < int(levels.size()); ++level) {
-      auto const& solver = *levels[level];
-      auto const& geom = solver.DomainGeometry();
-      auto const& state = solver.DistributionState();
+      auto const& geom = levels[level].geometry;
+      auto const& state = levels[level].state;
       views.push_back({geom, state.boxArray(), state.DistributionMap()});
 
       // Slice the native index space once. Intersect only locally owned
@@ -154,13 +155,12 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
       int const plane = geom.Domain().smallEnd(axis) +
                         (fine_offset >> (levels.size() - 1 - level));
       auto const slab = amrex::makeSlab(geom.Domain(), axis, plane);
-      auto const& ids = state.IndexArray();
-      for (int local = 0; local < ids.size(); ++local) {
-        int const id = ids[local];
+      grid::ForEachOwnedBox(state, [&](int id) {
+        int const local = state.localindex(id);
         auto const valid = state.boxArray()[id];
         auto const slice = valid & slab;
         if (!slice.ok())
-          continue;
+          return;
         // Every visible tile and its four edge strips fit this envelope.
         // Keep AMReX's native traversal order for partially covered slices.
         if (level < int(covered.size())) {
@@ -176,10 +176,10 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
             hidden += part.numPts();
         }
         if (hidden == slice.numPts())
-          continue;
+          return;
         if (!hidden) {
           append(level, local, id, valid, slice);
-          continue;
+          return;
         }
         amrex::BoxList visible;
         covered[level].complementIn(visible, slice);
@@ -191,7 +191,7 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
             find_hits(level, box);
           append(level, local, id, valid, box);
         }
-      }
+      });
     }
     AMREX_ALWAYS_ASSERT(visible_cells == cells.size());
     // At most 64K samples per batch unless a single tile is larger.
@@ -205,7 +205,7 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
   };
   if (!plan.layout.faces.total) {
     std::vector<std::uint16_t> offsets;
-    auto const step = levels.front()->Step();
+    auto const step = levels.front().step;
     detail::CollectiveCallback(amrex::ParallelDescriptor::Communicator(),
                                "plane tiles", step, [&] { build(offsets); });
     auto const cached = offsets.size();
@@ -231,19 +231,17 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
         auto const count = tile.ReadCount();
         if (count > plan.batch_size - offset)
           break;
-        auto const& solver = *levels[tile.level];
+        auto const& level = levels[tile.level];
         auto const* kinds = readback.UploadAsync(tile.kinds);
-        auto const& state = solver.DistributionState();
-        auto const reader = solver.MakePhysicalPopulationReader();
         if (tile.HasBitmap())
-          readback.GatherAsync<true>(state, reader, tile.local, tile.box, kinds,
-                                     offset);
+          readback.GatherAsync<true>(level.state, level.reader, tile.local,
+                                     tile.box, kinds, offset);
         else {
           auto const* visible = tile.visible_count
                                     ? plan.visible.data() + tile.first_visible
                                     : nullptr;
-          readback.GatherAsync(state, reader, tile.local, tile.box, kinds,
-                               offset, count, visible);
+          readback.GatherAsync(level.state, level.reader, tile.local, tile.box,
+                               kinds, offset, count, visible);
         }
         offset += count;
         ++end;
@@ -276,8 +274,8 @@ void WriteNativePlane(std::vector<LBM3D const*> const& levels,
                      rows,
                      axis,
                      index,
-                     levels.front()->Time(),
-                     levels.front()->Step()};
+                     levels.front().time,
+                     levels.front().step};
   WritePlaneXdmf(path, mesh, std::ref(next), plan.layout, first_step,
                  readback.encoding);
 }

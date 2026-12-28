@@ -64,6 +64,7 @@ P3_COMMANDS = {
     "history": "python3 -B Tests/FWH/check_p3_history.py --preprocess <preprocess> --build <cuda-build> --hdf5 <parallel-hdf5-prefix>",
 }
 EXTRA = {
+    "backend-probe": "CPU 与 CUDA 分别构建 lbm3d_backend_probe，单秩运行后用 Tests/Core/check_backend_probe.py cpu.log gpu.log 对照",
     "eb-analysis": "在既有曲壁结果副本上复核受影响的读回、载荷和近壁统计。J 两律用 j_fixed.py 回读，省略 --solver，环通量用 ring_flux.py 单独核对",
     "eb-long75-analysis": "按 long75/REPRODUCE.md 在副本上从变更的归约、统计或绘图步骤回放，使用已有输出或 NPZ，核对受影响的下游结果，原档只读",
     "channel-re5200": "按 Examples/ChannelWMLES/README.md 核对 Re5200 受影响的原始或反号续算链、安装映射和统计证据，延长窗单列",
@@ -84,6 +85,7 @@ EXTRA = {
     "preprocess-capacity": 'python3 -B Tools/incremental_build.py "$CPU" lbm3d_preprocess_capacity_contract && "$CPU/lbm3d_preprocess_capacity_contract"',
     "stl-contract": "CPU 运行 lbm3d_surface_intersection_contract，1／2／4 进程运行 lbm3d_{distributed_records,distributed_surface_validation,stl_shard}_contract，分片测试传入临时 STL 路径",
     "mesh-contract": "运行四进程 lbm3d_mesh_field_contract 及 Tests/Core/check_mesh_field.py，覆盖空进程与新增字段",
+    "grid-formats": "匹配 CPU read_grid_formats 与 GPU exaflow 的 CGNS 开关，执行 grid_formats.py、grid_publish_failure.py 和独立体场回读",
     "field-io": "运行 Tests/Core/field_io_benchmark.py，在独立诊断中用 lbm3d_field_io_trace 核实分片写入字节、空选择、打开、写入、刷新和关闭耗时",
     "field-replay": "python3 Tests/Core/installed_fields.py <install-prefix>",
     "fwh-p5": f"CPU_AMREX=<CPU前缀> bash Tests/FWH/p5/supports.sh，{P5_DELIVERY}。多域执行 python3 -B Tests/FWH/p5/check_online.py --preprocess <preprocess> --owner <build>/fwh_joint_case --with-joint，复用两份 V24 包，最多四卡。历史 P5 清单只核对原封存版本",
@@ -199,7 +201,7 @@ SOURCE = {
         "ProbeSeries": PROBE_SERIES,
         "StepObserver": f"10 {PROBE_RESTART} fwh-p3@les fwh-p4@native",
         "DiagnosticOptions": DIAGNOSTIC_FILES
-        + " field-replay 08 verify@tgv user@control fwh-p3 fwh-p4",
+        + " field-replay 08 verify@tgv user@control fwh-p3 fwh-p4 grid-formats",
         "SamplePointPlan SamplePoints": "17@probes 22 82@probes user@probes",
         # Diffs against the pre-move baseline include the deleted header.
         "StagedTextFile": STAGED_TEXT,
@@ -211,14 +213,14 @@ SOURCE = {
         "PackageInitialState": "08 15 27 33 34 83",
         "EbWallOutput": "eb-wmles 17@state 67 75@refined user@fields",
         "SurfelRunAdapter": f"bodies {REFLECTION} 67 78 82@restart fwh-p4-r4 fwh-p4@native eb-wmles",
-        "RunDiagnosticsInput": f"user 17 22 82 {FIELDS} installed T84",
+        "RunDiagnosticsInput": f"user 17 22 82 {FIELDS} installed T84 grid-formats",
         "RunDiagnostics": f"08 17 22 27 67 82 {FIELDS} 75 probe-fault T84 fwh-planar",
         "StateMetrics": "08 11 17@state 27 81",
         "StateSummary": "08 11 17@state 27",
         "SolverInput": "user 10 17 82 83 smaginput channel installed fwh-p3@les",
         "ModelOptions": "user@input 17@state 75 82@restart 83 smaginput channel installed fwh-planar fwh-p3@les eb-wmles",
         "PlanarProfile": "channel installed fwh-planar",
-        "RunPlan run": "08 10 17 22 27 34 75 80 81 82 83 user installed T84 verify@sphere fwh-p3 fwh-p4 fwh-planar",
+        "RunPlan run": "08 10 17 22 27 34 75 80 81 82 83 user installed T84 verify@sphere fwh-p3 fwh-p4 fwh-planar grid-formats",
     },
     "Sampling": {
         "SampleStorage": f"{FIELDS} {PROBE_SERIES} 67 82@probes field-io fwh-p3 fwh-p4 fwh-p5",
@@ -239,10 +241,11 @@ SOURCE = {
         "SurfaceSeries": "82@probes fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4 fwh-p5",
         "ProbeSeries": PROBE_SERIES,
         "SamplePlane": "14 17@plane 24 75@refined user@fields 78 80 82@probes",
-        "FieldReadback": f"14 17@plane 24 75@refined {FIELDS} 82@probes user@fields field-io",
-        "ScientificOutput VolumeOutput": f"{FIELDS} 82@probes user@fields field-io",
+        "GridFrame FieldReadback": f"14 17@plane 24 75@refined {FIELDS} 82@probes user@fields field-io grid-formats",
+        "ScientificOutput VolumeOutput": f"{FIELDS} 82@probes user@fields field-io grid-formats",
+        "VolumeFormat VolumeTiles GridStaging GridSeries GridPlotfile GridCgns": "user@fields 78 80 grid-formats mesh-contract",
         "VolumeStrips": f"{FIELDS} 82@probes user@fields field-io layout-limits",
-        "ScientificFile MeshFile MeshLayout FieldBuffer": f"{FIELDS} 82@probes user@fields mesh-contract field-io",
+        "ScientificFile ScientificFields MeshFile MeshLayout FieldBuffer": f"{FIELDS} 82@probes user@fields mesh-contract field-io grid-formats",
         "SurfelSurfaceDensity": "67 78 80 fwh-p4-r4 fwh-p4@native",
     },
     "Solver": {
@@ -260,6 +263,7 @@ SOURCE = {
         "FilePlan": DIAGNOSTIC_FILES + " regions",
         "StagedTextFile": STAGED_TEXT,
         "InputSession UserInput ConfigEntry": "user regions 23 81 82 83 smaginput installed T84",
+        "DeviceTelemetry": "81 74 T76 fwh-p5",
         "ResourceLog": "81 74 T76",
     },
     "LBM3D": {
@@ -271,6 +275,7 @@ SOURCE = {
         "PopulationMessages": f"08 11 18 21 74 81 T76 T16 {REFINEMENT} diag shear density 34",
         "HaloExchange HaloExchangePlan": "08 11 18 21 31 74 81 T76 T16",
         "AAWorkPlan AdvanceAA Collision Distribution Equilibrium Moments": CORE,
+        "CellOffset": CORE + " backend-probe 18 21 31 74 81 T76 T16",
         "RelaxationPolicy": f"{CORE} consumer smagsamples 61-sparse-sponge fwh-p3@les",
         "LBM3D": CORE + " 10",
         "InitialStateWriter InitializeState CaseDefinition": "08 10 11 15 17 27 layout-limits",
@@ -321,6 +326,7 @@ SOURCE = {
         "RecordView": f"15 33 34 61-mixed-sponge 67 70 78 80 fwh-p4@native {RESTART}",
         "FieldArchive": f"15 19 23 24 {REFINEMENT} 62 67 70 83 75 80",
         "ArchiveSync": f"{CHECKPOINT_IO} 15 62 70 83",
+        "CaseInput": f"{CHECKPOINT_IO} 15 70 83 user@boundary 81 T84 fwh-p5",
         "CasePackage CasePackagePrivate CasePackageWriter PackageManifest": f"bodies 15 19 23 24 {REFINEMENT} 33 34 62 70 83 user@boundary",
         "SpongePackage SpongePackageWriter": "15 24 62 61-sparse-sponge 61-mixed-sponge 83",
         "GeneratedPackage": "preprocess-capacity regions bodies 23 33 34 58 67 69 70 71 78 80 83@manifest T76 fwh-p4@native",
@@ -329,7 +335,7 @@ SOURCE = {
         "EbBlockCodec SurfelBoxWriter SurfelPackage SurfelPackagePrivate": "33 34 58 70 71 83@manifest",
         "MemoryInputBuffer": "15 33 34 67 70 83 fwh-p4@native",
         "ArchiveDriver ArchiveIO BlockArchive Hdf5Archive Mpio": BLOCK_ARCHIVE,
-        "ParallelSeries": PARALLEL_SERIES,
+        "ParallelSeries SeriesScalar": PARALLEL_SERIES,
         "Hdf5Storage": f"{BLOCK_ARCHIVE} {PARALLEL_SERIES}",
     },
     "Case": {
@@ -341,7 +347,7 @@ SOURCE = {
         "PeerExchange": f"{REFLECTED_EXCHANGE} {SURFACE_EXCHANGE}",
         "PeerLayout": (
             f"{REFLECTED_EXCHANGE} {SURFACE_EXCHANGE} {FIELDS} layout-limits "
-            "fwh-p5 17@probes 22 82@segments user@probes user@fields field-io "
+            "fwh-p5 17@probes 22 82@segments user@probes user@fields field-io grid-formats "
             "stl-contract 33 34 58 69 70 71 72"
         ),
         "PeerCounts": RECORD_EXCHANGE,
@@ -580,6 +586,11 @@ SCRIPTS = {
     "Tests/Core/checkpoint_rss.cpp": "T77",
     "Tests/Core/ContractInput.cpp": "build installed install 08 15 70 75",
     "Benchmarks/TGV3D/plane_hdf5.py": "14 17@plane 24 verify@duct",
+    "Tests/Core/read_grid_formats.cpp": "grid-formats",
+    "Tests/Core/read_grid_paraview.py": "grid-formats",
+    "Tests/Core/grid_publish_failure.py": "grid-formats",
+    "Tests/Core/grid_formats.py": "grid-formats",
+    "Tests/Core/check_grid_formats.py": "grid-formats",
     "Tests/Core/field_io_trace.cpp": "field-io",
     "Tests/Core/field_io_benchmark.py": "field-io",
     "Tests/Core/mesh_field_contract.cpp": "mesh-contract",
@@ -596,6 +607,8 @@ SCRIPTS = {
     "Tests/Core/user_config.py": "user",
     "Tests/Core/trace_mpi_exit.py": "34 61-sparse-sponge trace",
     "Tests/Core/mpi_exit_trace.cpp": "34 61-sparse-sponge trace",
+    "Tests/Core/backend_probe.cpp": "backend-probe",
+    "Tests/Core/check_backend_probe.py": "backend-probe",
     "Tests/Core/MpiProfile.cpp": "74 T76",
     "Tests/Core/T74_mpi_profile.py": "74 T76 T77",
     "Tests/Core/T77_checkpoint_io.py": "T77 installed@RefinedTGV",
@@ -649,6 +662,7 @@ SCRIPTS = {
     "Tests/Preprocess/refinement_regions.py": "regions",
     "Tests/Preprocess/eb_rank_profile.cpp": "72",
     "Tests/Preprocess/EbTestRuntime.H": "69 70 72",
+    "Tests/Preprocess/EbCodecCheck.H": "70",
     "Tests/Preprocess/eb_package.cpp": "70 72",
     "Tests/Preprocess/eb_transport.cpp": "69",
     "Tests/IBM/reflected_target_routes.cpp": ROUTES,
@@ -664,7 +678,7 @@ SCRIPTS = {
     "Tools/verification/CMakeLists.txt": "build installed install verify verify-state",
     "Tools/verification/compare_state.cpp": "build verify@sphere verify-state",
     "Tools/amrex_layout.cpp": "regions",
-    "CMakeLists.txt": "build consumer checkdeps installed install verify verify-state 08",
+    "CMakeLists.txt": "build consumer checkdeps installed install verify verify-state 08 grid-formats",
 }
 SCRIPTS["Tests/Core/StateStream.H"] = SCRIPTS["Tests/Core/StateStream.cpp"]
 
@@ -1393,6 +1407,7 @@ def plan(
             "preprocess-capacity",
             "mesh-contract",
             "field-io",
+            "grid-formats",
             "field-replay",
             "sphere-layout-unit",
             "tgv-unit",
@@ -1709,6 +1724,7 @@ _BUILD_TARGETS = {
     "probe-fault": _RUNTIME,
     "T84": {**_RUNTIME, "TEST": "exaflow"},
     "correction": {"GPU": "lbm3d_step_correction_contract"},
+    "grid-formats": {"CPU": "read_grid_formats", "GPU": "exaflow"},
     "mesh-contract": {"CPU": "lbm3d_mesh_field_contract"},
     "tgv-unit": {},
 }

@@ -10,7 +10,7 @@
 #include "SolverInput.H"
 #include <BlockArchive.H>
 #include <StagedTextFile.H>
-#include <CasePackage.H>
+#include <CaseInput.H>
 #include <CaseDefinition.H>
 #include <FilePlan.H>
 #include <InitialStateWriter.H>
@@ -23,10 +23,8 @@
 #include <chrono>
 #include <charconv>
 #include <iomanip>
-#include <fstream>
 #include <sstream>
 #include <string_view>
-#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <cstdio>
@@ -37,52 +35,8 @@ namespace mpi = amrex::ParallelDescriptor;
 namespace fs = std::filesystem;
 std::string Text(std::string const& path) {
   amrex::Vector<char> bytes;
-  mpi::ReadAndBcastFile(path, bytes);
+  case_io::detail::ReadArchiveText(path, bytes);
   return std::string(bytes.data(), bytes.size() - 1);
-}
-std::uint64_t FileIdentity(std::string const& directory,
-                           std::vector<std::string> names);
-std::uint64_t StaticIdentity(std::string const& directory,
-                             LoadedCasePackage const& package) {
-  // The EB indexes include every block's payload checksum. The EB and
-  // fluid readers verify those checksums when decoding owned records.
-  std::vector<std::string> names;
-  if (package.has_surfels) {
-    auto suffix =
-        fs::exists(directory + "/EB2/Identity") ? "/Identity" : "/Index";
-    names.push_back(std::string("EB2") + suffix);
-    for (int i = 0; i < LevelCount(package); ++i)
-      names.push_back("Level" + std::to_string(i) + "/Surfels" + suffix);
-  }
-  if (!package.sponge_layout.boxes.empty()) {
-    if (fs::exists(directory + "/SpongeStrength/Identity"))
-      names.push_back("SpongeStrength/Identity");
-    else
-      for (auto const& entry : fs::directory_iterator(directory)) {
-        auto name = entry.path().filename().string();
-        if (name.starts_with("SpongeStrength_"))
-          names.push_back(name);
-      }
-  }
-  return FileIdentity(directory, std::move(names));
-}
-std::uint64_t FileIdentity(std::string const& directory,
-                           std::vector<std::string> names) {
-  std::sort(names.begin(), names.end());
-  std::uint64_t local = 0;
-  std::array<char, 65536> buffer;
-  for (int i = mpi::MyProc(); i < names.size(); i += mpi::NProcs()) {
-    auto hash = case_io::Digest(names[i].data(), names[i].size());
-    std::ifstream input(directory + "/" + names[i], std::ios::binary);
-    while (input) {
-      input.read(buffer.data(), buffer.size());
-      hash = case_io::Digest(buffer.data(), input.gcount(), hash);
-    }
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(input.eof() && !input.bad(),
-                                     "Cannot verify static file " + names[i]);
-    local ^= hash;
-  }
-  return case_io::GlobalXor(local);
 }
 std::string LevelPath(std::string const& directory, int level) {
   return directory + "/AA_" + std::to_string(level);
@@ -276,14 +230,15 @@ void CheckpointPlan::CheckWorkingDirectory(std::string const& restart,
   }
 }
 
-CheckpointPlan::CheckpointPlan(std::string const& directory,
-                               LoadedCasePackage const& package,
+CheckpointPlan::CheckpointPlan(CaseInput const& source,
                                SolverInput const& input_options,
                                CheckpointConfig const& config,
                                DiagnosticsConfig const& diagnostics)
     : m_prefix(config.prefix), m_restart(config.restart),
       m_report_storage(diagnostics.report_storage),
       m_has_probes(diagnostics.HasProbes()), m_interval(config.interval) {
+  auto const& directory = source.directory;
+  auto const& package = source.package;
   auto const& parameters = input_options.parameters;
   auto const& driver = config.driver;
   if (!m_prefix.empty()) {
@@ -333,19 +288,22 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
   // Preserve single-level V1/V2 headers byte for byte.
   if (levels > 1)
     out << " " << LBM3D::Model::refinement;
-  out << " static=" << StaticIdentity(directory, package) << "\n";
+  out << " static=" << package.FilesFor(directory).StaticIdentity() << "\n";
   for (int i = 0; i < levels; ++i)
-    out << "dt " << i << " " << LevelGeometry(package, i).CellSize(0) << "\n";
-  out << Text(directory + "/Header");
-  // Check the stream after the final broadcast so no rank can skip it.
-  auto const failed_rank = case_io::FirstFailure(!out);
-  if (failed_rank != mpi::NProcs())
-    throw std::runtime_error("Cannot construct checkpoint metadata on rank " +
-                             std::to_string(failed_rank));
-  // All ranks validate a restart. Only the I/O rank builds future headers.
-  std::string transient;
-  auto& metadata = WritesState() && mpi::IOProcessor() ? m_metadata : transient;
-  metadata = std::move(out).str();
+    out << "dt " << i << " " << source.geometries[i].CellSize(0) << "\n";
+  // Keep the sealed case bytes separate from the small model prefix.
+  // Only the writer needs a combined copy after startup.
+  auto const model = out.view();
+  std::string_view const raw(source.header.data(), source.header.size() - 1);
+  detail::CollectiveCallback(
+      mpi::Communicator(), "checkpoint identity", 0, [&] {
+        if (!out)
+          throw std::runtime_error("Cannot construct checkpoint metadata");
+        if (WritesState() && mpi::IOProcessor()) {
+          m_metadata.reserve(model.size() + raw.size());
+          m_metadata.append(model).append(raw);
+        }
+      });
   if (m_restart.empty())
     return;
   auto marker = Text(m_restart + "/Complete");
@@ -399,19 +357,21 @@ CheckpointPlan::CheckpointPlan(std::string const& directory,
       Header({}, m_step, levels, m_identities, m_read_driver, m_read_native);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       marker == Marker(header) && header.starts_with(prefix) &&
-          header.substr(prefix.size()).starts_with(metadata),
+          header.substr(prefix.size()).starts_with(model) &&
+          header.substr(prefix.size() + model.size()).starts_with(raw),
       "Incompatible or incomplete checkpoint: verify precision, nu, "
       "turbulence, wall.reflection, grid, "
       "boundary, package and level clocks.");
-  ReadExtensions(std::string(header.substr(prefix.size() + metadata.size())));
+  ReadExtensions(
+      std::string(header.substr(prefix.size() + model.size() + raw.size())));
   if (m_read_native && !m_extensions.empty())
     throw std::runtime_error("Native AA cannot authorize extension histories");
 }
 
 // Check the restored clock against the requested run before opening AA files.
 void CheckpointPlan::CheckRestartArchives(
-    LoadedCasePackage const& package,
-    DiagnosticsConfig const& diagnostics) const {
+    CaseInput const& source, DiagnosticsConfig const& diagnostics) const {
+  auto const& package = source.package;
   if (!Restarting())
     return;
   if (!m_read_native)
@@ -440,7 +400,7 @@ void CheckpointPlan::CheckRestartArchives(
     auto const& boxes = LevelBoxes(package, level);
 #if LBM_NATIVE_AA_CHECKPOINT
     if (m_read_native) {
-      native_aa::Check(archive, boxes, LevelGeometry(package, level),
+      native_aa::Check(archive, boxes, source.geometries[level],
                        detail::LevelStep(m_step, level),
                        m_identities.at(level));
       continue;
@@ -594,6 +554,9 @@ int CheckpointWriter::WriteMarker(Publication const& pending) const noexcept {
         Header(m_plan.m_metadata, pending.step, static_cast<int>(ids.size()),
                ids, m_plan.m_write_driver, m_plan.m_write_native) +
         m_plan.EncodeExtensions();
+    if (!case_io::FitsBroadcastText(header.size()))
+      throw std::length_error(
+          "Checkpoint Header exceeds AMReX broadcast limit");
 #if LBM_NATIVE_AA_CHECKPOINT
     if (m_plan.m_write_native) {
       if (!pending.probes.empty() || !m_plan.m_extensions.empty())

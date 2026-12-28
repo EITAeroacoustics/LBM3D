@@ -50,7 +50,7 @@ input::FilePlan InternalFiles(DiagnosticsConfig const& config) {
   files.Input(config.sample_points_input);
   files.Output("lbm3d.sample_points_output", config.sample_points_output,
                "sample point output");
-  DeclareField(files, "lbm3d.volume_path", config.volume_path);
+  DeclareVolume(files, "lbm3d.volume_path", config.volume);
   DeclareField(files, "lbm3d.surfel_density_path", config.surface_path);
   DeclareField(files, "lbm3d.wall_path", config.wall_path);
   for (std::size_t n = 0; n < config.sample_planes.size(); ++n) {
@@ -69,7 +69,7 @@ input::FilePlan InternalFiles(DiagnosticsConfig const& config) {
 } // namespace
 
 bool DiagnosticsConfig::HasGridFields() const {
-  return !volume_path.empty() ||
+  return !volume.prefix.empty() ||
          std::any_of(sample_planes.begin(), sample_planes.end(),
                      [](auto const& plane) { return !plane.path.empty(); });
 }
@@ -78,7 +78,20 @@ DiagnosticsConfig::DiagnosticsConfig(
     amrex::Geometry const& output_geometry,
     std::vector<input::OutputFile> const* user_outputs) {
   amrex::ParmParse lbm_pp("lbm3d");
-  lbm_pp.query("volume_path", volume_path);
+  lbm_pp.query("volume_path", volume.prefix);
+  std::string format;
+  if (lbm_pp.query("volume_format", format)) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !volume.prefix.empty() && lbm_pp.countval("volume_format") == 1,
+        "volume.format requires a volume.output and one format.");
+    volume.format = ParseVolumeFormat(format);
+  }
+  if (lbm_pp.query("volume_max_staging_mib", volume.max_staging_mib))
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        volume.format != VolumeFormat::Xdmf && volume.max_staging_mib > 0 &&
+            lbm_pp.countval("volume_max_staging_mib") == 1,
+        "volume.max_staging_mib requires plotfile or cgns and a positive "
+        "integer.");
 
   lbm_pp.query("metrics_interval", metrics_interval);
   int balance = 0;
@@ -198,10 +211,11 @@ DiagnosticsConfig::DiagnosticsConfig(
   needs_mask =
       has_fields || !probe_groups.empty() || !sample_points_input.empty();
   if (lbm_pp.query("series_interval_steps", series_interval)) {
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        series_interval > 0 && has_fields && !timing,
-        "lbm3d.series_interval_steps requires a positive interval, an XDMF "
-        "field and timing disabled.");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(series_interval > 0 && has_fields &&
+                                         !timing,
+                                     "lbm3d.series_interval_steps requires a "
+                                     "positive interval, a scientific "
+                                     "field and timing disabled.");
   }
   if (amrex::ParallelDescriptor::IOProcessor()) {
     try {

@@ -50,13 +50,118 @@ def check_output_capacity(log, ranks):
         assert any(int(r["archive_host_bytes"]) > 0 for r in rows)
 
 
+def compare_planes(directory):
+    """Match T67 native polygons to volume slabs without loading a 3-D field."""
+    if not __debug__:
+        raise RuntimeError("Verification requires enabled Python assertions")
+    import h5py
+    import numpy as np
+    from check_grid_formats import attr, vector
+
+    def frames(file):
+        layout = attr(file, "layout_version")
+        assert layout in (2, 3)
+        return (
+            [file]
+            if layout == 2
+            else sorted(file.values(), key=lambda f: attr(f, "coarse_step"))
+        )
+
+    for axis, stem in ((1, "center_y"), (2, "center_z")):
+        with (
+            h5py.File(directory / "volume.h5") as volume,
+            h5py.File(directory / (stem + ".h5")) as plane,
+        ):
+            fields, slices = frames(volume), frames(plane)
+            grid, mesh = fields[0], slices[0]
+            points = mesh["points"][:]
+            normal = points[0, axis]
+            assert (points[:, axis] == normal).all()
+            # Split coarse edges have extra vertices. The lower corner still
+            # identifies the original cell, including along the fine normal.
+            topology = mesh["connectivity"][:].ravel()
+            lower = []
+            cursor = 0
+            while cursor < len(topology):
+                kind, n = topology[cursor : cursor + 2]
+                assert kind == 3 and 4 <= n <= 8
+                ids = topology[cursor + 2 : cursor + 2 + n]
+                assert len(ids) == n and ids.min() >= 0 and ids.max() < len(points)
+                lower.append(points[ids].min(axis=0))
+                cursor += n + 2
+            lower = np.asarray(lower)
+            level = mesh["refinement_level"][:]
+            assert len(level) == len(lower)
+            matched = np.zeros(len(level), bool)
+            plan = []
+            for name, region in grid.items():
+                spacing = vector(region, "spacing")
+                xyz = np.floor((lower - vector(region, "origin")) / spacing).astype(int)
+                size = region["rho"].shape[::-1]
+                at = xyz[0, axis]
+                if not 0 <= at < size[axis]:
+                    continue
+                slab = [slice(None)] * 3
+                slab[2 - axis] = at
+                slab = tuple(slab)
+                rows = np.flatnonzero(
+                    (level == attr(region, "level"))
+                    & ((xyz >= 0) & (xyz < size)).all(axis=1)
+                )
+                local = xyz[rows]
+                assert not matched[rows].any() and len(np.unique(local, axis=0)) == len(
+                    rows
+                )
+                matched[rows] = True
+                index = tuple(np.delete(local, axis, axis=1).T[::-1])
+                valid = region["cell_kind"][slab] >= 2
+                assert valid.sum() == len(rows) and valid[index].all()
+                plan.append((name, slab, index, rows))
+            assert matched.all(), stem
+            assert len(fields) == len(slices)
+            for field, cut in zip(fields, slices):
+                for key in ("time", "coarse_step"):
+                    np.testing.assert_array_equal(field.attrs[key], cut.attrs[key])
+                names = ["rho", "velocity"]
+                if field is grid:
+                    names.extend(
+                        (
+                            "cell_kind",
+                            "fluid_fraction",
+                            "fluid_valid",
+                            "cell_width",
+                            "refinement_level",
+                        )
+                    )
+                for key in names:
+                    data = cut[key][:]
+                    assert len(data) == len(level)
+                    for name, slab, index, rows in plan:
+                        expected = field[name][key][slab][index]
+                        actual = data[rows]
+                        where = (directory, stem, field.name, name, key)
+                        assert (
+                            actual.dtype == expected.dtype
+                            and actual.shape == expected.shape
+                        ), where
+                        assert actual.tobytes() == expected.tobytes(), where
+            print(
+                f"PASS plane-volume {directory} {stem} cells={len(level)} frames={len(fields)}"
+            )
+
+
 def main():
     if not __debug__:
         raise RuntimeError("Verification requires enabled Python assertions")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("solver", type=Path)
-    parser.add_argument("package", type=Path)
-    parser.add_argument("output", type=Path)
+    for name in ("solver", "package", "output"):
+        parser.add_argument(name, type=Path, nargs="?")
+    parser.add_argument(
+        "--compare-planes",
+        nargs="+",
+        type=Path,
+        help="Read existing T67 snapshot or series directories only",
+    )
     parser.add_argument(
         "--two-gpu", action="store_true", help="Use at most two allocated GPUs"
     )
@@ -64,6 +169,12 @@ def main():
         "--with-t78", type=Path, help="Generate T78 volume cases in a new directory"
     )
     args = parser.parse_args()
+    if args.compare_planes:
+        for directory in args.compare_planes:
+            compare_planes(directory)
+        return
+    if not all((args.solver, args.package, args.output)):
+        parser.error("solver, package and output are required for generation")
     devices = selected_devices(os.environ, 2 if args.two_gpu else 4, "0,1,2,3")
     root = args.output.resolve()
     root.mkdir(parents=True)

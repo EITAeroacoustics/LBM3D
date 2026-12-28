@@ -2,6 +2,7 @@
 #define LBM3D_RUN_DIAGNOSTICS_H_
 
 #include "OutputMask.H"
+#include "VolumeFormat.H"
 #include <CentroidBudget.H>
 #include "PointLayout.H"
 #include "StepObserver.H"
@@ -70,7 +71,8 @@ struct DiagnosticsConfig {
   bool timing = false;
   bool mpi_profile = false;
   std::array<SamplePlaneRequest, 2> sample_planes;
-  std::string volume_path, surface_path, wall_path;
+  VolumeRequest volume;
+  std::string surface_path, wall_path;
   std::vector<input::OutputFile> outputs;
   std::string sample_points_input;
   std::string sample_points_output;

@@ -1,11 +1,12 @@
 #include "BlockArchive.H"
-#include "CasePackage.H"
+#include "CaseInput.H"
 #include "CasePackagePrivate.H"
 #include "PackageManifest.H"
 #include "MemoryInputBuffer.H"
 #include "SurfelPackage.H"
 #include "SurfelPackagePrivate.H"
 
+#include <ArchiveCollectives.H>
 #include <BoundaryGridValidation.H>
 #include <FixedLevelGeometry.H>
 #include <SpongeData.H>
@@ -15,7 +16,10 @@
 #include <AMReX_MultiFab.H>
 
 #include <cstdio>
+#include <filesystem>
 #include <istream>
+#include <string_view>
+#include <system_error>
 #include <vector>
 
 using namespace amrex;
@@ -24,11 +28,26 @@ namespace lbm3d {
 
 using namespace case_io::detail;
 
+void case_io::detail::ReadArchiveText(std::string const& path,
+                                      amrex::Vector<char>& bytes,
+                                      bool required) {
+  // The published file is immutable. Stat only on the reading rank before
+  // AMReX sizes the receive buffers. Preserve its missing-file semantics.
+  if (ParallelDescriptor::IOProcessor()) {
+    std::error_code error;
+    auto const size = std::filesystem::file_size(path, error);
+    if ((!error && !FitsBroadcastText(size)) ||
+        error == std::errc::value_too_large)
+      amrex::Abort("Archive metadata exceeds AMReX broadcast limit: " + path);
+  }
+  ParallelDescriptor::ReadAndBcastFile(path, bytes, required);
+}
+
 std::string case_io::detail::ReadCaseVersion(std::string const& directory) {
   std::string marker;
   {
     Vector<char> bytes;
-    ParallelDescriptor::ReadAndBcastFile(directory + "/Complete", bytes, false);
+    ReadArchiveText(directory + "/Complete", bytes, false);
     if (bytes.size() <= 1)
       throw std::runtime_error(
           "Missing or empty " + directory +
@@ -52,10 +71,26 @@ std::string case_io::detail::ReadCaseVersion(std::string const& directory) {
 }
 
 LoadedCasePackage ReadCasePackage(std::string const& directory) {
-  auto marker = ReadCaseVersion(directory);
   Vector<char> buffer;
-  ParallelDescriptor::ReadAndBcastFile(directory + "/Header", buffer);
-  case_io::MemoryInputBuffer header_buffer(buffer.data(), buffer.size() - 1);
+  return CaseInput::Read(directory, buffer);
+}
+
+CaseInput::CaseInput(std::string const& path)
+    : directory(path), package(Read(directory, header)) {
+  int const count = LevelCount(package);
+  geometries.reserve(count);
+  geometries.push_back(LevelGeometry(package, 0));
+  for (int level = 1; level < count; ++level)
+    geometries.push_back(
+        grid::MakeFixedLevelGeometry(geometries.front(), level));
+}
+
+LoadedCasePackage CaseInput::Read(std::string const& directory,
+                                  Vector<char>& buffer) {
+  auto marker = ReadCaseVersion(directory);
+  ReadArchiveText(directory + "/Header", buffer);
+  std::string_view const header(buffer.data(), buffer.size() - 1);
+  case_io::MemoryInputBuffer header_buffer(header);
   std::istream input(&header_buffer);
   std::string version;
   input >> version;
@@ -183,21 +218,23 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
   }
   package.boxes.readFrom(input);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      !package.boxes.empty() && package.boxes.isDisjoint() &&
-          package.boxes.numPts() == package.boxes.minimalBox().numPts(),
+      !package.boxes.empty() && package.boxes.isDisjoint(),
+      "Case package base boxes must cover their complete domain.");
+  Box const base_domain = package.boxes.minimalBox();
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      package.boxes.numPts() == base_domain.numPts(),
       "Case package base boxes must cover their complete domain.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      BoundaryDomainValid(package.boundary, package.boxes.minimalBox()),
+      BoundaryDomainValid(package.boundary, base_domain),
       "Case package inlet/outlet axis needs three cells; far-field axis "
       "needs two distinct boundary cells. Regenerate the package.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      BoundaryLayoutValid(package.boundary, package.boxes.minimalBox(),
-                          package.boxes),
+      BoundaryLayoutValid(package.boundary, base_domain, package.boxes),
       "Case package inlet/outlet has a one-cell-thick boundary box; "
       "regenerate with larger blocking_factor or max_grid_size.");
   if (has_precomputed_sponge) {
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        SpongeDefinitionValid(sponge, package.boxes.minimalBox()) &&
+        SpongeDefinitionValid(sponge, base_domain) &&
             SpongeFacesMatchBoundary(sponge, package.boundary),
         "V24 sponge regions need valid open or compatible mirror faces.");
     package.sponge_layout = BuildSpongeLayout(package.boxes, sponge);
@@ -245,7 +282,7 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
         !input.fail() && refined_count > 0 && refined_count <= 16,
         "Refined case package requires 1 to 16 refined levels.");
     package.refined_levels.resize(refined_count);
-    Box parent_region = package.boxes.minimalBox();
+    Box parent_region = base_domain;
     BoxArray parent_boxes = package.boxes;
     for (auto& child : package.refined_levels) {
       input >> child.ratio;
@@ -293,23 +330,26 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
 
   // Complete closes the layout. The manifest binds the package before mapping.
   // Do not silently fall back to an unsealed format if Manifest is lost.
-  int verified = 0;
-  std::array<std::uint64_t, 3> wall{};
+  std::array<std::uint64_t, 5> verdict{};
   if (ParallelDescriptor::IOProcessor()) {
     try {
+      ManifestRead check{package, header};
       auto const expected = PackageManifest(
           directory, LevelCount(package), package.has_surfels,
-          !package.sponge_layout.boxes.empty(), version, &package, &wall);
+          !package.sponge_layout.boxes.empty(), version, &check);
       std::ifstream manifest(directory + "/Manifest", std::ios::binary);
       std::string data(expected.size(), '\0');
       manifest.read(data.data(), data.size());
-      verified = manifest && data == expected && manifest.peek() == EOF;
+      if (manifest && data == expected && manifest.peek() == EOF)
+        verdict = {1, check.facets, check.support, check.prepared,
+                   check.static_identity};
     } catch (std::exception const& error) {
       std::fprintf(stderr, "Case Manifest: %s\n", error.what());
     }
   }
-  ParallelDescriptor::Bcast(&verified, 1,
+  ParallelDescriptor::Bcast(verdict.data(), verdict.size(),
                             ParallelDescriptor::IOProcessorNumber());
+  auto const [verified, facets, support, prepared, static_identity] = verdict;
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       verified,
       std::string(
@@ -319,16 +359,24 @@ LoadedCasePackage ReadCasePackage(std::string const& directory) {
           (version == case_version_v24 ? "V24 required. "
                                        : "VisMF required. ") +
           "Regenerate the case package.");
-  if (package.has_surfels) {
-    ParallelDescriptor::Bcast(wall.data(), wall.size(),
-                              ParallelDescriptor::IOProcessorNumber());
-    package.has_native_support = wall[2] != 0;
-    if (wall[0])
-      package.facet_identity = std::to_string(wall[0]);
-    if (wall[1])
-      package.support_identity = std::to_string(wall[1]);
-  }
+  package.has_native_support = prepared != 0;
+  if (facets)
+    package.facet_identity = std::to_string(facets);
+  if (support)
+    package.support_identity = std::to_string(support);
+  // A delayed initializer must not resolve a relative name in a new cwd.
+  package.files.directory = std::filesystem::absolute(directory).string();
+  package.files.vismf = version == case_version_vismf;
+  package.files.static_identity = static_identity;
   return package;
+}
+
+CaseFiles const&
+LoadedCasePackage::FilesFor(std::string const& directory) const {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      files.directory == std::filesystem::absolute(directory).string(),
+      "Case metadata belongs to a different package directory.");
+  return files;
 }
 
 void LoadedCasePackage::BindHierarchyRegion(CaseRegion const& region) {
@@ -371,6 +419,8 @@ Geometry LevelGeometry(LoadedCasePackage const& package, int level) {
   }
   RealBox bounds(package.prob_lo, package.prob_hi);
   Geometry const base_geometry(domain, bounds, 0, periodic);
+  if (level == 0)
+    return base_geometry;
   return grid::MakeFixedLevelGeometry(base_geometry, level);
 }
 
@@ -382,7 +432,15 @@ void ReadLevelInitialMacros(std::string const& directory, int level,
                             MultiFab& macro_field) {
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(level >= 0,
                                    "Case level index must be nonnegative.");
-  ReadPackageField(directory, InitialMacrosName(level), macro_field);
+  ReadPackageField(directory, InitialMacrosName(level), macro_field,
+                   ReadCaseVersion(directory) == case_version_vismf);
+}
+
+void CaseFiles::ReadLevelInitialMacros(int level, MultiFab& field) const {
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(level >= 0,
+                                   "Case level index must be nonnegative.");
+  AMREX_ALWAYS_ASSERT(!directory.empty());
+  ReadPackageField(directory, InitialMacrosName(level), field, vismf);
 }
 
 std::vector<SurfelFluidCellData>

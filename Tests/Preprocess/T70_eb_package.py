@@ -19,7 +19,7 @@ from make_l_shape_stl import triangles
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Benchmarks" / "RefinedSphere3D"))
-from block_archive import blocks, checked_records  # noqa: E402
+from block_archive import blocks, checked_records, digest as archive_digest  # noqa: E402
 from sphere_test_common import write_sphere_stl  # noqa: E402
 
 
@@ -266,8 +266,17 @@ case.kind = uniform
             print(f"surface {write_ranks}->{read_ranks} {surface}", flush=True)
         (row,) = [line for line in rows.splitlines() if line.startswith("V24 ")]
         fields = dict(item.split("=") for item in row.split()[1:])
+        # Independent legacy AA identity, including the open case's sponge.
+        # Do not derive the expected checksum from the new Manifest reader.
+        names = ["EB2/Identity", "Level0/Surfels/Identity", "Level1/Surfels/Identity"]
+        if shape == "open":
+            names.append("SpongeStrength/Identity")
+        static = 0
+        for name in names:
+            static ^= archive_digest(name.encode() + (case / name).read_bytes())
         if (
-            int(fields["n"]) != n
+            int(fields["static"]) != static
+            or int(fields["n"]) != n
             or int(fields["boundaries"]) < 1
             or (
                 source == "sphere"

@@ -1,6 +1,9 @@
 #ifndef LBM3D_ARRAY_CAPACITY_H_
 #define LBM3D_ARRAY_CAPACITY_H_
 #include <AMReX_Arena.H>
+#ifdef AMREX_USE_GPU
+#include <AMReX_GpuDevice.H>
+#endif
 #include <algorithm>
 #include <cstddef>
 #include <limits>
@@ -42,6 +45,29 @@ struct ArrayCapacity {
     device = std::max(device, other.device);
   }
 };
+
+namespace detail {
+// Only dedicated device storage has a separate physical bound. A snapshot
+// of free memory is not a hard limit for a plan that runs in a later phase.
+inline std::size_t DeviceByteLimit() {
+#ifdef AMREX_USE_GPU
+  if (!amrex::The_Arena()->isHostAccessible())
+    return std::min(ArrayCapacity::limit,
+                    std::size_t(amrex::Gpu::Device::totalGlobalMem()));
+#endif
+  return ArrayCapacity::limit;
+}
+
+// Local predicate only. Callers coordinate failures at their own rendezvous.
+inline bool FitsArrayBudget(ArrayCapacity const& bytes,
+                            std::size_t device_limit,
+                            std::size_t pinned_limit = ArrayCapacity::limit) {
+  return bytes.HostBytes() <= ArrayCapacity::limit &&
+         bytes.pinned <= pinned_limit &&
+         bytes.device <= std::min(ArrayCapacity::limit, device_limit);
+}
+} // namespace detail
+
 // Retained array capacity after binding or the first successful frame.
 // Only the owner counts a shared buffer. No device reads or collectives.
 template <class... Arrays> std::size_t CapacityBytes(Arrays const&... arrays) {

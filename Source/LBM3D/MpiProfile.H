@@ -103,8 +103,7 @@ public:
   ~StreamTimer();
 
 private:
-  cudaEvent_t m_stop{};
-  cudaStream_t m_stream{};
+  std::size_t m_slot = 0; // One-based slot in the test-only interval pool.
 };
 
 #else

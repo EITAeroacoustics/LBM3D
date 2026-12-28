@@ -1,5 +1,6 @@
 #include <AMReX_BLProfiler.H>
 #include "HaloExchange.H"
+#include "CellOffset.H"
 #include <MpiProfile.H>
 
 #include <AMReX_Gpu.H>
@@ -23,15 +24,10 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
 ApplyHaloExchange(MultiArray4<Population> fields, HaloExchangeTag const& tag,
                   Long global_index, Population* buffer,
                   HaloOperation operation) noexcept {
-  // Segment offsets are nonnegative. Preserve the full AMReX index range
-  // and reuse both quotients instead of dividing by the plane area again.
   using Offset = std::make_unsigned_t<Long>;
-  Offset const cell = Offset(global_index - tag.offset);
-  Offset const row = cell / Offset(tag.len[0]);
-  Offset const plane = row / Offset(tag.len[1]);
-  int const i = tag.lo[0] + int(cell - row * tag.len[0]);
-  int const j = tag.lo[1] + int(row - plane * tag.len[1]);
-  int const k = tag.lo[2] + int(plane);
+  auto const [i, j, k] =
+      CellFromOffset(Offset(global_index - tag.offset),
+                     {tag.lo[0], tag.lo[1], tag.lo[2]}, tag.len[0], tag.len[1]);
   int const q = tag.q;
   if (operation == HaloOperation::ForwardPack) {
     buffer[global_index] = fields[tag.src](i + tag.shift[0], j + tag.shift[1],

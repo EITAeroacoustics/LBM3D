@@ -47,14 +47,8 @@ struct FieldReadback {
                Allocate const& allocate) {
     auto bytes = Planned(tile, batch, kinds, encoded);
     bytes.Add(extra);
-    auto limit = ArrayCapacity::limit;
-#ifdef AMREX_USE_CUDA
-    if (!amrex::The_Arena()->isHostAccessible())
-      limit =
-          std::min(limit, std::size_t(amrex::Gpu::Device::totalGlobalMem()));
-#endif
     auto const rank = case_io::FirstFailure(
-        bytes.HostBytes() > ArrayCapacity::limit || bytes.device > limit);
+        !detail::FitsArrayBudget(bytes, detail::DeviceByteLimit()));
     if (rank != amrex::ParallelDescriptor::NProcs())
       throw std::runtime_error(
           "Scientific field workspace exceeds capacity on rank " +

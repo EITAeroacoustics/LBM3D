@@ -195,6 +195,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("preprocess", type=Path)
     parser.add_argument("solver", type=Path)
+    parser.add_argument(
+        "--default-mapping-only",
+        action="store_true",
+        help="Keep all rank counts but omit explicit solver mapping overrides",
+    )
     args = parser.parse_args()
     solver = args.solver.resolve(strict=True)
     writer = args.preprocess.resolve(strict=True)
@@ -233,11 +238,12 @@ def main():
     def check(folder, ranks, mode, expected, rejected_level, macro_bytes):
         # Both grids have equal-size blocks, evenly divisible by ranks.
         limit = (expected + 2**20 - 1) // 2**20
+        mapping = "" if args.default_mapping_only else f"run.mapping = {mode}\n"
         for allowed in (False, True):
             budget = limit if allowed else limit - 1
             (folder / "budget.inputs").write_text(
                 "package.directory = package\nfluid.kinematic_viscosity = 0.02\n"
-                f"run.max_steps = 1\nrun.mapping = {mode}\n"
+                f"run.max_steps = 1\n{mapping}"
                 f"run.population_budget_mib = {budget}\nlog.resource_usage = 1\n"
             )
             for flag in ("--check-config", "--config"):
@@ -273,7 +279,8 @@ def main():
                     or "CASE PACKAGE completed" in log
                 ):
                     raise AssertionError(log)
-        print(folder.name, ranks, mode, expected, "bytes passed", flush=True)
+        label = "default" if args.default_mapping_only else mode
+        print(folder.name, ranks, label, expected, "bytes passed", flush=True)
 
     def preprocess(folder):
         subprocess.run(

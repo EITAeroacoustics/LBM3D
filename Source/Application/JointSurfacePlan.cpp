@@ -1,6 +1,7 @@
 #include "JointSurfacePlan.H"
 #include "CheckpointBlocks.H"
 #include <AMReX_Gpu.H>
+#include <DeviceTelemetry.H>
 #include <ArchiveCollectives.H>
 #include <GridQuery.H>
 #include <StagedTextFile.H>
@@ -91,15 +92,8 @@ bool DeviceReadable(amrex::FArrayBox const& fab) {
   if (!fab.isAllocated() || !fab.arena()->isDeviceAccessible())
     return false;
 #ifdef AMREX_USE_CUDA
-  // A borrowed pointer may carry the default arena even for external host
-  // storage. The kernel must be able to use this exact address.
-  if (!fab.nBytesOwned()) {
-    cudaPointerAttributes attributes{};
-    return cudaPointerGetAttributes(&attributes, fab.dataPtr()) ==
-               cudaSuccess &&
-           attributes.type != cudaMemoryTypeUnregistered &&
-           attributes.devicePointer == fab.dataPtr();
-  }
+  if (!fab.nBytesOwned())
+    return input::BorrowedDeviceAddress(fab.dataPtr());
 #endif
   return true;
 }

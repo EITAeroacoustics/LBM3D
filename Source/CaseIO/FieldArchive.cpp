@@ -1,6 +1,5 @@
 #include "FieldArchive.H"
 #include "ArchiveSync.H"
-#include "CasePackagePrivate.H"
 #include "MemoryInputBuffer.H"
 
 #include <AMReX_FPC.H>
@@ -345,9 +344,9 @@ void CheckNativeField(std::string const& path, int nc,
 }
 
 void ReadPackageField(std::string const& directory, std::string const& name,
-                      amrex::MultiFab& field) {
+                      amrex::MultiFab& field, bool vismf) {
   auto const path = directory + "/" + name;
-  if (ReadCaseVersion(directory) == case_version_v24) {
+  if (!vismf) {
     ReadField(path, field);
     return;
   }

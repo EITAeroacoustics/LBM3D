@@ -77,14 +77,8 @@ struct Workspace {
   enum class Operation { Read, Write };
   bool native = false;
   Operation operation;
-  std::size_t device_limit = ArrayCapacity::limit;
-  explicit Workspace(Operation mode) : operation(mode) {
-#ifdef AMREX_USE_GPU
-    if (!amrex::The_Arena()->isHostAccessible())
-      device_limit = std::min(
-          device_limit, std::size_t(amrex::Gpu::Device::totalGlobalMem()));
-#endif
-  }
+  std::size_t const device_limit = detail::DeviceByteLimit();
+  explicit Workspace(Operation mode) : operation(mode) {}
   amrex::Long max_values = 0, max_links = 0;
   std::size_t tail_bytes = 0, tail_blocks = 0;
 

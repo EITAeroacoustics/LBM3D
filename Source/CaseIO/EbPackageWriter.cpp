@@ -7,7 +7,7 @@
 #include <AMReX_Print.H>
 #include "BlockArchive.H"
 #include "OwnedRecordIndex.H"
-#include <sstream>
+#include <fstream>
 #include <LatticeShift.H>
 #include <climits>
 #include <map>
@@ -101,16 +101,9 @@ void WritePairs(std::string const& directory, amrex::Geometry const& geometry,
   if (failed)
     throw std::runtime_error("Cannot write EB2 route pairs in " + directory);
 }
-} // namespace
 
-template <class Plans>
-static void
-WriteEbBlocks(std::string const& directory, int level, int subdivisions,
-              amrex::Geometry const& geometry, amrex::BoxArray const& boxes,
-              amrex::DistributionMapping const& mapping, Plans const& records) {
-  auto const slots = case_io::OwnedRecordIndex(boxes, mapping, records);
-  auto const plans = case_io::LocalRecords(records);
-  BL_PROFILE("LBM.WriteEbBlocks");
+void WriteWork(std::string const& directory, amrex::BoxArray const& boxes,
+               std::span<case_io::EbBlock const> plans) {
   namespace mpi = amrex::ParallelDescriptor;
   int failed = 0;
   // Store rank-independent counts, including arrivals owned by a different box.
@@ -147,16 +140,35 @@ WriteEbBlocks(std::string const& directory, int level, int subdivisions,
   mpi::ReduceIntMax(failed);
   if (failed)
     throw std::runtime_error("Cannot write EB2 work counts.");
+}
+} // namespace
+
+template <class Plans>
+static void
+WriteEbBlocks(std::string const& directory, int level, int subdivisions,
+              amrex::Geometry const& geometry, amrex::BoxArray const& boxes,
+              amrex::DistributionMapping const& mapping, Plans const& records) {
+  auto const slots = case_io::OwnedRecordIndex(boxes, mapping, records);
+  auto const plans = case_io::LocalRecords(records);
+  BL_PROFILE("LBM.WriteEbBlocks");
+  WriteWork(directory, boxes, plans);
   try {
-    case_io::WriteArchive(directory + "/EB2", slots.layout, [&](int id) {
+    auto transfer = [&](int id, auto& record) {
       auto const slot = slots[id];
       if (slot == plans.size())
         throw std::runtime_error("Missing EB2 block.");
-      std::ostringstream stream;
-      case_io::detail::EbBlockCodec codec(stream);
+      case_io::detail::EbBlockCodec codec(record);
       codec.Transfer(plans[slot], level, subdivisions, geometry, boxes);
-      return std::move(stream).str();
-    });
+    };
+    auto bytes = [&](int id) {
+      case_io::detail::EbBlockSize size;
+      transfer(id, size);
+      return size.bytes;
+    };
+    auto scratch = case_io::HostStorage<char>();
+    case_io::WritePackedRecords(
+        directory + "/EB2", slots.layout, bytes,
+        {scratch, [&](int id, std::span<char> data) { transfer(id, data); }});
   } catch (std::exception const& error) {
     throw std::runtime_error(std::string("V24 EB2 write failed. ") +
                              error.what());

@@ -19,7 +19,8 @@ class DistributionMapping;
 
 namespace lbm3d {
 struct SampleStorage;
-class LBM3D;
+struct GridLevel;
+struct VolumeRequest;
 class OutputMask;
 struct FieldReadback;
 template <class T> class FieldBuffer;
@@ -33,7 +34,8 @@ public:
   ~VolumePlan();
   void AddStorage(SampleStorage& bytes) const;
   // Collective, synchronous. Reuse only for the same hierarchy and mask.
-  void Write(std::string const& path, std::vector<LBM3D const*> const& levels,
+  void Publish(VolumeRequest const& request) const;
+  void Write(VolumeRequest const& request, std::span<GridLevel const> levels,
              std::vector<amrex::BoxArray> const& covered,
              OutputMask const& mask, FieldReadback& readback, int first_step);
 };

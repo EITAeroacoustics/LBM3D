@@ -6,6 +6,7 @@
 #include <AMReX_BLassert.H>
 #include <AMReX_LayoutData.H>
 #include <AMReX_ParallelDescriptor.H>
+#include <algorithm>
 #include <cstddef>
 #include <span>
 #include <stdexcept>
@@ -27,10 +28,19 @@ enum class InvalidRecord { Abort, Throw };
 
 // A synchronous archive may revisit any owned box from sizing threads.
 // Generated blocks stay in AMReX slot order. Only unordered SDK input
-// needs a separate global-to-local table.
+// needs a permutation of the local IDs, never an entry per global box.
 class OwnedRecordIndex {
   amrex::FabArrayBase const* field_ = nullptr;
   std::vector<std::size_t> slots_;
+
+  // The partition constructor lists owned IDs in increasing global order.
+  std::size_t LocalSlot(int id) const {
+    auto const& ids = layout.Ids();
+    auto const it = std::lower_bound(ids.begin(), ids.end(), id);
+    if (it == ids.end() || *it != id)
+      throw std::out_of_range("No local slot for archive box.");
+    return static_cast<std::size_t>(it - ids.begin());
+  }
 
   static void Require(InvalidRecord invalid, bool ok, char const* why) {
     if (!ok && invalid == InvalidRecord::Throw)
@@ -69,20 +79,21 @@ public:
             "Archive box mapping size mismatch.");
     int const rank = amrex::ParallelDescriptor::MyProc();
     // Missing records retain the one-past-end slot, checked by each writer.
-    slots_.assign(boxes.size(), records.size());
+    slots_.assign(layout.Ids().size(), records.size());
     for (std::size_t i = 0; i < records.size(); ++i) {
       int const id = records[i].box_id;
       Require(invalid, id >= 0 && id < boxes.size() && mapping[id] == rank,
               "Box records must be owned by the writing rank.");
-      Require(invalid, slots_[id] == records.size(),
+      auto const local = LocalSlot(id);
+      Require(invalid, slots_[local] == records.size(),
               "Duplicate archive box record.");
-      slots_[id] = i;
+      slots_[local] = i;
     }
   }
 
   std::size_t operator[](int id) const {
     if (!field_)
-      return slots_.at(id);
+      return slots_[LocalSlot(id)];
     int const slot = field_->localindex(id);
     if (slot < 0)
       throw std::out_of_range("No local AMReX slot for archive box.");

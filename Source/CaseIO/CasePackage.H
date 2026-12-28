@@ -11,6 +11,8 @@
 #include <AMReX_Geometry.H>
 
 #include <array>
+#include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -24,6 +26,26 @@ struct RefinedLevelPackage {
   int ratio = 2;
   amrex::Box coarse_region;
   amrex::BoxArray boxes;
+};
+
+struct LoadedCasePackage;
+
+// A small, copyable reference to an immutable published package. Delayed
+// initializers retain this reference, never the Header or the whole hierarchy.
+class CaseFiles {
+public:
+  void ReadLevelInitialMacros(int level, amrex::MultiFab& field) const;
+  std::unique_ptr<amrex::MultiFab>
+  ReadSpongeStrength(SpongeLayout const& layout,
+                     amrex::DistributionMapping const& mapping) const;
+  std::uint64_t StaticIdentity() const { return static_identity; }
+
+private:
+  friend struct LoadedCasePackage;
+  friend struct CaseInput;
+  std::string directory;
+  bool vismf = false;
+  std::uint64_t static_identity = 0;
 };
 
 struct LoadedCasePackage {
@@ -51,6 +73,9 @@ struct LoadedCasePackage {
   // Ordinary fixed cases never acquire a motion from a surface name.
   void BindHierarchyRegion(CaseRegion const& region);
   int hierarchy_region = 0;
+
+  CaseFiles files;
+  CaseFiles const& FilesFor(std::string const& directory) const;
 };
 
 LoadedCasePackage ReadCasePackage(std::string const& directory);

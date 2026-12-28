@@ -15,6 +15,13 @@
 #include <string>
 
 namespace lbm3d::case_io {
+// AMReX ReadAndBcastFile appends a NUL and Bcast requires count < INT_MAX.
+inline constexpr std::uintmax_t max_broadcast_bytes =
+    std::numeric_limits<int>::max() - 1;
+constexpr bool FitsBroadcastText(std::uintmax_t bytes) {
+  return bytes < max_broadcast_bytes;
+}
+
 // Archive staging is filled on the host and never requires pinned memory.
 // Create these arrays during the AMReX session, including on empty ranks.
 template <class T>
@@ -128,8 +135,8 @@ inline std::string FailureMessage(int owner, std::string const& local) {
   pd::Bcast(&length, 1, owner);
   std::string text = pd::MyProc() == owner ? local : std::string(length, ' ');
   for (std::size_t first = 0; first < text.size();) {
-    int n = static_cast<int>(std::min<std::size_t>(
-        text.size() - first, std::numeric_limits<int>::max()));
+    int n = static_cast<int>(
+        std::min<std::size_t>(text.size() - first, max_broadcast_bytes));
     pd::Bcast(text.data() + first, n, owner);
     first += n;
   }

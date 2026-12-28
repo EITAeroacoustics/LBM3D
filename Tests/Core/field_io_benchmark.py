@@ -125,6 +125,26 @@ def selection_trace(text, ranks, sizes):
     return traces
 
 
+def save_failed_launch(path, destination, cmd, binary, gpu_map, error):
+    failed = path.rename(destination)
+    record = {
+        "command": cmd,
+        "gpu_map": gpu_map,
+        "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES"),
+        "returncode": getattr(error, "returncode", None),
+        "error": str(error),
+    }
+    try:
+        digest = hashlib.sha256()
+        with binary.open("rb") as src:
+            for chunk in iter(lambda: src.read(1 << 20), b""):
+                digest.update(chunk)
+        record["binary_sha256"] = digest.hexdigest()
+    except OSError as exc:
+        record["binary_hash_error"] = str(exc)
+    (failed / "failure.json").write_text(json.dumps(record, indent=2))
+
+
 def measure(
     binary,
     package,
@@ -169,15 +189,34 @@ series.interval_steps = 1
         log = root / (label + ".log")
         with log.open("w") as stream:
             start = time.monotonic()
-            subprocess.run(
-                cmd,
-                cwd=path,
-                env=dict(os.environ, LBM_GPU_MAP=launch["gpu_maps"][str(ranks)]),
-                stdout=stream,
-                stderr=subprocess.STDOUT,
-                check=True,
-                timeout=max(300, steps),
-            )
+            try:
+                subprocess.run(
+                    cmd,
+                    cwd=path,
+                    env=dict(os.environ, LBM_GPU_MAP=launch["gpu_maps"][str(ranks)]),
+                    stdout=stream,
+                    stderr=subprocess.STDOUT,
+                    check=True,
+                    timeout=max(300, steps),
+                )
+            except (subprocess.SubprocessError, OSError) as error:
+                # Keep failed outputs out of timing and digest comparisons.
+                # The private run and log share a filesystem. No field copy.
+                try:
+                    save_failed_launch(
+                        path,
+                        root / (label + ".failed"),
+                        cmd,
+                        binary,
+                        launch["gpu_maps"][str(ranks)],
+                        error,
+                    )
+                except OSError as capture_error:
+                    print(
+                        f"Could not save {label} evidence: {capture_error}",
+                        file=sys.stderr,
+                    )
+                raise
         wall = time.monotonic() - start
         extra = {}
         if sync:

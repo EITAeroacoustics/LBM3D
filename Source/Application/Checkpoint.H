@@ -10,7 +10,7 @@
 #include <vector>
 namespace lbm3d {
 struct CaseDefinition;
-struct LoadedCasePackage;
+struct CaseInput;
 struct SolverInput;
 struct StopPlan;
 class LBM3D;
@@ -24,10 +24,10 @@ class CheckpointPlan {
 public:
   static void CheckWorkingDirectory(std::string const& restart,
                                     std::filesystem::path const& cwd);
-  CheckpointPlan(std::string const& directory, LoadedCasePackage const& package,
-                 SolverInput const& input, CheckpointConfig const& config,
+  CheckpointPlan(CaseInput const& source, SolverInput const& input,
+                 CheckpointConfig const& config,
                  DiagnosticsConfig const& diagnostics);
-  void CheckRestartArchives(LoadedCasePackage const& package,
+  void CheckRestartArchives(CaseInput const& source,
                             DiagnosticsConfig const& diagnostics) const;
   void CheckPlannedOutputs(StopPlan const& plan, bool wall_limit,
                            DiagnosticsConfig const& diagnostics) const;

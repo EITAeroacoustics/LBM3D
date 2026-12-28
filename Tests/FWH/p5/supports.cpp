@@ -536,6 +536,9 @@ void CheckShellCapacity() {
   amrex::DistributionMapping mapping(amrex::Vector<int>(boxes.size(), 0));
   std::size_t const cells = LocalShellCells(boxes, mapping);
   assert(cells == (pd::MyProc() ? 0u : 1000u * 70 * 70 * 70));
+  // CPU-only AMReX has no dedicated device or pinned-memory ceiling.
+  assert(lbm3d::detail::DeviceByteLimit() == address_limit);
+  assert(MomentHeadroom() == address_limit && MarkLimit() == address_limit);
   // Synthetic capacities only. Never allocate at the address limit.
   struct SyntheticArray {
     std::size_t count;
@@ -638,6 +641,7 @@ void CheckShellCapacity() {
   assert(drains.host == 32 && drains.pinned == 32);
   if (pd::MyProc())
     drains = {};
+  CheckSamplingBudget(drains, 32, 0, false);
   reject_combined(drains, 31, 0);
   drains.Add({pd::MyProc() ? 0 : address_limit});
   reject_combined(drains, 32, 0);

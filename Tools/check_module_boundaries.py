@@ -20,6 +20,10 @@ NON_CODE = re.compile(
     re.DOTALL,
 )
 ADVANCE = re.compile(r"(?:\.|->|::)\s*(?:AdvanceOneStep|AdvanceAA)\s*\(")
+DEVICE_IO = (
+    (re.compile(r"\b(cuda[A-Z]\w*)\s*\("), "Source/Input/DeviceTelemetry.H"),
+    (re.compile(r"\b(cg_\w+)\s*\("), "Source/Output/GridCgns.cpp"),
+)
 MPI_CALL = re.compile(r"\b(P?MPI_\w+)\s*\(")
 # The global functions (e.g. H5free_memory) have no uppercase module prefix.
 # Also catch function pointers and deleters, constants, types and C++ names.
@@ -101,6 +105,7 @@ FWH_HEADERS = {
     "Source/LBM3D/OddBoundaryLinks.H",
     "Source/LBM3D/PhysicalPopulations.H",
     "Source/Input/StagedTextFile.H",
+    "Source/Input/DeviceTelemetry.H",
     "Source/Sampling/CentroidFit.H",
     "Source/Sampling/OutputMask.H",
 }
@@ -363,6 +368,11 @@ def scan_source(path: Path, source: str) -> tuple[list[str], list[str]]:
     for call in MPI_CALL.finditer(code):
         line = source.count("\n", 0, call.start()) + 1
         findings.append(f"{path}:{line} route {call[1]} via AMReX")
+    for pattern, owner in DEVICE_IO:
+        if path.as_posix() != owner:
+            for call in pattern.finditer(code):
+                line = source.count("\n", 0, call.start()) + 1
+                findings.append(f"{path}:{line} isolate {call[1]} in {owner}")
     native_hdf5 = path.as_posix() in HDF5_BACKENDS
     if not native_hdf5:
         for token in HDF5_NATIVE.finditer(code):
@@ -377,6 +387,8 @@ def scan_source(path: Path, source: str) -> tuple[list[str], list[str]]:
         name = source[match.start(1) : match.end(1)]
         includes.append(name)
         header = Path(name).name
+        if header == "cgnslib.h" and path.as_posix() != "Source/Output/GridCgns.cpp":
+            findings.append(f"{path} isolate {name} in GridCgns.cpp")
         if not native_hdf5 and (
             header in HDF5_PRIVATE_HEADERS or HDF5_HEADER.fullmatch(header)
         ):

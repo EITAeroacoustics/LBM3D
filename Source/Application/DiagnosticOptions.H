@@ -17,6 +17,11 @@ bool ValidProbeField(std::string const& field);
 bool ValidPointInterpolation(std::string const& mode);
 void DeclareProbe(input::FilePlan& files, std::string const& key,
                   std::string const& points, std::string const& output);
+enum class VolumeFormat;
+struct VolumeRequest;
+VolumeFormat ParseVolumeFormat(std::string const& name);
+void DeclareVolume(input::FilePlan& files, std::string const& key,
+                   VolumeRequest const& request);
 void DeclareField(input::FilePlan& files, std::string const& key,
                   std::string const& path);
 

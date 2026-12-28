@@ -65,6 +65,12 @@ void ReadField(std::string const& path, amrex::MultiFab& field);
 void WriteArchive(std::string const& path, RecordLayout const& layout,
                   std::function<std::string(int)> const& encode,
                   unsigned threads = 1);
+// V24 records use the same bounded scratch as AA writes. The size and fill
+// callbacks run once per owned record. A record larger than the transfer
+// window is filled once in separate contiguous storage and sent in slices.
+// Publication is synchronous: packing.persistence must be null on every rank.
+void WritePackedRecords(std::string const& path, RecordLayout const& layout,
+                        BlockBytes const& bytes, StatePacking const& packing);
 std::string ReadBlock(std::string const& path, int id,
                       std::uint64_t expected_bytes = 0);
 } // namespace lbm3d::case_io

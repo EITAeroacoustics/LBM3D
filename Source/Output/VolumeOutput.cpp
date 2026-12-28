@@ -3,11 +3,12 @@
 #include "FieldBuffer.H"
 #include "ScientificOutput.H"
 #include "FieldReadback.H"
+#include "GridFrame.H"
+#include "GridSeries.H"
 #include "ScientificFile.H"
 #include "OutputMask.H"
 #include "VolumeStrips.H"
 
-#include <LBM3D.H>
 #include <CollectiveCallback.H>
 #include <stdexcept>
 #include <AMReX_BLProfiler.H>
@@ -169,11 +170,6 @@ struct VolumeRegion {
   std::vector<Batch> batches;
   int rounds;
 };
-struct CellMask {
-  double fraction = 1.;
-  std::uint8_t kind = 3;
-};
-
 using volume::capacity;
 using volume::max_tiles;
 using volume::side;
@@ -234,13 +230,23 @@ std::vector<Batch> LocalBatches(DistributionFab const& state, Box const& region,
   return result;
 }
 
-std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
+void MarkCoverage(std::vector<Batch>& batches, amrex::BoxArray const* finer) {
+  if (!finer)
+    return;
+  Parts hits;
+  for (auto& batch : batches)
+    for (auto& tile : batch.tiles) {
+      finer->intersections(tile.box, hits);
+      for (auto const& hit : hits)
+        tile.covered.push_back(hit.second);
+    }
+}
+
+std::vector<Batch> Batches(DistributionFab const& state, Box const& region,
                            amrex::BoxArray const* covered, bool full_level) {
-  auto const& state = solver.DistributionState();
   auto const& dm = state.DistributionMap();
   std::vector<Batch> result;
   std::vector<Selection::Row> rows;
-  Parts hits;
   int const me = mpi::MyProc();
   auto stage = [&](volume::Window const& window, Parts& parts,
                    auto const& peers) {
@@ -292,16 +298,9 @@ std::vector<Batch> Batches(LBM3D const& solver, Box const& region,
     std::vector<Batch>().swap(result);
     result = LocalBatches(state, region, full_level);
   }
-  for (auto& batch : result) {
-    for (auto& tile : batch.tiles)
-      if (covered) {
-        covered->intersections(tile.box, hits);
-        for (auto const& hit : hits)
-          tile.covered.push_back(hit.second);
-      }
-
+  MarkCoverage(result, covered);
+  for (auto& batch : result)
     batch.PlanRows(rows, batch.tiles, std::mem_fn(&Tile::box));
-  }
   return result;
 }
 
@@ -309,7 +308,7 @@ struct Workspace {
   amrex::Gpu::PinnedVector<std::uint8_t> flags;
 
   void Prepare(std::vector<VolumeRegion>& regions, OutputMask const& mask,
-               FieldReadback& readback, int step) {
+               FieldReadback& readback, int step, bool xdmf) {
     int cells = 0, masked_cells = 0;
     amrex::Long tile_size = 0;
     // The plan is reused only with the same hierarchy and EB2 mask.
@@ -327,20 +326,26 @@ struct Workspace {
         if (!batch.regular)
           masked_cells = std::max(masked_cells, batch.count);
       }
-    // The file owns fractions, flags and levels until close. Empty selections
-    // still need an encoding slot. The shared double buffer writes one column
-    // at a time, with up to three velocity components.
-    std::size_t const rows = std::max(1, cells);
+    // Only HDF5 performs ordered column encoding. Empty HDF5 selections
+    // still require a slot. All formats gather the same physical values.
+    std::size_t const rows = xdmf ? std::max(1, cells) : 0;
+    // A local volume sink and the plane encoder never overlap. Reuse the
+    // same pageable scratch for fractions on every optional-format frame.
+    // XDMF needs both buffers simultaneously only when writing geometry.
+    auto const encoded =
+        xdmf ? ArrayCapacity::Bytes(rows, 3) : std::size_t(masked_cells);
     ArrayCapacity extra{
-        ArrayCapacity::Bytes(masked_cells, sizeof(double)),
+        xdmf ? ArrayCapacity::Bytes(masked_cells, sizeof(double)) : 0,
         ArrayCapacity::VectorBytes(masked_cells, sizeof(std::uint8_t)), 0};
     extra.Add({ArrayCapacity::Bytes(rows, sizeof(std::uint8_t) +
                                               sizeof(std::int32_t))});
     auto allocate = [&] {
       flags.resize(masked_cells, amrex::GrowthStrategy::Exact);
+      if (!xdmf && encoded)
+        readback.encoding.ForWrite(encoded);
     };
-    readback.Prepare(tile_size, cells, masked_cells,
-                     ArrayCapacity::Bytes(rows, 3), extra, step, allocate);
+    readback.Prepare(tile_size, cells, masked_cells, encoded, extra, step,
+                     allocate);
   }
 
   bool PrepareMask(amrex::BoxArray const& boxes, int level, Batch const& batch,
@@ -370,7 +375,7 @@ struct Workspace {
     return masked;
   }
 
-  void Gather(LBM3D const& solver, int level, Batch const& batch,
+  void Gather(GridLevel const& grid, int level, Batch const& batch,
               OutputMask const& mask, FieldReadback& readback,
               std::span<double> fractions) {
     if (!batch.count)
@@ -386,8 +391,8 @@ struct Workspace {
                   Moments{nan, nan, nan, nan});
       return;
     }
-    auto const& state = solver.DistributionState();
-    auto const reader = solver.MakePhysicalPopulationReader();
+    auto const& state = grid.state;
+    auto const& reader = grid.reader;
     bool const bitmap = !runs || !runs->empty();
     std::size_t bytes = 0;
     if (bitmap) {
@@ -422,10 +427,19 @@ struct Workspace {
   }
 };
 
+// Borrowed until the synchronous encoder returns. A routed batch has
+// different moment and mask selections, including on sender-only ranks.
+struct VolumeRows {
+  Selection const& output;
+  Selection const* local_mask;
+  std::span<Moments const> moments;
+  std::span<double const> fractions;
+  std::span<std::uint8_t const> kinds;
+};
+
 class VolumeFile : public ScientificFile {
-  FieldReadback& m_readback;
+  FieldBuffer<double>& m_values;
   // These static fields need storage only while writing the first frame.
-  FieldBuffer<double> m_fractions;
   FieldBuffer<std::uint8_t> m_flags;
   FieldBuffer<std::int32_t> m_levels;
   struct Field : FieldDescriptor {
@@ -485,15 +499,13 @@ class VolumeFile : public ScientificFile {
   };
 
 public:
-  VolumeFile(std::string const& path, LBM3D const& coarse, int first_step,
-             FieldReadback& readback)
-      : ScientificFile(path, coarse.Time(), coarse.Step(), "Volume",
-                       first_step),
-        m_readback(readback) {}
-  void Region(LBM3D const& solver, VolumeRegion& plan, int id, Workspace& work,
-              OutputMask const& mask) {
-    auto& [level, region, batches, rounds] = plan;
-    auto const& geom = solver.DomainGeometry();
+  VolumeFile(std::string const& path, double time, int step, int first_step,
+             FieldBuffer<double>& encoding)
+      : ScientificFile(path, time, step, "Volume", first_step),
+        m_values(encoding) {}
+  template <class Visit>
+  void Region(amrex::Geometry const& geom, double time, int level,
+              Box const& region, int id, Visit const& visit) {
     auto dx = geom.CellSizeArray();
     auto n = region.length();
     auto name = "L" + std::to_string(level) + "_R" + std::to_string(id);
@@ -501,7 +513,7 @@ public:
     Check(series::WriteScalar(group, "level", level));
     if (m_write_xml) {
       m_grid << "<Grid Name=\"" << name
-             << "\" GridType=\"Uniform\"><Time Value=\"" << solver.Time()
+             << "\" GridType=\"Uniform\"><Time Value=\"" << time
              << "\"/>\n<Topology TopologyType=\"3DCoRectMesh\" Dimensions=\""
              << n[2] + 1 << " " << n[1] + 1 << " " << n[0] + 1
              << "\"/><Geometry GeometryType=\"ORIGIN_DXDYDZ\"><DataItem "
@@ -548,69 +560,48 @@ public:
     }
     if (m_write_xml)
       m_grid << "</Grid>\n";
-    auto& values = m_readback.encoding;
-    std::span<double> fractions;
-    if (Writes(fraction.lifetime) && !work.flags.empty())
-      fractions = {m_fractions.ForWrite(work.flags.size()), work.flags.size()};
-    int const tag = mpi::SeqNum();
-    auto next = batches.begin();
-    Batch empty;
-    for (int i = 0; i < rounds; ++i) {
-      auto& batch = next != batches.end() && next->round == i ? *next++ : empty;
-      work.Gather(solver, level, batch, mask, m_readback, fractions);
-      if (batch.strip)
-        batch.strip->Exchange(m_readback.host, batch.count, tag);
-      auto const& output = batch.strip ? batch.strip->output
-                                       : static_cast<Selection const&>(batch);
+    auto write_rows = [&](VolumeRows const& data) {
+      auto const& output = data.output;
       SelectedRows rho(*this, density, region, output);
-      rho.Write(density, values, [&](int index, auto emit) {
-        GridFields::Density(m_readback.host[index], emit);
+      rho.Write(density, m_values, [&](int index, auto emit) {
+        GridFields::Density(data.moments[index], emit);
       });
       {
         SelectedRows speed(*this, velocity, region, output);
-        speed.Write(velocity, values, [&](int index, auto emit) {
-          GridFields::Velocity(m_readback.host[index], emit);
+        speed.Write(velocity, m_values, [&](int index, auto emit) {
+          GridFields::Velocity(data.moments[index], emit);
         });
       }
       if (Writes(fraction.lifetime)) {
         std::optional<SelectedRows> local;
-        if (batch.strip)
-          local.emplace(*this, fraction, region, batch);
-        auto const& rows = batch.strip ? *local : rho;
+        if (data.local_mask)
+          local.emplace(*this, fraction, region, *data.local_mask);
+        auto const& rows = local ? *local : rho;
         auto cell_mask = [&](Field const& field, auto& buffer, auto encode,
                              auto ordered) {
           rows.Write(
               field, buffer,
               [&](int index, auto emit) {
-                encode(batch.regular
+                encode(data.kinds.empty()
                            ? CellMask{}
-                           : CellMask{fractions[index], work.flags[index]},
+                           : CellMask{data.fractions[index], data.kinds[index]},
                        emit);
               },
               ordered);
         };
-        auto const n = batch.regular ? 0u : std::size_t(batch.count);
-        cell_mask(fraction, values, GridFields::Fraction,
-                  std::span<double const>(fractions.first(n)));
-        cell_mask(kind, m_flags, GridFields::Kind,
-                  std::span<std::uint8_t const>(work.flags.data(), n));
+        cell_mask(fraction, m_values, GridFields::Fraction, data.fractions);
+        cell_mask(kind, m_flags, GridFields::Kind, data.kinds);
         cell_mask(valid, m_flags, GridFields::Valid,
                   std::span<std::uint8_t const>{});
         rows.Write(refinement, m_levels, [&](int, auto emit) {
           GridFields::Level(level, geom, emit);
         });
-        rows.Write(width, values, [&](int, auto emit) {
+        rows.Write(width, m_values, [&](int, auto emit) {
           GridFields::Width(level, geom, emit);
         });
       }
-      if (m_series && !m_append) {
-        if (!batch.regular)
-          batch.PlanExclusions({work.flags.data(), std::size_t(batch.count)});
-        // The local selection only serves static fields on routed batches.
-        if (batch.strip)
-          std::vector<Batch::Run>().swap(batch.runs);
-      }
-    }
+    };
+    visit(Writes(fraction.lifetime), m_series && !m_append, write_rows);
     for (auto* field : fields)
       if (field->dataset.Active())
         field->dataset.Close();
@@ -627,6 +618,42 @@ public:
 struct VolumePlan::Storage {
   std::vector<VolumeRegion> regions;
   Workspace work;
+  std::vector<VolumeLevel> grids;
+  GridSeries series;
+
+  // A local consumer gets each tile exactly once. It sees static masks on
+  // every frame, so keep coverage intersections and never PlanExclusions.
+  void VisitTiles(std::span<GridLevel const> levels, OutputMask const& mask,
+                  FieldReadback& readback, auto const& emit) {
+    std::span<double> fractions;
+    if (!work.flags.empty())
+      fractions = {readback.encoding.ForWrite(work.flags.size()),
+                   work.flags.size()};
+    for (auto const& region : regions) {
+      auto const& grid = levels[region.level];
+      for (auto const& batch : region.batches) {
+        work.Gather(grid, region.level, batch, mask, readback, fractions);
+        std::size_t base = 0;
+        for (auto const& tile : batch.tiles) {
+          auto const n = std::size_t(tile.box.numPts());
+          VolumeTile data{region.level,
+                          tile.block,
+                          tile.box,
+                          grid.geometry,
+                          {readback.host.data() + base, n},
+                          {},
+                          {}};
+          if (!batch.regular) {
+            data.fractions = fractions.subspan(base, n);
+            data.kinds = {work.flags.data() + base, n};
+          }
+          emit(data);
+          base += n;
+        }
+        AMREX_ALWAYS_ASSERT(base == batch.count);
+      }
+    }
+  }
 };
 VolumePlan::VolumePlan() = default;
 VolumePlan::~VolumePlan() = default;
@@ -635,7 +662,7 @@ void VolumePlan::AddStorage(SampleStorage& bytes) const {
   if (!storage)
     return;
   bytes.Add({0, CapacityBytes(storage->work.flags)});
-  bytes.Add({CapacityBytes(storage->regions)});
+  bytes.Add({CapacityBytes(storage->regions, storage->grids)});
   for (auto const& region : storage->regions) {
     bytes.Add({CapacityBytes(region.batches)});
     for (auto const& batch : region.batches) {
@@ -656,36 +683,64 @@ void VolumePlan::AddStorage(SampleStorage& bytes) const {
   }
 }
 
-void VolumePlan::Write(std::string const& path,
-                       std::vector<LBM3D const*> const& levels,
+void VolumePlan::Publish(VolumeRequest const& request) const {
+  if (request.format == VolumeFormat::Xdmf)
+    PublishSeries(request.prefix);
+  else {
+    AMREX_ALWAYS_ASSERT(storage);
+    storage->series.Publish(request);
+  }
+}
+
+void VolumePlan::Write(VolumeRequest const& request,
+                       std::span<GridLevel const> levels,
                        std::vector<amrex::BoxArray> const& covered,
                        OutputMask const& mask, FieldReadback& readback,
                        int first_step) {
-  BL_PROFILE("LBM.WriteVolumeXdmf");
+  bool const xdmf = request.format == VolumeFormat::Xdmf;
+  BL_PROFILE("LBM.WriteVolume");
   if (!storage) {
-    auto const step = levels.front()->Step();
+    auto const step = levels.front().step;
     std::unique_ptr<Storage> pending;
     std::vector<int> rounds;
     // All ranks build the same region list. Finish local planning and
     // allocate the reduction buffer before agreeing on collective counts.
     auto build = [&] {
       pending = std::make_unique<Storage>();
+      if (!xdmf)
+        pending->grids.reserve(levels.size());
       for (int lev = 0; lev < int(levels.size()); ++lev) {
-        auto const& solver = *levels[lev];
-        amrex::BoxList regions(solver.DistributionState().boxArray());
+        auto const& grid = levels[lev];
+        auto const& state = grid.state;
+        auto const* finer = lev < int(covered.size()) ? &covered[lev] : nullptr;
+        if (!xdmf) {
+          auto const& ids = state.IndexArray();
+          pending->grids.push_back({grid.geometry,
+                                    state.boxArray(),
+                                    state.DistributionMap(),
+                                    grid.step,
+                                    grid.time,
+                                    {ids.data(), std::size_t(ids.size())}});
+          auto const& domain = grid.geometry.Domain();
+          auto batches = LocalBatches(state, domain, true);
+          MarkCoverage(batches, finer);
+          pending->regions.push_back({lev, domain, std::move(batches), 0});
+          continue;
+        }
+        amrex::BoxList regions(state.boxArray());
         while (regions.simplify() > 0) {
         }
         for (auto const& region : regions.data()) {
-          auto const* finer =
-              lev < int(covered.size()) ? &covered[lev] : nullptr;
           auto batches =
-              Batches(solver, region, finer, regions.data().size() == 1);
+              Batches(state, region, finer, regions.data().size() == 1);
           int const count = batches.empty() ? 0 : batches.back().round + 1;
           pending->regions.push_back({lev, region, std::move(batches), count});
         }
       }
       if (pending->regions.size() > std::numeric_limits<int>::max())
         throw std::overflow_error("Too many scientific volume regions");
+      if (!xdmf)
+        return;
       rounds.reserve(pending->regions.size());
       for (auto const& region : pending->regions)
         rounds.push_back(region.rounds);
@@ -696,14 +751,65 @@ void VolumePlan::Write(std::string const& path,
       mpi::ReduceIntMax(rounds.data(), static_cast<int>(rounds.size()));
     for (std::size_t i = 0; i < rounds.size(); ++i)
       pending->regions[i].rounds = rounds[i];
-    pending->work.Prepare(pending->regions, mask, readback, step);
+    pending->work.Prepare(pending->regions, mask, readback, step, xdmf);
     storage = std::move(pending);
   }
-  VolumeFile file(path, *levels.front(), first_step, readback);
+  if (!xdmf) {
+    auto& grids = storage->grids;
+    AMREX_ALWAYS_ASSERT(grids.size() == levels.size());
+    for (std::size_t i = 0; i < grids.size(); ++i) {
+      grids[i].step = levels[i].step;
+      grids[i].time = levels[i].time;
+    }
+    storage->series.Write(request, grids, [&](auto const& emit) {
+      storage->VisitTiles(levels, mask, readback, emit);
+    });
+    if (first_step < 0)
+      Publish(request);
+    return;
+  }
+  auto const& path = request.prefix;
+  auto const& coarse = levels.front();
+  VolumeFile file(path, coarse.time, coarse.step, first_step,
+                  readback.encoding);
+  auto& work = storage->work;
+  FieldBuffer<double> fluid;
   int count = 0;
   for (auto& region : storage->regions) {
-    int const lev = region.level;
-    file.Region(*levels[lev], region, count++, storage->work, mask);
+    auto const& grid = levels[region.level];
+    auto visit = [&](bool write_static, bool cache, auto const& emit) {
+      std::span<double> fractions;
+      if (write_static && !work.flags.empty())
+        fractions = {fluid.ForWrite(work.flags.size()), work.flags.size()};
+      int const tag = mpi::SeqNum();
+      auto next = region.batches.begin();
+      Batch empty;
+      for (int i = 0; i < region.rounds; ++i) {
+        auto& batch =
+            next != region.batches.end() && next->round == i ? *next++ : empty;
+        work.Gather(grid, region.level, batch, mask, readback, fractions);
+        if (batch.strip)
+          batch.strip->Exchange(readback.host, batch.count, tag);
+        auto const& output = batch.strip ? batch.strip->output
+                                         : static_cast<Selection const&>(batch);
+        auto const n =
+            write_static && !batch.regular ? std::size_t(batch.count) : 0u;
+        emit(VolumeRows{output,
+                        batch.strip ? &batch : nullptr,
+                        {readback.host.data(), std::size_t(output.count)},
+                        fractions.first(n),
+                        {work.flags.data(), n}});
+        if (cache) {
+          if (!batch.regular)
+            batch.PlanExclusions({work.flags.data(), std::size_t(batch.count)});
+          // The local selection only serves static fields on routed batches.
+          if (batch.strip)
+            std::vector<Batch::Run>().swap(batch.runs);
+        }
+      }
+    };
+    file.Region(grid.geometry, grid.time, region.level, region.region, count++,
+                visit);
   }
   file.Finish();
   amrex::Print() << "LBM_VOLUME path=" << path << " regions=" << count << '\n';

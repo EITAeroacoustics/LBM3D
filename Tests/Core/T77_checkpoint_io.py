@@ -135,11 +135,9 @@ def run(args, work, trial, read, driver):
             f"turbulence.cs={args.smagorinsky_cs}",
         ]
     if read:
-        command += [
-            "restart.path=state_1",
-            "checkpoint.prefix=resumed",
-            "lbm3d.mapping=weighted_knapsack",
-        ]
+        command += ["restart.path=state_1", "checkpoint.prefix=resumed"]
+        if not args.default_mapping_only:
+            command.append("lbm3d.mapping=weighted_knapsack")
     else:
         command += ["checkpoint.interval=1", "checkpoint.prefix=state"]
     command.append(f"checkpoint.hdf5_driver={driver}")
@@ -263,6 +261,11 @@ def main():
         help="minimum distinct MPI hosts for both write and read",
     )
     parser.add_argument("--gpu-map", default="0,1,2,3")
+    parser.add_argument(
+        "--default-mapping-only",
+        action="store_true",
+        help="Keep all rank counts but omit explicit solver mapping overrides",
+    )
     args = parser.parse_args()
     if min(args.ranks, args.read_ranks, args.repeats, args.timeout) < 1:
         parser.error("Counts must be positive")

@@ -56,6 +56,8 @@ def run_fields(
         if option == "--check-config":
             assert not any(directory.glob("*.h5"))
             assert not any(directory.glob("*.xdmf*"))
+            assert not any(directory.glob("*.plt"))
+            assert not any(directory.glob("*.cgns"))
             if reject:
                 assert result.returncode != 0
                 return

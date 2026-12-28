@@ -25,7 +25,7 @@ void WritePackageSponge(std::string const& directory,
 void WritePackageField(std::string const& path, amrex::MultiFab const& field,
                        bool vismf);
 void ReadPackageField(std::string const& directory, std::string const& name,
-                      amrex::MultiFab& field);
+                      amrex::MultiFab& field, bool vismf);
 // The CPU preprocessor checks its final grid before allocating any field.
 void CheckNativeFieldLayout(amrex::BoxArray const& boxes, int components);
 // Metadata-only preflight on the I/O rank. The field owners verify payloads.

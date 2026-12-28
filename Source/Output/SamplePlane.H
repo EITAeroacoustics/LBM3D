@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <limits>
 #include "OutputMask.H"
+#include <span>
 #include <string>
 #include <vector>
 
@@ -14,7 +15,7 @@ class BoxArray;
 } // namespace amrex
 
 namespace lbm3d {
-class LBM3D;
+struct GridLevel;
 struct PlanePlan {
   struct Tile {
     int level, local;
@@ -42,7 +43,7 @@ struct PlanePlan {
 };
 
 // Output visible cells at their native refinement level.
-void WriteNativePlane(std::vector<LBM3D const*> const& levels,
+void WriteNativePlane(std::span<GridLevel const> levels,
                       std::vector<amrex::BoxArray> const& covered, int axis,
                       int index, std::string const& path,
                       OutputMask const& mask, PlanePlan& plan,

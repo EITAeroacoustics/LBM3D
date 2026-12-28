@@ -15,6 +15,7 @@
 #include <limits>
 #include <stdexcept>
 #include <sys/resource.h>
+#include <variant>
 #include <vector>
 #include <filesystem>
 #include <fstream>
@@ -262,7 +263,7 @@ void CheckBlockArchive(std::string const& name, bool verify_marker) {
 namespace {
 using Encode = std::function<std::string(int)>;
 using Decode = std::function<void(int, std::string const&)>;
-enum class Payload { State, Field, Records };
+enum class Payload { StateFloat, StateDouble, Field, Records };
 
 // The field owns immutable host storage throughout this blocking transfer.
 // Cache only the preceding local FAB, even across batch boundaries.
@@ -285,20 +286,55 @@ struct FieldBatch {
   }
 };
 
-Word TransferArchive(std::string const& path, Payload kind, hid_t type,
+// Exactly one synchronous data source or sink. Borrow the callbacks:
+// copying a std::function could allocate before ranks agree on failure.
+struct Encoded {
+  Encode const& encode;
+  std::span<Word const> lengths{};
+};
+struct Packed {
+  StatePacking const& packing;
+};
+struct Decoded {
+  Decode const& decode;
+};
+struct Viewed {
+  RecordView const& view;
+  RecordBatch batch = RecordBatch::Standard;
+};
+struct FieldValues {
+  amrex::MultiFab const& field;
+  RecordView const* read = nullptr;
+};
+using Operation = std::variant<Encoded, Packed, Decoded, Viewed, FieldValues>;
+struct ArchiveTransfer {
+  Payload kind;
+  Operation operation;
+  Word identity = 0;
+  Driver driver = Driver::Mpio;
+};
+
+Word TransferArchive(std::string const& path,
                      amrex::DistributionMapping const& mapping,
                      amrex::Vector<int> const& ids, BlockBytes const& bytes,
-                     Encode const& encode, Decode const& decode, Word identity,
-                     amrex::MultiFab const* field = nullptr,
-                     StatePacking const* packing = nullptr,
-                     RecordView const& view = {},
-                     RecordBatch batch = RecordBatch::Standard,
-                     Driver state_driver = Driver::Mpio,
-                     std::span<Word const> lengths = {}) {
+                     ArchiveTransfer const& request) {
   BL_PROFILE("LBM.Hdf5Archive");
-  bool const write_field = field && !decode && !view;
-  bool write = write_field || packing || static_cast<bool>(encode);
-  bool state = kind == Payload::State;
+  auto const& [kind, operation, expected_identity, driver] = request;
+  Word identity = expected_identity;
+  auto const* encoded = std::get_if<Encoded>(&operation);
+  auto const* packed = std::get_if<Packed>(&operation);
+  auto const* packing = packed ? &packed->packing : nullptr;
+  auto const* viewed = std::get_if<Viewed>(&operation);
+  auto const* values = std::get_if<FieldValues>(&operation);
+  auto const* field = values ? &values->field : nullptr;
+  auto const* view = values ? values->read : (viewed ? &viewed->view : nullptr);
+  bool const write_field = field && !view;
+  bool const write = write_field || packing || encoded;
+  bool const state =
+      kind == Payload::StateFloat || kind == Payload::StateDouble;
+  hid_t const type = kind == Payload::Records      ? H5T_NATIVE_UCHAR
+                     : kind == Payload::StateFloat ? H5T_NATIVE_FLOAT
+                                                   : H5T_NATIVE_DOUBLE;
   auto name = path + (state ? "/State.h5" : "/Blocks.h5");
   char const* key = state                    ? "AA"
                     : kind == Payload::Field ? "Values"
@@ -307,7 +343,6 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
   auto width = H5Tget_size(type);
   Require(width > 0, name);
   Word total = 0;
-  auto const driver = state ? state_driver : Driver::Mpio;
   if (!state && !write) {
     std::array<Word, 4> info{};
     if (mpi::IOProcessor()) {
@@ -329,16 +364,16 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
   auto rows = HostStorage<Entry>();
   Word local = 0, offset = 0;
   // The record writer measured lengths in this exact local AMReX order.
-  bool const sized_records = write && kind == Payload::Records;
+  bool const sized_records = encoded && kind == Payload::Records;
   bool invalid =
-      (sized_records && lengths.size() != ids.size()) ||
+      (sized_records && encoded->lengths.size() != ids.size()) ||
       ids.size() > std::numeric_limits<std::ptrdiff_t>::max() / sizeof(Entry);
   if (!invalid) {
     try {
       rows.reserve(ids.size(), amrex::GrowthStrategy::Exact);
       for (int id : ids) {
-        auto length =
-            sized_records ? lengths[rows.size()] : (bytes ? bytes(id) : width);
+        auto length = sized_records ? encoded->lengths[rows.size()]
+                                    : (bytes ? bytes(id) : width);
         if (!length || length % width ||
             length > std::numeric_limits<Word>::max() - local) {
           invalid = true;
@@ -405,8 +440,11 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
     Word const expected_local = local;
     local = 0;
     std::size_t pos = 0;
+    bool ordered = true;
     for (int id : ids) {
       auto const& row = rows[pos++];
+      if (pos > 1 && row[2] < rows[pos - 2][2])
+        ordered = false;
       if (row[0] != Word(id) + 1 || row[1] != 0 || row[2] % width ||
           row[2] > total || !row[3] || row[3] % width ||
           row[3] > total - row[2] || row[5] != Checksum(row))
@@ -428,8 +466,9 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
         !io.failed && Identity(rows) == identity,
         "Incompatible or incomplete checkpoint: invalid HDF5 Index " + name);
     // File selections are visited in increasing offset order by HDF5.
-    std::sort(rows.begin(), rows.end(),
-              [](Entry const& a, Entry const& b) { return a[2] < b[2]; });
+    if (!ordered)
+      std::sort(rows.begin(), rows.end(),
+                [](Entry const& a, Entry const& b) { return a[2] < b[2]; });
   }
 
   // Bound the staging buffer even when a single FAB exceeds one batch.
@@ -439,7 +478,8 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
   };
   auto batches = HostStorage<Batch>();
   Word const group_limit =
-      batch == RecordBatch::SurfaceSupport ? 1024 * 1024 : batch_bytes;
+      viewed && viewed->batch == RecordBatch::SurfaceSupport ? 1024 * 1024
+                                                             : batch_bytes;
   Word staging_bytes = 0, contiguous = 0, max_block = 0;
   std::string block;
   constexpr auto max_rounds = std::min<std::size_t>(
@@ -490,7 +530,7 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
     batches.resize(plan(false), amrex::GrowthStrategy::Exact);
     auto const filled = plan(true);
     AMREX_ALWAYS_ASSERT(filled == batches.size());
-    // For contiguous AA writes, share a short tail with its predecessor.
+    // For contiguous packed writes, share a short tail with its predecessor.
     // Move whole blocks only when the larger payload strictly decreases.
     // Never split a block, add a transfer or disturb oversized block rounds.
     if (packing) {
@@ -596,8 +636,9 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
     Require(length <= batch_bytes &&
                 archive_io::Selected(space, length / width),
             name);
-    // Legacy callbacks and oversized AA blocks own contiguous block storage.
-    // Other packed blocks go directly into the writer's reusable batch.
+    // Legacy callbacks and oversized packed blocks own contiguous block
+    // storage. Other packed blocks go directly into the writer's reusable
+    // batch.
     bool const direct = !write_field && end == first + 1 &&
                         (!packing || rows[first][3] > batch_bytes);
     if (!direct)
@@ -628,7 +669,7 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
               block.resize(row[3]);
               packing->fill(id, block);
             } else
-              block = encode(id);
+              block = encoded->encode(id);
             if (block.size() != row[3])
               throw std::runtime_error("archive block size changed");
             row[4] = Digest(block.data(), block.size());
@@ -663,9 +704,9 @@ Word TransferArchive(std::string const& path, Payload kind, hid_t type,
             if (Digest(record.data(), record.size()) != row[4])
               throw std::runtime_error("Invalid archive checksum " + name);
             if (view)
-              view(id, record);
+              (*view)(id, record);
             else
-              decode(id, block);
+              std::get<Decoded>(operation).decode(id, block);
           }
         }
         cursor += count;
@@ -827,14 +868,12 @@ void CheckStateArchive(StateStorage storage, std::string const& path,
 namespace {
 Word Hdf5Archive(StateStorage storage, Driver driver, std::string const& path,
                  amrex::FabArrayBase const& layout, BlockBytes const& bytes,
-                 Encode const& encode, Decode const& decode, Word identity,
-                 StatePacking const* packing = nullptr,
-                 RecordView const& view = {}) {
+                 Operation operation, Word identity = 0) {
   return TransferArchive(
-      path, Payload::State,
-      storage == StateStorage::Hdf5Float ? H5T_NATIVE_FLOAT : H5T_NATIVE_DOUBLE,
-      layout.DistributionMap(), layout.IndexArray(), bytes, encode, decode,
-      identity, nullptr, packing, view, RecordBatch::Standard, driver);
+      path, layout.DistributionMap(), layout.IndexArray(), bytes,
+      {storage == StateStorage::Hdf5Float ? Payload::StateFloat
+                                          : Payload::StateDouble,
+       operation, identity, driver});
 }
 } // namespace
 
@@ -843,7 +882,7 @@ void ReadStateArchive(StateStorage storage, Word identity,
                       amrex::FabArrayBase const& layout,
                       BlockBytes const& bytes, Decode const& decode,
                       Driver driver) {
-  Hdf5Archive(storage, driver, path, layout, bytes, {}, decode, identity);
+  Hdf5Archive(storage, driver, path, layout, bytes, Decoded{decode}, identity);
 }
 
 void ReadStateViews(StateStorage storage, Word identity,
@@ -851,8 +890,7 @@ void ReadStateViews(StateStorage storage, Word identity,
                     BlockBytes const& bytes, RecordView const& consume,
                     Driver driver) {
   AMREX_ALWAYS_ASSERT(consume);
-  Hdf5Archive(storage, driver, path, layout, bytes, {}, {}, identity, nullptr,
-              consume);
+  Hdf5Archive(storage, driver, path, layout, bytes, Viewed{consume}, identity);
 }
 
 Word WriteStateArchive(StateStorage storage, std::string const& path,
@@ -861,7 +899,7 @@ Word WriteStateArchive(StateStorage storage, std::string const& path,
                        Driver driver) {
   AMREX_ALWAYS_ASSERT(encode);
   CreateStateDirectory(path, driver);
-  return Hdf5Archive(storage, driver, path, layout, bytes, encode, {}, 0);
+  return Hdf5Archive(storage, driver, path, layout, bytes, Encoded{encode});
 }
 
 Word WritePackedState(StateStorage storage, std::string const& path,
@@ -870,29 +908,28 @@ Word WritePackedState(StateStorage storage, std::string const& path,
                       Driver driver) {
   AMREX_ALWAYS_ASSERT(packing.fill);
   CreateStateDirectory(path, driver);
-  return Hdf5Archive(storage, driver, path, layout, bytes, {}, {}, 0, &packing);
+  return Hdf5Archive(storage, driver, path, layout, bytes, Packed{packing});
 }
 
 void WriteField(std::string const& path, amrex::MultiFab const& field) {
   CreateDirectory(path);
   AMREX_ALWAYS_ASSERT(field.arena()->isHostAccessible());
-  TransferArchive(path, Payload::Field, H5T_NATIVE_DOUBLE,
-                  field.DistributionMap(), field.IndexArray(),
-                  FieldBytes(field), {}, {}, 0, &field);
+  TransferArchive(path, field.DistributionMap(), field.IndexArray(),
+                  FieldBytes(field), {Payload::Field, FieldValues{field}});
 }
 
 void ReadField(std::string const& path, amrex::MultiFab& field) {
   // Both copies finish while the verified batch is still borrowed.
-  auto copy = [&](int id, std::string_view data) {
+  RecordView const copy = [&](int id, std::string_view data) {
     auto* dst = field[id].dataPtr();
     if (field.arena()->isHostAccessible())
       std::memcpy(dst, data.data(), data.size());
     else
       amrex::Gpu::htod_memcpy(dst, data.data(), data.size());
   };
-  TransferArchive(path, Payload::Field, H5T_NATIVE_DOUBLE,
-                  field.DistributionMap(), field.IndexArray(),
-                  FieldBytes(field), {}, {}, 0, &field, nullptr, copy);
+  TransferArchive(path, field.DistributionMap(), field.IndexArray(),
+                  FieldBytes(field),
+                  {Payload::Field, FieldValues{field, &copy}});
 }
 
 void WriteArchive(std::string const& path, RecordLayout const& layout,
@@ -929,10 +966,20 @@ void WriteArchive(std::string const& path, RecordLayout const& layout,
   if (owner != mpi::NProcs())
     throw std::runtime_error("Cannot encode " + path + " on rank " +
                              std::to_string(owner));
-  TransferArchive(path, Payload::Records, H5T_NATIVE_UCHAR, layout.mapping, ids,
-                  {}, encode, {}, 0, nullptr, nullptr, {},
-                  RecordBatch::Standard, Driver::Mpio,
-                  {lengths.data(), lengths.size()});
+  TransferArchive(
+      path, layout.mapping, ids, {},
+      {Payload::Records, Encoded{encode, {lengths.data(), lengths.size()}}});
+}
+
+void WritePackedRecords(std::string const& path, RecordLayout const& layout,
+                        BlockBytes const& bytes, StatePacking const& packing) {
+  int const rank = FirstFailure(!bytes || !packing.fill || packing.persistence);
+  if (rank != mpi::NProcs())
+    throw std::runtime_error("Invalid record packing on rank " +
+                             std::to_string(rank) + " for " + path);
+  CreateDirectory(path);
+  TransferArchive(path, layout.mapping, layout.Ids(), bytes,
+                  {Payload::Records, Packed{packing}});
 }
 
 RecordLayout::RecordLayout(amrex::DistributionMapping const& partition)
@@ -951,9 +998,8 @@ RecordLayout::RecordLayout(amrex::FabArrayBase const& field)
 
 void ReadRecordViews(std::string const& path, RecordLayout const& layout,
                      RecordView const& consume, RecordBatch batch) {
-  TransferArchive(path, Payload::Records, H5T_NATIVE_UCHAR, layout.mapping,
-                  layout.Ids(), {}, {}, {}, 0, nullptr, nullptr, consume,
-                  batch);
+  TransferArchive(path, layout.mapping, layout.Ids(), {},
+                  {Payload::Records, Viewed{consume, batch}});
 }
 
 // A surface or slice may request just one local box, with no matching call on

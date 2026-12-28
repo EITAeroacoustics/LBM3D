@@ -5,12 +5,11 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
-#ifdef AMREX_USE_CUDA
+#ifdef AMREX_USE_GPU
 #include <AMReX_CArena.H>
-#include <AMReX_Gpu.H>
+#include "DeviceTelemetry.H"
 #include <AMReX_BaseFab.H>
 #include <algorithm>
-#include <iomanip>
 #include <string>
 #endif
 #include <sys/resource.h>
@@ -36,7 +35,7 @@ public:
   // Only reset our own boundary samples. RSS and FAB watermarks remain
   // process-wide, including allocations released between observations.
   void BeginRun() {
-#ifdef AMREX_USE_CUDA
+#ifdef AMREX_USE_GPU
     m_running = true;
     m_peak = {};
 #endif
@@ -63,26 +62,17 @@ public:
       row << " peak_rss_kib=" << usage.ru_maxrss;
 #endif
     }
-#ifdef AMREX_USE_CUDA
-    // Scheduler binding can make every process see device zero. The UUID
-    // identifies the shared device. Its usage includes all processes.
-    if (m_gpu_uuid.empty()) {
-      cudaDeviceProp properties{};
-      AMREX_GPU_SAFE_CALL(
-          cudaGetDeviceProperties(&properties, amrex::Gpu::Device::deviceId()));
-      std::ostringstream uuid;
-      uuid << std::hex << std::setfill('0');
-      for (unsigned char byte : properties.uuid.bytes)
-        uuid << std::setw(2) << static_cast<unsigned>(byte);
-      m_gpu_uuid = uuid.str();
-    }
-    std::size_t free_bytes = 0, total_bytes = 0;
-    AMREX_GPU_SAFE_CALL(cudaMemGetInfo(&free_bytes, &total_bytes));
-    auto const used = total_bytes - free_bytes;
+#ifdef AMREX_USE_GPU
+    if (m_gpu_uuid.empty())
+      m_gpu_uuid = DeviceUUID();
+    auto const used = DeviceUsedBytes();
+    auto const total_bytes = amrex::Gpu::Device::totalGlobalMem();
     m_peak.device = std::max(m_peak.device, used);
     row << " device_used_bytes=" << used
-        << " peak_fab_bytes=" << amrex::TotalBytesAllocatedInFabsHWM()
-        << " gpu_uuid=" << m_gpu_uuid << " device_total_bytes=" << total_bytes
+        << " peak_fab_bytes=" << amrex::TotalBytesAllocatedInFabsHWM();
+    if (!m_gpu_uuid.empty())
+      row << " gpu_uuid=" << m_gpu_uuid;
+    row << " device_total_bytes=" << total_bytes
         << " window=" << (m_running ? "run" : "init")
         << " sampled_peak_device_used_bytes=" << m_peak.device;
     // AMReX may use other arena implementations. Missing is not zero.
@@ -106,7 +96,7 @@ public:
 
 private:
   bool m_enabled = false;
-#ifdef AMREX_USE_CUDA
+#ifdef AMREX_USE_GPU
   struct PoolPeak {
     std::size_t live = 0, reserved = 0;
   };
