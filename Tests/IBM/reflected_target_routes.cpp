@@ -16,6 +16,7 @@
 #include <D3Q19.H>
 
 #include <AMReX.H>
+#include <AMReX_BoxIterator.H>
 #include <AMReX_MFIter.H>
 #include <AMReX_GpuLaunch.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -408,6 +409,97 @@ void CheckOneWayVolumeQueries() {
   }
 }
 
+// One fluid cell reflects all 18 links. All other cells are solid, including
+// the periodic seam and both sides of the optional rank boundary.
+void CheckSolidLinks() {
+  namespace pd = amrex::ParallelDescriptor;
+  namespace lattice = lbm3d::d3q19;
+  using Cell = lbm3d::case_io::CellIndex;
+  amrex::Box const domain(amrex::IntVect(0), amrex::IntVect(7, 3, 3));
+  std::array<amrex::Real, 3> const lo{0., 0., 0.}, hi{8., 4., 4.};
+  amrex::Array<int, 3> const periodic{0, 1, 1};
+  amrex::Geometry const geometry(domain, amrex::RealBox(lo, hi), 0, periodic);
+  amrex::BoxArray boxes(domain);
+  boxes.maxSize(4);
+  int const right = pd::NProcs() > 1 ? 1 : 0;
+  amrex::Vector<int> owners;
+  std::vector<lbm3d::SurfelBoxData> solids;
+  Cell const center{1, 1, 1};
+  for (int id = 0; id < boxes.size(); ++id) {
+    owners.push_back(boxes[id].smallEnd(0) ? right : 0);
+    if (owners.back() != pd::MyProc())
+      continue;
+    auto& block = solids.emplace_back();
+    block.box_id = id;
+    for (amrex::BoxIterator it(boxes[id]); it.ok(); ++it)
+      if (it().toArray() != center)
+        block.fluid_cells.push_back({it().toArray(), 0., {}});
+  }
+  amrex::DistributionMapping const mapping(owners);
+  std::vector<lbm3d::case_io::TransportSourceData> sources;
+  if (pd::MyProc() == 0) {
+    for (int q = 1; q < lattice::ndir; ++q) {
+      auto& source = sources.emplace_back();
+      source.source_cell = center;
+      source.incoming_direction = q;
+      source.targets = {{center, lattice::opposite[q], {1., {}}}};
+    }
+  }
+  for (bool invalid : {false, true}) {
+    // An explicit arrival must still fail on a completely pruned target.
+    if (invalid && pd::MyProc() == 0)
+      sources.front().targets.push_back({{5, 1, 1}, 1, {0.125, {}}});
+    for (bool even : {true, false}) {
+      lbm3d::ibm::ReflectedTargetRoutes routes(sources, boxes, mapping,
+                                               geometry, even);
+      lbm3d::ibm::ReflectedRowInputs inputs(sources, solids, routes, boxes,
+                                            mapping);
+      inputs.isolate_solid = true;
+      auto const candidates = inputs.BaseCandidates(geometry, boxes);
+      auto mask = [&](Cell const& cell) {
+        for (auto const& row : candidates)
+          if (row.target == cell)
+            return row.directions.Bits();
+        return 0;
+      };
+      int positive_x = 0;
+      for (int q = 1; q < lattice::ndir; ++q)
+        if (lattice::cx[q] > 0)
+          positive_x |= 1 << q;
+      // Only exterior or remote predecessors survive in these solid cells.
+      if (pd::MyProc() == 0)
+        AMREX_ALWAYS_ASSERT(mask({0, 3, 3}) == positive_x);
+      if (right && pd::MyProc() <= right)
+        AMREX_ALWAYS_ASSERT(mask({4, 1, 1}) == positive_x);
+      for (auto const& row : candidates) {
+        AMREX_ALWAYS_ASSERT(row.directions.Bits() != 0);
+        AMREX_ALWAYS_ASSERT(row.target != Cell({5, 1, 1}));
+      }
+      std::string failure;
+      try {
+        lbm3d::ibm::ReflectedTargetRows rows(inputs, routes, boxes, mapping,
+                                             geometry, even, candidates);
+        AMREX_ALWAYS_ASSERT(rows.Rows().size() == sources.size());
+        AMREX_ALWAYS_ASSERT(rows.Blocked().size() == sources.size());
+        for (auto const& row : rows.Rows())
+          AMREX_ALWAYS_ASSERT(row.target_cell == center &&
+                              row.explicit_volume == 1. &&
+                              !row.has_implicit_predecessor);
+      } catch (std::runtime_error const& error) {
+        failure = error.what();
+      }
+      if (invalid) {
+        auto const expected = "volume mismatch on rank " +
+                              std::to_string(right) +
+                              " target=5,1,1 q=1 explicit=0.125";
+        AMREX_ALWAYS_ASSERT(failure.find(expected) != std::string::npos);
+      } else {
+        AMREX_ALWAYS_ASSERT(failure.empty());
+      }
+    }
+  }
+}
+
 void CheckRowFailureIsCollective(TestMesh const& mesh, bool old_step_even) {
   auto const& boxes = mesh.layout.boxes;
   auto const& mapping = mesh.layout.mapping;
@@ -598,6 +690,7 @@ int main(int argc, char* argv[]) {
     CheckAppendPayload();
     CheckShiftAtIndexLimits();
     CheckOneWayVolumeQueries();
+    CheckSolidLinks();
     auto const mesh = ReadTestMesh();
     CheckRoutes(mesh, true);
     CheckRoutes(mesh, false);

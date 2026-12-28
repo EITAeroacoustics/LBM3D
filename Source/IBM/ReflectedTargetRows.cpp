@@ -276,7 +276,7 @@ ReflectedRowInputs::BaseCandidates(amrex::Geometry const& geometry,
       candidate_rows;
   candidate_rows.reserve(local_fluids.size());
   for (auto const& [cell, masks] : requests) {
-    // Fluid records below already contribute every moving successor.
+    // The fluid pass also handles requests from recorded cells.
     if (local_fluids.contains(cell))
       continue;
     for (int q = 1; q < d3q19::ndir; ++q) {
@@ -290,22 +290,33 @@ ReflectedRowInputs::BaseCandidates(amrex::Geometry const& geometry,
     auto& base = candidate_rows[amrex::IntVect(cell)];
     base.grid = fluid.grid;
     for (int q = 1; q < d3q19::ndir; ++q) {
-      base.directions.Add(q);
       CellIndex successor{};
       if (ShiftCell(cell, q, 1, geometry, successor)) {
+        // Both directions between known local solids have zero implicit
+        // and target volume. Explicit routes still enter each AA audit.
+        if (fluid.volume == 0.) {
+          auto const other = local_fluids.find(successor);
+          if (other != local_fluids.end() && other->second.volume == 0.)
+            continue;
+        }
         auto& next = candidate_rows[amrex::IntVect(successor)];
         next.directions.Add(q);
         if (next.grid < 0)
           next.grid = fluid.grid;
       }
+      // Pair the reverse arrival with this link, even at a physical edge.
+      base.directions.Add(d3q19::opposite[q]);
     }
   }
   Candidates result;
   result.reserve(candidate_rows.size());
-  for (auto const& [target, proposal] : candidate_rows)
+  for (auto const& [target, proposal] : candidate_rows) {
+    if (!proposal.directions.Bits())
+      continue;
     result.push_back({{target[0], target[1], target[2]},
                       proposal.directions,
                       proposal.grid});
+  }
   decltype(candidate_rows)().swap(candidate_rows);
   // Overlay searches and row messages use the original CellIndex order.
   std::sort(result.begin(), result.end(),
