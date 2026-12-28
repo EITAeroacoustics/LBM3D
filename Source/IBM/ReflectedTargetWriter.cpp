@@ -57,6 +57,7 @@ ReflectedTargetWriter::ReflectedTargetWriter(
   detail::LocalBoxJobs order(distribution, targets.size(), groups);
   std::vector<ImplicitRequest> requests;
   requests.reserve(implicit_count);
+  case_io::CellIndex previous{};
   detail::ReflectedSampleIndex::Match match;
   std::size_t cursor = 0;
   for (std::size_t i = 0; i < targets.size(); ++i) {
@@ -77,13 +78,18 @@ ReflectedTargetWriter::ReflectedTargetWriter(
       // Odd predecessors and standalone inputs can require a separate lookup.
       int slot = match.sample;
       if (slot < 0 || cell != row.slot_cell)
-        slot = !requests.empty() && requests.back().cell == cell
+        slot = !requests.empty() && previous == cell
                    ? requests.back().sample_index
                    : sample_cells.Find(cell);
-      requests.push_back({slot, row.outgoing_direction, cell});
+      requests.push_back({slot, row.outgoing_direction});
+      previous = cell;
     }
   }
   static_assert(d3q19::ndir - 1 <= std::numeric_limits<unsigned char>::max());
+  // Error addresses are cold. Share them across directions of one sample,
+  // but never allocate the full gather for a sparse set of predecessors.
+  std::vector<case_io::CellIndex> failure_cells(
+      std::min(sample_cells.size(), implicit_count));
   // Upload visits input rows in order, including the first missing sample.
   int next_request = 0;
   auto build_slot = [&](SlotJob& job, std::size_t index, int local) {
@@ -99,6 +105,10 @@ ReflectedTargetWriter::ReflectedTargetWriter(
       auto const& request = requests[next_request];
       if (request.sample_index < 0)
         throw std::out_of_range("Missing implicit reflected sample cell.");
+      int const key = sample_cells.size() <= implicit_count
+                          ? request.sample_index
+                          : next_request;
+      failure_cells[key] = row.implicit_predecessor_cell;
       job.implicit_direction = static_cast<unsigned char>(request.direction);
       job.implicit_sample_index =
           mode == Samples::Borrow ? request.sample_index : next_request;
@@ -141,6 +151,7 @@ ReflectedTargetWriter::ReflectedTargetWriter(
     });
   }
   m_device_requests.Upload(requests);
+  m_failure_cells.Upload(failure_cells);
   m_route_count = route_count;
   m_sample_count = sample_cells.size();
   if (!requests.empty())
@@ -177,18 +188,21 @@ void ReflectedTargetWriter::PrepareImplicit(
       });
   int const index = m_first_failure.Finish();
   if (index != count) {
-    // Only the error path needs the address. Read one entry from the same
-    // plan that reported the first invalid population.
+    // Keep first-failure ordering by request even for a shared address.
     AMREX_ALWAYS_ASSERT(index >= 0 && index < count);
     auto const* failed = m_device_requests.data() + index;
     ImplicitRequest request;
     amrex::Gpu::copy(amrex::Gpu::deviceToHost, failed, failed + 1, &request);
+    int const key = m_sample_count <= m_device_requests.size()
+                        ? request.sample_index
+                        : index;
+    auto const* address = m_failure_cells.data() + key;
+    case_io::CellIndex cell;
+    amrex::Gpu::copy(amrex::Gpu::deviceToHost, address, address + 1, &cell);
     throw std::runtime_error(
         "Invalid postcollision implicit predecessor population at cell=(" +
-        std::to_string(request.cell[0]) + "," +
-        std::to_string(request.cell[1]) + "," +
-        std::to_string(request.cell[2]) +
-        ") q=" + std::to_string(request.direction) +
+        std::to_string(cell[0]) + "," + std::to_string(cell[1]) + "," +
+        std::to_string(cell[2]) + ") q=" + std::to_string(request.direction) +
         "; check the previous AA step and its boundary or Surfel inputs.");
   }
   if (m_mode == Samples::Borrow)

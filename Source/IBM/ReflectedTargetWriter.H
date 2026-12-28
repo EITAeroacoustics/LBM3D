@@ -75,12 +75,11 @@ public:
   struct ImplicitRequest {
     int sample_index;
     int direction;
-    case_io::CellIndex cell;
   };
 
   void AddStorage(detail::ReflectedStorage& bytes) const {
-    bytes.Count(bytes.device, m_device_requests, m_jobs, m_implicit_values,
-                m_return, m_blocked);
+    bytes.Count(bytes.device, m_device_requests, m_failure_cells, m_jobs,
+                m_implicit_values, m_return, m_blocked);
     m_first_failure.AddStorage(bytes);
   }
 
@@ -91,6 +90,7 @@ private:
   PostCollisionCellValues const* m_borrowed = nullptr;
   std::size_t m_target_boxes = 0;
   lbm3d::detail::BoundaryPlan<ImplicitRequest> m_device_requests;
+  lbm3d::detail::BoundaryPlan<case_io::CellIndex> m_failure_cells;
   detail::FirstFailure<int> m_first_failure;
   std::size_t m_sample_count = 0;
   lbm3d::detail::BoundaryPlan<SlotJob> m_jobs;

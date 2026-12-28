@@ -446,7 +446,8 @@ void CheckRowFailureIsCollective(TestMesh const& mesh, bool old_step_even) {
   AMREX_ALWAYS_ASSERT(error.find("on rank 0") != std::string::npos);
 }
 
-void CheckImplicitPopulationRejected(TestMesh const& mesh, bool old_step_even) {
+void CheckImplicitPopulationRejected(TestMesh const& mesh, bool old_step_even,
+                                     bool sparse) {
   if (amrex::ParallelDescriptor::NProcs() != 1) {
     return;
   }
@@ -485,14 +486,29 @@ void CheckImplicitPopulationRejected(TestMesh const& mesh, bool old_step_even) {
       sample_cells.push_back(row.implicit_predecessor_cell);
     }
   }
+  auto const requests = sample_cells.size();
   std::sort(sample_cells.begin(), sample_cells.end());
   sample_cells.erase(std::unique(sample_cells.begin(), sample_cells.end()),
                      sample_cells.end());
   AMREX_ALWAYS_ASSERT(!sample_cells.empty());
   // The direct writer accepts arbitrary slot order and uses the first copy.
   std::reverse(sample_cells.begin(), sample_cells.end());
-  sample_cells.push_back(sample_cells.front());
+  if (sparse)
+    sample_cells.resize(requests + 1, sample_cells.front());
+  else
+    sample_cells.push_back(sample_cells.front());
   lbm3d::ibm::ReflectedTargetWriter writer(rows, sample_cells, state, 0);
+  using Writer = lbm3d::ibm::ReflectedTargetWriter;
+  static_assert(sizeof(Writer::ImplicitRequest) == 8);
+  lbm3d::ibm::detail::ReflectedStorage bytes;
+  writer.AddStorage(bytes);
+  // Standalone snapshots own one double per request and one first-error key.
+  AMREX_ALWAYS_ASSERT(bytes.device ==
+                      rows.Rows().size() * sizeof(Writer::SlotJob) +
+                          rows.Blocked().size() * sizeof(Writer::SolidSlot) +
+                          requests * (8 + sizeof(double)) +
+                          12 * std::min(requests, sample_cells.size()) +
+                          sizeof(int));
   std::vector<lbm3d::ibm::PostCollisionCellValues> values(sample_cells.size());
   auto fill = [&](double value) {
     for (auto& sample : values)
@@ -555,7 +571,6 @@ void CheckImplicitPopulationRejected(TestMesh const& mesh, bool old_step_even) {
     for (int q = 0; q < lbm3d::d3q19::ndir; ++q)
       values[i].populations[q] = 1. + i + q / 32.;
   prepare();
-  using Writer = lbm3d::ibm::ReflectedTargetWriter;
   static_assert(sizeof(Writer::SlotJob) == 48);
   lbm3d::ibm::detail::ReflectedSampleIndex const samples(sample_cells);
   Writer direct(rows, samples, state, 0, Writer::Samples::Borrow);
@@ -588,8 +603,10 @@ int main(int argc, char* argv[]) {
     CheckRoutes(mesh, false);
     CheckRowFailureIsCollective(mesh, true);
     CheckRowFailureIsCollective(mesh, false);
-    CheckImplicitPopulationRejected(mesh, true);
-    CheckImplicitPopulationRejected(mesh, false);
+    for (bool sparse : {false, true}) {
+      CheckImplicitPopulationRejected(mesh, true, sparse);
+      CheckImplicitPopulationRejected(mesh, false, sparse);
+    }
   }
   amrex::Finalize();
 }

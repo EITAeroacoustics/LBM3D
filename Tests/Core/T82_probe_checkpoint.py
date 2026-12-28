@@ -250,12 +250,16 @@ def main():
             timeout=120,
         )
 
-        def run(text, ranks=1, check=False, error=None, cwd=work, direct=None):
+        def run(
+            text, ranks=1, check=False, error=None, cwd=work, direct=None, slots=None
+        ):
             inputs = work / "test.inputs"
             binary = args.solver
             if direct is not None and args.contract_solver:
                 binary = args.contract_solver
             if direct is None:
+                if slots is not None:
+                    text += "log.resource_usage = 1\n"
                 inputs.write_text(text)
                 direct = ["--check-config" if check else "--config", inputs.resolve()]
             prefix, env = launch_prefix(os.environ, ranks, gpu=True)
@@ -269,6 +273,16 @@ def main():
                 stderr=subprocess.STDOUT,
                 timeout=90,
             )
+            if slots is not None:
+                planned = [
+                    dict(item.split("=", 1) for item in line.split()[1:])
+                    for line in result.stdout.splitlines()
+                    if line.startswith("PROBE_CAPACITY ")
+                ]
+                assert [(row["group"], int(row["slots"])) for row in planned] == [
+                    ("fast", slots[0]),
+                    ("slow", slots[1]),
+                ], result.stdout
             if error:
                 assert (
                     result.returncode
@@ -400,7 +414,7 @@ def main():
                 check=True,
                 error="requires full fluid support for linear interpolation",
             )
-            run(BASE + GROUPS.format(name="continuous"))
+            run(BASE + GROUPS.format(name="continuous"), slots=(5, 1))
             with (work / "continuous-fast.csv").open() as stream:
                 rows = list(csv.DictReader(stream))
             assert len(rows) == 15 and rows[-3]["point"] == "0"
@@ -420,6 +434,7 @@ def main():
             + "checkpoint.prefix = state\ncheckpoint.interval = 2\n",
             2,
             error="Cannot create checkpoint",
+            slots=(2, 1),
         )
         checkpoint = work / "state_2"
         assert (checkpoint / "Complete").is_file()
@@ -430,7 +445,11 @@ def main():
             return
         index = (checkpoint / "ProbeSegments").read_text().splitlines()
         assert index[0].startswith("LBM3D_PROBES_V2 ")
-        run(BASE + GROUPS.format(name="next") + "restart.path = state_2\n", reader)
+        run(
+            BASE + GROUPS.format(name="next") + "restart.path = state_2\n",
+            reader,
+            slots=(3, 1),
+        )
         records = [shlex.split(line) for line in index[1:]]
         assert [r[:3] for r in records] == [["fast", "1", "2"], ["slow", "3", "0"]]
         for group, _, _, end, path in records:

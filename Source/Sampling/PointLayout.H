@@ -128,7 +128,8 @@ struct ProbeBatch {
   };
 
   std::size_t input, output_count = 1;
-  int interval_steps, buffer_steps;
+  // Keep the original batch and flush cadence even for short runs.
+  int interval_steps, buffer_steps, reserved_steps;
   int field_count, column_count;
   std::array<int, 4> columns{0, 1, 2, 3};
   amrex::GpuArray<int, 4> field_indices{};
@@ -137,7 +138,9 @@ struct ProbeBatch {
              std::vector<std::string> const& fields);
   bool Include(ProbeBatch& other);
   std::size_t Elements(std::size_t count) const {
-    return PointBuffers::Elements(count, buffer_steps, field_count);
+    return reserved_steps
+               ? PointBuffers::Elements(count, reserved_steps, field_count)
+               : 0;
   }
 };
 

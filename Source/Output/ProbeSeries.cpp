@@ -54,6 +54,7 @@ ProbeBatch::ProbeBatch(std::size_t input_index, int interval, int points,
   // Cell mode retains the original CSV cadence. Linear mode budgets
   // against distinct support cells, retaining at least one frame.
   buffer_steps = PointBuffers::Steps(points, field_count);
+  reserved_steps = buffer_steps;
 }
 
 // Keep the first output's field order and append missing components.
@@ -110,7 +111,7 @@ struct ProbeSeries::Impl : ProbeBatch {
   }
 
   void Allocate() {
-    sample_events.reserve(buffer_steps);
+    sample_events.reserve(reserved_steps);
     device_values.resize(Elements(plan->gather.LocalCount()),
                          amrex::GrowthStrategy::Exact);
   }
@@ -280,6 +281,7 @@ void ProbeSeries::RecordCoarseStep(
     auto& p = *group->m_impl;
     if (p.outputs.empty() || coarse_step % p.interval_steps)
       continue;
+    AMREX_ALWAYS_ASSERT(p.sample_events.size() < p.reserved_steps);
     p.sample_events.push_back({coarse_step, coarse_step * coarse_dt});
     full |= p.sample_events.size() == p.buffer_steps;
     if (!p.plan->gather.LocalCount())

@@ -29,6 +29,7 @@
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <iomanip>
@@ -461,7 +462,9 @@ RunDiagnostics::RunDiagnostics(DiagnosticsConfig const& config,
 RunDiagnostics::~RunDiagnostics() = default;
 
 void PreparedDiagnostics::Prepare(DiagnosticsConfig const& config,
-                                  std::vector<PointLevel> const& levels) {
+                                  std::vector<PointLevel> const& levels,
+                                  detail::RunWindow const* window,
+                                  int checkpoint_interval) {
   // Each path and interpolation mode binds a distinct support plan.
   // All ranks visit these in first-use order, including empty owners.
   using Key = std::pair<std::string_view, bool>;
@@ -499,13 +502,23 @@ void PreparedDiagnostics::Prepare(DiagnosticsConfig const& config,
     auto& batch = probes.groups.emplace_back(it->second, group.interval_steps,
                                              group.linear ? supports : points,
                                              group.fields);
+    // Only completed steps in (start, end] can enqueue a sample. Periodic
+    // checkpoints drain every group after sampling, even across a restart.
+    if (window) {
+      int const every = group.interval_steps;
+      int const samples = window->stop.end / every - window->start / every;
+      batch.reserved_steps = std::min(batch.buffer_steps, samples);
+      if (checkpoint_interval > 0)
+        batch.reserved_steps = std::min(batch.reserved_steps,
+                                        1 + (checkpoint_interval - 1) / every);
+    }
     if (!owner || !owner->Include(batch))
       owner = &batch;
     if (config.report_storage && pd::IOProcessor()) {
       // Consecutive groups share the root drain, so these are not additive.
       amrex::Print() << "PROBE_CAPACITY group=" << group.name
                      << " supports=" << supports
-                     << " slots=" << batch.buffer_steps << " receive_bytes="
+                     << " slots=" << batch.reserved_steps << " receive_bytes="
                      << batch.Elements(supports) * sizeof(amrex::Real) << "\n";
     }
   }
@@ -538,7 +551,8 @@ SampleStorage PreparedDiagnostics::ProbePlans::PlannedStorage() const {
             ? batch.Elements(plan.probe_shape[1]) * sizeof(amrex::Real)
             : 0;
     drain.Peak({receive, local, 0});
-    auto const schedule = batch.buffer_steps * sizeof(ProbeBatch::SampleEvent);
+    auto const schedule =
+        batch.reserved_steps * sizeof(ProbeBatch::SampleEvent);
     auto const layout = pd::IOProcessor() && pd::NProcs() > 1
                             ? 2 * std::size_t(pd::NProcs()) * sizeof(int)
                             : 0;

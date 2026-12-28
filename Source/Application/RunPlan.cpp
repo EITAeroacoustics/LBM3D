@@ -672,7 +672,8 @@ void RunPackage(CaseInput&& source, input::InputSession const& session) {
         grid.push_back({plan.geometries[i], layout.boxes, layout.mapping});
       }
     }
-    prepared.Prepare(config.diagnostics, grid);
+    prepared.Prepare(config.diagnostics, grid, &plan.window,
+                     config.checkpoint.interval);
     auto sampling_run = plan.sampling;
     if (surface && !config.check_only &&
         config.diagnostics.series_interval > 0 &&

@@ -27,6 +27,9 @@ class LBM3D;
 class CompositeStateSampler;
 class FixedHierarchyDriver;
 struct SolverParameters;
+namespace detail {
+struct RunWindow;
+}
 
 struct DiagnosticsConfig {
   static constexpr int timing_warmup_steps = 10;
@@ -100,7 +103,9 @@ struct PreparedDiagnostics {
   } probes;
   std::vector<std::unique_ptr<StepObserver>> observers;
   void Prepare(DiagnosticsConfig const& config,
-               std::vector<PointLevel> const& levels);
+               std::vector<PointLevel> const& levels,
+               detail::RunWindow const* window = nullptr,
+               int checkpoint_interval = 0);
 };
 
 // Application diagnostics; numerical stepping and stop rules stay in the solver
