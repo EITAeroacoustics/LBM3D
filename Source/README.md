@@ -18,7 +18,7 @@ EB2 先按同一编码顺序校验并计长，再填充同步写入的一批记�
 
 求解器构建要求三维 CUDA、MPI、并行 HDF5 和双精度 AMReX。场点采样使用 AMReX 的格心插值头文件，构建 AMReX 时需启用 `AMReX_PARTICLES=ON` 和 `AMReX_PARTICLES_PRECISION=DOUBLE`。既有 TGV 物理验收基于二阶平衡态构建，三阶平衡态下须重新验证。周期体积力方管已通过[三阶平衡态 T14 解析剖面检查](../Benchmarks/SquareDuct/README.md)。问题无关的数值核心采用 D3Q19、三阶平衡态、BGK 和原地 Alternating Access（AA），支持均匀体积力以及静止无滑移壁面与周期面的组合。固定 2:1 局部加密的 V25 路径用于全周期无 Surfel 场；V25 在稀疏层级的最细层支持固定 EB2 边界的反射输运，可配 y/z 开放远场、镜面对称或周期面，L0 可在开放面设置稀疏缓冲；球体物理尚未验收。求解器通过 AMReX 的 `ParallelFor`、`amrex::Gpu` 和 `MultiFab` 接口执行 GPU 计算与数据管理。
 
-三阶平衡态采用 [Ribeiro 等《Blade-resolved and actuator line simulations of rotor wakes》式 (7)](https://doi.org/10.1016/j.compfluid.2024.106477) 在 D3Q19 的格子声速平方 `1/3` 下的展开：在原二阶式上增加 `+4.5(c·u)^3−4.5|u|²(c·u)`。初始化与碰撞共用 `Equilibrium()`，入口／出口按同一平衡态的对向差重建未知分量；不另设二阶运行分支。
+三阶平衡态采用 [Ribeiro 等《Blade-resolved and actuator line simulations of rotor wakes》式 (7)](https://doi.org/10.1016/j.compfluid.2024.106477) 在 D3Q19 的格子声速平方 `1/3` 下的展开：在原二阶式上增加 `+4.5(c·u)^3−4.5|u|²(c·u)`。初始化与碰撞共用 `Equilibrium()`，速度入口和固定密度出口从相邻内部格点外推非平衡部分，按边界宏观量加回同一三阶平衡态。开放面与反射面交线的方向归属见[项目专项约束](../Docs/LBM-project-constraints.md)。
 
 ## 模块与数据流
 

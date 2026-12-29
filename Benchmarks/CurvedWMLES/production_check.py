@@ -28,6 +28,19 @@ def records(log, tag):
     ]
 
 
+def checked_peak(log, steps):
+    rows = records(log, "LBM_COMPOSITE_EXTREMA")
+    assert rows and [int(r["step"]) for r in rows] == list(steps)
+    assert not records(log, "LBM_MACH_PEAK")
+    peak = 0.0
+    for row in rows:
+        rho, f, ma = (float(row[k]) for k in ("min_rho", "min_f", "max_ma"))
+        assert np.isfinite([rho, f, ma]).all(), row
+        assert rho > 0 and f > 0 and 0 <= ma < 0.3, row
+        peak = max(peak, ma)
+    return peak
+
+
 def aa(path):
     # Compare bytes by global box number, independent of rank and file offsets.
     digest = hashlib.sha256()
@@ -104,10 +117,14 @@ def frames(folder, steps, pge):
 
 
 def loads(log, tag="LBM_IBM_LOAD"):
-    return {
-        int(r["step"]): np.fromstring(r["force"] + "," + r["torque"], sep=",")
-        for r in records(log, tag)
-    }
+    result = {}
+    for row in records(log, tag):
+        step = int(row["step"])
+        force, torque = (row[k].split(",") for k in ("force", "torque"))
+        assert step not in result and len(force) == len(torque) == 3, row
+        result[step] = np.array(force + torque, dtype=float)
+        assert np.isfinite(result[step]).all(), row
+    return result
 
 
 def compare(left, right):
@@ -218,7 +235,7 @@ def main():
             end = params["run.max_steps"]
             assert f"# completed step={end} " in txt
             data = loads(txt)
-            assert sorted(data) == list(range(begin, end + 1))
+            assert list(data) == list(range(begin, end + 1))
             steps = [s for s in data if s % params["log.wall_interval_steps"] == 0]
             fields = frames(where, steps, pge)
             checks = records(txt, "INCIDENT_CHECK")
@@ -230,12 +247,7 @@ def main():
             )
             sample = records(txt, "EB_WALL_SAMPLE")
             assert [int(r["step"]) for r in sample] == steps
-            extrema = records(txt, "LBM_COMPOSITE_EXTREMA")
-            assert [int(r["step"]) for r in extrema if int(r["step"]) >= begin] == list(
-                data
-            )
-            peak = max(float(r["max_ma"]) for r in extrema)
-            assert peak < 0.3 and min(float(r["min_f"]) for r in extrema) > 0
+            peak = checked_peak(txt, range(begin, end + 1))
             (sampling,) = records(txt, "WALL_SAMPLING")
             assert (int(sampling["remote"]) > 0) == (n == 2)
             row = entry[key] = dict(
@@ -303,6 +315,8 @@ def main():
                     settings.update({"wall.pge.kappa": 0.43, "wall.pge.intercept": 5.3})
             label = law + "-" + name
             log = run(label, 2, settings)
+            # Without periodic metrics the driver still reports the final state.
+            checked_peak(log, [settings["run.max_steps"]])
             assert not records(log, "LBM_IBM_LOAD")
             assert bool(records(log, "EB_WALL_SAMPLE")) == (name == "custom")
             where = a.output / label

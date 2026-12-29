@@ -37,9 +37,13 @@ def audit(path, speed, steps, *, sponge=False):
     for series in [loads] if sponge else [ledgers, loads]:
         if [int(s["step"]) for s in series] != list(range(1, steps + 1)):
             raise ValueError(f"Missing ledger or force at {path}")
-    ma = np.array([float(s["max_ma"]) for s in states])
-    min_f = min(float(s["min_f"]) for s in states)
-    min_rho = min(float(s["min_rho"]) for s in states)
+    extrema = np.array(
+        [[s["max_ma"], s["min_f"], s["min_rho"]] for s in states], dtype=float
+    )
+    if not np.isfinite(extrema).all() or (extrema[:, 0] < 0).any():
+        raise ValueError(f"Invalid state extrema in {path}")
+    ma = extrema[:, 0]
+    min_f, min_rho = extrema[:, 1:].min(axis=0)
     peak = states[int(ma.argmax())]
     fraction = None
     if not sponge:
@@ -55,12 +59,19 @@ def audit(path, speed, steps, *, sponge=False):
             ]
         )
         mass = np.array([float(s["fluid_mass"]) for s in ledgers])
+        if (
+            residual.shape != (steps, 4)
+            or not np.isfinite(residual).all()
+            or not np.isfinite(mass).all()
+            or (mass <= 0).any()
+        ):
+            raise ValueError(f"Invalid impulse ledger in {path}")
         fraction = np.abs(residual / mass[:, None]).max()
     force = np.array([list(map(float, s["force"].split(","))) for s in loads])
     cd = force[:, 0] / (0.5 * speed**2 * math.pi * 6**2) if speed else None
     valid = min_f > 0 and min_rho > 0 and ma.max() < 0.3
-    if not np.isfinite(force).all() or not np.isfinite(ma).all():
-        raise ValueError(f"Nonfinite metrics in {path}")
+    if force.shape != (steps, 3) or not np.isfinite(force).all():
+        raise ValueError(f"Invalid force in {path}")
     return {
         "log_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
         "coarse_steps": steps,

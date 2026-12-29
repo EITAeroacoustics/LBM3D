@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from Benchmarks.ChannelWMLES.compare_mkm import compare, first_cell_average
 from Benchmarks.ChannelWMLES.statistics_window import DRIVE, check_impulses, summarize
+from Benchmarks.CurvedWMLES.report import audit
 from Benchmarks.TGV3D.smagorinsky_decay import peak_by_offset
 from Tests.Core import channel_wmles
 
@@ -19,9 +20,66 @@ with patch.object(
     sys, "path", [str(Path(__file__).parents[1] / "Preprocess"), *sys.path]
 ):
     import T71_eb_gpu as t71
+    from Benchmarks.CurvedWMLES.production_check import checked_peak, loads
 
 
 class TargetTest(unittest.TestCase):
+    def test_curved_restart_and_final_only_extrema(self):
+        first = "LBM_COMPOSITE_EXTREMA step=6 min_rho=1 min_f=0.02 max_ma=0.25\n"
+        last = first.replace("step=6", "step=7").replace("0.25", "0.28")
+        self.assertEqual(checked_peak(first + last, range(6, 8)), 0.28)
+        self.assertEqual(checked_peak(last, [7]), 0.28)
+        for bad in (
+            "",
+            last + last,
+            first,
+            last + "LBM_MACH_PEAK step=7 max_ma=0.32\n",
+            last.replace("rho=1", "rho=0"),
+            last.replace("0.02", "inf"),
+            last.replace("0.28", "nan"),
+            last.replace("0.28", "0.3"),
+        ):
+            with self.subTest(bad=bad), self.assertRaises(AssertionError):
+                checked_peak(first + bad, [6, 7])
+        row = "LBM_IBM_LOAD step=6 force=1,2,3 torque=4,5,6\n"
+        self.assertEqual(loads(row)[6].tolist(), [1, 2, 3, 4, 5, 6])
+        for bad in (row * 2, row.replace(",5,6", ""), row.replace(",6", ",nan")):
+            with self.assertRaises(AssertionError):
+                loads(bad)
+
+    def test_curved_subcycle_failure_and_invalid_records(self):
+        states = "".join(
+            f"WALL_STATE level={level} step={step} cells=8 "
+            "min_f=0.02 min_rho=1 max_ma=0.2\n"
+            for level in range(4)
+            for step in range((1 << level) + 1)
+        )
+        log = (
+            states + "REFINED_SURFEL_LEDGER step=1 mass_residual=0 "
+            "momentum_residual=0,0,0 fluid_mass=8\n"
+            "REFINED_SURFEL_LOAD step=1 force=1,0,0\nREFINED_SURFEL_PASS\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "trace.log"
+            path.write_text(log)
+            self.assertTrue(audit(path, 0.1, 1)["state_and_ledger_pass"])
+            # A finite violation on the half step remains reportable.
+            marker = "level=3 step=4"
+            left, right = log.split(marker)
+            path.write_text(left + marker + right.replace("0.2\n", "0.3\n", 1))
+            result = audit(path, 0.1, 1)
+            self.assertFalse(result["state_and_ledger_pass"])
+            self.assertEqual((result["level"], result["level_step"]), (3, 4))
+            for key, value in (
+                ("min_f=0.02", "min_f=nan"),
+                ("min_rho=1", "min_rho=inf"),
+                ("fluid_mass=8", "fluid_mass=0"),
+                ("0,0,0", "0,0"),
+            ):
+                path.write_text(left + marker + right.replace(key, value, 1))
+                with self.subTest(key=key), self.assertRaises(ValueError):
+                    audit(path, 0.1, 1)
+
     def test_tgv_offsets_retain_endpoints_and_reject_missing_samples(self):
         # A quadratic energy decay has its maximum slope at the last interior
         # sample. Neither the first step nor an aligned end may be duplicated.
