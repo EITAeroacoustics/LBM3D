@@ -297,12 +297,12 @@ def verify_files(report, root):
             grid = mode["grid_size"]
             length = duct_length(mode, name, ranks)
             if not run:
+                t16.check_preprocessing(log, text)
                 block = mode["max_grid_size_xz"]
                 expected = {
                     "case.type = square_duct",
                     f"grid.cell_counts = {grid} {length} {grid}",
                     f"grid.max_block_size_cells = {block} {mode['max_grid_size']} {block}",
-                    "CASE PACKAGE written=package",
                 }
                 if not expected.issubset(text.splitlines()):
                     raise ValueError(

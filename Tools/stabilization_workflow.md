@@ -101,7 +101,7 @@ python3 Tools/review_case_versions.py --against "$TARGET"
 
 ### 分布式效率与规模
 
-- **球体规模。** [T72](../Tests/Preprocess/T72_eb_scale.py) 使用与 [T76](../Tests/Core/T76_d96_mapping.py) 一致的五层 D96 六面缓冲球体。1／2／4 rank 写包，分别由 4／1／2 rank 审计，四进程写出的包再用双卡推进两粗步。四卡默认分区下的负载与通信先用 [T74 诊断](../Source/README.md#自选分层案例的通信诊断)。T76 完整验收待脚本适配后补做，不能以 T74 代替。仅在构建、输入与包一致时共用静态包，各项保留自己的运行证据。
+- **球体规模。** [T72](../Tests/Preprocess/T72_eb_scale.py) 使用与 [T76](../Tests/Core/T76_d96_mapping.py) 一致的五层 D96 六面缓冲球体。1／2／4 rank 写包，分别由 4／1／2 rank 审计，四进程写出的包再用双卡推进两粗步。四卡按 [T76 默认分区](../Source/README.md#静态分区的专项验证)加 `--default-mapping-only`，核对负载、通信和三次独立计时。T74 或只剖析模式不能代替完整检查。仅在构建、输入与包一致时共用静态包，各项保留自己的运行证据。
 
 - **强弱扩展。** 旧 10+50 记录归档，禁止与 10+20 混比。首次迁移须核对同窗数据。按 [T16](../Benchmarks/SquareDuctScaling/README.md) 做 128／256／512 三档强弱扩展，1／2／4 卡交错三轮。固定 `laminar` 与 `resolved`，预热 10 步，按最慢 rank 后续 20 步纯推进计时。包含必要通信与等待，排除初始化、输出、探针、剖析与故障取证。报告各卡数绝对耗时、中位数和范围，效率只列 2／4 卡。
 - **单机四卡工作站。** 在当前 4 × V100 工作站逐档显式传入 [workstation.json](../Benchmarks/SquareDuctScaling/workstation.json)，统一使用 Open MPI 的 UCX PML、原 NUMA 绑定和 GPU 顺序。前处理与求解、单卡与多卡共用同一配置。核实 MPI、UCX 版本与有效启动参数。UCX 不可用时保留错误，当前口径标待验证。集群和其他工作站按实际分配另建对照。

@@ -116,6 +116,8 @@ N=512 的原定 `512 × 2048 × 512` 强扩展单卡基线仅有效区分布函�
 
 ### 性能数据有效性
 
+建包和求解均保存启动器实际返回码。在线检查和 `--verify-files` 回读要求正常结束。Open MPI 异常退出、未同步终止或 PMIx 终止等待超时会使对应证据失效，即使返回码为零。
+
 `status` 记录执行结果，`performance_eligible` 单独记录能否进入版本性能对照。即使 `performance_eligible=true`，128 档扩展效率也仅供参考。默认 `--resource-isolation unconfirmed`。其他作业共享资源时指定 `--resource-isolation shared`。这两种情况均保留原始计时及分区检查，不能进入正式对照。
 
 确认所有计时窗口、所有使用的节点和设备均独占时，可传入 `--resource-isolation exclusive --isolation-evidence "调度器独占分配记录或全程监测记录的位置"`。由运行者提供可追溯的依据，脚本不会根据本机型号、设备 UUID 或调度作业号自动推断独占。还须成功完成三轮重复才具备对照资格。

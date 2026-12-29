@@ -498,7 +498,16 @@ mpirun -np 4 exaflow --config resume.inputs
 
 #### 静态分区的专项验证
 
-按[默认分区原则](../Docs/LBM-project-constraints.md#默认分区)开展版本对照，先核对案例包、权重和实际块归属，改变进程数后还须比较实际场数据。历史 [T76](../Tests/Core/T76_d96_mapping.py) 脚本会遍历多种映射，常规计时还会校准权重。以下统计字段供读取已有记录使用。Linux 单机可加 `--bind-local-core`，选核方式与 [T16](../Benchmarks/SquareDuctScaling/README.md#分区与绑核诊断) 相同。
+按[默认分区原则](../Docs/LBM-project-constraints.md#默认分区)开展版本对照，先核对案例包、权重和实际块归属，改变进程数后还须比较实际场数据。[T76](../Tests/Core/T76_d96_mapping.py) 使用 `--default-mapping-only`，不传分区或权重参数，不校准权重。省略此选项会进入历史多分区流程。Linux 单机可加 `--bind-local-core`，选核方式与 [T16](../Benchmarks/SquareDuctScaling/README.md#分区与绑核诊断) 相同。
+
+对已核实的 T72 五层 D96 包，分配四张独占 GPU，使用开启测试钩子的构建和新的输出目录。先运行一次分秩剖析，再关闭剖析独立计时三次。每次预热 10 步，计时 20 步。检查四次运行的实际块归属和绑核一致，核对五层步号和终止时间。
+
+```bash
+python3 -B Tests/Core/T76_d96_mapping.py "$TEST/lbm3d_solver_contract" \
+  "$D96/np4/package" "$OUT/t76" --default-mapping-only --bind-local-core
+```
+
+自选布局可加 `--profile-only 层数`，只作诊断。该模式同样须加 `--default-mapping-only`。
 
 `static_cut` 按实际块归属复用包内 `EbRoutes` 和 `EbSamples`，输出偶、奇相位跨进程发送槽数和一对 AA 子步的远程字节数。只统计反射路由与采样，不含 Halo 和跨层通信。`summary` 分开记录整个剖析窗口内三类发送量及最大发送进程负载。比较候选时同时看最慢进程步时、峰值存储与实际数据交换量。统计只在测试端执行，不在求解循环中建表。
 

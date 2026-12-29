@@ -20,6 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 RANK_WRAPPER = HERE.parent / "TGV3D" / "rank_gpu.py"
 sys.path.insert(0, str(RANK_WRAPPER.parent))
+from mpi_log import check_mpi_exit  # noqa: E402
 from rank_gpu import checked_affinity  # noqa: E402
 
 RANKS = (1, 2, 4)
@@ -287,7 +288,21 @@ def run_command(command: list[str], log: Path, env: dict[str, str], work: Path) 
         )
     if result.returncode:
         raise RuntimeError(f"command failed ({result.returncode}): {log}")
+    check_mpi_exit(content)
     return content
+
+
+def check_preprocessing(log: Path, content: str) -> None:
+    check_mpi_exit(content)
+    records = re.findall(
+        r"^(?:CASE PACKAGE written=.*|AMReX \([^)]+\) finalized)$", content, re.M
+    )
+    if (
+        len(records) != 2
+        or records[0] != "CASE PACKAGE written=package"
+        or not records[1].startswith("AMReX ")
+    ):
+        raise ValueError(f"incomplete distributed preprocessing: {log}")
 
 
 def valid_step_time(elapsed: float, seconds: float, steps: int = 20) -> bool:
@@ -305,6 +320,7 @@ def pure_step_timing(
     log: Path, content: str, *, expected_mapping: str = "weighted_sfc"
 ) -> tuple[float, float]:
     # Check the effective configuration, including defaults printed by --config.
+    check_mpi_exit(content)
     if (
         re.findall(r"^turbulence\.model = (.*)$", content, re.M) != ["laminar"]
         or re.findall(r"^wall\.model = (.*)$", content, re.M) != ["resolved"]
@@ -317,16 +333,17 @@ def pure_step_timing(
     mapping = re.search(rf"^CASE PACKAGE mapping={expected_mapping}$", content, re.M)
     start = re.search(r"^LBM_TIMING_START step=10$", content, re.M)
     done = re.search(r"^CASE PACKAGE completed step=30(?=\s|$)", content, re.M)
-    final = re.search(r"^AMReX \([^)]+\) finalized$", content, re.M)
+    final = list(re.finditer(r"^AMReX \([^)]+\) finalized$", content, re.M))
     if (
-        not all((mapping, start, match, done, final))
+        not all((mapping, start, match, done))
+        or len(final) != 1
         or content.count("CASE PACKAGE mapping=") != 1
         or content.count("LBM_TIMING_START ") != 1
         or content.count("LBM_SINGLE_LEVEL_TIMING ") != 1
         or content.count("CASE PACKAGE completed step=") != 1
         or re.findall(r"^run\.max_steps = (.*)$", content, re.M) not in ([], ["30"])
         or not mapping.start() < start.start() < match.start()
-        or not match.start() < done.start() < final.start()
+        or not match.start() < done.start() < final[0].start()
         or content[start.end() : match.start()].strip()
     ):
         raise RuntimeError(f"incomplete pure-step timing or remapped case: {log}")
@@ -406,8 +423,7 @@ def run_mode(
         ]
         log = mode_dir / f"preprocess-{ranks}ranks.log"
         content = run_command(command, log, env, work)
-        if "CASE PACKAGE written=package" not in content.splitlines():
-            raise RuntimeError(f"incomplete distributed preprocessing: {log}")
+        check_preprocessing(log, content)
         packages[ranks] = package
         inputs[str(ranks)] = {
             name: sha256(input_path / name)

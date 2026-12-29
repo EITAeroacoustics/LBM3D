@@ -49,6 +49,7 @@ class MappingWindowTest(unittest.TestCase):
         "LBM_TIMING_START step=10\n"
         "LBM_REFINED_TIMING steps=20 elapsed_max_s=0.2 sec_per_step=0.01\n"
         "CASE PACKAGE completed step=30 time=60 fine_step=60 level_steps=30,60\n"
+        "AMReX (26.11) finalized\n"
     )
 
     def test_static_mapping_requires_each_level_and_rank(self):
@@ -62,6 +63,23 @@ class MappingWindowTest(unittest.TestCase):
         for bad in (a, b, a + a, b + b):
             with self.assertRaises(ValueError):
                 layout_digest(bad, 2, 1)
+
+    def test_package_ownership_including_empty_rank(self):
+        boxes = [[(0, 0, 0, 2, 2, 2), (2, 0, 0, 3, 2, 2)]]
+        text = (
+            "CASE_MAPPING rank=0 boxes=2 cells=12 box_ids=0,1\n"
+            "CASE_MAPPING rank=1 boxes=0 cells=0 box_ids=\n"
+        )
+        layout_digest(text, 1, 2, boxes=boxes)
+        for changed in (
+            text.replace("ids=0,1", "ids=0,0"),
+            text.replace("ids=0,1", "ids=0,2"),
+            text.replace("cells=12", "cells=11"),
+            text.replace("boxes=2", "boxes=1"),
+            text.replace("2 cells=12 box_ids=0,1", "1 cells=8 box_ids=0"),
+        ):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                layout_digest(changed, 1, 2, boxes=boxes)
 
     def test_profile_and_timing_are_independent(self):
         profile = self.window.replace(
@@ -85,6 +103,8 @@ class MappingWindowTest(unittest.TestCase):
             ("steps=20", "steps=19"),
             ("elapsed_max_s=0.2", "elapsed_max_s=0.3"),
             ("completed step=30", "completed step=29"),
+            ("finalized", "finalized\nexiting improperly"),
+            ("finalized", "unfinished"),
             ("LBM_REFINED_TIMING", "LBM_SINGLE_LEVEL_TIMING"),
             ("LBM_TIMING_START", "LBM_TIMING_START step=10\nLBM_TIMING_START"),
         ):

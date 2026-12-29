@@ -14,6 +14,7 @@ install(FILES ${PROJECT_SOURCE_DIR}/Benchmarks/TGV3D/T08_gpu_smoke.py ${PROJECT_
     ${PROJECT_SOURCE_DIR}/Benchmarks/TGV3D/plane_hdf5.py
     ${PROJECT_SOURCE_DIR}/Postprocess/FWH/mpio.py
     ${PROJECT_SOURCE_DIR}/Benchmarks/TGV3D/rank_gpu.py
+    ${PROJECT_SOURCE_DIR}/Benchmarks/TGV3D/mpi_log.py
     DESTINATION ${verify_data}/TGV3D COMPONENT Verification)
 install(FILES ${PROJECT_SOURCE_DIR}/Benchmarks/SquareDuct/T14_square_duct.py
     DESTINATION ${verify_data}/SquareDuct COMPONENT Verification)

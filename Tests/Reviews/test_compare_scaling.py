@@ -26,6 +26,7 @@ from Benchmarks.SquareDuctScaling.T16_square_duct_scaling import (
     performance_eligible,
     pure_step_timing,
     reflecting_work,
+    run_command,
     run_mode,
     sha256,
     solver_mapping,
@@ -96,6 +97,21 @@ class ScalingSetupTest(unittest.TestCase):
         print("AMReX (26.11) finalized", file=stdout)
         return subprocess.CompletedProcess(command, 0)
 
+    def test_launch_records_exit_before_rejecting_teardown(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            log = root / "preprocess-1ranks.log"
+
+            def fail(command, *, stdout, **kwargs):
+                print("AMReX (26.11) finalized\nexiting improperly", file=stdout)
+                return subprocess.CompletedProcess(command, status)
+
+            for status, error in ((0, ValueError), (1, RuntimeError)):
+                with patch("subprocess.run", fail), self.assertRaises(error):
+                    run_command(["mpirun"], log, {}, root)
+                lines = (root / "commands.jsonl").read_text().splitlines()
+                self.assertEqual(json.loads(lines[-1])["exit_code"], status)
+
     def test_relocated_evidence(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -125,6 +141,27 @@ class ScalingSetupTest(unittest.TestCase):
             path = moved / "strong/4gpu-r1/run.log"
             text = path.read_text()
             four = next(run for run in mode["runs"] if run["gpus"] == 4)
+            pre = moved / "strong/preprocess-1ranks.log"
+            for target in (pre, path):
+                original = target.read_text()
+                for message in (
+                    "finwait timeout fired",
+                    "exiting improperly",
+                    "TERMINATED WITHOUT SYNC",
+                ):
+                    target.write_text(original + message + "\n")
+                    with (
+                        self.subTest(stage=target.name, message=message),
+                        patch.dict(four, log_sha256=sha256(path)),
+                        self.assertRaisesRegex(ValueError, "MPI exit"),
+                    ):
+                        verify_files(report, moved)
+                target.write_text(original)
+            published = pre.read_text()
+            pre.write_text(published.replace("finalized", "unfinished"))
+            with self.assertRaisesRegex(ValueError, "preprocessing"):
+                verify_files(report, moved)
+            pre.write_text(published)
             for changed, reason in (
                 (text.replace("cells=512", "cells=511", 1), "cell count"),
                 (text.replace("box_ids=1", "box_ids=0"), "more than once"),
@@ -586,6 +623,7 @@ class ScalingComparisonTest(unittest.TestCase):
                 content.replace("weighted_sfc", "weighted_knapsack"),
                 content.replace("0.01", "0.01oops"),
                 content + "CASE PACKAGE completed step=600\n",
+                content + "AMReX (26.11) finalized\n",
                 "LBM_TIMING_START step=1\n" + content,
                 "run.max_steps = 600\n" + content,
                 "AMReX (26.11) finalized\n" + content.split("AMReX")[0],

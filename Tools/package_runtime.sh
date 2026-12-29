@@ -41,7 +41,7 @@ for private in verification/share/exaflow/benchmarks/TGV3D/inputs_smoke_64 \
         exit 1
     fi
 done
-for file in TGV3D/{mpio.py,rank_gpu.py,plane_hdf5.py,compare_field_summary.py,T08_gpu_smoke.py} \
+for file in TGV3D/{mpio.py,rank_gpu.py,mpi_log.py,plane_hdf5.py,compare_field_summary.py,T08_gpu_smoke.py} \
             SquareDuct/T14_square_duct.py SquareDuctScaling/{T16_square_duct_scaling.py,grids.json,workstation.json,compare_scaling.py}; do
     test -s "verification/share/exaflow/benchmarks/$file"
 done

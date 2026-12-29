@@ -14,6 +14,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "Benchmarks" / s) for s in ("RefinedSphere3D", "TGV3D")]
 from block_archive import blocks, digest, open_archive  # noqa: E402
+from mpi_log import check_mpi_exit  # noqa: E402
 from rank_gpu import launch_prefix  # noqa: E402
 
 if not __debug__:
@@ -26,17 +27,6 @@ def records(log, tag):
         for row in log.splitlines()
         if row.startswith(tag + " ")
     ]
-
-
-def check_mpi_exit(log):
-    # A complete solver report can precede an error during MPI teardown.
-    for message in (
-        "exiting improperly",
-        "TERMINATED WITHOUT SYNC",
-        "finwait timeout fired",
-    ):
-        if message in log:
-            raise ValueError(f"Abnormal MPI exit: {message}")
 
 
 def checked_peak(log, steps):

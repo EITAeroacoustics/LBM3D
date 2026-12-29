@@ -124,6 +124,19 @@ class D96Scale(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "mock launch"):
                     mapping_test.main()
             self.assertEqual(launch.call_args.kwargs["env"]["LBM_GPU_MAP"], "3,1,0,2")
+            self.assertIn("lbm3d.mapping=automatic", launch.call_args.args[0])
+            with (
+                patch.object(
+                    sys,
+                    "argv",
+                    [*common, str(self.root / "default"), "--default-mapping-only"],
+                ),
+                self.assertRaisesRegex(RuntimeError, "mock launch"),
+            ):
+                mapping_test.main()
+            self.assertFalse(
+                any(arg.startswith("lbm3d.mapping") for arg in launch.call_args.args[0])
+            )
             launch.reset_mock()
             (package / "Header").write_text("LBM3D_CASE_V25\ndimensionless\n")
             errors = io.StringIO()

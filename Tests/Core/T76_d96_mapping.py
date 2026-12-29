@@ -1,4 +1,4 @@
-"""Calibrate cost proxies with T74, then time independent D96 mapping windows."""
+"""Profile actual rank work with T74 and time independent D96 windows."""
 
 from __future__ import annotations
 
@@ -17,10 +17,13 @@ from T74_mpi_profile import summarize
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Benchmarks/TGV3D"))
+from mpi_log import check_mpi_exit  # noqa: E402
 from rank_gpu import checked_affinity, launch_prefix  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "Benchmarks/RefinedSphere3D"))
 from generate_d96_box_wake import REGIONS, d96_package_layout  # noqa: E402
+from sphere_layout_reference import volume  # noqa: E402
+from sphere_test_common import DONE  # noqa: E402
 from compare_field_summary import sha256  # noqa: E402
 
 
@@ -252,17 +255,34 @@ def mapping_summary(rows, seconds):
     }
 
 
-def layout_digest(text, levels, ranks):
+def layout_digest(text, levels, ranks, *, boxes=None):
     """Retain one digest per mapping instead of all block lists across windows."""
     rows = re.findall(r"^CASE_MAPPING (?:level=(\d+) )?rank=(\d+) (.+)$", text, re.M)
     rows = sorted((int(level or 0), int(rank), data) for level, rank, data in rows)
     expected = [(level, rank) for level in range(levels) for rank in range(ranks)]
     if [(level, rank) for level, rank, _ in rows] != expected:
         raise ValueError("incomplete or duplicate level/rank mapping")
+    if boxes is not None:
+        owned = [set() for _ in boxes]
+        for level, rank, data in rows:
+            fields = dict(item.split("=", 1) for item in data.split())
+            listed = fields["box_ids"]
+            ids = list(map(int, listed.split(","))) if listed else []
+            if len(ids) != int(fields["boxes"]):
+                raise ValueError(f"wrong box count on level {level} rank {rank}")
+            for i in ids:
+                if i in owned[level] or not 0 <= i < len(boxes[level]):
+                    raise ValueError(f"invalid ownership of level {level} box {i}")
+                owned[level].add(i)
+            if sum(volume(boxes[level][i]) for i in ids) != int(fields["cells"]):
+                raise ValueError(f"wrong cell count on level {level} rank {rank}")
+        if any(len(ids) != len(boxes[i]) for i, ids in enumerate(owned)):
+            raise ValueError("incomplete D96 ownership")
     return hashlib.sha256(json.dumps(rows).encode()).hexdigest()
 
 
 def check_window(text, mode, levels, *, profile):
+    check_mpi_exit(text)
     # Profiling adds instrumentation and must never supply a timing sample.
     if ("LBM_MPI_PROFILE " in text) != profile:
         raise ValueError("unexpected MPI profiling state")
@@ -273,14 +293,15 @@ def check_window(text, mode, levels, *, profile):
 
     records = re.findall(
         r"^(?:LBM_TIMING_START |LBM_(?:REFINED|SINGLE_LEVEL)_TIMING |"
-        r"CASE PACKAGE completed ).*$",
+        r"CASE PACKAGE completed ).*$|^AMReX \([^)]+\) finalized$",
         text,
         re.M,
     )
     if (
-        len(records) != 3
+        len(records) != 4
         or records[0] != "LBM_TIMING_START step=10"
         or not re.match(r"CASE PACKAGE completed step=30(?:\s|$)", records[2])
+        or not records[3].startswith("AMReX ")
     ):
         raise ValueError("expected one 10+20 window ending at step 30")
     kind = "REFINED" if levels > 1 else "SINGLE_LEVEL"
@@ -306,6 +327,11 @@ def main():
     parser.add_argument("package", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument(
+        "--default-mapping-only",
+        action="store_true",
+        help="Use solver defaults, without selecting a mapping or calibrating weights",
+    )
+    parser.add_argument(
         "--profile-only",
         type=int,
         metavar="LEVELS",
@@ -328,9 +354,10 @@ def main():
         parser.error("Use positive nu in --profile-only mode. D96 uses 0.0048.")
     solver = args.solver.resolve(strict=True)
     package = args.package.resolve(strict=True)
+    boxes = None
     if args.profile_only is None:
         try:
-            d96_package_layout(package)
+            boxes = d96_package_layout(package)
         except (ValueError, OSError) as error:
             parser.error(f"Expected the T76 D96 box-wake package: {error}")
     args.output.mkdir()
@@ -338,6 +365,7 @@ def main():
         "binary": sha256(solver),
         "header": sha256(package / "Header"),
         "profile_only": bool(args.profile_only),
+        "default_mapping_only": args.default_mapping_only,
         "nu": args.nu,
         "manifest": sha256(package / "Manifest"),
         "profiles": {},
@@ -349,6 +377,9 @@ def main():
     }
     layouts = report["layout_sha256"] = {}
     modes = ["automatic", "weighted_sfc", "weighted_knapsack", "locality_sfc"]
+    if args.default_mapping_only:
+        modes = ["weighted_sfc"]
+        report["weights"] = [1.0] * 4
 
     def launch(name, mode, profile):
         path = args.output / f"{name}.log"
@@ -367,10 +398,12 @@ def main():
             "lbm3d.timing=1",
             "ibm.load_interval=0",
             f"lbm3d.mpi_profile={int(profile)}",
-            f"lbm3d.mapping={mode}",
         ]
-        if mode != modes[0]:
-            cmd.append("lbm3d.mapping_weights=" + " ".join(map(str, report["weights"])))
+        if not args.default_mapping_only:
+            cmd.append(f"lbm3d.mapping={mode}")
+            if mode != modes[0]:
+                weights = " ".join(map(str, report["weights"]))
+                cmd.append(f"lbm3d.mapping_weights={weights}")
         with path.open("x") as log:
             subprocess.run(
                 cmd,
@@ -391,7 +424,11 @@ def main():
             binding = checked_affinity(text, 4)
             if report.setdefault("affinity", binding) != binding:
                 raise ValueError(f"{path}: changed CPU/GPU binding")
-        layout = layout_digest(text, level_count, 4)
+        if boxes is not None:
+            (done,) = DONE.findall(text)
+            if float(done[1]) != 60 or done[2:] != ("480", "30,60,120,240,480"):
+                raise ValueError(f"{path}: incorrect D96 clock or subcycles")
+        layout = layout_digest(text, level_count, 4, boxes=boxes)
         if layouts.setdefault(mode, layout) != layout:
             raise ValueError(f"{path}: incomplete or changed rank ownership")
         if profile:
@@ -401,7 +438,7 @@ def main():
             )
             if args.profile_only:
                 report["weights"] = [1.0] * 4
-            elif mode == modes[0]:
+            elif not args.default_mapping_only and mode == modes[0]:
                 work = [
                     tuple(map(int, line.split()))
                     for line in (package / "EbWork").read_text().splitlines()
