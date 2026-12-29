@@ -25,6 +25,12 @@
 
 复现时使用 [fixture.py](fixture.py) 的 `--matched` 和对应格数，保持默认原速、横向周期及尾流扰动。四层球体直径 12，来流速度 0.1，Re=100000。生产输入取 `fluid.kinematic_viscosity = 0.000012`、Smagorinsky 系数 0.16、表中壁面律和总步数，`log.metrics_interval_steps = 1`。独立核查使用测试构建的 `lbm3d_refined_surfel_contract`，只取日志时设置环境变量 `LBM_REFINEMENT_FIELD_FIFO=/dev/null`。必须覆盖夹具 `test.inputs` 中按 Re=250 生成的黏度，使用 `physics.nu=0.000012 test.incident_return=j test.wall_law=pge test.isolate_solid=1 test.rest_solid=1 test.wall_audit=1` 并指定 `test.steps`。保留原始失败记录，不能将降速工况的结果外推到原速。
 
+### 降速后保持高 Re 的长时程限制
+
+**降速后仍有越限。** D48 四层 PGE 双卡长时程试验中，来流速度降至 0.05，扰动幅值为 0.005，运动黏度取 0.000006，保持 Re=100000。每个粗步记录复合极值。第 119688 步首次同步越限，L0 格点 `(2,18,47)` 的 Ma 为 0.301248。连续三步越限，三步最高为 0.302366。监控程序终止运行，末条步记录为 119706，计划的 469260 步未完成。
+
+该记录来自 V25 生产程序（可执行文件 SHA-256 前缀 `07e2d0b77e22`）。夹具的降速默认黏度 0.0024 对应 Re=250。该工况完成的 513540 步仅用于观察软件运行和资源占用，不能据此认定高 Re 长时程通过。
+
 ## 复验
 
 在工作站加载项目运行环境，限定两张可用 GPU。生产验证需要既有的四层 D48 匹配球体包，使用关闭测试钩子的构建。以下示例中 `$src`、`$gpu`、`$test` 均为绝对路径，输出目录必须是新的。
