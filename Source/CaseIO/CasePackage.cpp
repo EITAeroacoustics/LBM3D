@@ -340,7 +340,7 @@ LoadedCasePackage CaseInput::Read(std::string const& directory,
       auto const expected = PackageManifest(
           directory, LevelCount(package), package.has_surfels,
           !package.sponge_layout.boxes.empty(), version, &check);
-      std::ifstream manifest(directory + "/Manifest", std::ios::binary);
+      auto manifest = OpenPackageText(directory + "/Manifest");
       std::string data(expected.size(), '\0');
       manifest.read(data.data(), data.size());
       if (manifest && data == expected && manifest.peek() == EOF)

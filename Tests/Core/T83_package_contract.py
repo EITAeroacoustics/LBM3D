@@ -65,6 +65,20 @@ def check_targets(work, launch, writer, solver, selected, *, default_only=False)
     version = "LBM3D_CASE_V25"
     manifest_file = package / "Manifest"
 
+    def reject_fifo(path):
+        # With no writer, opening this path would strand the other rank.
+        saved = path.rename(work / "saved-metadata")
+        try:
+            os.mkfifo(path)
+            error = (
+                "Missing or inconsistent Manifest"
+                if path == manifest_file
+                else str(path.relative_to(work))
+            )
+            launch(solver, zero, ranks=2, check=True, error=error)
+        finally:
+            saved.replace(path)
+
     if "single" in selected:
         flow = (ROOT / "Examples/UniformFlow/preprocess.inputs").read_text()
         launch(writer, flow)
@@ -80,6 +94,8 @@ def check_targets(work, launch, writer, solver, selected, *, default_only=False)
         original_header = header.read_text()
         original_manifest = manifest_file.read_text()
         assert marker.read_text() == version + "\n"
+        reject_fifo(manifest_file)
+        reject_fifo(package / "InitialMacros/Identity")
         assert original_header.splitlines()[0] == version
         assert original_manifest.startswith(
             version + " levels=1 eb2=0 sponge=0 storage=mpio\n"
@@ -186,6 +202,7 @@ def check_targets(work, launch, writer, solver, selected, *, default_only=False)
         legacy = support.rename(package / "SurfaceSupport")
         launch(solver, zero, check=True, error="Missing or inconsistent Manifest")
         legacy.rename(support)
+        reject_fifo(package / "EbWork")
         routes = package / "EbRoutes"
         locality = zero if default_only else zero + "run.mapping = locality_sfc\n"
         saved = routes.read_bytes()

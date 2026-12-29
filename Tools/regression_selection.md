@@ -437,7 +437,7 @@ Linux 下，构建 `lbm3d_eb_package_contract` 会同时构建 [归档契约](..
 | [T23](../Tests/Core/T23_face_boundaries.py) | `input`、`inlet`、`far-field`、`reflection` | `input` 只预检，覆盖六面法向符号、继承和静止值。流场模式保留 1／2／10 步 × 1／2／4 rank |
 | [T75](../Tests/Core/T75_checkpoint.py) | `single`、`refined` | 用可重复的 `--section restart`、`--section integrity`、`--section model` 分别选择逐位续算、完整性和模型身份。每种网格仅建一份包。默认完整性检查包含拒绝退役驱动配置且无断点输出。驱动变更覆盖两类网格 |
 | [T82](../Tests/Core/T82_probe_checkpoint.py) | `control`、`paths`、`probes`、`segments`、`restart-paths`、`restart` | 控制、输出路径冲突、切格及固体探针、分段恢复。分段恢复包含连续采样对照 |
-| [T83](../Tests/Core/T83_package_contract.py) | `single`、`manifest`、`control`、`input`、`inlet` | 单层旧包拒绝、分层清单、时钟、入口预检和斜入口跨卡探针。各分层目标共用一个包 |
+| [T83](../Tests/Core/T83_package_contract.py) | `single`、`manifest`、`control`、`input`、`inlet` | 单层旧包拒绝、分层清单、时钟、入口预检和斜入口跨卡探针。`single` 和 `manifest` 用无写端 FIFO 检查元数据拒绝，旧版求解器可能阻塞至超时。各分层目标共用一个包 |
 | [T84](../Tests/Core/T84_step_observer.py) | 附项，整项执行 | [只读观察接口](../Source/CoreExtensions.md)的单层、两层、零步、预检、禁用、逐步采样和续算。使用同一候选的前处理、生产版和验证版 |
 | [安装模板](../Tests/Core/installed_cases.py) | 对应模板目录名，具体见 `--help` | 仅运行指定模板。选 `FixedSTL` 同时检查外部输入和内置对照 |
 
@@ -485,7 +485,7 @@ python3 Tests/Core/T83_package_contract.py "$PREPROCESS" "$SOLVER" --default-map
 
 **限制验证程序本身的开销。** T28 同次遍历统计全域和三个界面带。T29 仅展开密度，仍校验四分量输入长度。T30 逐字节一致才复用同一时刻的摘要。T34 和 T61 边读边计算整场和逐层 SHA-256，仍核对 19 个分量、有效字节数和进程退出状态。T72 和 T75 顺序读取 HDF5 块，T75 逐块比较路径和原始字节。安装模板按批次计算摘要。不同候选不共享运行结果。
 
-**核对资源收益。** 离线模拟可先确认命令数和断言。用户配置全量为 110 次程序启动，探针的 `probes`、`probe-fault`、`continuation` 合跑为 17 次。T83 全量为 40 次，`input` 和 `inlet` 合跑为 7 次。计数包含预检、预期拒绝、前处理和求解。实际节省的时间需在相同资源和并发条件下实测，分别记录墙钟、占卡时间、峰值内存和临时文件量。
+**核对资源收益。** 离线模拟可先确认命令数和断言。用户配置全量为 110 次程序启动，探针的 `probes`、`probe-fault`、`continuation` 合跑为 17 次。T83 全量为 58 次，`input` 和 `inlet` 合跑为 10 次。计数包含预检、预期拒绝、前处理和求解。实际节省的时间需在相同资源和并发条件下实测，分别记录墙钟、占卡时间、峰值内存和临时文件量。
 
 **显存预留。** 安装模板的分层原生对照显式传入 `amrex.the_arena_init_size=0`，与用户配置的按需分配方式一致。T81 单独验证显式预留，容量与性能测试沿用各自规定的设置。
 

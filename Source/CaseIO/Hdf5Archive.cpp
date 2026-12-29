@@ -247,7 +247,11 @@ constexpr std::string_view block_prefix = "LBM3D_HDF5_2 ";
 // when the archive supplier has written an unterminated or oversized file.
 std::string ReadBlockIdentity(std::string const& folder, std::string_view key,
                               std::array<Word, 4>& info) {
-  std::ifstream file(folder + "/Identity", std::ios::binary);
+  auto const path = folder + "/Identity";
+  std::error_code error;
+  if (!std::filesystem::is_regular_file(path, error))
+    return {};
+  std::ifstream file(path, std::ios::binary);
   std::array<char, 128> buffer;
   file.read(buffer.data(), buffer.size());
   std::string_view rest(buffer.data(), file.gcount());

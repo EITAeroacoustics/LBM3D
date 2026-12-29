@@ -15,6 +15,18 @@
 
 namespace lbm3d::case_io::detail {
 
+// Only the I/O rank opens these immutable records. A FIFO would block it
+// before it can report the manifest verdict to the other ranks.
+inline std::ifstream OpenPackageText(std::string const& path) {
+  std::error_code error;
+  std::ifstream file;
+  if (std::filesystem::is_regular_file(path, error))
+    file.open(path, std::ios::binary);
+  else
+    file.setstate(std::ios::failbit);
+  return file;
+}
+
 // Reader-only bindings. Borrow the input buffer only during manifest
 // validation.
 struct ManifestRead {
@@ -42,7 +54,7 @@ inline std::string PackageManifest(std::string const& directory, int levels,
     auto const path = directory + "/" + name;
     if (vismf && !reading && !synced)
       Sync(path);
-    std::ifstream file(path, std::ios::binary);
+    auto file = OpenPackageText(path);
     std::array<char, 65536> bytes;
     auto hash = Digest(name.data(), name.size());
     while (file) {

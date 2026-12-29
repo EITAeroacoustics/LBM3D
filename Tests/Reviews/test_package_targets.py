@@ -18,9 +18,15 @@ class PackageTargetTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         work = Path(directory.name)
         calls = []
+        pipes = []
 
         def launch(binary, text, ranks=1, check=False, error=None):
             calls.append((binary, text, ranks, check, error))
+            for name in ("Manifest", "InitialMacros/Identity", "EbWork"):
+                if (work / "package" / name).is_fifo():
+                    self.assertEqual((binary, ranks, check), ("solve", 2, True))
+                    self.assertIn(name, error)
+                    pipes.append(name)
             if error in ("EbRoutes", "EbSamples"):
                 self.assertEqual((ranks, check), (2, True))
                 if not default_only:
@@ -55,6 +61,7 @@ class PackageTargetTest(unittest.TestCase):
                         "LBM3D_CASE_V25 levels=1 eb2=0 sponge=0 storage=mpio\n"
                     )
                     (package / "InitialMacros").mkdir()
+                    (package / "InitialMacros/Identity").write_text("identity")
                     (package / "InitialMacros/Blocks.h5").write_text("data")
             elif "probe.inlet.output_file" in text:
                 self.assertFalse(check)
@@ -82,11 +89,15 @@ class PackageTargetTest(unittest.TestCase):
                 set(targets),
                 default_only=default_only,
             )
+        expected = ["Manifest", "InitialMacros/Identity"] if "single" in targets else []
+        if "manifest" in targets:
+            expected.append("EbWork")
+        self.assertCountEqual(pipes, expected)
         return calls
 
     def test_default_mapping_keeps_all_manifest_checks(self):
         calls = self.exercise("manifest", default_only=True)
-        self.assertEqual(len(calls), 15)
+        self.assertEqual(len(calls), 16)
         for _, text, *_ in calls:
             self.assertNotIn("run.mapping", text)
         self.assertEqual(
@@ -133,8 +144,8 @@ class PackageTargetTest(unittest.TestCase):
         full = self.exercise(*package_test.TARGETS)
         union = Counter()
         for name, expected in [
-            ("single", 26),
-            ("manifest", 15),
+            ("single", 28),
+            ("manifest", 16),
             ("control", 6),
             ("input", 6),
             ("inlet", 4),
@@ -143,8 +154,8 @@ class PackageTargetTest(unittest.TestCase):
             self.assertEqual(len(part), expected, name)
             union |= Counter(part)
         self.assertEqual(Counter(full), union)
-        self.assertEqual(len(full), 55)
-        self.assertEqual(sum(bool(call[-1]) for call in full), 43)
+        self.assertEqual(len(full), 58)
+        self.assertEqual(sum(bool(call[-1]) for call in full), 46)
 
     def test_default_and_explicit_targets_keep_distinct_reports(self):
         for options, expected in [
