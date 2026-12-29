@@ -1,6 +1,7 @@
 """Paired workstation replay. Use a fresh results directory on the target disk."""
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -18,6 +19,9 @@ if not __debug__:
     raise RuntimeError("Verification requires enabled Python assertions")
 
 ROOT = Path(__file__).resolve().parents[2]
+check_mpi_exit = runpy.run_path(str(ROOT / "Benchmarks/TGV3D/mpi_log.py"))[
+    "check_mpi_exit"
+]
 FIELDS = """plane.output = y
 plane.axis = y
 plane.position = 16
@@ -125,13 +129,13 @@ def selection_trace(text, ranks, sizes):
     return traces
 
 
-def save_failed_launch(path, destination, cmd, binary, gpu_map, error):
+def save_failed_launch(path, destination, cmd, binary, gpu_map, error, status):
     failed = path.rename(destination)
     record = {
         "command": cmd,
         "gpu_map": gpu_map,
         "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES"),
-        "returncode": getattr(error, "returncode", None),
+        "returncode": status,
         "error": str(error),
     }
     try:
@@ -145,23 +149,8 @@ def save_failed_launch(path, destination, cmd, binary, gpu_map, error):
     (failed / "failure.json").write_text(json.dumps(record, indent=2))
 
 
-def measure(
-    binary,
-    package,
-    root,
-    label,
-    ranks,
-    launch,
-    fields,
-    sync=False,
-    steps=30,
-    *,
-    trace=False,
-):
-    import h5py
-
-    reader = runpy.run_path(str(ROOT / "Postprocess/FWH/mpio.py"))["archive"]
-
+@contextmanager
+def measured_run(binary, package, root, label, ranks, launch, fields, steps):
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         path = Path(tmp)
         config = (
@@ -187,42 +176,77 @@ series.interval_steps = 1
             "run.inputs",
         ]
         log = root / (label + ".log")
-        with log.open("w") as stream:
-            start = time.monotonic()
-            try:
-                subprocess.run(
+        gpu_map = launch["gpu_maps"][str(ranks)]
+        # Retain the private run until sync and readback have succeeded.
+        status = None
+        try:
+            with log.open("x") as stream:
+                start = time.monotonic()
+                result = subprocess.run(
                     cmd,
                     cwd=path,
-                    env=dict(os.environ, LBM_GPU_MAP=launch["gpu_maps"][str(ranks)]),
+                    env=dict(os.environ, LBM_GPU_MAP=gpu_map),
                     stdout=stream,
                     stderr=subprocess.STDOUT,
                     check=True,
                     timeout=max(300, steps),
                 )
-            except (subprocess.SubprocessError, OSError) as error:
-                # Keep failed outputs out of timing and digest comparisons.
-                # The private run and log share a filesystem. No field copy.
-                try:
-                    save_failed_launch(
-                        path,
-                        root / (label + ".failed"),
-                        cmd,
-                        binary,
-                        launch["gpu_maps"][str(ranks)],
-                        error,
-                    )
-                except OSError as capture_error:
-                    print(
-                        f"Could not save {label} evidence: {capture_error}",
-                        file=sys.stderr,
-                    )
-                raise
-        wall = time.monotonic() - start
+                status = result.returncode
+            yield path, log, time.monotonic() - start
+        except Exception as error:
+            try:
+                save_failed_launch(
+                    path,
+                    log.with_suffix(".failed"),
+                    cmd,
+                    binary,
+                    gpu_map,
+                    error,
+                    getattr(error, "returncode", status),
+                )
+            except OSError as capture_error:
+                print(
+                    f"Could not save {log} evidence: {capture_error}", file=sys.stderr
+                )
+            raise
+
+
+def measure(
+    binary,
+    package,
+    root,
+    label,
+    ranks,
+    launch,
+    fields,
+    sync=False,
+    steps=30,
+    *,
+    trace=False,
+):
+    import h5py
+
+    reader = runpy.run_path(str(ROOT / "Postprocess/FWH/mpio.py"))["archive"]
+
+    with measured_run(
+        binary, package, root, label, ranks, launch, fields, steps
+    ) as run:
+        path, log, wall = run
         extra = {}
         if sync:
             tail, size = sync_outputs(path)
             extra.update(sync_s=tail, allocated_bytes=size, synced_wall_s=wall + tail)
         text = log.read_text()
+        check_mpi_exit(text)
+        ends = re.findall(
+            r"^(?:CASE PACKAGE completed .*|AMReX \([^)]+\) finalized)$", text, re.M
+        )
+        if (
+            len(ends) != 2
+            or not ends[0].startswith(f"CASE PACKAGE completed step={steps} ")
+            or not ends[1].startswith("AMReX ")
+        ):
+            raise ValueError(f"Incomplete field output run: {log}")
         phases = {}
         for phase in ("run", "finalize_outputs"):
             durations = re.findall(
@@ -338,6 +362,8 @@ def main():
     )
     parser.add_argument("--steps", type=int, default=30)
     args = parser.parse_args()
+    if len(set(args.ranks)) != len(args.ranks):
+        parser.error("--ranks must be distinct")
     if args.repeats < 1:
         parser.error("--repeats must be positive")
     if args.steps < 11:

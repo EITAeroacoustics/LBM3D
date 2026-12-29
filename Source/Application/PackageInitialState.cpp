@@ -1,11 +1,10 @@
 #include "PackageInitialState.H"
 
-#include <CasePackage.H>
+#include <CaseInput.H>
 #include <GridLayout.H>
 #include <SurfelData.H>
 #include <InitialStateWriter.H>
 
-#include <AMReX_Arena.H>
 #include <AMReX_MultiFab.H>
 
 namespace lbm3d {
@@ -31,9 +30,7 @@ CaseDefinition MakePackageCaseDefinition(
   definition.initial_condition = [files, level, boxes = layout.boxes,
                                   mapping = layout.mapping,
                                   rest](InitialStateWriter& writer) {
-    amrex::MultiFab macros(boxes, mapping, 4, 0,
-                           amrex::MFInfo().SetArena(amrex::The_Cpu_Arena()));
-    files.ReadLevelInitialMacros(level, macros);
+    auto macros = CaseInput::LoadInitialMacros(files, level, boxes, mapping);
     // Only fresh stationary EB2 starts use this borrowed level. A checkpoint
     // replaces the initializer before it runs. Never modify positive cuts.
     if (rest)

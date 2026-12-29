@@ -52,7 +52,9 @@ std::string CheckedBlockIdentity(std::string const& directory, bool field);
 // Borrow a host-accessible field with no ghost cells. Keep every FAB alive
 // and immutable until this blocking call returns.
 void WriteField(std::string const& path, amrex::MultiFab const& field);
-void ReadField(std::string const& path, amrex::MultiFab& field);
+// Only unpublished CPU storage may receive slices before the block checksum.
+void ReadField(std::string const& path, amrex::MultiFab& field,
+               bool fresh_host = false);
 void WriteArchive(std::string const& path, RecordLayout const& layout,
                   std::function<std::string(int)> const& encode,
                   unsigned threads = 1);

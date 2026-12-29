@@ -57,6 +57,60 @@ class FieldDigestTest(unittest.TestCase):
                         record["binary_sha256"], hashlib.sha256(b"test").hexdigest()
                     )
 
+    def test_post_launch_failure_retains_completed_process_status(self):
+        launch = {
+            "mpirun": "mpirun",
+            "mpi_options": "",
+            "rank_options": {},
+            "gpu_maps": {"2": "0,2"},
+        }
+        done = "CASE PACKAGE completed step=30 time=30\n"
+        final = "AMReX (26.11) finalized\n"
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            exe = root / "solver"
+            exe.write_bytes(b"test")
+            for label, text, error in [
+                ("mpi", done + final + "exiting improperly", ValueError),
+                ("sync", done + final, OSError),
+                ("early", final + done, ValueError),
+                ("missing", done, ValueError),
+                ("wrong", done.replace("step=30", "step=3") + final, ValueError),
+                ("double", done + done + final, ValueError),
+                ("read", done + final, AssertionError),
+            ]:
+
+                def run(cmd, *, cwd, stdout, **kwargs):
+                    (cwd / "volume.h5").write_bytes(b"field")
+                    stdout.write(text)
+                    return subprocess.CompletedProcess(cmd, 0)
+
+                with (
+                    self.subTest(label=label),
+                    patch.dict(sys.modules, {"h5py": MagicMock()}),
+                    patch.object(
+                        bench.runpy, "run_path", return_value={"archive": None}
+                    ),
+                    patch.object(bench.subprocess, "run", run),
+                    patch.object(bench, "sync_outputs", side_effect=OSError("sync")),
+                    self.assertRaises(error),
+                ):
+                    bench.measure(
+                        exe,
+                        root,
+                        root,
+                        label,
+                        2,
+                        launch,
+                        bench.VOLUME,
+                        sync=label == "sync",
+                    )
+                failed = root / (label + ".failed")
+                record = json.loads((failed / "failure.json").read_text())
+                self.assertEqual(record["returncode"], 0)
+                self.assertEqual((failed / "volume.h5").read_bytes(), b"field")
+                self.assertEqual((root / (label + ".log")).read_text(), text)
+
     def test_frame_summary(self):
         with self.assertRaises(ValueError):
             frame_summary([1] * 11)
@@ -132,6 +186,18 @@ class FieldDigestTest(unittest.TestCase):
 
 
 class FieldLaunchTest(unittest.TestCase):
+    def test_duplicate_rank_counts_rejected_before_creating_results(self):
+        with tempfile.TemporaryDirectory() as work:
+            output = Path(work) / "results"
+            args = ["bench", "a", "b", "package", str(output), "--ranks", "2", "2"]
+            with (
+                patch.object(sys, "argv", args),
+                patch.object(sys, "stderr"),
+                self.assertRaises(SystemExit),
+            ):
+                bench.main()
+            self.assertFalse(output.exists())
+
     def test_options_preserve_mapping_and_placement(self):
         source = bench.ROOT / "Benchmarks/SquareDuctScaling/workstation.json"
         profile = json.loads(source.read_text())

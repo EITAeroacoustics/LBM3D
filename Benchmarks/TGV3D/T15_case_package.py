@@ -14,9 +14,9 @@ from pathlib import Path
 from T11_mpi_bitwise import run
 
 if __package__:
-    from .rank_gpu import selected_devices
+    from .rank_gpu import launch_prefix
 else:
-    from rank_gpu import selected_devices
+    from rank_gpu import launch_prefix
 
 
 HERE = Path(__file__).resolve().parent
@@ -102,16 +102,21 @@ def main() -> None:
         preprocess_env["OMP_NUM_THREADS"] = "1"
         # Header and option rejection should not preallocate most of the selected GPU.
         negative_solver = [str(args.solver.resolve()), "amrex.the_arena_init_size=0"]
-        solver_env = os.environ.copy()
-        solver_env["CUDA_VISIBLE_DEVICES"] = selected_devices(solver_env, 1, "0")[0]
 
-        def reject_solver(name, case, *settings, message=None):
+        def reject_solver(name, case, *settings, message=None, ranks=1):
+            prefix, env = launch_prefix(os.environ, ranks, gpu=True, unbound=True)
             log_path = args.run_root / f"{name}.log"
             with log_path.open("w") as log:
                 result = subprocess.run(
-                    [*negative_solver, f"package.path={case}", *settings, "max_step=0"],
+                    [
+                        *prefix,
+                        *negative_solver,
+                        f"package.path={case}",
+                        *settings,
+                        "max_step=0",
+                    ],
                     cwd=temporary,
-                    env=solver_env,
+                    env=env,
                     stdout=log,
                     stderr=subprocess.STDOUT,
                     timeout=90,
@@ -238,11 +243,20 @@ def main() -> None:
             preprocess_env,
             files["archive"],
         )
-        field = package / "InitialMacros" / "Blocks.h5"
+        # One 64 MiB macro FAB, two transfer slices and an empty peer.
+        large = Path(temporary) / "uniform-128"
         assert not (package / "InitialMacros_H").exists()
-        for key in ("Boxes", "Index", "Values"):
+        for case, key in (
+            (package, "Boxes"),
+            (package, "Index"),
+            (package, "Values"),
+            (large, "Values"),
+        ):
+            field = case / "InitialMacros" / "Blocks.h5"
             with files["archive"](field) as archive:
                 position = archive[key].id.get_offset()
+                if case == large:
+                    position += archive[key].nbytes - 1
             with field.open("r+b") as stream:
                 stream.seek(position)
                 original = stream.read(1)
@@ -250,9 +264,10 @@ def main() -> None:
                 stream.write(bytes([original[0] ^ 1]))
             try:
                 reject_solver(
-                    "corrupt_" + key,
-                    package,
+                    "corrupt_tail" if case == large else "corrupt_" + key,
+                    case,
                     "physics.nu=0.06",
+                    ranks=2 if case == large else 1,
                     message="Invalid archive checksum"
                     if key == "Values"
                     else "invalid HDF5 Index",

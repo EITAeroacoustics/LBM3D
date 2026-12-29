@@ -340,6 +340,7 @@ struct Viewed {
 struct FieldValues {
   amrex::MultiFab const& field;
   RecordView const* read = nullptr;
+  amrex::MultiFab* fresh_host = nullptr;
 };
 using Operation = std::variant<Encoded, Packed, Viewed, FieldValues>;
 struct ArchiveTransfer {
@@ -362,6 +363,7 @@ Word TransferArchive(std::string const& path,
   auto const* viewed = std::get_if<Viewed>(&operation);
   auto const* values = std::get_if<FieldValues>(&operation);
   auto const* field = values ? &values->field : nullptr;
+  auto* fresh = values ? values->fresh_host : nullptr;
   auto const* view = values ? values->read : (viewed ? &viewed->view : nullptr);
   bool const write_field = field && !view;
   bool const write = write_field || packing || encoded;
@@ -592,6 +594,8 @@ Word TransferArchive(std::string const& path,
   if (encoded)
     contiguous =
         max_block; // Variable-length record encoders return a whole block.
+  if (fresh)
+    contiguous = 0; // The unpublished FAB owns the single-block read buffer.
   // A direct block and a retained caller batch can coexist on the same rank.
   // Account for their payload and table capacities, not allocator overhead.
   Word const staging =
@@ -718,23 +722,27 @@ Word TransferArchive(std::string const& path,
           if (!direct) {
             record = {buffer.data() + cursor, count};
           } else {
-            if (!skip)
-              block.resize(row[3]);
-            if (block.size() != row[3])
-              throw std::runtime_error("Incomplete archive block");
-            if (direct) {
-              io.Move(data, type, space, count / width, block.data() + skip,
-                      false);
-              if (io.failed)
-                break;
-            } else
-              std::memcpy(block.data() + skip, buffer.data() + cursor, count);
-            record = block;
+            // Index verified each field length and box before any payload I/O.
+            char* dst;
+            if (fresh) {
+              dst = reinterpret_cast<char*>((*fresh)[id].dataPtr());
+            } else {
+              if (!skip)
+                block.resize(row[3]);
+              if (block.size() != row[3])
+                throw std::runtime_error("Incomplete archive block");
+              dst = block.data();
+            }
+            io.Move(data, type, space, count / width, dst + skip, false);
+            if (io.failed)
+              break;
+            record = {dst, row[3]};
           }
           if (skip + count == row[3]) {
             if (Digest(record.data(), record.size()) != row[4])
               throw std::runtime_error("Invalid archive checksum " + name);
-            (*view)(id, record);
+            if (!fresh || !direct)
+              (*view)(id, record);
           }
         }
         cursor += count;
@@ -929,7 +937,9 @@ void WriteField(std::string const& path, amrex::MultiFab const& field) {
                   FieldBytes(field), {Payload::Field, FieldValues{field}});
 }
 
-void ReadField(std::string const& path, amrex::MultiFab& field) {
+void ReadField(std::string const& path, amrex::MultiFab& field,
+               bool fresh_host) {
+  AMREX_ALWAYS_ASSERT(!fresh_host || field.arena()->isHostAccessible());
   // Both copies finish while the verified batch is still borrowed.
   RecordView const copy = [&](int id, std::string_view data) {
     auto* dst = field[id].dataPtr();
@@ -940,7 +950,8 @@ void ReadField(std::string const& path, amrex::MultiFab& field) {
   };
   TransferArchive(path, field.DistributionMap(), field.IndexArray(),
                   FieldBytes(field),
-                  {Payload::Field, FieldValues{field, &copy}});
+                  {Payload::Field,
+                   FieldValues{field, &copy, fresh_host ? &field : nullptr}});
 }
 
 void WriteArchive(std::string const& path, RecordLayout const& layout,

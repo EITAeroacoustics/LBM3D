@@ -11,6 +11,7 @@
 #include <FixedLevelGeometry.H>
 #include <SpongeData.H>
 
+#include <AMReX_Arena.H>
 #include <AMReX_BLProfiler.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_MultiFab.H>
@@ -444,6 +445,19 @@ void CaseFiles::ReadLevelInitialMacros(int level, MultiFab& field) const {
                                    "Case level index must be nonnegative.");
   AMREX_ALWAYS_ASSERT(!directory.empty());
   ReadPackageField(directory, InitialMacrosName(level), field, vismf);
+}
+
+MultiFab CaseInput::LoadInitialMacros(CaseFiles const& files, int level,
+                                      BoxArray const& boxes,
+                                      DistributionMapping const& mapping) {
+  AMREX_ALWAYS_ASSERT(level >= 0 && !files.directory.empty());
+  MultiFab macros(boxes, mapping, 4, 0, MFInfo().SetArena(The_Cpu_Arena()));
+  if (files.vismf)
+    files.ReadLevelInitialMacros(level, macros);
+  else
+    case_io::ReadField(files.directory + "/" + InitialMacrosName(level), macros,
+                       /*fresh_host=*/true);
+  return macros;
 }
 
 std::vector<SurfelFluidCellData>

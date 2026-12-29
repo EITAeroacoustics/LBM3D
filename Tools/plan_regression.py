@@ -524,7 +524,7 @@ SCRIPTS = {
     "Benchmarks/RefinedSphere3D/sphere_d96_box_layout.txt": "72 T76",
     "Benchmarks/RefinedSphere3D/sphere_test_common.py": "33 34 58 61-base 71 sphere-layout-unit fwh-p3@les fwh-planar 75 bodies fwh-p4-r4",
     "Benchmarks/SquareDuctScaling/compare_scaling.py": "",
-    "Benchmarks/TGV3D/mpi_log.py": "T16 T76 eb-wmles",
+    "Benchmarks/TGV3D/mpi_log.py": "T16 T76 eb-wmles field-io",
     "Benchmarks/SquareDuctScaling/grids.json": "T16",
     "Benchmarks/SquareDuctScaling/workstation.json": "T16 field-io",
     "Benchmarks/ChannelWMLES/A5_20261218.sha256": "smagsamples channel",

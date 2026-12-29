@@ -16,6 +16,11 @@ void ReadArchiveText(std::string const& path, amrex::Vector<char>& bytes,
 // exact verified bytes for AA identity and reuses the fixed geometries.
 struct CaseInput {
   explicit CaseInput(std::string const& path);
+  // Publish a fresh CPU field only after the entire level passed validation.
+  static amrex::MultiFab
+  LoadInitialMacros(CaseFiles const& files, int level,
+                    amrex::BoxArray const& boxes,
+                    amrex::DistributionMapping const& mapping);
   std::string directory;
   amrex::Vector<char> header;
   LoadedCasePackage package;
