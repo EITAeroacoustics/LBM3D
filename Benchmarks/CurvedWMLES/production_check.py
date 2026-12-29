@@ -13,7 +13,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "Benchmarks" / s) for s in ("RefinedSphere3D", "TGV3D")]
-from block_archive import blocks, open_archive  # noqa: E402
+from block_archive import blocks, digest, open_archive  # noqa: E402
 from rank_gpu import launch_prefix  # noqa: E402
 
 if not __debug__:
@@ -26,6 +26,17 @@ def records(log, tag):
         for row in log.splitlines()
         if row.startswith(tag + " ")
     ]
+
+
+def check_mpi_exit(log):
+    # A complete solver report can precede an error during MPI teardown.
+    for message in (
+        "exiting improperly",
+        "TERMINATED WITHOUT SYNC",
+        "finwait timeout fired",
+    ):
+        if message in log:
+            raise ValueError(f"Abnormal MPI exit: {message}")
 
 
 def checked_peak(log, steps):
@@ -41,7 +52,18 @@ def checked_peak(log, steps):
     return peak
 
 
+def check_publication(path, step):
+    header = (path / "Header").read_bytes()
+    magic = "LBM3D_RESTART_HDF5_3"
+    assert (path / "Complete").read_bytes() == f"{magic} {digest(header, 0)}\n".encode()
+    lines = header.splitlines()
+    assert lines[0] == f"{magic} {step} 4 mpio storage=2".encode()
+    assert lines[5:9] == [f"{lev} {step << lev}".encode() for lev in range(4)]
+    assert lines[10:14] == [b"dt 0 2", b"dt 1 1", b"dt 2 0.5", b"dt 3 0.25"]
+
+
 def aa(path):
+    check_publication(path, int(path.name.removeprefix("state_")))
     # Compare bytes by global box number, independent of rank and file offsets.
     digest = hashlib.sha256()
     count = size = 0
@@ -65,12 +87,16 @@ def aa(path):
 
 def frames(folder, steps, pge):
     xml = ET.parse(folder / "wall.xdmf")
-    assert len(xml.findall(".//Time")) == len(steps)
+    # This D48 fixture has a coarse time step of 2, including after restart.
+    assert [float(t.attrib["Value"]) for t in xml.findall(".//Time")] == [
+        2 * s for s in steps
+    ]
     out = {}
     with open_archive(folder / "wall.h5") as file:
         assert set(file) == {f"Step_{s}" for s in steps}
         for s in steps:
             g = file[f"Step_{s}"]
+            assert g.attrs["coarse_step"] == s and g.attrs["time"] == 2 * s
             if s == steps[0]:
                 key = g["ijk"][:]
                 assert len(key) == len(np.unique(key, axis=0)) == 10736
@@ -82,9 +108,9 @@ def frames(folder, steps, pge):
                 assert (static["area"] > 0).all() and (
                     static["distance_over_h"] > 0
                 ).all()
-                assert np.array_equal(
-                    g["connectivity"][:].reshape(-1, 3)[:, 2], np.arange(len(index))
-                )
+                cells = g["connectivity"][:].reshape(-1, 3)
+                assert (cells[:, :2] == 1).all()
+                assert np.array_equal(cells[:, 2], np.arange(len(index)))
             row = out[s] = dict(static)
             row.update(
                 {
@@ -181,6 +207,8 @@ def main():
         txt = log.read_text()
         if bool(int((dest / "exit").read_text())) != bool(reject) or reject not in txt:
             raise RuntimeError(f"Unexpected outcome {log} (expected {reject!r})")
+        if not reject:
+            check_mpi_exit(txt)
         return txt
 
     common = {
@@ -287,6 +315,8 @@ def main():
             if end == 12:
                 row["aa"] = aa(where / "state_12")
                 assert row["aa"] == entry["one"]["aa"], row
+            else:
+                check_publication(where / "state_5", 5)
             print(label, row, file=sys.stderr, flush=True)
         quiet = {
             k: v

@@ -33,9 +33,9 @@
 python3 -B "$src/Benchmarks/CurvedWMLES/production_check.py" d48/package production-new --solver "$gpu/exaflow"
 ```
 
-[生产复验脚本](production_check.py)逐块读取有效 AA 记录，按全局块号核对摘要，按面元编号比较 HDF5。省略 `--solver` 时只回读既有输出。加 `--reference` 指向含 `fixed-spalding-D48`、`fixed-pge-D48` 的原 J 记录目录可比较旧载荷。
+[生产复验脚本](production_check.py)核对第 5、12 步断点的发布标记、断点头摘要、逐层步号和时间步长。末档按全局块号核对有效 AA 字节摘要。壁面按面元编号比较 HDF5，检查 XDMF 和 HDF5 帧时钟和 Mixed 点单元连接。省略 `--solver` 时只回读既有输出。加 `--reference` 指向含 `fixed-spalding-D48`、`fixed-pge-D48` 的原 J 记录目录可比较旧载荷。
 
-常规运行逐步核对复合极值，续算按绝对步号检查。关闭周期指标的静默和自定义运行只核对末步。每条记录均须有限，密度与分布为正，且 `0 ≤ Ma < 0.3`。独立逐层报告对有限越限保留失败状态，供原始对照复查。
+常规运行逐步核对复合极值，续算按绝对步号检查。关闭周期指标的静默和自定义运行只核对末步。每条记录均须有限，密度与分布为正，且 `0 ≤ Ma < 0.3`。独立逐层报告对有限越限保留失败状态，供原始对照复查。生产正例及 J 回放均拒绝 Open MPI 异常退出、未同步终止和 PMIx 终止等待超时记录。
 
 [独立试验脚本](j_fixed.py)使用开启测试钩子的构建。工作目录须有对应的 `d48`、`d72`、`d96`，各目录含 `test.inputs` 与 V25 包。可用 [fixture.py](fixture.py) 的 `--matched` 生成对应前处理输入，再用 CPU 验证程序写包。
 
@@ -43,7 +43,7 @@ python3 -B "$src/Benchmarks/CurvedWMLES/production_check.py" d48/package product
 python3 -B "$src/Benchmarks/CurvedWMLES/j_fixed.py" 96 --law pge --startup-ranks 2 --solver "$test/lbm3d_refined_surfel_contract"
 ```
 
-`--startup-ranks 1` 或 `2` 检查至 Ut/D=1 的每层每步。省略该选项运行原单卡 Ut/D=25 的快照和统计窗。省略 `--solver` 只复核已有记录。压力、阻力和噪声仍待独立物理验收。
+`--startup-ranks 1` 或 `2` 检查至 Ut/D=1 的每层每步。启动段须保留原输入、J 平面参考、完成记录及各秩退出行。回放核对输入、实际秩数、四层步号和物理时钟。省略该选项运行原单卡 Ut/D=25 的快照和统计窗。省略 `--solver` 只复核已有记录。压力、阻力和噪声仍待独立物理验收。
 
 ## 历史对照
 

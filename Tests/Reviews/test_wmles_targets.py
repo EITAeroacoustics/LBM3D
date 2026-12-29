@@ -20,10 +20,74 @@ with patch.object(
     sys, "path", [str(Path(__file__).parents[1] / "Preprocess"), *sys.path]
 ):
     import T71_eb_gpu as t71
-    from Benchmarks.CurvedWMLES.production_check import checked_peak, loads
+    from Benchmarks.CurvedWMLES.production_check import (
+        check_mpi_exit,
+        check_publication,
+        checked_peak,
+        digest,
+        loads,
+    )
+
+with patch.object(
+    sys, "path", [str(Path(__file__).parents[2] / "Benchmarks/CurvedWMLES"), *sys.path]
+):
+    from j_fixed import check_startup
 
 
 class TargetTest(unittest.TestCase):
+    def test_j_startup_checks_reported_run_and_each_rank(self):
+        log = (
+            "REFINED_SURFEL_CHECK ranks=2 surfels=1 level_steps=60,120,240,480 "
+            "time=120 coarse_dt=2 fluid_volume=1 fluid_mass=1\n"
+            "REFINED_SURFEL_EXIT rank=1 pid=71 teardown_us=5\n"
+            "REFINED_SURFEL_EXIT rank=0 pid=70 teardown_us=6\n"
+        )
+        check_startup(log, 48, 60, 2)
+        for old, new in (
+            ("ranks=2", "ranks=1"),
+            (",480", ",479"),
+            ("time=120", "time=119"),
+            ("dt=2", "dt=1"),
+            ("rank=1", "rank=0"),
+            ("pid=70", "pid=0"),
+            ("fluid_mass=1", "fluid_mass=1e999"),
+            ("fluid_volume=1", "fluid_volume=0"),
+        ):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                check_startup(log.replace(old, new), 48, 60, 2)
+        check_mpi_exit(log)
+        for message in (
+            "finwait timeout fired",
+            "exiting improperly",
+            "TERMINATED WITHOUT SYNC",
+        ):
+            with self.subTest(message=message), self.assertRaises(ValueError):
+                check_mpi_exit(log + message + "\n")
+
+    def test_curved_checkpoint_publication_and_level_steps(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            magic = "LBM3D_RESTART_HDF5_3"
+            header = (
+                f"{magic} 5 4 mpio storage=2\n1\n2\n3\n4\n0 5\n1 10\n2 20\n3 40\n"
+                "D3Q19\ndt 0 2\ndt 1 1\ndt 2 0.5\ndt 3 0.25\n"
+            )
+            (path / "Header").write_text(header)
+            marker = path / "Complete"
+            with self.assertRaises(FileNotFoundError):
+                check_publication(path, 5)
+            marker.write_text(f"{magic} {digest(header.encode(), 0)}\n")
+            check_publication(path, 5)
+            with self.assertRaises(AssertionError):
+                check_publication(path, 12)
+            header = header.replace("3 40", "3 39")
+            (path / "Header").write_text(header)
+            with self.assertRaises(AssertionError):
+                check_publication(path, 5)
+            marker.write_text(f"{magic} {digest(header.encode(), 0)}\n")
+            with self.assertRaises(AssertionError):
+                check_publication(path, 5)
+
     def test_curved_restart_and_final_only_extrema(self):
         first = "LBM_COMPOSITE_EXTREMA step=6 min_rho=1 min_f=0.02 max_ma=0.25\n"
         last = first.replace("step=6", "step=7").replace("0.25", "0.28")

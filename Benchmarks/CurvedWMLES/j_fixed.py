@@ -3,17 +3,20 @@
 import argparse
 from hashlib import sha256
 import json
+from math import isclose, isfinite
 import os
 from pathlib import Path
 import shutil
 import subprocess
 
 import numpy as np
-from production_check import launch_prefix, records as entries
+from production_check import check_mpi_exit, launch_prefix, records as entries
 from near_wall import measure
 from pressure_modes import compare
 from report import audit
 from ring_flux import records, summarize
+from sphere_test_common import REFINED_CHECK
+from T34_sparse_sphere_bits import surfel_exits
 
 
 def digest(path):
@@ -62,8 +65,29 @@ def flags(law, stride):
     return args
 
 
-def verify(log, law, steps):
+def check_startup(raw, d, steps, ranks):
+    (check,) = REFINED_CHECK.findall(raw)
+    dt = 96 / d
+    volume, mass = map(float, check[5:])
+    if (
+        raw.count("REFINED_SURFEL_CHECK") != 1
+        or int(check[0]) != ranks
+        or check[1] != "1"
+        or check[2] != ",".join(str(steps << level) for level in range(4))
+        or not isclose(float(check[3]), steps * dt, rel_tol=1e-12)
+        or not isclose(float(check[4]), dt, rel_tol=1e-12)
+        or not (isfinite(volume) and isfinite(mass) and 0 < mass < 2 * volume)
+    ):
+        raise ValueError("Wrong J startup completion, rank count or clock")
+    surfel_exits(raw, ranks)
+
+
+def verify(log, law, steps, *, startup_case=None):
     raw = log.read_text()
+    check_mpi_exit(raw)
+    if startup_case:
+        d, ranks = startup_case
+        check_startup(raw, d, steps, ranks)
     text = raw.splitlines()
     control = {}
     for key, tag in [
@@ -97,7 +121,8 @@ def verify(log, law, steps):
             and 0 <= float(control["pressure"]["stencil_error"]) < 1e-11
         ):
             raise ValueError(f"Invalid pressure stencil at {log}")
-    if entries(raw, "J_PLANE"):
+    # Preserve the optional plane check for archived fixed-window runs.
+    if startup_case or entries(raw, "J_PLANE"):
         (plane,) = entries(raw, "J_PLANE")
         if not abs(float(plane["error"]) - 1e-5) < 1e-13:
             raise ValueError(f"Changed J plane reference at {log}")
@@ -178,7 +203,9 @@ def startup(d, law, ranks, solver):
     if solver and launch(solver.resolve(), source, out, steps, args, ranks):
         raise RuntimeError(out)
     log = out / "trace.log"
-    control = verify(log, law, steps)
+    if digest(out / "test.inputs") != digest(source / "test.inputs"):
+        raise ValueError("Input changed")
+    control = verify(log, law, steps, startup_case=(d, ranks))
     if "pressure" in control and (int(control["pressure"]["remote"]) > 0) != (
         ranks == 2
     ):

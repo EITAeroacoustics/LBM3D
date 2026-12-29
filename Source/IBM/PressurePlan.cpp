@@ -258,11 +258,17 @@ PressureStress const* PressurePlan::Evaluate(
   auto const* halo = staging.device.data();
   auto const* gradient = terms.data();
   auto* out = stress.data();
-  faces.Submit([=] AMREX_GPU_DEVICE(Face const& f, int i) noexcept {
-    auto const& j = jobs[f.job];
-    out[i] = EvaluatePge(j, velocities + 3 * j.donor, samples, halo, nu,
-                         parameters, gradient, f.begin, f.end);
-  });
+  // The pressure solve has few faces per rank and long, independent roots.
+  // Spread them over more blocks without splitting any face's stencil.
+  auto const* face = faces.data();
+  if (!faces.empty())
+    amrex::ParallelFor<64>(
+        static_cast<int>(faces.size()), [=] AMREX_GPU_DEVICE(int i) noexcept {
+          auto const& f = face[i];
+          auto const& j = jobs[f.job];
+          out[i] = EvaluatePge(j, velocities + 3 * j.donor, samples, halo, nu,
+                               parameters, gradient, f.begin, f.end);
+        });
   return out;
 }
 void PressurePlan::AddStorage(ReflectedStorage& bytes) const {
