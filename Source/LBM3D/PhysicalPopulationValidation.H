@@ -5,6 +5,7 @@
 
 #include <D3Q19.H>
 
+#include <AMReX_Algorithm.H>
 #include <AMReX_Math.H>
 #include <AMReX_ParReduce.H>
 
@@ -17,17 +18,24 @@ struct NoCoveredCells {
 };
 
 // -1 denotes a valid cell. A moment failure follows all population directions.
+// Composite diagnostics seed min_f with the reduction identity and use both
+// outputs only on success. Validation alone skips the minimum.
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE int
 InvalidPhysicalDirection(amrex::Real const* populations,
                          PhysicalPopulationReader const& physical, int box,
-                         int i, int j, int k) noexcept {
+                         int i, int j, int k, Moments* result = nullptr,
+                         amrex::Real* min_f = nullptr) noexcept {
   for (int q = 0; q < d3q19::ndir; ++q) {
     if (!amrex::Math::isfinite(populations[q]) ||
         populations[q] <= amrex::Real(0.0)) {
       return q;
     }
+    if (min_f)
+      *min_f = amrex::min(*min_f, populations[q]);
   }
   auto const moments = physical.MomentsFrom(populations, box, i, j, k);
+  if (result)
+    *result = moments;
   bool const valid =
       amrex::Math::isfinite(moments.rho) && moments.rho > amrex::Real(0.0) &&
       amrex::Math::isfinite(moments.ux) && amrex::Math::isfinite(moments.uy) &&

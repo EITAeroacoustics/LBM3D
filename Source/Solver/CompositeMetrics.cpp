@@ -6,10 +6,9 @@
 
 #include <FixedHierarchyDriver.H>
 #include <LBM3D.H>
-#include <PhysicalPopulations.H>
+#include <PhysicalPopulationValidation.H>
 
 #include <AMReX.H>
-#include <AMReX_Math.H>
 #include <AMReX_ParReduce.H>
 
 #include <mpi.h>
@@ -62,16 +61,9 @@ LocalMetrics ReduceMoments(LBM3D const& solver, IsCovered is_covered) {
         Real values[d3q19::ndir];
         reader.ReadCell(arrays[box], i, j, k, values);
         Real min_f = neutral;
-        for (int q = 0; q < d3q19::ndir; ++q) {
-          if (!amrex::Math::isfinite(values[q]) || values[q] <= 0.)
-            return {0., 0., 0., 0., 0., 0., 0., 0.};
-          min_f = amrex::min(min_f, values[q]);
-        }
-        auto const moments = reader.MomentsFrom(values, box, i, j, k);
-        if (!amrex::Math::isfinite(moments.rho) || moments.rho <= 0. ||
-            !amrex::Math::isfinite(moments.ux) ||
-            !amrex::Math::isfinite(moments.uy) ||
-            !amrex::Math::isfinite(moments.uz))
+        Moments moments;
+        if (detail::InvalidPhysicalDirection(values, reader, box, i, j, k,
+                                             &moments, &min_f) >= 0)
           return {0., 0., 0., 0., 0., 0., 0., 0.};
         Real const speed_sq = moments.ux * moments.ux +
                               moments.uy * moments.uy + moments.uz * moments.uz;
@@ -96,9 +88,7 @@ LocalMetrics ReduceMoments(LBM3D const& solver, IsCovered is_covered) {
 
 LocalMetrics LocalMoments(LBM3D const& solver, CoveredCellPlan const& covered) {
   if (covered.Empty()) {
-    return ReduceMoments(
-        solver,
-        [] AMREX_GPU_DEVICE(int, int, int, int) noexcept { return false; });
+    return ReduceMoments(solver, detail::NoCoveredCells{});
   }
   return ReduceMoments(solver, covered.View());
 }

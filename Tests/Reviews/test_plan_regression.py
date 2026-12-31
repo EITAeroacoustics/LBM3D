@@ -332,6 +332,12 @@ class SelectionTest(unittest.TestCase):
             "Benchmarks/RefinedSphere3D/block_archive.py": {"81"},
             "Tests/Core/backend_probe.cpp": {"backend-probe"},
             "Tests/Core/check_backend_probe.py": {"backend-probe"},
+            "Source/LBM3D/PhysicalPopulationValidation.H": {
+                "layout-limits",
+                "composite-force",
+                "structure",
+                "31",
+            },
             "Source/LBM3D/CheckedRefinement.H": {"layout-limits", "T76", "thin"},
             "Source/LBM3D/FixedLevelClock.H": {
                 "10",
