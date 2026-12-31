@@ -41,7 +41,17 @@ def invoke(binary, work, *arguments, error=None, device=None):
 
 def configurations(case, targets):
     if case == "RefinedSphere3D":
-        yield LES, "Type II sponge", ("--check-config", "--config")
+        for model in (
+            MODEL + "turbulence.cs = 0\n",
+            LES,
+            LES + "wall.model = eb_wmles\nwall.law = pge\n",
+        ):
+            yield model, None, ("--check-config", "--config")
+        yield (
+            LES + "wall.model = spalding\n",
+            "sponge-free level",
+            ("--check-config", "--config"),
+        )
         return
     if "eb" in targets:
         reason = "excluded from the LES baseline"
@@ -115,6 +125,12 @@ def run(preprocess, solver, root, only=None, gpus=1):
                         MODEL in suffix
                     ):
                         raise RuntimeError(text)
+
+                    if not reason and case == "RefinedSphere3D":
+                        if ("type_ii_tau=positive_molecular_v1" in text) != (
+                            LES in suffix
+                        ):
+                            raise RuntimeError(text)
 
         count = min(len(devices), len(jobs))
         if count == 1:

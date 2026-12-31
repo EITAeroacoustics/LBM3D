@@ -61,7 +61,13 @@ class TargetedCases(unittest.TestCase):
                 return ""
             self.assertTrue((folder / "package").is_dir())
             if not error and smag.MODEL in args[1].read_text():
-                return "TURBULENCE model=smagorinsky"
+                identity = "TURBULENCE model=smagorinsky"
+                if (
+                    folder.parent.name == "RefinedSphere3D"
+                    and smag.LES in args[1].read_text()
+                ):
+                    identity += " type_ii_tau=positive_molecular_v1"
+                return identity
             return ""
 
         def exercise(count):
@@ -78,7 +84,7 @@ class TargetedCases(unittest.TestCase):
                 device = call.kwargs["device"]
                 self.assertEqual(owners.setdefault(folder, device), device)
                 calls.append((tuple(args), call.kwargs["error"]))
-            self.assertEqual(len(invoke.call_args_list), 22)
+            self.assertEqual(len(invoke.call_args_list), 28)
             return calls, set(owners.values())
 
         for count in (1, 4):

@@ -139,9 +139,9 @@ if (package.has_surfels) {
 
 `LBM3D::MakePhysicalPopulationReader()` 返回 GPU 可用的只读读取器；读取器仅由求解器创建，调用方无需提供设备指针或 AA 相位。完成步数为偶数时从本格点的第 `q` 个存储分量读取，奇数时从上游邻居的反向分量读取；两者都由核心还原为 FP64 物理 `f_q`。读取器捕获当前 AA 奇偶状态，仅在下一次 `AdvanceOneStep()` 前有效；异步诊断应在推进前完成，之后重新获取读取器。它按需计算密度和物理速度；有力时速度采用半步动量修正 `u=(Σ_q c_q f_q+dt F/2)/ρ`。初始化时，核心相应地把案例给出的物理速度转换为存储分布函数的原始动量。碰撞平衡态与 Guo 力项均使用物理速度。诊断不分配宏观场。原始 `DistributionState()` 仅作为归约所需的存储容器，不能直接把其分量当成物理方向。
 
-格点碰撞接口（A1–A4）以按物理方向排列的 19 个 FP64 输入为边界。`CellCollision` 先算矩，正强度海绵格点只做 Type II 修正，其他受力格点做 Guo 半步修正。随后每格调用一次 `EffectiveTau<apply_force>(incoming, moments, cx, cy, cz, force_impulse)`，BGK 和 Guo 源项共用该值。`PopulationAfterCollision` 逐方向返回 FP64 结果，只有 AA 写回时才编码。诊断仍用物理宏观量，不套用 Type II 碰撞修正。
+格点碰撞接口（A1–A4）以按物理方向排列的 19 个 FP64 输入为边界。`CellCollision` 先算矩，正强度海绵格点只做 Type II 修正，其他受力格点做 Guo 半步修正。正强度格点直接取分子 τ，其他格点调用一次 `EffectiveTau<Forced>(incoming, moments, cx, cy, cz, force_impulse)`，BGK 和 Guo 源项共用该值。`PopulationAfterCollision` 逐方向返回 FP64 结果，只有 AA 写回时才编码。诊断仍用物理宏观量，不套用 Type II 碰撞修正。
 
-缺省 laminar 和零系数路径使用 `MolecularRelaxation`。正系数时 [SmagorinskyRelaxation](LBM3D/Smagorinsky.H) 按每层一格滤宽、六个二阶矩和半步力修正计算局部有效松弛时间，详见[公式和范围](TurbulencePlan.md#a51-单格闭合)及[输入](../Examples/InputNames.md)。不新增整场数组或 Halo。正系数与 Type II 海绵组合在本阶段拒绝。`LBM3D::RelaxationTime()` 仍表示分子松弛时间。局部模型按编译期类型传入，不跨格读取、不修改输入、不持有 AA 槽位，也不占用 `PopulationStepCorrection`。主推进和 IBM 采样共用 `DispatchRelaxation`。读取器在主机端调用 `WithRelaxation`，将选中的模型对象传入设备端 `ReadPostCollisionCell`，原标量参数接口已变更。[`aa_double_buffer_contract.cpp`](../Tests/Core/aa_double_buffer_contract.cpp) 保留独立的 1000 步参考，并用有力和无力两组样本检查两种 AA 相位下流移、编码后的逐位一致性。
+缺省 laminar 和零系数路径使用 `MolecularRelaxation`。正系数时 [SmagorinskyRelaxation](LBM3D/Smagorinsky.H) 按每层一格滤宽、六个二阶矩和半步力修正计算局部有效松弛时间，详见[公式和范围](TurbulencePlan.md#a51-单格闭合)及[输入](../Examples/InputNames.md)。不新增整场数组或 Halo。正系数与 Type II 海绵联用时，按格点实际强度派发，规则见[输入说明](../Examples/InputNames.md#模型和载荷)。`LBM3D::RelaxationTime()` 仍表示分子松弛时间。局部模型按编译期类型传入，不跨格读取、不修改输入、不持有 AA 槽位，也不占用 `PopulationStepCorrection`。主推进和 IBM 采样共用 `DispatchRelaxation`。读取器在主机端调用 `WithRelaxation`，将选中的模型对象传入设备端 `ReadPostCollisionCell`，原标量参数接口已变更。[`aa_double_buffer_contract.cpp`](../Tests/Core/aa_double_buffer_contract.cpp) 保留独立的 1000 步参考，并用有力和无力两组样本检查两种 AA 相位下流移、编码后的逐位一致性。
 
 AA 主推进与碰撞后采样使用 D3Q19 编译期方向常量。常规 AA 和批处理均采用 128 线程块。不同 GPU 架构需重新核对寄存器分配、溢出及计时，见[寄存器与单步对照](../Tests/Reviews/aa_gpu_20261213.md)。
 
@@ -281,7 +281,7 @@ V25 的包头确定稀疏布局，`SpongeStrength` 文件提供实际计算系�
 
 直接指定的海绵参考态要求正的有限密度，以及模长小于 `0.3` 的有限格子速度；速度界限与开放边界的给定来流一致，不能保证演化后的流场始终满足低马赫目标。
 
-验证构建以 1／2／4 rank 运行 `lbm3d_equilibrium_sponge_response Tests/Core/inputs_equilibrium_sponge_response`，检查均匀场 Type II 递推、Guo 逐格排除、非均匀场响应、波反射衰减和稀疏／全域零填充系数场的 AA 存储逐位一致；`lbm3d_sponge_force_exclusion` 检查有力周期场中零强度与无海绵逐位相同、正强度格点无力。`lbm3d_far_field_response` 与 `lbm3d_multiface_sponge_response` 检查远场及多面响应；T62 和 T24 检查案例包的多 rank AA 一致性与开边界稳定性。这些固定工况回归不等于频率相关反射率或球体物理验收。
+验证构建以 1／2／4 rank 运行 `lbm3d_equilibrium_sponge_response Tests/Core/inputs_equilibrium_sponge_response`，检查均匀场 Type II 递推、Guo 逐格排除、非均匀场响应、波反射衰减和稀疏／全域零填充系数场的 AA 存储逐位一致；`lbm3d_sponge_force_exclusion` 检查有力周期场中零强度与无海绵逐位相同、正强度格点无力。`lbm3d_far_field_response` 与 `lbm3d_multiface_sponge_response` 检查远场及多面响应；T62 和 T24 检查案例包的多 rank AA 一致性与开边界稳定性。`lbm3d_equilibrium_sponge_response`、`lbm3d_far_field_response` 与 `lbm3d_oblique_sponge_response` 可追加 `test.smagorinsky_cs=0.16`，对无缓冲与有缓冲组同时启用 LES。排力测试还以非均匀剪切区分正强度分子路径与零强度 LES 路径。这些固定工况回归不等于频率相关反射率或球体物理验收。
 
 声波测试还输出 `SPONGE_WAVE_SAMPLE`，记录同一截面上 0～30 步的右行入射量及 80～110 步的左行返回量。`python3 Benchmarks/Sphere3D/T63_sponge_reflection_spectrum.py <测试日志> <结果.json>` 对两个 31 点时间窗做相同的 Hann 窗与离散傅里叶变换，报告各频率的返回／入射幅值比和两侧谱幅值。有均匀背景流时，报告分别以 `c_s+u_x` 和 `c_s-u_x` 换算入射、返回波长。默认只在该频点入射幅值达到脉冲入射谱峰值的 1% 时报告比值，其余频点保留原始幅值并将比值设为空；此筛选仅表示脉冲是否激励该频点，不是物理合格阈值。`T64_sponge_wave_sensitivity.py` 对正入射脉冲扫描缓冲厚度、脉冲宽度和背景流；`T65_oblique_sponge_sensitivity.py` 用加倍周期域参照扫描 45° 模态的厚度和强度，并对 0°、约 26.6°、45° 三种名义角度做 1／2／4 rank 对照，详见[测试说明](../Benchmarks/Sphere3D/README.md)。这些都是有限窗诊断；频率分辨的多角度与六面反射率、球体远场距离仍需独立测量。方法参考 [Xu 与 Sagaut 的平面声波／脉冲测试](https://arxiv.org/html/1203.6350v1)及[特征波分解的边界反射测量](https://onlinelibrary.wiley.com/doi/full/10.1002/fld.5160)，不直接套用其模型或阈值。
 

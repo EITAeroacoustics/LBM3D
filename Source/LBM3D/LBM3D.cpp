@@ -89,12 +89,12 @@ LBM3D::LBM3D(Real nu, PhysicsParameters const& physics,
       "Smagorinsky Cs must be finite, nonnegative and have a representable "
       "coefficient.");
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      UsesMolecularRelaxation(m_relaxation) || !m_sponge_strength,
-      "Smagorinsky LES with a Type II sponge is not supported.");
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
       static_cast<bool>(m_initial_condition),
       "CaseDefinition initial_condition callback is required.");
   if (physics.planar_wall) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        !m_sponge_strength,
+        "Planar Spalding walls require a sponge-free level.");
     auto const [spalding_layer, law, reflection] = *physics.planar_wall;
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         !UsesMolecularRelaxation(m_relaxation) && law.Valid() &&

@@ -28,10 +28,10 @@ namespace {
 // Check only host metadata. Do not construct a model or advance a flow.
 void CheckModelInputs() {
   using lbm3d::ModelOptions;
-  auto identity = [](ModelOptions const& model) {
+  auto identity = [](ModelOptions const& model, bool sponge = false) {
     std::ostringstream out;
     out.precision(17);
-    model.AppendIdentity(out);
+    model.AppendIdentity(out, sponge);
     return out.str();
   };
   AMREX_ALWAYS_ASSERT(
@@ -40,6 +40,13 @@ void CheckModelInputs() {
   AMREX_ALWAYS_ASSERT(
       identity(ModelOptions::Parse("smagorinsky", 0., "resolved", {})) ==
       " smagorinsky=v1 cs=0 closure=v1 filter_width_ratio=1 wall=resolved");
+  auto const volume_les =
+      ModelOptions::Parse("smagorinsky", 0.125, "resolved", {});
+  AMREX_ALWAYS_ASSERT(identity(volume_les, true) ==
+                      identity(volume_les) +
+                          " type_ii_tau=positive_molecular_v1");
+  auto const zero = ModelOptions::Parse("smagorinsky", 0., "resolved", {});
+  AMREX_ALWAYS_ASSERT(identity(zero, true) == identity(zero));
   auto const flat = ModelOptions::Parse("smagorinsky", 0.125, "spalding", {});
   AMREX_ALWAYS_ASSERT(
       identity(flat) ==

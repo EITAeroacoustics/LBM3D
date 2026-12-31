@@ -4,7 +4,7 @@
 
 ## 最小配置
 
-以下为已有四层 V24 球体包的求解文件示例。用 `exaflow --check-config run.inputs` 预检，再用 `exaflow --config run.inputs` 启动。多卡沿用项目每个 MPI 进程绑定一张 GPU 的启动方式。
+以下为已有四层 V25 球体包的求解文件示例。用 `exaflow --check-config run.inputs` 预检，再用 `exaflow --config run.inputs` 启动。多卡沿用项目每个 MPI 进程绑定一张 GPU 的启动方式。
 
 ```ini
 package.directory = package
@@ -16,7 +16,7 @@ wall.model = eb_wmles
 wall.law = pge
 ```
 
-删除最后一行或改为 `wall.law = spalding` 即采用曲壁 Spalding。只接受固定加密、最细层含 EB2 面元、单体、零体力的情形。正系数 Smagorinsky 不支持 Type II 海绵区。自动使用 V24 中的几何数据，无需另建壁距场或指定施加层数。
+删除最后一行或改为 `wall.law = spalding` 即采用曲壁 Spalding。只接受固定加密、最细层含 EB2 面元、单体、零体力的情形。正系数 Smagorinsky 可与 [L0 Type II 缓冲](les_sponge.md)联用。自动使用 V25 中的几何数据，无需另建壁距场或指定施加层数。
 
 | 输入 | 默认值 | 约束与作用 |
 | --- | --- | --- |

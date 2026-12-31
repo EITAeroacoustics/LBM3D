@@ -151,7 +151,7 @@ void ModelOptions::ValidatePackage(CaseInput const& source, double nu,
   if (report) {
     *report << std::setprecision(17) << "# model_identity nu=" << nu
             << OpenBoundaryIdentity(source);
-    AppendIdentity(*report);
+    AppendIdentity(*report, !package.sponge_layout.boxes.empty());
   }
   for (int level = 0; level < LevelCount(package); ++level) {
     auto const& geometry = source.geometries[level];
@@ -166,9 +166,9 @@ void ModelOptions::ValidatePackage(CaseInput const& source, double nu,
     if (wall == WallModel::Spalding)
       *report << " sample_distance=" << (spalding_layer - 0.5) * h;
   }
-  if (smagorinsky_cs.value_or(0.0) != 0 && !package.sponge_layout.boxes.empty())
+  if (wall == WallModel::Spalding && !package.sponge_layout.boxes.empty())
     throw std::invalid_argument(
-        "Smagorinsky LES with a Type II sponge is not supported.");
+        "Planar Spalding walls require a sponge-free level.");
   if (wall == WallModel::EbWmles) {
     if (!package.has_surfels || LevelCount(package) < 2 ||
         package.bodies.size() > 1 || !BodyForceZero(package.uniform_body_force))
@@ -189,7 +189,7 @@ void ModelOptions::ValidatePackage(CaseInput const& source, double nu,
 }
 
 // Explicitly identify every active parameter, including default values.
-void ModelOptions::AppendIdentity(std::ostream& out) const {
+void ModelOptions::AppendIdentity(std::ostream& out, bool has_sponge) const {
   if (!smagorinsky_cs) {
     out << " turbulence=laminar wall=resolved";
     return;
@@ -216,6 +216,8 @@ void ModelOptions::AppendIdentity(std::ostream& out) const {
           << " yplus=5,35";
   } else
     out << "resolved";
+  if (*smagorinsky_cs > 0 && has_sponge)
+    out << " type_ii_tau=positive_molecular_v1";
   out.precision(precision);
 }
 

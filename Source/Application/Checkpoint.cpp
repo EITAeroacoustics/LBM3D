@@ -287,7 +287,8 @@ CheckpointPlan::CheckpointPlan(CaseInput const& source,
   auto const boundary_offset = out.view().size();
   auto const boundary = OpenBoundaryIdentity(source);
   out << boundary;
-  input_options.Model().AppendIdentity(out);
+  input_options.Model().AppendIdentity(out,
+                                       !package.sponge_layout.boxes.empty());
   // A raw AA array does not identify the method used at a refinement seam.
   if (levels > 1)
     out << " " << LBM3D::Model::refinement;

@@ -203,7 +203,7 @@ struct ModelOptions {
   // Check every level even when no preflight report is requested.
   void ValidatePackage(CaseInput const& source, double nu,
                        std::ostream* report) const;
-  void AppendIdentity(std::ostream& out) const;
+  void AppendIdentity(std::ostream& out, bool has_sponge) const;
 };
 
 // The previous spelling is only for reading checkpoints of the same closures.

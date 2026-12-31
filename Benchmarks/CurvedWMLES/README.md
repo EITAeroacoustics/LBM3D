@@ -11,6 +11,8 @@
 | 进口 | 局部正则化定速度入口 `local_regularized_velocity` | 用本格 14 个已到达方向确定密度，再重建非平衡应力。保持旧出口的五组对照中，观察窗内的同步超限全部消失。[入口对照](velocity_limit.md#对照结果) |
 | 出口 | 配矩修正定压力出口 `moment_corrected_pressure`，密度反馈系数保留 1/5 | 保持同一正则化入口时，D48 至 D96 五组已测的出口主导短波切向 RMS 降低约 98% 至 99%。此实现以面内九个方向取矩，重建出口速度后以给定密度写入 EQ3。[出口对照](outlet.md#同输入球算例实测) |
 
+[Smagorinsky LES 与 Type II 缓冲](les_sponge.md)记录正强度格点和普通格点的松弛策略、质量收支及固定侧面远场的 D48 对照。案例仍使用 `velocity_inlet` 与 `density_outlet`，见[六面边界](../../Examples/InputNames.md#六面边界)。
+
 - [合并主线后的复验记录](merge_check.md)
 - [生产求解器球体长时程对照，D48、D72、D96 至 Ut/D=75](long75/README.md)
 - [用户输入、壁面输出和断点](wall_io.md)

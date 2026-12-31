@@ -56,12 +56,15 @@ public:
         m_force_impulse(force_impulse), m_sponge(sponge), m_strength(strength) {
     if constexpr (Sponge) {
       m_moments = m_sponge.CorrectedMoments(m_moments, m_strength);
-    } else if constexpr (Forced) {
-      m_moments = ApplyHalfForce(m_moments, m_force_impulse);
+      // Type II shifts density and momentum. Its source would enter the
+      // uncorrected LES stress. Keep molecular tau here and in SampleSponge.
+      m_tau = relaxation.tau;
+    } else {
+      if constexpr (Forced)
+        m_moments = ApplyHalfForce(m_moments, m_force_impulse);
+      m_tau = relaxation.template EffectiveTau<Forced>(incoming, m_moments, cx,
+                                                       cy, cz, force_impulse);
     }
-    constexpr bool apply_force = Forced && !Sponge;
-    m_tau = relaxation.template EffectiveTau<apply_force>(
-        incoming, m_moments, cx, cy, cz, force_impulse);
   }
 
   AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real

@@ -90,7 +90,7 @@ RefinedTGV、RefinedSphere3D 和 NonconvexSTL 可用 ParaView 打开 `center.xdm
 
 ## 选择壁面模型与分区
 
-普通固定 STL 使用默认的 `wall.model = resolved`。单层平行板通道使用 [ChannelWMLES](ChannelWMLES/README.md) 模板。若要在固定加密 EB2 单体上启用壁面函数，请检查零体力、无海绵和最细层面元条件，再按[固定曲壁配置](InputNames.md#固定曲壁-wmles)修改求解文件。多体 Assembly 和带缓冲的 RefinedSphere3D 原模板不符合这些条件。
+普通固定 STL 使用默认的 `wall.model = resolved`。单层平行板通道使用 [ChannelWMLES](ChannelWMLES/README.md) 模板。若要在固定加密 EB2 单体上启用壁面函数，请检查零体力、缓冲限于 L0 和最细层面元条件，再按[固定曲壁配置](InputNames.md#固定曲壁-wmles)修改求解文件。多体 Assembly 仍不支持该壁面律。[RefinedSphere3D](RefinedSphere3D/README.md) 可复用已含六面缓冲的 V25 包。
 
 前处理写出的网格块可供不同卡数复用。求解默认按 AMReX 加权空间填充曲线（`weighted_sfc`）分配网格块。若旧作业依赖原默认分区，显式设置 `run.mapping = automatic` 并去掉 `run.mapping_weights`。比较性能时保留原始配置、实际进程数和 GPU 分配记录。
 

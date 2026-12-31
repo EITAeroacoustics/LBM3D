@@ -12,7 +12,7 @@ ExaFlow 用三维格子玻尔兹曼方法（LBM）计算静止物体的低马赫
 |---|---|---|
 | 普通固定壁面 | `wall.model = resolved`（默认） | 层流或 Smagorinsky LES。固定 STL 使用普通 EB2 反射 |
 | [平壁通道](Examples/ChannelWMLES/README.md) | `wall.model = spalding` | 单层、x/z 周期、y 两侧无滑移 |
-| [固定曲壁](Benchmarks/CurvedWMLES/wall_io.md) | `wall.model = eb_wmles` | 固定加密 EB2 单体，零体力，无 Type II 海绵。曲壁律默认 Spalding，可选 `wall.law = pge` |
+| [固定曲壁](Benchmarks/CurvedWMLES/wall_io.md) | `wall.model = eb_wmles` | 固定加密 EB2 单体，零体力，允许 L0 Type II 缓冲。曲壁律默认 Spalding，可选 `wall.law = pge` |
 
 默认采用层流模型。启用 WMLES 须设置 `turbulence.model = smagorinsky` 和正的 `turbulence.cs`。平壁统计只适用于指定通道，曲壁气动力、压力与声级精度仍待独立物理验收。
 

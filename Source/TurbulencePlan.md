@@ -7,7 +7,7 @@
 2026-12-18 起，Smagorinsky LES 体内闭合转入维护。依据 [V2 限定签收](https://github.com/EITAeroacoustics/LBM3D/blob/exaflow-les-baseline-20261219/Benchmarks/ChannelWMLES/w22_20261217/README.md)及 [C 版复核](https://github.com/EITAeroacoustics/LBM3D/blob/exaflow-les-baseline-20261219/Benchmarks/ChannelWMLES/w22_20261217/closure/version.md)。[源码摘要](../Benchmarks/ChannelWMLES/A5_20261218.sha256)取自 C 版，覆盖闭合、参数、调度和碰撞依赖。在仓库根目录运行 `sha256sum -c Benchmarks/ChannelWMLES/A5_20261218.sha256` 可比对这五个文件。共享头文件发生变化时按实际影响复核。
 
 - 保持局部非平衡二阶矩、力修正、有效松弛时间计算及 AA 与 IBM 共用的调度语义。保留默认分子路径、显式 Cs=0 的断点身份、`turbulence.cs` 与 `turbulence.filter_width_ratio` 配置。滤宽默认 Δℓ/hℓ=1。V2 的 Cs=0.10 仅为该组算例的系数。
-- 维护限于缺陷修复、数值等价的性能优化和回归。若改变数值结果，单列版本并复核受影响的 V2 证据。64³ 失败、128³ 峰时限制和未验证的正强度海绵组合保留。A6 VLES、WALE 和动态 Smagorinsky 暂缓。
+- 维护限于缺陷修复、数值等价的性能优化和回归。若改变数值结果，单列版本并复核受影响的 V2 证据。64³ 失败及 128³ 峰时限制保留。新增的缓冲组合单独核验，不改变冻结版结果。A6 VLES、WALE 和动态 Smagorinsky 暂缓。
 - 平壁 Spalding 仅保留 [W2.2 限定范围](https://github.com/EITAeroacoustics/LBM3D/blob/exaflow-les-baseline-20261219/Benchmarks/ChannelWMLES/w22_20261217/README.md)。[本次冻结](https://github.com/EITAeroacoustics/LBM3D/blob/exaflow-les-baseline-20261219/Release/LES/README.md)排除曲面 WMLES 研究增量。
 
 ## 原实施方案（历史记录）
@@ -19,7 +19,7 @@
 模型接入时参见 [P4 物理模型接口与迁移方案](PhysicsModelInterfaces.md)。旋转域的速度与力项约定见[LES 与滑移界面设计](LESAndSlidingInterface.md)。两者均为提案，固定域沿用现有模型公式、采样单位与适用条件。
 
 - 沿用 D3Q19、三阶平衡态、BGK、原地 AA、一层 ghost、FP64 运算和 FP32 偏差存储。复用 AMReX 的 Geometry、BoxArray、DistributionMapping、ParallelFor、设备容器和锁页缓冲。维持主机暂存及 Halo Begin/Finish 顺序。无新增湍流输运方程、全场速度或常驻涡黏度场。
-- 体内闭合与壁面剪切分开选择。下表前三项已接入，spalding 限单层 x/z 周期的 y 平壁通道，正系数与海绵组合受限。首版只支持静止光滑壁面。周期、对称、开放面不施加壁面律。无合格壁面却指定壁面律时明确报错。后续模式未实现前不得静默降级。
+- 体内闭合与壁面剪切分开选择。下表前三项已接入，spalding 限单层 x/z 周期的 y 平壁通道，平壁通道不允许海绵。首版只支持静止光滑壁面。周期、对称、开放面不施加壁面律。无合格壁面却指定壁面律时明确报错。后续模式未实现前不得静默降级。
 - 模型系数、通道网格和误差目标是首轮试验建议。正式物理判据在试算前确认并记录，调参和验收使用不同算例或网格。分辨率不足的无模型算例不能标为 DNS。
 
 | turbulence.model | wall.model | 生效阶段 | 参数与行为 |
@@ -68,7 +68,7 @@ Q = sqrt(2 [Πxx² + Πyy² + Πzz² + 2(Πxy² + Πxz² + Πyz²)])
 
 这是全对称矩范数的首版候选。由格子应变率模长 `3Q/(2ρτeff)` 和 `τeff−τ₀=3 Cs² |S_lattice|` 得出正根。不要再乘一次物理格距平方。力修正用未乘 Guo 碰撞前因子的二阶矩，I 已含时间步。用有力均匀加速和有力剪切验证符号与时间层，不能仅凭制造解确认离散动力学。[lbmpy 局部闭合](https://cs10.gp.rrze.fau.de/pycodegen/lbmpy/notebooks/06_tutorial_modifying_method_smagorinsky.html)和[力项对应力的影响](https://doi.org/10.1103/PhysRevE.86.016705)提供推导参考。
 
-- 正强度海绵的矩含吸收源，现有 [EquilibriumSponge.H](LBM3D/EquilibriumSponge.H) 排除 Guo。首轮独立评估正强度区维持分子 τ 的方案，零强度区正常 LES。正强度区边界的耗散跳变和反射须单测。未通过前拒绝该组合，禁止默默切换。
+- 正强度海绵的矩含吸收源，现有 [EquilibriumSponge.H](LBM3D/EquilibriumSponge.H) 排除 Guo。正强度区固定分子 τ，零强度区正常 LES，身份为 `type_ii_tau=positive_molecular_v1`。吸收源使碰撞时刻的平衡态二阶矩发生变化，直接把这项变化计入未修正的非平衡应力会误判剪切。分区方案也让 [SampleSponge](LBM3D/OpenBoundary.cpp) 按相同的分子 τ 统计质量源。此约定只在正强度格关闭亚格子涡黏度，交界处有效黏度可能不连续，应单独验证散射和载荷。[联用验证](../Benchmarks/CurvedWMLES/les_sponge.md)。
 - 无力、零应变、正负剪切、三轴旋转、非单位密度、Cs=0、两级 h 为设备测试项。检查有限性与正性。直接 FP64 制造解建议绝对误差 ≤1e−12，零系数路径逐位一致。加入不带修正项的负对照和不同力方向。稀疏界面上仅分子 τ₀−1/2 满足层间倍增，不对 τeff 强加同一比例。
 
 ### A5.2 接入并回归

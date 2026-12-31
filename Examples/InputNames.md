@@ -202,9 +202,9 @@ run.max_steps = 100
 | --- | --- | --- |
 | `resolved`（默认） | 按工况选择 | 默认 laminar，可选 smagorinsky |
 | `spalding`（限定） | 单层平壁通道，x/z 周期，y 两侧无滑移 | smagorinsky，正系数，可设 `wall.sample_layer` |
-| `eb_wmles`（限定） | 固定加密 EB2 单体、零体力、无海绵 | smagorinsky 正系数，`wall.law` 可选 spalding（默认）或 pge |
+| `eb_wmles`（限定） | 固定加密 EB2 单体、零体力、最细层无缓冲 | smagorinsky 正系数，`wall.law` 可选 spalding（默认）或 pge |
 
-模型支持取决于实际安装版本。请使用随程序提供的模板。正 Smagorinsky 系数不能与 Type II 海绵同时启用。
+模型支持取决于实际安装版本。请使用随程序提供的模板。正 Smagorinsky 系数可以与 Type II 海绵联用，无需再指定求解开关。启用缓冲的 V25 包沿用前处理定义的厚度、强度和参考态。正强度格点使用分子松弛时间，既不计算涡黏度，也不施加 Guo 力。缓冲块内强度恰为零的格点、其他普通格点和细层仍采用原来的局部 LES。预检、生效配置和断点在这项组合下标明 `type_ii_tau=positive_molecular_v1`。请把缓冲布置在尾流和壁面关注区之外，检查交界处耗散变化的影响。平壁通道 `wall.model = spalding` 仍不支持海绵。
 
 固定 STL 的 `loads.interval_steps` 以粗步计，正整数启用周期载荷日志，0 关闭。
 
@@ -237,7 +237,7 @@ wall.model = resolved
 
 #### 固定曲壁 WMLES
 
-使用固定加密的 V25 单体包，最细层须含 EB2 面元，体力为零，且没有 Type II 海绵。前处理无需额外的壁面模型开关。以下片段替换 `run.inputs` 中原有的模型设置。保留包目录、黏度和停止条件。示例系数只用于说明写法。
+使用固定加密的 V25 单体包，最细层须含 EB2 面元，体力为零。允许在 L0 使用 Type II 海绵，须与第一层加密区至少间隔一个粗格。前处理无需额外的壁面模型开关。以下片段替换 `run.inputs` 中原有的模型设置。保留包目录、黏度和停止条件。示例系数只用于说明写法。
 
 ```ini
 turbulence.model = smagorinsky
@@ -413,7 +413,7 @@ checkpoint.interval = 50
 
 标准构建为每层生成一个 `State.h5`，索引保存在文件内。续算使用 `restart.path = state_100`。只接受与当前案例和模型匹配、头中带 `mpio storage=2` 的 HDF5 V3 断点。旧数据须按[算例升级步骤](README.md#升级旧算例包)重新生成。
 
-**开放面的续算。** 按实际使用的边界写入 `inlet=local_regularized_velocity` 和 `outlet=moment_corrected_pressure`。本支线更名前的同算法断点可以直接续算，下一次保存自动使用正式名称。其他出口算法的断点不能混用。缺少适用标识或模型不一致时，预检和启动均会拒绝恢复。可以保留原程序续算，或用兼容的 V25 包从初态重算，另选输出目录。无需为纯周期或仅远场的无缓冲算例补写进出口标识。
+**开放面和缓冲的续算。** 按实际使用的边界写入 `inlet=local_regularized_velocity` 和 `outlet=moment_corrected_pressure`。本支线更名前的同算法断点可以直接续算，下一次保存自动使用正式名称。其他出口算法的断点不能混用。正系数 Smagorinsky 与 Type II 缓冲组合还要求 `type_ii_tau=positive_molecular_v1`。缺少适用标识或模型不一致时，预检和启动均会拒绝恢复。可以保留原程序续算，或用兼容的 V25 包从初态重算，另选输出目录。无需为纯周期或仅远场的无缓冲算例补写进出口标识。
 
 **历史分层断点。** 分层精确续算要求断点头包含 `coarse_fine=chen2006_v1`，且模型、精度和案例包等与原计算一致。旧断点缺少该标识时，即使原程序使用了 Chen 2006，也无法只凭文件证明这一点。请保留原程序继续计算，或删除配置中的 `restart.path` 并使用新的输出名从重新生成的算例包开始。不要手工修改断点头。转换 HDF5 容器不会补充算法来源。单层断点不要求该标识。
 

@@ -16,7 +16,6 @@
 
 #include <D3Q19.H>
 #include <array>
-#include <type_traits>
 
 using namespace amrex;
 
@@ -163,15 +162,11 @@ void LaunchAA(DistributionFab& distribution, Relaxation relaxation,
   LaunchAABatchedImpl<Even, Forced, false>(distribution, batch->regular.data(),
                                            batch->regular.size(), relaxation,
                                            force_impulse, sponge, nullptr);
-  // LBM3D rejects positive Cs with a Type II sponge at construction.
-  // Explicit Cs=0 dispatches to MolecularRelaxation and still uses this path.
-  if constexpr (std::is_same_v<Relaxation, MolecularRelaxation>) {
-    LaunchAABatchedImpl<Even, Forced, true>(
-        distribution, batch->absorbed.data(), batch->absorbed.size(),
-        relaxation, force_impulse, sponge, sponge_strength);
-  } else {
-    AMREX_ALWAYS_ASSERT(batch->absorbed.empty());
-  }
+  // A sparse patch may also contain zero-strength cells. Pass the level
+  // policy through so those cells keep the regular collision, including LES.
+  LaunchAABatchedImpl<Even, Forced, true>(
+      distribution, batch->absorbed.data(), batch->absorbed.size(), relaxation,
+      force_impulse, sponge, sponge_strength);
 }
 
 } // namespace

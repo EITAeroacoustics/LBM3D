@@ -92,6 +92,7 @@ NextUniformSpongeMoments(lbm3d::Moments const& current, amrex::Real tau,
 }
 
 void CheckUniformSpongeMoments(TestMesh const& mesh,
+                               lbm3d::PhysicsParameters const& physics,
                                lbm3d::BodyForce const& force) {
   auto strength = std::make_shared<amrex::MultiFab>(mesh.layout.boxes,
                                                     mesh.layout.mapping, 1, 0);
@@ -117,7 +118,7 @@ void CheckUniformSpongeMoments(TestMesh const& mesh,
   }
   amrex::Geometry const periodic_geometry(domain, amrex::RealBox(lo, hi), 0,
                                           amrex::Array<int, 3>{1, 1, 1});
-  lbm3d::LBM3D solver(0.02, {}, std::move(definition), periodic_geometry,
+  lbm3d::LBM3D solver(0.02, physics, std::move(definition), periodic_geometry,
                       mesh.layout);
   solver.InitData();
   // Guo forcing is excluded from every positive-strength cell.
@@ -346,6 +347,8 @@ int main(int argc, char* argv[]) {
     test_pp.query("sponge_width_cells", sponge_width_cells);
     test_pp.query("pulse_width_cells", pulse_width_cells);
     test_pp.query("background_ux", background_ux);
+    lbm3d::PhysicsParameters physics;
+    test_pp.query("smagorinsky_cs", physics.relaxation.cs);
     auto const mesh = ReadTestMesh();
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         mesh.geometry.Domain().length(0) == 64 &&
@@ -356,16 +359,16 @@ int main(int argc, char* argv[]) {
             std::abs(background_ux) <= 0.05,
         "Sponge response fixture needs 64 x cells, periodic y/z, a 1-16 "
         "cell sponge, positive pulse width and |background_ux|<=0.05.");
-    CheckUniformSpongeMoments(mesh, {});
-    CheckUniformSpongeMoments(mesh, {2.e-4, -1.e-4, 5.e-5});
-    lbm3d::LBM3D reference(0.02, {}, PulseCase(background_ux), mesh.geometry,
-                           mesh.layout);
+    CheckUniformSpongeMoments(mesh, physics, {});
+    CheckUniformSpongeMoments(mesh, physics, {2.e-4, -1.e-4, 5.e-5});
+    lbm3d::LBM3D reference(0.02, physics, PulseCase(background_ux),
+                           mesh.geometry, mesh.layout);
     auto damped_case = PulseCase(background_ux);
     damped_case.sponge_strength =
         PrecomputedWaveSponge(mesh, sponge_width_cells, 0.3);
     damped_case.sponge_reference =
         lbm3d::SpongeReferenceState{1.0, {background_ux, 0.0, 0.0}};
-    lbm3d::LBM3D damped(0.02, {}, std::move(damped_case), mesh.geometry,
+    lbm3d::LBM3D damped(0.02, physics, std::move(damped_case), mesh.geometry,
                         mesh.layout);
     reference.InitData();
     damped.InitData();
@@ -391,8 +394,7 @@ int main(int argc, char* argv[]) {
             lbm3d::SpongeReferenceState{1.0, {background_ux, 0.0, 0.0}};
       }
       waves[index] = std::make_unique<lbm3d::LBM3D>(
-          0.02, lbm3d::PhysicsParameters{}, std::move(wave_case), mesh.geometry,
-          mesh.layout);
+          0.02, physics, std::move(wave_case), mesh.geometry, mesh.layout);
     }
     for (auto& wave : waves) {
       wave->InitData();
@@ -403,7 +405,7 @@ int main(int argc, char* argv[]) {
     dense_case.sponge_reference =
         lbm3d::SpongeReferenceState{dense_case.boundary.reference_density,
                                     dense_case.boundary.reference_velocity};
-    lbm3d::LBM3D dense(0.02, {}, std::move(dense_case), mesh.geometry,
+    lbm3d::LBM3D dense(0.02, physics, std::move(dense_case), mesh.geometry,
                        mesh.layout);
     dense.InitData();
     std::array<amrex::Real, 3> incident_max{};
