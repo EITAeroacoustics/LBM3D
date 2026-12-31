@@ -6,6 +6,7 @@
 #include <CaseInput.H>
 #include <utility>
 #include <InputSession.H>
+#include <MpiRuntime.H>
 
 #include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>
@@ -48,6 +49,8 @@ char const* BoundaryName(lbm3d::BoundaryCondition boundary) {
 } // namespace
 
 int main(int argc, char* argv[]) {
+  if (!lbm3d::input::CheckMpiRuntime())
+    return 1;
   lbm3d::input::InputSession session(
       argc, argv, lbm3d::input::Stage::Solve, ReadRunOptions,
       lbm3d::CheckpointPlan::CheckWorkingDirectory);

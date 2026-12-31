@@ -17,5 +17,29 @@ function(lbm3d_backend_error backend result)
     elseif (NOT backend STREQUAL "CUDA" OR NOT AMReX_CUDA)
         set(reason "LBM3D solver requires the matching CUDA AMReX build")
     endif ()
+    if (NOT reason)
+        # FindMPI's MPI_*_VERSION describes the standard, not the vendor release.
+        include(CheckCXXSourceCompiles)
+        include(CMakePushCheckState)
+        cmake_push_check_state(RESET)
+        set(CMAKE_REQUIRED_LIBRARIES MPI::MPI_CXX)
+        set(CMAKE_REQUIRED_QUIET TRUE)
+        unset(LBM3D_OPENMPI_MATCH CACHE)
+        check_cxx_source_compiles([=[
+            #include <mpi.h>
+            #if OMPI_MAJOR_VERSION != 5 || OMPI_MINOR_VERSION != 0 || OMPI_RELEASE_VERSION != 11
+            #error incompatible Open MPI headers
+            #endif
+            int main() {
+                char library[MPI_MAX_LIBRARY_VERSION_STRING];
+                int length;
+                return MPI_Get_library_version(library, &length);
+            }
+        ]=] LBM3D_OPENMPI_MATCH)
+        cmake_pop_check_state()
+        if (NOT LBM3D_OPENMPI_MATCH)
+            set(reason "LBM3D requires Open MPI 5.0.11. Check MPI_CXX_COMPILER and the AMReX prefix.")
+        endif ()
+    endif ()
     set(${result} "${reason}" PARENT_SCOPE)
 endfunction()

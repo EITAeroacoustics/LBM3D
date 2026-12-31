@@ -61,6 +61,7 @@ cat >README.md <<'README'
 # exaflow Linux x86_64
 
 解压到新目录，进入 exaflow/，运行 `sha256sum -c SHA256SUMS`，检查 runtime.txt 中的设备架构和动态库。
+先加载配套的 Open MPI 5.0.11 与 UCX，确认 mpirun 和 libmpi 来自同一安装前缀。运行包不包含 MPI。
 设置 `export EXAFLOW_ROOT="$PWD"`，再运行 `export PATH="$EXAFLOW_ROOT/bin:$PATH"`。
 请先读 [使用手册](share/exaflow/README.md)，复制整套模板到可写目录后操作。
 归档只使用同步 MPIO。旧分片文件请保留原件，使用原版本读取。FW-H 修复需要同包的 exaflow_fwh_pack。

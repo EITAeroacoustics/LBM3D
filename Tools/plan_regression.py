@@ -269,6 +269,7 @@ SOURCE = {
         "FilePlan": DIAGNOSTIC_FILES + " regions",
         "StagedTextFile": STAGED_TEXT,
         "InputSession UserInput ConfigEntry": "user regions 23 81 82 83 smaginput installed T84",
+        "MpiRuntime": "build consumer installed user 08 10 11 18 65 verify-state T16",
         "DeviceTelemetry": "81 74 T76 fwh-p5",
         "ResourceLog": "81 74 T76",
     },

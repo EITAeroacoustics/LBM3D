@@ -23,22 +23,31 @@ for retired in {bin,verification/bin}/lbm3d_{solver,preprocess}_contract \
     fi
 done
 mkdir work
+# Mount only the selected runtime, never the build or AMReX source trees.
+mpi=$(dirname "$(dirname "$(realpath "$(command -v mpirun)")")")
+ucx=$(dirname "$(dirname "$(realpath "$(command -v ucx_info)")")")
+test -x "$mpi/bin/prterun"
+test -f "$ucx/lib/libucp.so"
 box=(bwrap --die-with-parent --clearenv --setenv HOME /tmp
-    --setenv PATH /opt/exaflow/bin:/usr/bin --setenv OMP_NUM_THREADS 2
+    --setenv PATH "/opt/exaflow/bin:$mpi/bin:/usr/bin" --setenv OMP_NUM_THREADS 2
     --setenv LANG C --proc /proc --dev /dev
     --tmpfs /tmp --ro-bind /sys /sys --ro-bind /etc /etc
     --ro-bind /usr/lib64 /usr/lib64 --symlink usr/lib64 /lib64
     --symlink usr/lib /lib --symlink usr/bin /bin
     --ro-bind /usr/lib/x86_64-linux-gnu /usr/lib/x86_64-linux-gnu
     --ro-bind /usr/local/cuda/targets/x86_64-linux/lib /usr/local/cuda/targets/x86_64-linux/lib
-    --ro-bind /usr/bin/dash /usr/bin/sh --ro-bind /usr/bin/orterun /usr/bin/mpirun
-    --ro-bind /usr/bin/orted /usr/bin/orted --ro-bind /usr/share/openmpi /usr/share/openmpi
+    --ro-bind /usr/bin/dash /usr/bin/sh
+    --ro-bind "$mpi/bin" "$mpi/bin" --ro-bind "$mpi/lib" "$mpi/lib"
+    --ro-bind "$mpi/share" "$mpi/share" --ro-bind "$mpi/etc" "$mpi/etc"
+    --ro-bind "$ucx/lib" "$ucx/lib"
+    # PRRTE probes for a launch agent even for a single host. Forbid remote jobs.
+    --ro-bind /usr/bin/false /usr/bin/false --setenv PRTE_MCA_plm_ssh_agent /usr/bin/false
     --ro-bind "$bundle" /opt/exaflow)
 devices=(nvidia0 nvidiactl nvidia-uvm nvidia-uvm-tools)
 if [[ ${2:-} == --verification ]]; then
     devices+=(nvidia1 nvidia2 nvidia3)
     stdlib=$(python3 -S -c 'import sysconfig; print(sysconfig.get_path("stdlib"))')
-    box+=(--setenv OMPI_MCA_plm isolated --setenv PYTHONNOUSERSITE 1
+    box+=(--setenv PYTHONNOUSERSITE 1
         --ro-bind "$(realpath "$(command -v python3)")" /usr/bin/python3
         --ro-bind "$stdlib" "$stdlib")
     # Expose only the two T14 dependencies and their wheel libraries.
@@ -60,8 +69,21 @@ done
 isolated() {
     "${box[@]}" --bind "$path" /work --chdir /work "$@" </dev/null
 }
+# A runtime prefix under /home creates empty ancestors in the sandbox.
+# Check the actual mounts, including their permissions, in both delivery modes.
+path=$PWD/work
+isolated sh -ec '
+    while read -r id parent device root mount options rest; do
+        case "$mount" in
+            "$1/bin"|"$1/lib"|"$1/share"|"$1/etc"|"$2/lib")
+                case "$options" in ro|ro,*) ;; *) exit 1 ;; esac ;;
+            /home|/home/*)
+                echo "Unexpected home mount: $mount" >&2
+                exit 1 ;;
+        esac
+    done < /proc/self/mountinfo
+' sh "$mpi" "$ucx"
 if [[ ${2:-} == --verification ]]; then
-    path=$PWD/work
     tool=/opt/exaflow/verification/bin/exaflow_verify.py
     isolated python3 -S "$tool" standard
     isolated python3 -S "$tool" scaling --case scaling --grid 128 --repeats 1 \
@@ -71,11 +93,20 @@ if [[ ${2:-} == --verification ]]; then
     exit 0
 fi
 launch() {
-    isolated mpirun --mca plm isolated --bind-to none -np "$@"
+    isolated mpirun --bind-to none -np "$@"
 }
 # Exercise all shipped entry points, including the timing executable.
 mkdir work/cli
 path=$PWD/work/cli
+for binary in bin/{exaflow_preprocess,exaflow,exaflow_fwh_pack,lbm3d_layout} \
+              verification/bin/{exaflow,lbm3d_compare_state}; do
+    # Reject a mismatched launcher before MPI initialization, even for bad CLI input.
+    if isolated sh -c 'OMPI_VERSION=4.1.8 exec "$1"' sh "/opt/exaflow/$binary" >rejected.log 2>&1; then
+        exit 1
+    fi
+    grep -Fq 'ExaFlow requires the Open MPI 5.0.11 launcher' rejected.log
+    test -z "$(ls -A "$path")"
+done
 printf 'amrex.verbose = 0\n' >"$path/fixture.inputs"
 for binary in exaflow_preprocess exaflow /opt/exaflow/verification/bin/exaflow; do
     for form in override positional mixed missing; do
@@ -174,7 +205,7 @@ for name in "${cases[@]}"; do
             "$path/run.inputs"
         grep -qx 'run\.max_steps = 2' "$path/run.inputs"
     fi
-    isolated sh -ec 'for p in python3 cmake c++ nvcc; do if command -v "$p"; then exit 1; fi; done; test ! -e /home/hanbo'
+    isolated sh -ec 'for p in python3 cmake c++ nvcc; do if command -v "$p"; then exit 1; fi; done'
     write_package "$name" "$preprocess" 2
     if [[ $name == SquareDuctScaling ]]; then
         if launch 1 exaflow --check-config run.inputs >production-timing.log 2>&1; then exit 1; fi

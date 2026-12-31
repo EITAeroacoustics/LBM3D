@@ -2,6 +2,7 @@
 // stored bytes, including boundary slots, without interpreting AA parity.
 #include "ArchiveDigest.H"
 #include "../../Source/CaseIO/Mpio.H"
+#include "../../Source/Input/MpiRuntime.H"
 
 #include <algorithm>
 #include <array>
@@ -137,6 +138,8 @@ std::string Compare(hid_t reference, hid_t candidate, Word first_id,
 } // namespace
 
 int main(int argc, char** argv) {
+  if (!lbm3d::input::CheckMpiRuntime())
+    return 1;
   if (argc != 5) {
     std::cerr << "Expected two State.h5 files and their level identities\n";
     return 2;

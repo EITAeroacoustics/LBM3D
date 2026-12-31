@@ -47,6 +47,16 @@ class ModuleBoundariesTest(unittest.TestCase):
             any("SurfelSampler.H" in s for s in check_repository(self.root))
         )
 
+    def test_mpi_version_query_is_restricted_to_startup(self):
+        query = "MPI_Get_library_version(text, &length);"
+        guard = self.write("Input/MpiRuntime.H", query)
+        self.assertFalse(check_repository(self.root))
+        guard.write_text(query + "\nMPI_Barrier(comm);")
+        self.write("Input/Other.cpp", query)
+        findings = "\n".join(check_repository(self.root))
+        self.assertIn("Other.cpp:1 route MPI_Get_library_version", findings)
+        self.assertIn("MpiRuntime.H:2 route MPI_Barrier", findings)
+
     def test_mpi_lifecycle_and_shared_driver(self):
         entry = self.write(
             "Preprocess/preprocess.cpp", "amrex::Initialize(argc, argv);"

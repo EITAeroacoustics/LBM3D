@@ -7,6 +7,7 @@
 #include <FilePlan.H>
 #include <InitialMacroWriter.H>
 #include <InputSession.H>
+#include <MpiRuntime.H>
 #include <ResourceLog.H>
 #include <BoundaryGridValidation.H>
 #include <ParallelGeometry.H>
@@ -516,6 +517,8 @@ void PreparedGrid::WritePackage(std::string const& directory,
 } // namespace
 
 int main(int argc, char* argv[]) {
+  if (!lbm3d::input::CheckMpiRuntime())
+    return 1;
   lbm3d::input::InputSession session(argc, argv,
                                      lbm3d::input::Stage::Preprocess,
                                      lbm3d::preprocess::ReadPreprocessOptions);

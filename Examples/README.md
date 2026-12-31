@@ -2,6 +2,8 @@
 
 已安装程序可直接更换模板、网格、参数、STL、分区和卡数。支持范围内的计算只需配置文件和相应的 MPI、OpenMP 及 GPU 运行环境，无需 Python 或重新编译。新增算法或几何能力则需更新程序。
 
+本版要求 **Open MPI 5.0.11**，工作站配置启用 UCX 并使用主机暂存。在干净会话加载配套工具链，核对 `mpirun --version` 和 `ldd bin/exaflow` 中的库路径。旧启动器与新版库不可混用。若报版本不符，检查 PATH、LD_LIBRARY_PATH 及作业脚本，使用同一前缀的启动器和动态库。
+
 本版只提供 `exaflow_preprocess` 与 `exaflow` 两个生产命令。将发布包解压到新目录，更新作业脚本和 PATH，模板改从 `share/exaflow` 复制。不要叠加解压到旧安装目录，旧目录里的命令链接不会由解压程序移除。核对 `command -v exaflow` 指向新安装。
 
 ```sh

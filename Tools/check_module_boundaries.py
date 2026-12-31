@@ -367,6 +367,12 @@ def scan_source(path: Path, source: str) -> tuple[list[str], list[str]]:
     code = NON_CODE.sub(mask, source)
     findings = []
     for call in MPI_CALL.finditer(code):
+        # AMReX has no pre-initialization query for the loaded MPI library.
+        if (
+            path.as_posix() == "Source/Input/MpiRuntime.H"
+            and call[1] == "MPI_Get_library_version"
+        ):
+            continue
         line = source.count("\n", 0, call.start()) + 1
         findings.append(f"{path}:{line} route {call[1]} via AMReX")
     for pattern, owner in DEVICE_IO:

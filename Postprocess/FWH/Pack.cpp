@@ -1,10 +1,13 @@
 #include <RepairImage.H>
+#include "../../Source/Input/MpiRuntime.H"
 #include <AMReX.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <cstdio>
 #include <string_view>
 
 int main(int argc, char** argv) {
+  if (!lbm3d::input::CheckMpiRuntime())
+    return 1;
   if (argc != 4 || std::string_view(argv[3]) != "mpio-v2") {
     std::fprintf(
         stderr,

@@ -69,7 +69,7 @@ Chen 2006 冻结标签 `lbm3d-chen2006-baseline-20261214` 是数值与性能对�
 ### 资源与扩展基准
 
 - TGV 容量与 SquareDuctScaling 脚本默认 `max_grid_size=64`、`blocking_factor=8`；其他案例按各自输入设置。网格设置由前处理写入案例包。最大容量测试设 `amrex.the_arena_init_size=0`，修改分块参数时在测试记录中注明。
-- MPI 交换固定使用主机暂存，不保留 GPU-aware MPI 运行时分支。GPU 工作站使用系统 Open MPI（未开启 CUDA 支持）构建 AMReX 与 LBM3D；默认网格和扩展测试均以这套依赖为口径。
+- MPI 交换固定使用主机暂存，不保留 GPU-aware MPI 运行时分支。工作站用同一安装前缀的 Open MPI 5.0.11（启用 UCX，关闭 CUDA 支持）构建 Parallel HDF5、CPU 与 CUDA 两份 AMReX 及 ExaFlow。重新配置时同步指定 MPI C/C++ 包装器与启动器，核对安装后的动态库。配置时检查实现版本，安装程序在初始化前检查实际加载的库及可识别的启动器。此处使用 AMReX 未封装的只读版本查询，MPI 生命周期及通信仍由原有接口管理。
 - 当前不支持 AMReX MPI team 共享 FAB 配置；`HaloExchange` 只维护已验收的普通 MPI rank 路径，构建时遇到 `BL_USE_TEAM` 明确报错。
 - 固定层级由 AMReX 管理几何、分块、所有权和场存储。前处理通过 `AmrMesh` 更新布局，求解阶段从已分配的场派生只读计划。LBM3D 保留保护判据、负载代价和逐方向输运。普通案例通过配置生成网格，历史精确布局及独立验算脚本记录用途，不接入生产路径。
 - 案例包只保存网格块，不保存前处理 rank 归属或硬件签名。前处理按自己的 MPI rank 临时分工并行写包；求解器按本次 MPI rank 数由 AMReX 分配块，再按实际分区生成通信计划，不按前处理或测试工作站拓扑固定分区方向。

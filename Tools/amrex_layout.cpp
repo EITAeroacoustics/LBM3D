@@ -1,6 +1,7 @@
 // Serial adapter for historical layout studies. No solver or case entry point.
 // stdin: operation, edge, level count, then counts and half-open boxes.
 #include <RefinementBoxLimits.H>
+#include "../Source/Input/MpiRuntime.H"
 #include <AMReX_BoxList.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <iostream>
@@ -140,6 +141,8 @@ BoxList Evaluate() {
 } // namespace
 
 int main(int argc, char** argv) {
+  if (!lbm3d::input::CheckMpiRuntime())
+    return 1;
   amrex::Initialize(argc, argv, false, MPI_COMM_WORLD, {}, std::cerr);
   int status = 0;
   try {
