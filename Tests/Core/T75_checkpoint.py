@@ -480,6 +480,17 @@ def check(
         assert (root / "upgraded_2/AA_0/Manifest").exists()
         compare("base_2", "upgraded_2")
 
+    inlet = b" inlet=local_regularized_velocity"
+    outlet = b" outlet=moment_corrected_pressure"
+
+    def check_boundaries(record):
+        # The refined sphere has both planes. The single-level TGV is periodic.
+        fields = re.findall(rb" (?:inlet|outlet)=\S*", record)
+        if refined:
+            assert fields == [inlet, outlet] and inlet + outlet in record, fields
+        else:
+            assert not fields, fields
+
     def preflight(path, reject=""):
         (root / "restore.inputs").write_text(
             "package.directory = package\nfluid.kinematic_viscosity = 0.02\n"
@@ -490,6 +501,12 @@ def check(
         assert not list(root.glob("not_written_*"))
         if not reject:
             assert f"read_driver={driver}" in log and f"write_driver={driver}" in log
+            model = next(
+                line
+                for line in log.splitlines()
+                if line.startswith("# model_identity ")
+            )
+            check_boundaries(model.encode())
 
     # Re-sign the preceding generation to isolate rejection from checksum errors.
     previous = root / "previous"
@@ -636,6 +653,9 @@ def check(
     header = (checkpoint / "Header").read_bytes()
     contract = b" coarse_fine=chen2006_v1"
     assert (contract in header) == refined
+    old_inlet = b" inlet=regularized_v1"
+    old_outlet = b" outlet=moment_v2"
+    check_boundaries(header)
     marker = (checkpoint / "Complete").read_bytes()
     mutations = []
     if not native_aa:
@@ -644,16 +664,42 @@ def check(
         )
     if refined:
         mutations.extend(
+            (inlet, replacement, "velocity inlet closure")
+            for replacement in (b"", b" inlet=unknown", old_inlet)
+        )
+        mutations.extend(
+            (outlet, replacement, "density outlet closure")
+            for replacement in (b"", b" outlet=unknown", old_outlet)
+        )
+        mutations.append(
+            (
+                inlet + outlet,
+                old_inlet + b" outlet=research_mixed_eq3",
+                "density outlet closure",
+            )
+        )
+        mutations.extend(
             (contract, replacement, "coarse_fine=chen2006_v1")
             for replacement in (b"", b" coarse_fine=unknown")
         )
+
+    def resign(token, replacement):
+        modified = header.replace(token, replacement, 1)
+        assert modified != header
+        checksum = digest(modified, 0)
+        (checkpoint / "Header").write_bytes(modified)
+        (checkpoint / "Complete").write_text(f"{magic} {checksum}\n")
+
     try:
+        if refined:
+            resign(inlet + outlet, old_inlet + old_outlet)
+            preflight("base_1")
+            solve(reader, "renamed", 2, "restart.path=base_1")
+            compare("base_2", "renamed_2")
+            check_boundaries((root / "renamed_2/Header").read_bytes())
+            print("legacy boundary names restored and rewritten exactly", flush=True)
         for token, replacement, reject in mutations:
-            modified = header.replace(token, replacement, 1)
-            assert modified != header
-            checksum = digest(modified, 0)
-            (checkpoint / "Header").write_bytes(modified)
-            (checkpoint / "Complete").write_text(f"{magic} {checksum}\n")
+            resign(token, replacement)
             solve(2, "incompatible", 2, "restart.path=base_1", reject=reject)
     finally:
         (checkpoint / "Header").write_bytes(header)

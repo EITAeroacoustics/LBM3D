@@ -6,6 +6,7 @@
 #include <AMReX_ParmParse.H>
 #include <OddBoundaryLinks.H>
 #include "Checkpoint.H"
+#include "ModelOptions.H"
 #include "RunDiagnostics.H"
 #include "SolverInput.H"
 #include <BlockArchive.H>
@@ -283,6 +284,9 @@ CheckpointPlan::CheckpointPlan(CaseInput const& source,
   out << std::setprecision(17) << LBM3D::Model::kinetic << ' '
       << population_representation << " " << sizeof(Population)
       << " rho0=1 weights=v1 nu=" << parameters.nu;
+  auto const boundary_offset = out.view().size();
+  auto const boundary = OpenBoundaryIdentity(source);
+  out << boundary;
   input_options.Model().AppendIdentity(out);
   // A raw AA array does not identify the method used at a refinement seam.
   if (levels > 1)
@@ -292,13 +296,13 @@ CheckpointPlan::CheckpointPlan(CaseInput const& source,
     out << "dt " << i << " " << source.geometries[i].CellSize(0) << "\n";
   // Keep the sealed case bytes separate from the small model prefix.
   // Only the writer needs a combined copy after startup.
-  auto const model = out.view();
   std::string_view const raw(source.header.data(), source.header.size() - 1);
   detail::CollectiveCallback(
       mpi::Communicator(), "checkpoint identity", 0, [&] {
         if (!out)
           throw std::runtime_error("Cannot construct checkpoint metadata");
         if (WritesState() && mpi::IOProcessor()) {
+          auto const model = out.view();
           m_metadata.reserve(model.size() + raw.size());
           m_metadata.append(model).append(raw);
         }
@@ -355,14 +359,22 @@ CheckpointPlan::CheckpointPlan(CaseInput const& source,
   auto const prefix =
       Header({}, m_step, levels, m_identities, m_read_driver, m_read_native);
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-      marker == Marker(header) && header.starts_with(prefix) &&
-          header.substr(prefix.size()).starts_with(model) &&
-          header.substr(prefix.size() + model.size()).starts_with(raw),
+      marker == Marker(header) && header.starts_with(prefix),
+      "Incompatible or incomplete checkpoint: invalid marker or header.");
+  auto const body = header.substr(prefix.size());
+  // Only the read-side expectation may use the complete legacy spelling.
+  // The original header and the writer's metadata retain their own bytes.
+  auto model = std::move(out).str();
+  if (!boundary.empty() && !body.starts_with(model))
+    model.replace(boundary_offset, boundary.size(),
+                  OpenBoundaryIdentity(source, true));
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+      body.starts_with(model) && body.substr(model.size()).starts_with(raw),
       "Incompatible or incomplete checkpoint: verify precision, nu, "
-      "turbulence, wall.reflection, grid, "
+      "velocity inlet closure, density outlet closure, turbulence, "
+      "wall.reflection, grid, "
       "boundary, package and level clocks.");
-  ReadExtensions(
-      std::string(header.substr(prefix.size() + model.size() + raw.size())));
+  ReadExtensions(std::string(body.substr(model.size() + raw.size())));
   if (m_read_native && !m_extensions.empty())
     throw std::runtime_error("Native AA cannot authorize extension histories");
 }

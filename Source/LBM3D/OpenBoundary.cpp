@@ -175,6 +175,94 @@ detail::PopulationStencil const& OpenStencil() {
   return stencil;
 }
 
+// Straight velocity plane, including a specular edge after reflection.
+// The 14 known directions fix density via mass minus inward momentum.
+// Project their non-equilibrium stress onto the second-order Hermite basis
+// (Latt et al., Phys. Rev. E 77, 056703), retaining our cubic equilibrium.
+template <class Store>
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
+RegularizedInlet(PhysicalPopulationReader const& reader,
+                 Array4<Population const> const& stored,
+                 Array4<Population> const& state, int i, int j, int k, int axis,
+                 int inward, GpuArray<Real, 3> const& u, Store const& store) {
+  constexpr auto cx = d3q19::cx;
+  constexpr auto cy = d3q19::cy;
+  constexpr auto cz = d3q19::cz;
+  constexpr auto weights = d3q19::weight_numerators;
+  Real known[d3q19::ndir];
+  Real sum = 0;
+  for (int q = 0; q < d3q19::ndir; ++q) {
+    int const normal = inward * (axis == 0 ? cx[q] : axis == 1 ? cy[q] : cz[q]);
+    // Do not read an unfilled incoming AA slot. The opposite pair has
+    // identical second moments, so count the outgoing residual twice.
+    known[q] = normal > 0 ? 0 : reader.Read(stored, i, j, k, q);
+    sum += (1 - normal) * known[q];
+  }
+  Real const rho = sum / (1 - inward * u[axis]);
+  Real xx = 0, yy = 0, zz = 0, xy = 0, xz = 0, yz = 0;
+  Real equilibrium[d3q19::ndir];
+  for (int q = 0; q < d3q19::ndir; ++q) {
+    Real const w = Real(weights[q]) / d3q19::weight_denominator;
+    equilibrium[q] = Equilibrium(w, cx[q], cy[q], cz[q], rho, u[0], u[1], u[2]);
+    int const normal = inward * (axis == 0 ? cx[q] : axis == 1 ? cy[q] : cz[q]);
+    Real const h = (1 - normal) * (known[q] - equilibrium[q]);
+    xx += h * cx[q] * cx[q];
+    yy += h * cy[q] * cy[q];
+    zz += h * cz[q] * cz[q];
+    xy += h * cx[q] * cy[q];
+    xz += h * cx[q] * cz[q];
+    yz += h * cy[q] * cz[q];
+  }
+  Real const trace_term = (xx + yy + zz) / 3;
+  for (int q = 0; q < d3q19::ndir; ++q) {
+    Real const w = Real(weights[q]) / d3q19::weight_denominator;
+    Real const projection =
+        xx * cx[q] * cx[q] + yy * cy[q] * cy[q] + zz * cz[q] * cz[q] +
+        2 * (xy * cx[q] * cy[q] + xz * cx[q] * cz[q] + yz * cy[q] * cz[q]);
+    store(state, i, j, k, q,
+          equilibrium[q] + 4.5 * w * (projection - trace_term));
+  }
+}
+
+// Fixed-density plane. Use the nine arrived, in-plane populations before
+// overwriting any AA slot. Feed back only a scalar from the inner residual,
+// never its full kinetic state. See Benchmarks/CurvedWMLES/outlet.md.
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE GpuArray<Real, 3>
+OutletVelocity(PhysicalPopulationReader const& reader,
+               Array4<Population const> const& stored, int i, int j, int k,
+               int axis, int outward, Real rho, Moments const& inner,
+               Real const* populations) {
+  constexpr auto cx = d3q19::cx;
+  constexpr auto cy = d3q19::cy;
+  constexpr auto cz = d3q19::cz;
+  constexpr auto weights = d3q19::weight_numerators;
+  Real mass = 0, bulk = 0;
+  GpuArray<Real, 3> momentum{};
+  for (int q = 0; q < d3q19::ndir; ++q) {
+    int const normal = axis == 0 ? cx[q] : axis == 1 ? cy[q] : cz[q];
+    int const tangent2 =
+        cx[q] * cx[q] + cy[q] * cy[q] + cz[q] * cz[q] - normal * normal;
+    Real const w = Real(weights[q]) / d3q19::weight_denominator;
+    if (normal == 0) {
+      Real const delta = reader.Read(stored, i, j, k, q) -
+                         Equilibrium(w, cx[q], cy[q], cz[q], rho, inner.ux,
+                                     inner.uy, inner.uz);
+      mass += delta;
+      momentum[0] += cx[q] * delta;
+      momentum[1] += cy[q] * delta;
+      momentum[2] += cz[q] * delta;
+    }
+    // Q_nntt + Pi_tt/2 has no deviatoric second-order projection.
+    Real const residual =
+        populations[q] - Equilibrium(w, cx[q], cy[q], cz[q], inner.rho,
+                                     inner.ux, inner.uy, inner.uz);
+    bulk += tangent2 * (normal * normal + 0.5) * residual;
+  }
+  momentum[axis] = outward * (mass - 0.2 * (inner.rho - rho) - 0.5 * bulk);
+  return {inner.ux + momentum[0] / rho, inner.uy + momentum[1] / rho,
+          inner.uz + momentum[2] / rho};
+}
+
 void PrepareFarField(Real* values, GpuArray<detail::OpenFaceState, 6> refs,
                      detail::PopulationStencil stencil) {
   ParallelFor(30, [=] AMREX_GPU_DEVICE(int n) noexcept {
@@ -313,7 +401,7 @@ void OpenBoundary::Apply(bool old_step_even,
       };
   // The interior neighbour is in this FAB and cannot be another extrapolated
   // face. After reflection it is also valid along walls and specular planes.
-  auto const extrapolate =
+  auto const close_plane =
       [=] AMREX_GPU_DEVICE(Array4<Population> const& state,
                            Array4<Population const> const& stored,
                            int local_box, int i, int j, int k, int face,
@@ -324,6 +412,11 @@ void OpenBoundary::Apply(bool old_step_even,
             face_conditions[face] == BoundaryCondition::VelocityInlet;
         auto const reference_velocity = references[face].velocity;
         Real const reference_density = references[face].density;
+        if (inlet && !wall_edge) {
+          RegularizedInlet(post_step_reader, stored, state, i, j, k, axis,
+                           offset, reference_velocity, store_population);
+          return;
+        }
         GpuArray<int, 3> inner_cell{i, j, k};
         inner_cell[axis] += offset;
         Real inner_populations[d3q19::ndir];
@@ -332,29 +425,37 @@ void OpenBoundary::Apply(bool old_step_even,
         Moments const inner = post_step_reader.MomentsFrom(
             inner_populations, local_box, inner_cell[0], inner_cell[1],
             inner_cell[2]);
+        if (!wall_edge) {
+          auto const u =
+              OutletVelocity(post_step_reader, stored, i, j, k, axis, -offset,
+                             reference_density, inner, inner_populations);
+          for (int q = 0; q < d3q19::ndir; ++q)
+            store_population(state, i, j, k, q,
+                             Equilibrium(weights[q], cx[q], cy[q], cz[q],
+                                         reference_density, u[0], u[1], u[2]));
+          return;
+        }
         Real const rho = inlet ? inner.rho : reference_density;
         Real const ux = inlet ? reference_velocity[0] : inner.ux;
         Real const uy = inlet ? reference_velocity[1] : inner.uy;
         Real const uz = inlet ? reference_velocity[2] : inner.uz;
         for (int q = 0; q < d3q19::ndir; ++q) {
-          if (wall_edge) {
-            // Preserve bounced links, including diagonals crossing both faces.
-            GpuArray<int, 3> const direction{cx[q], cy[q], cz[q]};
-            if (direction[axis] * offset <= 0)
-              continue;
-            GpuArray<int, 3> const cell{i, j, k};
-            bool bounced = false;
-            for (int d = 0; d < 3; ++d) {
-              int const source = cell[d] - direction[d];
-              bounced |=
-                  (source < domain_lo[d] &&
-                   face_conditions[2 * d] == BoundaryCondition::NoSlipWall) ||
-                  (source > domain_hi[d] &&
-                   face_conditions[2 * d + 1] == BoundaryCondition::NoSlipWall);
-            }
-            if (bounced)
-              continue;
+          // Preserve bounced links, including diagonals crossing both faces.
+          GpuArray<int, 3> const direction{cx[q], cy[q], cz[q]};
+          if (direction[axis] * offset <= 0)
+            continue;
+          GpuArray<int, 3> const cell{i, j, k};
+          bool bounced = false;
+          for (int d = 0; d < 3; ++d) {
+            int const source = cell[d] - direction[d];
+            bounced |=
+                (source < domain_lo[d] &&
+                 face_conditions[2 * d] == BoundaryCondition::NoSlipWall) ||
+                (source > domain_hi[d] &&
+                 face_conditions[2 * d + 1] == BoundaryCondition::NoSlipWall);
           }
+          if (bounced)
+            continue;
           Real const population =
               Equilibrium(weights[q], cx[q], cy[q], cz[q], rho, ux, uy, uz) +
               inner_populations[q] -
@@ -373,7 +474,7 @@ void OpenBoundary::Apply(bool old_step_even,
     auto const stored = stored_states[local_box];
     if (face_id >= 0) {
       if (IsExtrapolated(face_conditions[face_id])) {
-        extrapolate(state, stored, local_box, i, j, k, face_id, false);
+        close_plane(state, stored, local_box, i, j, k, face_id, false);
         return;
       }
       constexpr auto outgoing = d3q19::outgoing_face_directions;
@@ -399,7 +500,7 @@ void OpenBoundary::Apply(bool old_step_even,
       wall |= type == BoundaryCondition::NoSlipWall;
     }
     if (extrapolated >= 0 && far_face < 0) {
-      extrapolate(state, stored, local_box, i, j, k, extrapolated, wall);
+      close_plane(state, stored, local_box, i, j, k, extrapolated, wall);
       return;
     }
     auto ambient = references[far_face];

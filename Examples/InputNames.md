@@ -69,9 +69,11 @@ boundary.z_max.type = periodic
 | `symmetry` | 流场镜面对称 | 无 |
 | `no_slip_wall` | 静止无滑移壁面，采用半格回弹 | 无 |
 | `slip_wall` | 不可穿透、切向自由滑移的固定平面 | 无 |
-| `velocity_inlet` | 给定入口速度 | `velocity` |
-| `density_outlet` | 固定出口密度 | `density` |
+| `velocity_inlet` | 局部正则化定速度入口 | `velocity` |
+| `density_outlet` | 配矩修正定压力出口，给定目标密度 | `density` |
 | `far_field` | 对来自域外的缺失方向按给定状态重构 | `density` 和 `velocity` |
+
+速度入口和定压力出口各有一种实现。格子单位下 `p = ρ/3`，出口仍填密度，例如目标压力为 1/3 时填 `density = 1`。预检和运行记录中的 `local_regularized_velocity` 与 `moment_corrected_pressure` 用于识别算法，无需写入输入文件。
 
 `slip_wall` 和 `symmetry` 共用镜面反射算法。前者代表完全滑移壁面，后者代表对称截面。当前不支持有限滑移长度、移动壁面或可变形自由表面。
 
@@ -410,6 +412,8 @@ checkpoint.interval = 50
 当前程序不读取历史分片归档。若需继续使用分片断点，请保留原程序、原案例包和配套归档。切换到当前版本时，请重新生成案例包并从初态运行。
 
 标准构建为每层生成一个 `State.h5`，索引保存在文件内。续算使用 `restart.path = state_100`。只接受与当前案例和模型匹配、头中带 `mpio storage=2` 的 HDF5 V3 断点。旧数据须按[算例升级步骤](README.md#升级旧算例包)重新生成。
+
+**开放面的续算。** 按实际使用的边界写入 `inlet=local_regularized_velocity` 和 `outlet=moment_corrected_pressure`。本支线更名前的同算法断点可以直接续算，下一次保存自动使用正式名称。其他出口算法的断点不能混用。缺少适用标识或模型不一致时，预检和启动均会拒绝恢复。可以保留原程序续算，或用兼容的 V25 包从初态重算，另选输出目录。无需为纯周期或仅远场的无缓冲算例补写进出口标识。
 
 **历史分层断点。** 分层精确续算要求断点头包含 `coarse_fine=chen2006_v1`，且模型、精度和案例包等与原计算一致。旧断点缺少该标识时，即使原程序使用了 Chen 2006，也无法只凭文件证明这一点。请保留原程序继续计算，或删除配置中的 `restart.path` 并使用新的输出名从重新生成的算例包开始。不要手工修改断点头。转换 HDF5 容器不会补充算法来源。单层断点不要求该标识。
 

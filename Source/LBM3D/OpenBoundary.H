@@ -23,7 +23,9 @@ struct OpenFaceState {
 };
 } // namespace detail
 
-// Inlets and outlets extrapolate from the adjacent cell along one axis.
+// Velocity planes use local stress regularization. Density planes use
+// in-plane moments and an adjacent-cell correction at fixed density.
+// No-slip junctions extrapolate only missing, unreflected links.
 // At far-field intersections fill only missing links after reflection;
 // a reflected link stays with ReflectingBoundary when its source exists.
 class OpenBoundary {

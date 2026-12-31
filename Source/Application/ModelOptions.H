@@ -6,6 +6,7 @@
 #include <iosfwd>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 
 namespace lbm3d {
@@ -205,6 +206,8 @@ struct ModelOptions {
   void AppendIdentity(std::ostream& out) const;
 };
 
+// The previous spelling is only for reading checkpoints of the same closures.
+std::string OpenBoundaryIdentity(CaseInput const& source, bool legacy = false);
 void ReadModelOptions(input::OptionReader& options);
 
 } // namespace lbm3d

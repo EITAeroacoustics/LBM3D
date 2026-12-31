@@ -126,13 +126,31 @@ PhysicsParameters ModelOptions::Parameters() const {
   return physics;
 }
 
+std::string OpenBoundaryIdentity(CaseInput const& source, bool legacy) {
+  bool inlet = false, outlet = false;
+  for (int face = 0; face < 6; ++face) {
+    auto const condition = source.package.boundary.Face(face);
+    inlet |= condition == BoundaryCondition::VelocityInlet;
+    outlet |= condition == BoundaryCondition::DensityOutlet;
+  }
+  std::string identity;
+  if (inlet)
+    identity +=
+        legacy ? " inlet=regularized_v1" : " inlet=local_regularized_velocity";
+  if (outlet)
+    identity +=
+        legacy ? " outlet=moment_v2" : " outlet=moment_corrected_pressure";
+  return identity;
+}
+
 void ModelOptions::ValidatePackage(CaseInput const& source, double nu,
                                    std::ostream* report) const {
   auto const& package = source.package;
   // Use the checkpoint formatter. Emit
   // before restart validation so a rejected configuration is still comparable.
   if (report) {
-    *report << std::setprecision(17) << "# model_identity nu=" << nu;
+    *report << std::setprecision(17) << "# model_identity nu=" << nu
+            << OpenBoundaryIdentity(source);
     AppendIdentity(*report);
   }
   for (int level = 0; level < LevelCount(package); ++level) {

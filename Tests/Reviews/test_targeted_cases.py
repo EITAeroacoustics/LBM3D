@@ -181,22 +181,27 @@ class TargetedCases(unittest.TestCase):
             (package / "Complete").write_text("LBM3D_CASE_V25")
 
         self.launch.side_effect = prepare
-        for options, count, preflight in (
-            ([], 9, True),
-            (["--only", "input"], 0, True),
-            (["--only", "reflection"], 4, False),
-            (["--only", "inlet", "--only", "far-field"], 9, False),
+        for options, count, preflight, outlets in (
+            ([], 11, True, [1, 2]),
+            (["--only", "input"], 0, True, []),
+            (["--only", "reflection"], 4, False, []),
+            (["--only", "inlet", "--only", "far-field"], 11, False, [1, 2]),
         ):
             with (
                 patch.object(sys, "argv", ["T23", __file__, __file__, *options]),
                 patch.object(faces, "check_inlet_directions") as directions,
                 patch.object(faces, "run", return_value=({}, b"")) as run,
                 patch.object(faces, "check_inlet"),
+                patch.object(faces, "outlet_after_two_steps", return_value=range(19)),
+                patch.object(faces, "face_populations", return_value=range(19)) as read,
                 patch.object(faces, "check_uniform"),
                 patch.object(faces, "check_far_incoming"),
             ):
                 faces.main()
                 self.assertEqual(run.call_count, count * 9)
+                self.assertEqual(
+                    [call.args[2] for call in read.call_args_list], outlets
+                )
                 self.assertEqual(directions.called, preflight)
 
     def test_lifecycle_subset_union_and_allocation(self):

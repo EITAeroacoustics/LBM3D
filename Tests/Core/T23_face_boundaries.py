@@ -76,30 +76,118 @@ def check_far_incoming(package, storage, densities):
     assert checked == 6 * 16**2 + 16
 
 
-def check_inlet(package, storage, prescribed):
-    # At even steps the x-min interior point must follow the prescribed
-    # speed, even though the initial flow was at rest.
+def equilibrium(velocity):
+    directions = list(zip(CX, CY, CZ, strict=True))
+    weights = [w / 36 for w in WEIGHTS]
+    speed2 = sum(u**2 for u in velocity)
+    unit_eq = []
+    for c, w in zip(directions, weights, strict=True):
+        cu = sum(a * b for a, b in zip(c, velocity, strict=True))
+        unit_eq.append(
+            w * (1 + 3 * cu + 4.5 * (cu**2 + cu**3) - 1.5 * speed2 * (1 + 3 * cu))
+        )
+
+    return unit_eq
+
+
+def inlet_after_two_steps(velocity, nu):
+    """Independent D3Q19 projection for an x-min velocity step from rest."""
+    directions = list(zip(CX, CY, CZ, strict=True))
+    weights = [w / 36 for w in WEIGHTS]
+    unit_eq = equilibrium(velocity)
+    # Directly contract the two lattice directions, without constructing
+    # the solver's six stress components. At step two only tangential
+    # arrivals have collided on the inlet. Outgoing links still come from rest.
+    arrived = weights.copy()
+    for step in (1, 2):
+        rho = sum((1 - cx) * f for cx, f in zip(CX, arrived, strict=True)) / (
+            1 - velocity[0]
+        )
+        eq = [rho * value for value in unit_eq]
+        projected = []
+        for c, w in zip(directions, weights, strict=True):
+            total = 0.0
+            for q, d in enumerate(directions):
+                if d[0] > 0:
+                    continue
+                dot = sum(a * b for a, b in zip(c, d, strict=True))
+                kernel = dot**2 - sum(b**2 for b in d) / 3
+                total += (1 - d[0]) * (arrived[q] - eq[q]) * kernel
+            projected.append(4.5 * w * total)
+        if step == 1:
+            for q, cx in enumerate(CX):
+                if cx == 0:
+                    arrived[q] = eq[q] + (1 - 1 / (0.5 + 3 * nu)) * projected[q]
+    return [a + b for a, b in zip(eq, projected, strict=True)]
+
+
+def outlet_after_two_steps(velocity, density, face):
+    """Two uniform steps with a pressure jump, using analytic plane moments."""
+    axis = face // 2
+    sign = 1 if face % 2 else -1
+    components = (CX, CY, CZ)
+    initial = equilibrium(velocity)
+    boundary = initial
+    for _ in range(2):
+        # All source cells were equilibria before this stream. Only the
+        # inward group at the adjacent cell comes from the outlet.
+        inner = [
+            boundary[q] if sign * c < 0 else initial[q]
+            for q, c in enumerate(components[axis])
+        ]
+        rho = sum(inner)
+        u = [
+            sum(c * f for c, f in zip(row, inner, strict=True)) / rho
+            for row in components
+        ]
+        plane = [q for q, c in enumerate(components[axis]) if c == 0]
+        mass = 2 / 3 - u[axis] ** 2
+        bulk = -rho * (5 / 9 + 2 * sum(v * v for v in u) / 3)
+        for q, f in enumerate(inner):
+            normal2 = components[axis][q] ** 2
+            bulk += f * (normal2 + 0.5) * (sum(r[q] ** 2 for r in components) - normal2)
+        correction = sum(boundary[q] for q in plane) - density * mass
+        correction -= (rho - density) / 5 + bulk / 2
+        result = u.copy()
+        result[axis] += sign * correction / density
+        for d, row in enumerate(components):
+            if d != axis:
+                flux = sum(row[q] * boundary[q] for q in plane)
+                result[d] += flux / density - u[d] * (mass + u[3 - d - axis] ** 2 / 2)
+        boundary = [density * f for f in equilibrium(result)]
+    return boundary
+
+
+def face_populations(package, storage, face):
+    # At even steps all 19 physical populations are local.
+    x, y, z = [15 * (face % 2) if d == face // 2 else 8 for d in range(3)]
     offset = 0
     for match in BOX.findall((package / "Header").read_text()):
         lx, ly, lz, hx, hy, hz = map(int, match)
         nx, ny, nz = hx - lx + 1, hy - ly + 1, hz - lz + 1
         count = nx * ny * nz
-        if lx == 0 and ly <= 8 <= hy and lz <= 8 <= hz:
-            index = nx * ((8 - ly) + ny * (8 - lz))
-            populations = [
+        if lx <= x <= hx and ly <= y <= hy and lz <= z <= hz:
+            index = x - lx + nx * ((y - ly) + ny * (z - lz))
+            return [
                 struct.unpack_from("<f", storage, offset + 4 * (q * count + index))[0]
                 + weight / 36
                 for q, weight in enumerate(WEIGHTS)
             ]
-            for axis, expected in zip((CX, CY, CZ), prescribed, strict=True):
-                speed = sum(
-                    value * direction
-                    for value, direction in zip(populations, axis, strict=True)
-                ) / sum(populations)
-                assert abs(speed - expected) < 1.0e-6, (speed, expected)
-            return
         offset += 4 * 19 * count
-    raise AssertionError("Missing inlet point")
+    raise AssertionError(f"Missing face point {face}")
+
+
+def check_inlet(package, storage, prescribed, reference=None):
+    populations = face_populations(package, storage, 0)
+    if reference is not None:
+        error = max(abs(a - b) for a, b in zip(populations, reference, strict=True))
+        assert error < 1.0e-7, ("regularized inlet", error)
+    for axis, expected in zip((CX, CY, CZ), prescribed, strict=True):
+        speed = sum(
+            value * direction
+            for value, direction in zip(populations, axis, strict=True)
+        ) / sum(populations)
+        assert abs(speed - expected) < 1.0e-6, (speed, expected)
 
 
 def check_inlet_directions(writer):
@@ -152,9 +240,12 @@ def main():
     vertical = (0.0, 0.0, 0.01)
     oblique = (0.02, -0.007, 0.004)
     channel = (INLET, OUTLET, PERIODIC, PERIODIC, PERIODIC, PERIODIC)
+    reverse_channel = (PERIODIC, PERIODIC, OUTLET, INLET, PERIODIC, PERIODIC)
     for name, types, initial, velocity in (
         ("oblique", channel, REST, oblique),
         ("oblique_uniform", channel, oblique, oblique),
+        ("pulse_x", channel, oblique, oblique),
+        ("pulse_y", reverse_channel, oblique, oblique),
         ("six_far", (FAR,) * 6, flow, flow),
         ("independent", (FAR,) * 6, REST, REST),
         ("slip", (FAR, OUTLET, SLIP, "symmetry", PERIODIC, PERIODIC), flow, flow),
@@ -177,6 +268,9 @@ def main():
             if name == "independent"
             else [1.0] * 6
         )
+        if name.startswith("pulse_"):
+            outlet = types.index(OUTLET)
+            densities[outlet] = 0.99
         with tempfile.TemporaryDirectory(prefix="lbm3d-face-") as directory:
             work = Path(directory)
             package = work / "package"
@@ -219,10 +313,26 @@ def main():
                         if name == "independent":
                             if steps % 2 == 0:
                                 check_far_incoming(package, captured, densities)
+                        elif name.startswith("pulse_"):
+                            if steps == 2:
+                                expected = outlet_after_two_steps(
+                                    velocity, densities[outlet], outlet
+                                )
+                                actual = face_populations(package, captured, outlet)
+                                error = max(
+                                    abs(a - b)
+                                    for a, b in zip(actual, expected, strict=True)
+                                )
+                                assert error < 1.0e-7, ("moment outlet", name, error)
                         elif initial == velocity:
                             check_uniform(package, captured, steps, velocity)
                         elif steps % 2 == 0:
-                            check_inlet(package, captured, velocity)
+                            reference = (
+                                inlet_after_two_steps(velocity, 0.1)
+                                if name == "oblique" and steps == 2
+                                else None
+                            )
+                            check_inlet(package, captured, velocity, reference)
             print(f"FACE_PASS {name}", flush=True)
     if args.only:
         print("FACE_SELECTED_PASS", *sorted(set(args.only)))
