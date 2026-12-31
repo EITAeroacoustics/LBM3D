@@ -1,0 +1,86 @@
+--- a/Source/Application/Checkpoint.cpp
++++ b/Source/Application/Checkpoint.cpp
+@@ -293,7 +293,7 @@
+   if (inlet)
+     out << " inlet=regularized_v1";
+   if (outlet)
+-    out << " outlet=research_mixed_eq3";
++    out << " outlet=research_unit_eq3";
+   input_options.Model().AppendIdentity(out);
+   // A raw AA array does not identify the method used at a refinement seam.
+   if (levels > 1)
+--- a/Source/LBM3D/OpenBoundary.cpp
++++ b/Source/LBM3D/OpenBoundary.cpp
+@@ -339,12 +339,12 @@
+     owners.push_back(distribution.DistributionMap()[box]);
+     source.push_back(box);
+   }
+-  m_speed.define(BoxArray(std::move(cuts)), DistributionMapping(owners), 4,
++  m_speed.define(BoxArray(std::move(cuts)), DistributionMapping(owners), 3,
+                  IntVect(0, 3, 3));
+   m_period = Periodicity(IntVect(0, domain.length(1), domain.length(2)));
+   std::vector<int> map(distribution.local_size(), -1);
+   for (MFIter it(m_speed, false); it.isValid(); ++it) {
+-    m_speed_bytes += 4 * m_speed[it].box().numPts() * sizeof(Real);
++    m_speed_bytes += 3 * m_speed[it].box().numPts() * sizeof(Real);
+     int const local = distribution.localindex(source[it.index()]);
+     AMREX_ALWAYS_ASSERT(local >= 0);
+     map[local] = it.LocalIndex();
+@@ -434,20 +434,17 @@
+     if (i != end)
+       return;
+     auto u = RelativeVelocity(reader, stored[local], i, j, k, rho);
+-    // Keep the raw normal solution separate from its pressure correction.
+-    speed[id[local]](i, j, k, 1) = u[0];
+     Real inner = 0;
+     for (int q = 0; q < d3q19::ndir; ++q)
+       inner += reader.Read(stored[local], i - 1, j, k, q);
+     // Pressure defect in velocity units, (p_inner-p_b)/(rho_b*c_s).
+     u[0] -= (1 / std::sqrt(3.)) * (inner - rho) / rho;
+-    speed[id[local]](i, j, k, 0) = u[0];
+-    speed[id[local]](i, j, k, 2) = u[1];
+-    speed[id[local]](i, j, k, 3) = u[2];
++    for (int d = 0; d < 3; ++d)
++      speed[id[local]](i, j, k, d) = u[d];
+   });
+   Gpu::streamSynchronize();
+-  // Every rank participates. Exchange the two normal fields only.
+-  m_speed.FillBoundary(0, 2, m_period);
++  // Every rank participates. Only the normal component needs a halo.
++  m_speed.FillBoundary(0, 1, m_period);
+ }
+
+ void OpenBoundary::Apply(bool old_step_even,
+@@ -512,18 +509,8 @@
+         for (int dy = -3; dy <= 3; ++dy)
+           for (int dz = -3; dz <= 3; ++dz)
+             normal += kernel[dy + 3] * kernel[dz + 3] * p(i, j + dy, k + dz, 0);
+-        Real correction = 0;
+-        // Retain the outgoing mixed transverse residual. In each axis
+-        // the residual is identity minus three binomial averages. This
+-        // vanishes for uniform flow and for waves along either single axis.
+-        constexpr GpuArray<Real, 7> residual = {-1, -6, -15, 44, -15, -6, -1};
+-        for (int dy = -3; dy <= 3; ++dy)
+-          for (int dz = -3; dz <= 3; ++dz)
+-            correction +=
+-                residual[dy + 3] * residual[dz + 3] * p(i, j + dy, k + dz, 1);
+-        correction /= (64. * 64.);
+-        GpuArray<Real, 3> const u = {normal / (216. * 216.) + correction,
+-                                     p(i, j, k, 2), p(i, j, k, 3)};
++        GpuArray<Real, 3> const u = {normal / (216. * 216.), p(i, j, k, 1),
++                                     p(i, j, k, 2)};
+         for (int q = 0; q < d3q19::ndir; ++q)
+           store_population(state, i, j, k, q,
+                            Equilibrium(weights[q], cx[q], cy[q], cz[q],
+--- a/Source/LBM3D/OpenBoundary.H
++++ b/Source/LBM3D/OpenBoundary.H
+@@ -28,8 +28,7 @@
+ // outlet uses the 14 known links for the normal relative momentum and
+ // just the five outward links for the tangential relative momenta.
+ // Apply a pressure correction and transverse average to the normal
+-// component only. Reintroduce the outgoing transverse residual.
+-// Restricted to a periodic axial research channel.
++// component only. Restricted to a periodic axial research channel.
+ // No-slip junctions extrapolate only missing, unreflected links.
+ // At far-field intersections fill only missing links after reflection;
+ // a reflected link stays with ReflectingBoundary when its source exists.

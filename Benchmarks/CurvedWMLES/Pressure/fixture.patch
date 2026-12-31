@@ -1,0 +1,36 @@
+--- a/Source/Preprocess/UniformCase.cpp
++++ b/Source/Preprocess/UniformCase.cpp
+@@ -23,8 +23,31 @@
+       "Uniform initial density must be positive and all fields finite.");
+
+   PreprocessCase result;
+-  result.initial_condition = [uniform](InitialMacroWriter& writer) {
+-    writer.Fill([uniform](int, int, int) noexcept { return uniform; });
++  int my = 0, mz = 0, center = 0;
++  double amplitude=0., width=2., carrier=0.;
++  case_pp.get("pulse_y",my);
++  case_pp.get("pulse_z",mz);
++  case_pp.get("pulse_center",center);
++  case_pp.get("pulse_width",width);
++  case_pp.get("pulse_carrier",carrier);
++  case_pp.get("pulse_amplitude",amplitude);
++  result.initial_condition = [=](InitialMacroWriter& writer) {
++    writer.Fill([=](int i, int j, int k) noexcept {
++      auto state = uniform;
++      double const x = i-center;
++      double const ky = (2.*3.141592653589793/96.)*my;
++      double const kz = (2.*3.141592653589793/96.)*mz;
++      double const d = amplitude*std::exp(-.5*x*x/(width*width))*
++                       std::cos(carrier*x+ky*j+kz*k);
++      state.rho += d;
++      if (carrier>0.) {
++          double const scale = d/std::sqrt(3*(carrier*carrier+ky*ky+kz*kz));
++          state.ux+=carrier*scale;
++          state.uy+=ky*scale;
++          state.uz+=kz*scale;
++      }
++      return state;
++    });
+   };
+   if (case_pp.contains("x_min.type")) {
+     auto& boundary = result.boundary;

@@ -1,0 +1,139 @@
+--- a/Source/LBM3D/OpenBoundary.cpp
++++ b/Source/LBM3D/OpenBoundary.cpp
+@@ -224,45 +224,6 @@
+   }
+ }
+
+-// Fixed-density plane. Use the nine arrived, in-plane populations before
+-// overwriting any AA slot. Feed back only a scalar from the inner residual,
+-// never its full kinetic state. See Benchmarks/CurvedWMLES/outlet.md.
+-AMREX_GPU_DEVICE AMREX_FORCE_INLINE GpuArray<Real, 3>
+-OutletVelocity(PhysicalPopulationReader const& reader,
+-               Array4<Population const> const& stored, int i, int j, int k,
+-               int axis, int outward, Real rho, Moments const& inner,
+-               Real const* populations) {
+-  constexpr auto cx = d3q19::cx;
+-  constexpr auto cy = d3q19::cy;
+-  constexpr auto cz = d3q19::cz;
+-  constexpr auto weights = d3q19::weight_numerators;
+-  Real mass = 0, bulk = 0;
+-  GpuArray<Real, 3> momentum{};
+-  for (int q = 0; q < d3q19::ndir; ++q) {
+-    int const normal = axis == 0 ? cx[q] : axis == 1 ? cy[q] : cz[q];
+-    int const tangent2 =
+-        cx[q] * cx[q] + cy[q] * cy[q] + cz[q] * cz[q] - normal * normal;
+-    Real const w = Real(weights[q]) / d3q19::weight_denominator;
+-    if (normal == 0) {
+-      Real const delta = reader.Read(stored, i, j, k, q) -
+-                         Equilibrium(w, cx[q], cy[q], cz[q], rho, inner.ux,
+-                                     inner.uy, inner.uz);
+-      mass += delta;
+-      momentum[0] += cx[q] * delta;
+-      momentum[1] += cy[q] * delta;
+-      momentum[2] += cz[q] * delta;
+-    }
+-    // Q_nntt + Pi_tt/2 has no deviatoric second-order projection.
+-    Real const residual =
+-        populations[q] - Equilibrium(w, cx[q], cy[q], cz[q], inner.rho,
+-                                     inner.ux, inner.uy, inner.uz);
+-    bulk += tangent2 * (normal * normal + 0.5) * residual;
+-  }
+-  momentum[axis] = outward * (mass - 0.2 * (inner.rho - rho) - 0.5 * bulk);
+-  return {inner.ux + momentum[0] / rho, inner.uy + momentum[1] / rho,
+-          inner.uz + momentum[2] / rho};
+-}
+-
+ void PrepareFarField(Real* values, GpuArray<detail::OpenFaceState, 6> refs,
+                      detail::PopulationStencil stencil) {
+   ParallelFor(30, [=] AMREX_GPU_DEVICE(int n) noexcept {
+@@ -293,6 +254,12 @@
+         state.density,
+         {state.velocity[0], state.velocity[1], state.velocity[2]}};
+   }
++  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
++      m_face_conditions[0] == BoundaryCondition::VelocityInlet &&
++          m_face_conditions[1] == BoundaryCondition::DensityOutlet &&
++          m_face_conditions[2] == BoundaryCondition::Periodic &&
++          m_face_conditions[4] == BoundaryCondition::Periodic,
++      "Research zou outlet requires an axial pressure channel");
+   auto const planes = detail::BoundaryFaces(domain);
+   bool has_far = false;
+   std::vector<OpenGroup> groups;
+@@ -417,51 +384,23 @@
+                            offset, reference_velocity, store_population);
+           return;
+         }
+-        GpuArray<int, 3> inner_cell{i, j, k};
+-        inner_cell[axis] += offset;
+-        Real inner_populations[d3q19::ndir];
+-        post_step_reader.ReadCell(stored, inner_cell[0], inner_cell[1],
+-                                  inner_cell[2], inner_populations);
+-        Moments const inner = post_step_reader.MomentsFrom(
+-            inner_populations, local_box, inner_cell[0], inner_cell[1],
+-            inner_cell[2]);
+-        if (!wall_edge) {
+-          auto const u =
+-              OutletVelocity(post_step_reader, stored, i, j, k, axis, -offset,
+-                             reference_density, inner, inner_populations);
+-          for (int q = 0; q < d3q19::ndir; ++q)
+-            store_population(state, i, j, k, q,
+-                             Equilibrium(weights[q], cx[q], cy[q], cz[q],
+-                                         reference_density, u[0], u[1], u[2]));
+-          return;
+-        }
+-        Real const rho = inlet ? inner.rho : reference_density;
+-        Real const ux = inlet ? reference_velocity[0] : inner.ux;
+-        Real const uy = inlet ? reference_velocity[1] : inner.uy;
+-        Real const uz = inlet ? reference_velocity[2] : inner.uz;
++
++        // XLB ZouHeBC pressure, axial EQ3 target. Retain all known links.
++        Real sum = 0;
++        for (int q = 0; q < d3q19::ndir; ++q)
++          if (cx[q] >= 0)
++            sum += (1 + cx[q]) * post_step_reader.Read(stored, i, j, k, q);
++        Real const ux = sum / reference_density - 1;
+         for (int q = 0; q < d3q19::ndir; ++q) {
+-          // Preserve bounced links, including diagonals crossing both faces.
+-          GpuArray<int, 3> const direction{cx[q], cy[q], cz[q]};
+-          if (direction[axis] * offset <= 0)
++          if (cx[q] >= 0)
+             continue;
+-          GpuArray<int, 3> const cell{i, j, k};
+-          bool bounced = false;
+-          for (int d = 0; d < 3; ++d) {
+-            int const source = cell[d] - direction[d];
+-            bounced |=
+-                (source < domain_lo[d] &&
+-                 face_conditions[2 * d] == BoundaryCondition::NoSlipWall) ||
+-                (source > domain_hi[d] &&
+-                 face_conditions[2 * d + 1] == BoundaryCondition::NoSlipWall);
+-          }
+-          if (bounced)
+-            continue;
+-          Real const population =
+-              Equilibrium(weights[q], cx[q], cy[q], cz[q], rho, ux, uy, uz) +
+-              inner_populations[q] -
+-              Equilibrium(weights[q], cx[q], cy[q], cz[q], inner.rho, inner.ux,
+-                          inner.uy, inner.uz);
+-          store_population(state, i, j, k, q, population);
++          int const r = opposite[q];
++          Real const value = post_step_reader.Read(stored, i, j, k, r) +
++                             Equilibrium(weights[q], cx[q], cy[q], cz[q],
++                                         reference_density, ux, 0, 0) -
++                             Equilibrium(weights[r], cx[r], cy[r], cz[r],
++                                         reference_density, ux, 0, 0);
++          store_population(state, i, j, k, q, value);
+         }
+       };
+
+--- a/Source/Application/Checkpoint.cpp
++++ b/Source/Application/Checkpoint.cpp
+@@ -293,7 +293,7 @@
+   if (inlet)
+     out << " inlet=regularized_v1";
+   if (outlet)
+-    out << " outlet=moment_v2";
++    out << " outlet=research_zou_eq3";
+   input_options.Model().AppendIdentity(out);
+   // A raw AA array does not identify the method used at a refinement seam.
+   if (levels > 1)

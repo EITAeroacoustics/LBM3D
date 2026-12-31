@@ -2613,6 +2613,90 @@ class SelectionCoverageTest(unittest.TestCase):
             self.assertEqual(regression.wmles_regression.exit_status(invalid), 2)
             self.assertIn("fwh-p6-delivery", invalid["additional"])
 
+    def test_c2_replay_covers_all_three_studies(self):
+        for name in ("c2.patch", "replay.py"):
+            plan = regression.plan([f"Benchmarks/CurvedWMLES/Collision/{name}"])
+            self.assertEqual(
+                set(plan["additional"]),
+                {"collision-study", "pressure-study", "hydro-study"},
+            )
+
+    def test_isolated_collision_experiments_keep_solver_obligations(self):
+        base = "Benchmarks/CurvedWMLES/Collision/"
+        paths = [
+            base + name
+            for name in ("entropy.patch", "ports.patch", "paired.patch", "spectrum.py")
+        ]
+        for path in paths:
+            self.assertEqual(
+                set(regression.plan([path])["additional"]), {"collision-study"}
+            )
+        self.assertTrue(regression.plan([base + "unknown.py"])["unmapped"])
+        source = "Source/LBM3D/Collision.H"
+        mixed = regression.plan([source, *paths])
+        self.assertIn("collision-study", mixed["additional"])
+        self.assertTrue(set(regression.plan([source])["jobs"]) <= set(mixed["jobs"]))
+
+    def test_pressure_study_keeps_open_boundary_obligations(self):
+        folder = "Benchmarks/CurvedWMLES/Pressure/"
+        for name in (
+            "check.py",
+            "fd.patch",
+            "outward.patch",
+            "gates.csv",
+            "holdout.py",
+            "unit.patch",
+            "unit-storage.patch",
+            "mixed.patch",
+            "mixed-storage.patch",
+            "selection_gates.csv",
+            "selection_sphere.csv",
+            "selection_spectrum.csv",
+            "selection_modes.csv",
+            "selection_start.csv",
+            "spin.patch",
+            "re300.py",
+            "selection_re300.csv",
+            "selection_re300.png",
+            "selection_layers.png",
+            "selection_tail.csv",
+        ):
+            self.assertEqual(
+                set(regression.plan([folder + name])["additional"]), {"pressure-study"}
+            )
+        self.assertTrue(regression.plan([folder + "future.patch"])["unmapped"])
+        source = "Source/LBM3D/OpenBoundary.cpp"
+        mixed = regression.plan([source, folder + "guard.patch"])
+        self.assertIn("pressure-study", mixed["additional"])
+        self.assertTrue(set(regression.plan([source])["jobs"]) <= set(mixed["jobs"]))
+
+    def test_hydrodynamics_study_keeps_real_driver_obligations(self):
+        base = "Benchmarks/CurvedWMLES/Collision/Hydro/"
+        for name in (
+            "check.py",
+            "waves.py",
+            "boost.py",
+            "boost.patch",
+            "fixture.patch",
+            "eq2.patch",
+            "q2.patch",
+            "h6e.patch",
+        ):
+            self.assertEqual(
+                set(regression.plan([base + name])["additional"]), {"hydro-study"}
+            )
+        self.assertTrue(regression.plan([base + "future.patch"])["unmapped"])
+        core = regression.plan(["Source/LBM3D/Collision.H"])
+        for header in ("Transport", "Hydro6E"):
+            result = regression.plan([f"Source/LBM3D/{header}.H"])
+            self.assertFalse(result["unmapped"])
+            self.assertIn("hydro-study", result["additional"])
+            self.assertTrue(set(core["jobs"]) <= set(result["jobs"]))
+        driver = "Source/LBM3D/AdvanceAA.cpp"
+        mixed = regression.plan([base + "check.py", driver])
+        self.assertIn("hydro-study", mixed["additional"])
+        self.assertTrue(set(regression.plan([driver])["jobs"]) <= set(mixed["jobs"]))
+
     def test_offline_curved_analysis_keeps_real_driver_obligations(self):
         base = "Benchmarks/CurvedWMLES/"
         readers = list(regression.CURVED_READERS)

@@ -1,0 +1,53 @@
+--- a/Source/Application/ModelOptions.cpp
++++ b/Source/Application/ModelOptions.cpp
+@@ -129,6 +129,12 @@
+ void ModelOptions::ValidatePackage(CaseInput const& source, double nu,
+                                    std::ostream* report) const {
+   auto const& package = source.package;
++  if (LevelCount(package) != 1 || package.has_surfels ||
++      !source.geometries.front().isAllPeriodic() ||
++      !BodyForceZero(package.uniform_body_force) ||
++      !package.sponge_layout.boxes.empty())
++    throw std::invalid_argument(
++        "EQ2 probe requires an unforced, complete periodic level.");
+   // Use the checkpoint formatter. Emit
+   // before restart validation so a rejected configuration is still comparable.
+   if (report) {
+--- a/Source/LBM3D/Equilibrium.H
++++ b/Source/LBM3D/Equilibrium.H
+@@ -10,9 +10,7 @@
+ EquilibriumFromProjection(amrex::Real weight, amrex::Real cu, amrex::Real rho,
+                           amrex::Real ux, amrex::Real uy, amrex::Real uz) {
+   amrex::Real const speed_squared = ux * ux + uy * uy + uz * uz;
+-  return weight * rho *
+-         (1.0 + 3.0 * cu + 4.5 * cu * cu + 4.5 * cu * cu * cu -
+-          1.5 * speed_squared - 4.5 * speed_squared * cu);
++  return weight * rho * (1.0 + 3.0 * cu + 4.5 * cu * cu - 1.5 * speed_squared);
+ }
+
+ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real
+--- a/Source/LBM3D/LBM3D.cpp
++++ b/Source/LBM3D/LBM3D.cpp
+@@ -199,6 +199,10 @@
+       "Uniform body-force impulse must be finite; reduce the force density "
+       "or cell spacing.");
+   m_has_body_force = !BodyForceZero(case_definition.uniform_body_force);
++  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
++      m_geometry.isAllPeriodic() && m_grid_layout.covers_domain &&
++          !m_has_body_force && !m_sponge_strength,
++      "EQ2 probe requires an unforced, complete periodic level.");
+ }
+
+ LBM3D::PlanarWallView LBM3D::LastPlanarWall() const {
+--- a/Source/Model/NumericalModel.H
++++ b/Source/Model/NumericalModel.H
+@@ -4,7 +4,8 @@
+ namespace lbm3d {
+ // Shared by both executables. Storage schema numbers never identify a seam.
+ struct NumericalModel {
+-  static constexpr char const* kinetic = "D3Q19 BGK EQ3 AA dimensionless";
++  static constexpr char const* kinetic =
++      "D3Q19 BGK EQ2_PROBE_v1 AA dimensionless";
+   static constexpr char const* refinement = "coarse_fine=chen2006_v1";
+ };
+ } // namespace lbm3d

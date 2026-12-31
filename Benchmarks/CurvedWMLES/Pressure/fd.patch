@@ -1,0 +1,321 @@
+--- a/Source/LBM3D/OpenBoundary.cpp
++++ b/Source/LBM3D/OpenBoundary.cpp
+@@ -42,7 +42,8 @@
+ OpenBoundary::~OpenBoundary() = default;
+
+ std::size_t OpenBoundary::DeviceBytes() const {
+-  return m_faces.DeviceBytes() + m_far_values.size() * sizeof(Real) +
++  return m_speed_bytes + m_speed_index.size() * sizeof(int) +
++         m_faces.DeviceBytes() + m_far_values.size() * sizeof(Real) +
+          (m_mass ? m_mass->patches.DeviceBytes() : 0);
+ }
+
+@@ -224,45 +225,6 @@
+   }
+ }
+
+-// Fixed-density plane. Use the nine arrived, in-plane populations before
+-// overwriting any AA slot. Feed back only a scalar from the inner residual,
+-// never its full kinetic state. See Benchmarks/CurvedWMLES/outlet.md.
+-AMREX_GPU_DEVICE AMREX_FORCE_INLINE GpuArray<Real, 3>
+-OutletVelocity(PhysicalPopulationReader const& reader,
+-               Array4<Population const> const& stored, int i, int j, int k,
+-               int axis, int outward, Real rho, Moments const& inner,
+-               Real const* populations) {
+-  constexpr auto cx = d3q19::cx;
+-  constexpr auto cy = d3q19::cy;
+-  constexpr auto cz = d3q19::cz;
+-  constexpr auto weights = d3q19::weight_numerators;
+-  Real mass = 0, bulk = 0;
+-  GpuArray<Real, 3> momentum{};
+-  for (int q = 0; q < d3q19::ndir; ++q) {
+-    int const normal = axis == 0 ? cx[q] : axis == 1 ? cy[q] : cz[q];
+-    int const tangent2 =
+-        cx[q] * cx[q] + cy[q] * cy[q] + cz[q] * cz[q] - normal * normal;
+-    Real const w = Real(weights[q]) / d3q19::weight_denominator;
+-    if (normal == 0) {
+-      Real const delta = reader.Read(stored, i, j, k, q) -
+-                         Equilibrium(w, cx[q], cy[q], cz[q], rho, inner.ux,
+-                                     inner.uy, inner.uz);
+-      mass += delta;
+-      momentum[0] += cx[q] * delta;
+-      momentum[1] += cy[q] * delta;
+-      momentum[2] += cz[q] * delta;
+-    }
+-    // Q_nntt + Pi_tt/2 has no deviatoric second-order projection.
+-    Real const residual =
+-        populations[q] - Equilibrium(w, cx[q], cy[q], cz[q], inner.rho,
+-                                     inner.ux, inner.uy, inner.uz);
+-    bulk += tangent2 * (normal * normal + 0.5) * residual;
+-  }
+-  momentum[axis] = outward * (mass - 0.2 * (inner.rho - rho) - 0.5 * bulk);
+-  return {inner.ux + momentum[0] / rho, inner.uy + momentum[1] / rho,
+-          inner.uz + momentum[2] / rho};
+-}
+-
+ void PrepareFarField(Real* values, GpuArray<detail::OpenFaceState, 6> refs,
+                      detail::PopulationStencil stencil) {
+   ParallelFor(30, [=] AMREX_GPU_DEVICE(int n) noexcept {
+@@ -294,6 +256,39 @@
+         {state.velocity[0], state.velocity[1], state.velocity[2]}};
+   }
+   auto const planes = detail::BoundaryFaces(domain);
++  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
++      m_face_conditions[0] == BoundaryCondition::VelocityInlet &&
++          m_face_conditions[1] == BoundaryCondition::DensityOutlet &&
++          m_face_conditions[2] == BoundaryCondition::Periodic &&
++          m_face_conditions[4] == BoundaryCondition::Periodic &&
++          domain.length(0) >= 4,
++      "Research FD requires an axial pressure channel");
++  BoxList cuts;
++  Vector<int> owners;
++  std::vector<int> source;
++  auto const& layout = distribution.boxArray();
++  for (int box = 0; box < layout.size(); ++box) {
++    auto const face = layout[box] & planes[1];
++    if (!face.ok())
++      continue;
++    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
++        layout[box].length(0) >= 3,
++        "Research FD requires the last two interior cells in the outlet FAB");
++    cuts.push_back(face);
++    owners.push_back(distribution.DistributionMap()[box]);
++    source.push_back(box);
++  }
++  m_speed.define(BoxArray(std::move(cuts)), DistributionMapping(owners), 1,
++                 IntVect(0, 1, 1));
++  m_period = Periodicity(IntVect(0, domain.length(1), domain.length(2)));
++  std::vector<int> map(distribution.local_size(), -1);
++  for (MFIter it(m_speed, false); it.isValid(); ++it) {
++    m_speed_bytes += m_speed[it].box().numPts() * sizeof(Real);
++    int const local = distribution.localindex(source[it.index()]);
++    AMREX_ALWAYS_ASSERT(local >= 0);
++    map[local] = it.LocalIndex();
++  }
++  detail::CopyToDevice(map, m_speed_index);
+   bool has_far = false;
+   std::vector<OpenGroup> groups;
+   for (MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
+@@ -365,14 +360,37 @@
+   }
+ }
+
++// Snapshot before rewriting any AA slot, even at transverse rank interfaces.
++void OpenBoundary::GatherSpeed(PhysicalPopulationReader reader) {
++  auto const id = m_speed_index.data();
++  auto const speed = m_speed.arrays();
++  auto const stored = m_distribution.const_arrays();
++  Real const rho = m_reference[1].density;
++  detail::SubmitCells(m_faces, [=] AMREX_GPU_DEVICE(int local, int face, int i,
++                                                    int j, int k) noexcept {
++    if (face != 1)
++      return;
++    constexpr auto cx = d3q19::cx;
++    Real mass = 0;
++    for (int q = 0; q < d3q19::ndir; ++q)
++      if (cx[q] >= 0)
++        mass += (1 + cx[q]) * reader.Read(stored[local], i, j, k, q);
++    speed[id[local]](i, j, k) = mass / rho - 1;
++  });
++  m_speed.FillBoundary(m_period, true);
++}
++
+ void OpenBoundary::Apply(bool old_step_even,
+-                         PhysicalPopulationReader post_step_reader) {
++                         PhysicalPopulationReader post_step_reader, Real tau) {
+   BL_PROFILE("LBM.OpenBoundary::Apply");
++  GatherSpeed(post_step_reader);
+   if (m_faces.empty()) {
+     return;
+   }
+   if (m_mass)
+     SampleMass(post_step_reader, true);
++  auto const speed = m_speed.const_arrays();
++  auto const id = m_speed_index.data();
+   auto const references = m_reference;
+   auto const* far_values = m_far_values.data();
+   auto const& stencil = OpenStencil();
+@@ -401,69 +419,44 @@
+       };
+   // The interior neighbour is in this FAB and cannot be another extrapolated
+   // face. After reflection it is also valid along walls and specular planes.
+-  auto const close_plane =
+-      [=] AMREX_GPU_DEVICE(Array4<Population> const& state,
+-                           Array4<Population const> const& stored,
+-                           int local_box, int i, int j, int k, int face,
+-                           bool wall_edge) noexcept {
+-        int const axis = face / 2;
+-        int const offset = face % 2 ? -1 : 1;
+-        bool const inlet =
+-            face_conditions[face] == BoundaryCondition::VelocityInlet;
+-        auto const reference_velocity = references[face].velocity;
+-        Real const reference_density = references[face].density;
+-        if (inlet && !wall_edge) {
+-          RegularizedInlet(post_step_reader, stored, state, i, j, k, axis,
+-                           offset, reference_velocity, store_population);
+-          return;
+-        }
+-        GpuArray<int, 3> inner_cell{i, j, k};
+-        inner_cell[axis] += offset;
+-        Real inner_populations[d3q19::ndir];
+-        post_step_reader.ReadCell(stored, inner_cell[0], inner_cell[1],
+-                                  inner_cell[2], inner_populations);
+-        Moments const inner = post_step_reader.MomentsFrom(
+-            inner_populations, local_box, inner_cell[0], inner_cell[1],
+-            inner_cell[2]);
+-        if (!wall_edge) {
+-          auto const u =
+-              OutletVelocity(post_step_reader, stored, i, j, k, axis, -offset,
+-                             reference_density, inner, inner_populations);
+-          for (int q = 0; q < d3q19::ndir; ++q)
+-            store_population(state, i, j, k, q,
+-                             Equilibrium(weights[q], cx[q], cy[q], cz[q],
+-                                         reference_density, u[0], u[1], u[2]));
+-          return;
+-        }
+-        Real const rho = inlet ? inner.rho : reference_density;
+-        Real const ux = inlet ? reference_velocity[0] : inner.ux;
+-        Real const uy = inlet ? reference_velocity[1] : inner.uy;
+-        Real const uz = inlet ? reference_velocity[2] : inner.uz;
+-        for (int q = 0; q < d3q19::ndir; ++q) {
+-          // Preserve bounced links, including diagonals crossing both faces.
+-          GpuArray<int, 3> const direction{cx[q], cy[q], cz[q]};
+-          if (direction[axis] * offset <= 0)
+-            continue;
+-          GpuArray<int, 3> const cell{i, j, k};
+-          bool bounced = false;
+-          for (int d = 0; d < 3; ++d) {
+-            int const source = cell[d] - direction[d];
+-            bounced |=
+-                (source < domain_lo[d] &&
+-                 face_conditions[2 * d] == BoundaryCondition::NoSlipWall) ||
+-                (source > domain_hi[d] &&
+-                 face_conditions[2 * d + 1] == BoundaryCondition::NoSlipWall);
+-          }
+-          if (bounced)
+-            continue;
+-          Real const population =
+-              Equilibrium(weights[q], cx[q], cy[q], cz[q], rho, ux, uy, uz) +
+-              inner_populations[q] -
+-              Equilibrium(weights[q], cx[q], cy[q], cz[q], inner.rho, inner.ux,
+-                          inner.uy, inner.uz);
+-          store_population(state, i, j, k, q, population);
+-        }
+-      };
++  auto const close_plane = [=] AMREX_GPU_DEVICE(
++                               Array4<Population> const& state,
++                               Array4<Population const> const& stored,
++                               int local_box, int i, int j, int k, int face,
++                               bool wall_edge) noexcept {
++    int const axis = face / 2;
++    int const offset = face % 2 ? -1 : 1;
++    bool const inlet =
++        face_conditions[face] == BoundaryCondition::VelocityInlet;
++    auto const reference_velocity = references[face].velocity;
++    Real const reference_density = references[face].density;
++    if (inlet && !wall_edge) {
++      RegularizedInlet(post_step_reader, stored, state, i, j, k, axis, offset,
++                       reference_velocity, store_population);
++      return;
++    }
++    // Pressure data prescribe both tangential components as zero.
++    auto const p = speed[id[local_box]];
++    Real const u = p(i, j, k);
++    auto const a = post_step_reader.ReadMoments(stored, local_box, i - 1, j, k);
++    auto const b = post_step_reader.ReadMoments(stored, local_box, i - 2, j, k);
++    Real const dxu = (3 * u - 4 * a.ux + b.ux) / 2;
++    Real const dxv = (-4 * a.uy + b.uy) / 2;
++    Real const dxw = (-4 * a.uz + b.uz) / 2;
++    Real const dyu = (p(i, j + 1, k) - p(i, j - 1, k)) / 2;
++    Real const dzu = (p(i, j, k + 1) - p(i, j, k - 1)) / 2;
++    Real const scale = -reference_density * tau / 3;
++    Real const xx = 2 * scale * dxu;
++    Real const xy = scale * (dxv + dyu);
++    Real const xz = scale * (dxw + dzu);
++    for (int q = 0; q < d3q19::ndir; ++q) {
++      Real const stress =
++          (cx[q] * cx[q] - 1. / 3) * xx + 2 * cx[q] * (cy[q] * xy + cz[q] * xz);
++      Real const eq = Equilibrium(weights[q], cx[q], cy[q], cz[q],
++                                  reference_density, u, 0, 0);
++      store_population(state, i, j, k, q, eq + 4.5 * weights[q] * stress);
++    }
++  };
+
+   auto const states = m_distribution.arrays();
+   auto const stored_states = m_distribution.const_arrays();
+--- a/Source/Application/Checkpoint.cpp
++++ b/Source/Application/Checkpoint.cpp
+@@ -293,7 +293,7 @@
+   if (inlet)
+     out << " inlet=regularized_v1";
+   if (outlet)
+-    out << " outlet=moment_v2";
++    out << " outlet=research_fd2_eq3";
+   input_options.Model().AppendIdentity(out);
+   // A raw AA array does not identify the method used at a refinement seam.
+   if (levels > 1)
+--- a/Source/LBM3D/OpenBoundary.H
++++ b/Source/LBM3D/OpenBoundary.H
+@@ -2,6 +2,7 @@
+ #define LBM3D_OPEN_BOUNDARY_H_
+
+ #include "BoundaryPlan.H"
++#include <AMReX_MultiFab.H>
+ #include <AMReX_GpuContainers.H>
+
+ #include <D3Q19.H>
+@@ -23,11 +24,11 @@
+ };
+ } // namespace detail
+
+-// Velocity planes use local stress regularization. Density planes use
+-// in-plane moments and an adjacent-cell correction at fixed density.
+-// No-slip junctions extrapolate only missing, unreflected links.
+-// At far-field intersections fill only missing links after reflection;
+-// a reflected link stays with ReflectingBoundary when its source exists.
++// Velocity planes use local stress regularization. The research outlet is
++// restricted to x-high with both tangential directions periodic. No-slip
++// junctions extrapolate only missing, unreflected links. At far-field
++// intersections fill only missing links after reflection; a reflected link
++// stays with ReflectingBoundary when its source exists.
+ class OpenBoundary {
+ public:
+   OpenBoundary(DistributionFab& distribution, amrex::Box const& domain,
+@@ -35,6 +36,7 @@
+   ~OpenBoundary();
+   // CUDA extended lambdas require public enclosing methods and group types.
+   struct MassWindow;
++  void GatherSpeed(PhysicalPopulationReader reader);
+   void SampleMass(PhysicalPopulationReader reader, bool before);
+
+   void BeginMass(detail::AAWorkPlan const& plan);
+@@ -46,11 +48,17 @@
+                     EquilibriumSponge const& sponge, double tau);
+   // Enqueue after HaloExchange::Finish; the caller synchronizes after all
+   // boundary modules. old_step_even is the pre-advance step parity.
+-  void Apply(bool old_step_even, PhysicalPopulationReader post_step_reader);
++  void Apply(bool old_step_even, PhysicalPopulationReader post_step_reader,
++             amrex::Real tau);
+
+ private:
+   std::unique_ptr<MassWindow> m_mass;
+   DistributionFab& m_distribution;
++  // A scalar normal speed on the outlet plane, including one tangential halo.
++  amrex::MultiFab m_speed;
++  std::size_t m_speed_bytes = 0;
++  amrex::Periodicity m_period;
++  amrex::Gpu::DeviceVector<int> m_speed_index;
+   // A negative face denotes a disjoint edge or corner.
+   detail::BoundaryPlan<detail::BoundaryGroup<int>> m_faces;
+   amrex::GpuArray<int, 3> m_domain_lo{};
+--- a/Source/LBM3D/LBM3D.cpp
++++ b/Source/LBM3D/LBM3D.cpp
+@@ -281,7 +281,7 @@
+     PhysicalPopulationReader post_step_reader(
+         m_stencil.data(), old_step_even, m_force_impulse,
+         CurrentSpongeForceMask(), m_relaxation);
+-    m_open_boundary->Apply(old_step_even, post_step_reader);
++    m_open_boundary->Apply(old_step_even, post_step_reader, m_tau);
+   }
+   // Both modules enqueue on the current stream. Complete their writes
+   // before the next AA step can switch collision streams.

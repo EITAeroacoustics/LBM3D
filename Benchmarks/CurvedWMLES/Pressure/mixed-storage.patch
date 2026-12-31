@@ -1,0 +1,66 @@
+--- a/Source/Application/Checkpoint.cpp
++++ b/Source/Application/Checkpoint.cpp
+@@ -293,7 +293,7 @@
+   if (inlet)
+     out << " inlet=regularized_v1";
+   if (outlet)
+-    out << " outlet=research_mixed_eq3";
++    out << " outlet=research_mixedfix_eq3";
+   input_options.Model().AppendIdentity(out);
+   // A raw AA array does not identify the method used at a refinement seam.
+   if (levels > 1)
+--- a/Source/LBM3D/AdvanceAA.cpp
++++ b/Source/LBM3D/AdvanceAA.cpp
+@@ -51,16 +51,17 @@
+     return result;
+   }();
+   Real incoming[d3q19::ndir];
++  constexpr bool compensate = LBM_DISTRIBUTION_FP32 && !Sponge;
++  // Accumulate the stored deviations directly. Computing sum(f)-1
++  // can bias the rounding of a midpoint on the returning rest link.
++  Real before = 0;
+   for (int q = 0; q < d3q19::ndir; ++q) {
+-    if constexpr (Even) {
+-      incoming[q] = DecodePopulation(state(i, j, k, q), weights[q]);
+-    } else {
+-      int const sx = cx[q];
+-      int const sy = cy[q];
+-      int const sz = cz[q];
+-      incoming[q] = DecodePopulation(state(i - sx, j - sy, k - sz, opposite[q]),
+-                                     weights[q]);
+-    }
++    Population const raw =
++        Even ? state(i, j, k, q)
++             : state(i - cx[q], j - cy[q], k - cz[q], opposite[q]);
++    incoming[q] = DecodePopulation(raw, weights[q]);
++    if constexpr (compensate)
++      before += static_cast<Real>(raw);
+   }
+
+   CellCollision<Forced, Sponge> const collision(
+@@ -69,10 +70,13 @@
+   // All 19 reads finish before any write. Even reversal permutes local slots;
+   // odd target A[q, x+c_q] was read by this cell as incoming[opposite[q]].
+   // Each cell therefore writes exactly its own read-address set.
+-  for (int q = 0; q < d3q19::ndir; ++q) {
++  Real moving = 0;
++  for (int q = compensate ? 1 : 0; q < d3q19::ndir; ++q) {
+     Real const post_collision = collision.PopulationAfterCollision(
+         incoming[q], weights[q], cx[q], cy[q], cz[q], q);
+     Population const outgoing = EncodePopulation(post_collision, weights[q]);
++    if constexpr (compensate)
++      moving += static_cast<Real>(outgoing);
+     if constexpr (Even) {
+       state(i, j, k, opposite[q]) = outgoing;
+     } else {
+@@ -82,6 +86,10 @@
+       state(i + sx, j + sy, k + sz, q) = outgoing;
+     }
+   }
++  // Only q=0 carries the storage correction. Its first and second
++  // moments are zero. Type II cells keep their prescribed mass source.
++  if constexpr (compensate)
++    state(i, j, k, 0) = static_cast<Population>(before - moving);
+ }
+
+ template <bool Even, bool Forced, typename Relaxation>

@@ -1,0 +1,1321 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -508,6 +508,7 @@
+     Source/LBM3D/Spalding.H
+     Source/LBM3D/Distribution.H
+     Source/LBM3D/Equilibrium.H
++    Source/LBM3D/Hydro6E.H
+     Source/LBM3D/GridLayout.H
+     Source/LBM3D/InitialStateWriter.H
+     Source/LBM3D/ArrayCapacity.H
+--- a/Source/Application/Checkpoint.cpp
++++ b/Source/Application/Checkpoint.cpp
+@@ -290,10 +290,14 @@
+     inlet |= condition == BoundaryCondition::VelocityInlet;
+     outlet |= condition == BoundaryCondition::DensityOutlet;
+   }
+-  if (inlet)
+-    out << " inlet=regularized_v1";
+-  if (outlet)
+-    out << " outlet=moment_v2";
++  if (UseFluxPlanes(package.boundary)) {
++    out << " inlet=h6e_sixth_v1 outlet=h6e_flux_v1";
++  } else {
++    if (inlet)
++      out << " inlet=regularized_v1";
++    if (outlet)
++      out << " outlet=moment_v2";
++  }
+   input_options.Model().AppendIdentity(out);
+   // A raw AA array does not identify the method used at a refinement seam.
+   if (levels > 1)
+--- a/Source/Application/ModelOptions.cpp
++++ b/Source/Application/ModelOptions.cpp
+@@ -129,6 +129,14 @@
+ void ModelOptions::ValidatePackage(CaseInput const& source, double nu,
+                                    std::ostream* report) const {
+   auto const& package = source.package;
++  if (LevelCount(package) != 1 || package.has_surfels ||
++      !(source.geometries.front().isAllPeriodic() ||
++        UseFluxPlanes(package.boundary)) ||
++      !BodyForceZero(package.uniform_body_force) ||
++      !package.sponge_layout.boxes.empty())
++    throw std::invalid_argument(
++        "H6E requires a complete periodic or axial channel level without body "
++        "force or sponge.");
+   // Use the checkpoint formatter. Emit
+   // before restart validation so a rejected configuration is still comparable.
+   if (report) {
+--- a/Source/Application/RunPlan.cpp
++++ b/Source/Application/RunPlan.cpp
+@@ -263,6 +263,18 @@
+     if (volume.format == VolumeFormat::Plotfile &&
+         !FitsPlotfileExtrema(layout.boxes.size()))
+       throw std::overflow_error("Too many boxes for Plotfile min/max offsets");
++    // Bound the fused launch identically on all ranks. The AMReX CUDA
++    // MultiFab overload uses 128 threads and an int block count.
++#ifdef AMREX_USE_CUDA
++    constexpr int threads = 128;
++    constexpr auto max_blocks = std::numeric_limits<int>::max() - 1;
++    for (int i = 0; i < layout.boxes.size(); ++i) {
++      auto const blocks = 1 + (layout.boxes[i].numPts() - 1) / threads;
++      if (blocks > max_blocks / layout.boxes.size())
++        throw std::overflow_error(
++            "H6E fused launch exceeds the CUDA block limit.");
++    }
++#endif
+     std::size_t macro = 0, scratch = 0;
+     for (int i = 0; i < layout.boxes.size(); ++i) {
+       if (layout.mapping[i] != amrex::ParallelDescriptor::MyProc())
+@@ -270,6 +282,10 @@
+       auto const& box = layout.boxes[i];
+       IncludeVolumeStaging(staging, volume.format, box);
+       aa = A::Sum(aa, GridMappingPlan::PopulationBytes(box));
++      // H6E keeps four Real fields per tile including a one-cell halo,
++      // even when the initial state comes from a checkpoint.
++      aa = A::Sum(
++          aa, GridMappingPlan::InitialMacroBytes(amrex::grow(box, 1).numPts()));
+       if (!plan.checkpoint.Restarting()) {
+         auto const bytes = GridMappingPlan::InitialMacroBytes(box.numPts());
+         macro = A::Sum(macro, bytes);
+--- a/Source/LBM3D/AdvanceAA.cpp
++++ b/Source/LBM3D/AdvanceAA.cpp
+@@ -1,43 +1,27 @@
+-#include <RelaxationPolicy.H>
+-#include <AMReX_BLProfiler.H>
++#include "PhysicalPopulations.H"
+ #include "LBM3D.H"
+-#include <MpiProfile.H>
+ #include "AAWorkPlan.H"
+-#include "CellOffset.H"
+-#include "Collision.H"
+ #include "HaloExchange.H"
+-#include "PopulationStepCorrection.H"
+-
+-#include <AMReX_Gpu.H>
+-#include <AMReX_GpuDevice.H>
+-#include <AMReX_GpuLaunch.H>
+-#include <AMReX_MFIter.H>
++#include "Hydro6E.H"
++#include <AMReX_BLProfiler.H>
+ #include <AMReX_MFParallelFor.H>
+-
+ #include <D3Q19.H>
+ #include <array>
+-#include <type_traits>
+
+ using namespace amrex;
+
+ namespace lbm3d {
+-
+ namespace {
++AMREX_GPU_DEVICE AMREX_FORCE_INLINE hydro6e::Macro
++LoadMacro(Array4<Real const> const& a, int i, int j, int k) noexcept {
++  return {a(i, j, k, 0), a(i, j, k, 1), a(i, j, k, 2), a(i, j, k, 3)};
++}
+
+-template <bool Even, bool Forced, bool Sponge, typename Relaxation>
++// The first pass (below) snapshots all macros before any in-place AA write.
++template <bool Even>
+ AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
+-AdvanceCell(amrex::Array4<Population> const& state, int i, int j, int k,
+-            Relaxation relaxation,
+-            amrex::GpuArray<Real, 3> const& force_impulse,
+-            EquilibriumSponge const& sponge, Real strength) noexcept {
+-  if constexpr (Sponge) {
+-    if (strength == 0.0) {
+-      // Match the regular collision arithmetic on zero-valued patches.
+-      AdvanceCell<Even, Forced, false>(state, i, j, k, relaxation,
+-                                       force_impulse, sponge, 0.0);
+-      return;
+-    }
+-  }
++AdvanceCell(Array4<Population> const& state, Array4<Real const> const& a, int i,
++            int j, int k, Real tau, Real cs2) noexcept {
+   // Local constexpr copies expose the fixed stencil to the device compiler.
+   // The unrolled loops then need no runtime direction products or table loads.
+   constexpr auto cx = d3q19::cx;
+@@ -51,28 +35,34 @@
+     return result;
+   }();
+   Real incoming[d3q19::ndir];
++  constexpr bool compensate = LBM_DISTRIBUTION_FP32;
++  // Accumulate the stored deviations directly. Computing sum(f)-1
++  // can bias the rounding of a midpoint on the returning rest link.
++  Real before = 0;
+   for (int q = 0; q < d3q19::ndir; ++q) {
+-    if constexpr (Even) {
+-      incoming[q] = DecodePopulation(state(i, j, k, q), weights[q]);
+-    } else {
+-      int const sx = cx[q];
+-      int const sy = cy[q];
+-      int const sz = cz[q];
+-      incoming[q] = DecodePopulation(state(i - sx, j - sy, k - sz, opposite[q]),
+-                                     weights[q]);
+-    }
++    Population const raw =
++        Even ? state(i, j, k, q)
++             : state(i - cx[q], j - cy[q], k - cz[q], opposite[q]);
++    incoming[q] = DecodePopulation(raw, weights[q]);
++    if constexpr (compensate)
++      before += static_cast<Real>(raw);
+   }
+
+-  CellCollision<Forced, Sponge> const collision(
+-      incoming, cx.data(), cy.data(), cz.data(), relaxation, force_impulse,
+-      sponge, strength);
++  hydro6e::Macro neighbors[6];
++  for (int q = 1; q <= 6; ++q)
++    neighbors[q - 1] = LoadMacro(a, i + cx[q], j + cy[q], k + cz[q]);
++  hydro6e::Collision const collision(incoming, LoadMacro(a, i, j, k), neighbors,
++                                     tau, cs2);
+   // All 19 reads finish before any write. Even reversal permutes local slots;
+   // odd target A[q, x+c_q] was read by this cell as incoming[opposite[q]].
+   // Each cell therefore writes exactly its own read-address set.
+-  for (int q = 0; q < d3q19::ndir; ++q) {
+-    Real const post_collision = collision.PopulationAfterCollision(
+-        incoming[q], weights[q], cx[q], cy[q], cz[q], q);
++  Real moving = 0;
++  for (int q = compensate ? 1 : 0; q < d3q19::ndir; ++q) {
++    Real const post_collision =
++        collision.Post(incoming[q], weights[q], cx[q], cy[q], cz[q], q);
+     Population const outgoing = EncodePopulation(post_collision, weights[q]);
++    if constexpr (compensate)
++      moving += static_cast<Real>(outgoing);
+     if constexpr (Even) {
+       state(i, j, k, opposite[q]) = outgoing;
+     } else {
+@@ -82,218 +72,79 @@
+       state(i + sx, j + sy, k + sz, q) = outgoing;
+     }
+   }
++  // Only q=0 carries the storage correction. Its first and second
++  // moments are zero.
++  if constexpr (compensate)
++    state(i, j, k, 0) = static_cast<Population>(before - moving);
+ }
+
+-template <bool Even, bool Forced, typename Relaxation>
+-void LaunchRegularBox(amrex::Array4<Population> const& state, Box const& bx,
+-                      Relaxation relaxation,
+-                      amrex::GpuArray<Real, 3> const& force_impulse,
+-                      EquilibriumSponge const& sponge) {
+-  // Use the same thread block size as the batched collision kernel.
+-  ParallelFor<detail::aa_group_size>(
+-      bx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+-        AdvanceCell<Even, Forced, false>(state, i, j, k, relaxation,
+-                                         force_impulse, sponge, 0.0);
+-      });
+-}
+-
+-template <bool Even, bool Forced, bool Sponge, typename Relaxation>
+-void LaunchAABatchedImpl(DistributionFab& distribution,
+-                         detail::AACellGroup const* groups,
+-                         amrex::Long group_count, Relaxation relaxation,
+-                         amrex::GpuArray<Real, 3> const& force_impulse,
+-                         EquilibriumSponge const& sponge,
+-                         MultiFab const* sponge_strength) {
+-  if (group_count == 0) {
+-    return;
+-  }
+-  auto const states = distribution.arrays();
+-  auto const strengths = Sponge ? sponge_strength->const_arrays()
+-                                : decltype(sponge_strength->const_arrays()){};
+-  ParallelFor<detail::aa_group_size>(
+-      group_count * detail::aa_group_size,
+-      [=] AMREX_GPU_DEVICE(amrex::Long index) noexcept {
+-        auto const& group = groups[index / detail::aa_group_size];
+-        // Nonnegative offsets fit int by construction. Keep signed box origins.
+-        unsigned const cell = unsigned(group.first_cell) +
+-                              unsigned(index % detail::aa_group_size);
+-        if (cell >= unsigned(group.cell_count))
+-          return;
+-        auto const [i, j, k] = detail::CellFromOffset(
+-            cell, {group.lo_x, group.lo_y, group.lo_z}, group.nx, group.ny);
+-        Real const strength =
+-            Sponge ? strengths[group.strength_box](i, j, k, 0) : 0.;
+-        AdvanceCell<Even, Forced, Sponge>(states[group.local_box], i, j, k,
+-                                          relaxation, force_impulse, sponge,
+-                                          strength);
+-      });
+-}
+-
+-template <bool Even, bool Forced, typename Relaxation>
+-void LaunchAA(DistributionFab& distribution, Relaxation relaxation,
+-              amrex::GpuArray<Real, 3> const& force_impulse,
+-              EquilibriumSponge const& sponge, MultiFab const* sponge_strength,
+-              detail::AAWorkBatch const* batch, bool fuse_small_boxes) {
+-  if (!batch && fuse_small_boxes) {
+-    // All valid cells participate. Reuse AMReX's layout without building
+-    // a per-thread-group table for complete boxes.
+-    auto const states = distribution.arrays();
+-    ParallelFor<detail::aa_group_size>(
+-        distribution,
+-        [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept {
+-          AdvanceCell<Even, Forced, false>(states[box], i, j, k, relaxation,
+-                                           force_impulse, sponge, 0.0);
+-        });
+-    return;
+-  }
+-  if (!batch) {
+-    for (MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
+-      LaunchRegularBox<Even, Forced>(distribution[mfi].array(), mfi.validbox(),
+-                                     relaxation, force_impulse, sponge);
+-    }
+-    return;
+-  }
+-  if (!batch->regular_boxes.empty()) {
+-    auto const states = distribution.arrays();
+-    for (auto const& region : batch->regular_boxes) {
+-      LaunchRegularBox<Even, Forced>(states[region.local_box], region.cells,
+-                                     relaxation, force_impulse, sponge);
+-    }
+-  }
+-  LaunchAABatchedImpl<Even, Forced, false>(distribution, batch->regular.data(),
+-                                           batch->regular.size(), relaxation,
+-                                           force_impulse, sponge, nullptr);
+-  // LBM3D rejects positive Cs with a Type II sponge at construction.
+-  // Explicit Cs=0 dispatches to MolecularRelaxation and still uses this path.
+-  if constexpr (std::is_same_v<Relaxation, MolecularRelaxation>) {
+-    LaunchAABatchedImpl<Even, Forced, true>(
+-        distribution, batch->absorbed.data(), batch->absorbed.size(),
+-        relaxation, force_impulse, sponge, sponge_strength);
+-  } else {
+-    AMREX_ALWAYS_ASSERT(batch->absorbed.empty());
++void AdvanceHydro(DistributionFab& f, MultiFab& m_hydro,
++                  PhysicalPopulationReader physical, Geometry const& geometry,
++                  bool old_step_even, Real tau, Real cs2) {
++  auto const src = f.const_arrays();
++  auto const macros = m_hydro.arrays();
++  ParallelFor(f, [=] AMREX_GPU_DEVICE(int b, int i, int j, int k) noexcept {
++    auto const m = physical.ReadFixedMoments(src[b], b, i, j, k);
++    macros[b](i, j, k, 0) = m.rho;
++    macros[b](i, j, k, 1) = m.ux;
++    macros[b](i, j, k, 2) = m.uy;
++    macros[b](i, j, k, 3) = m.uz;
++  });
++  Gpu::streamSynchronize();
++  m_hydro.FillBoundary(geometry.periodicity());
++  // Extend only along the physical normal. The six-point stencil never
++  // reads a corner or a transverse ghost on this plane. Linear continuation
++  // gives a one-sided gradient and zero normal second difference.
++  if (!geometry.isAllPeriodic()) {
++    int const axis = !geometry.isPeriodic(0)   ? 0
++                     : !geometry.isPeriodic(1) ? 1
++                                               : 2;
++    int const lo = geometry.Domain().smallEnd(axis);
++    int const hi = geometry.Domain().bigEnd(axis);
++    AMREX_ALWAYS_ASSERT(hi > lo);
++    ParallelFor(f, [=] AMREX_GPU_DEVICE(int b, int i, int j, int k) noexcept {
++      int const x = axis == 0 ? i : axis == 1 ? j : k;
++      if (x != lo && x != hi)
++        return;
++      int const d = x == hi ? 1 : -1;
++      int const dx = axis == 0 ? d : 0;
++      int const dy = axis == 1 ? d : 0;
++      int const dz = axis == 2 ? d : 0;
++      auto const a = macros[b];
++      for (int t = 0; t < 4; ++t)
++        a(i + dx, j + dy, k + dz, t) =
++            2 * a(i, j, k, t) - a(i - dx, j - dy, k - dz, t);
++    });
+   }
++  auto const dst = f.arrays();
++  auto const fields = m_hydro.const_arrays();
++  ParallelFor(f, [=] AMREX_GPU_DEVICE(int b, int i, int j, int k) noexcept {
++    if (old_step_even)
++      AdvanceCell<true>(dst[b], fields[b], i, j, k, tau, cs2);
++    else
++      AdvanceCell<false>(dst[b], fields[b], i, j, k, tau, cs2);
++  });
+ }
+
+ } // namespace
+
+-// AA stores alternate time levels in two interpretations of the same f FAB.
+-// Even steps reverse each local population; odd steps gather the reversed
+-// populations, then scatter collision results to their neighboring locations.
+ void LBM3D::AdvanceAA(PopulationStepCorrection* correction,
+                       bool old_step_even) {
+   BL_PROFILE("LBM.LBM3D::AdvanceAA");
+-  DistributionFab& f = m_distribution;
+-  bool const remote = m_halo_exchange->HasRemoteExchange();
+-#if LBM_ENABLE_TEST_HOOKS
+-  auto* stats = profile::current;
+-  if (stats && stats->steps++ == 0) {
+-    stats->boxes = f.IndexArray().size();
+-    stats->cells = detail::LocalValidCells(f);
+-    for (auto const& patches : m_aa_plan->sponge_patches)
+-      for (auto const& patch : patches)
+-        stats->sponge_patch_cells += patch.cells.numPts();
+-    if (correction && !remote) {
+-      stats->odd_interior_cells = stats->cells;
+-    } else if (correction) {
+-      for (auto const& region : m_halo_exchange->Dependencies(false)) {
+-        for (auto const& box : region.remote_send_producers)
+-          stats->odd_producer_cells += box.numPts();
+-        for (auto const& box : region.after_remote_cells)
+-          stats->odd_interior_cells += box.numPts();
+-      }
+-    }
+-  }
+-#endif
++  AMREX_ALWAYS_ASSERT(!correction);
++  auto& f = m_distribution;
++  auto const physical = CurrentPhysicalReader();
+   Real const tau = m_tau;
+-  auto const force_impulse = m_force_impulse;
+-  auto const sponge = m_equilibrium_sponge;
+-  auto const* sponge_strength = m_sponge_strength.get();
+-  auto launch_collision = [&](detail::AAWorkBatch const* batch) {
+-    DispatchRelaxation(tau, m_relaxation, [&](auto relaxation) {
+-      if (old_step_even && m_has_body_force) {
+-        LaunchAA<true, true>(f, relaxation, force_impulse, sponge,
+-                             sponge_strength, batch,
+-                             m_aa_plan->fuse_small_boxes);
+-      } else if (old_step_even) {
+-        LaunchAA<true, false>(f, relaxation, force_impulse, sponge,
+-                              sponge_strength, batch,
+-                              m_aa_plan->fuse_small_boxes);
+-      } else if (m_has_body_force) {
+-        LaunchAA<false, true>(f, relaxation, force_impulse, sponge,
+-                              sponge_strength, batch,
+-                              m_aa_plan->fuse_small_boxes);
+-      } else {
+-        LaunchAA<false, false>(f, relaxation, force_impulse, sponge,
+-                               sponge_strength, batch,
+-                               m_aa_plan->fuse_small_boxes);
+-      }
+-    });
+-  };
+-  // Even corrections must update outgoing slots before forward packing.
+-  // Odd corrections can opt in because their only write follows Finish.
+-  bool const split =
+-      remote && (!correction ||
+-                 (!old_step_even && UsesMolecularRelaxation(m_relaxation) &&
+-                  correction->AllowsOddCollisionSplit()));
++  Real const cs = m_relaxation.Coefficient();
++  Real const cs2 = cs * cs;
++  AdvanceHydro(f, m_hydro, physical, m_geometry, old_step_even, tau, cs2);
+   auto const streams =
+-      detail::AAStreamLayout::Plan(Gpu::numGpuStreams(), split);
+-#if LBM_ENABLE_TEST_HOOKS
+-  if (stats && correction && !old_step_even && streams.interior_count > 0)
+-    ++stats->corrected_odd_splits;
+-  profile::HostTimer const corrected_timer(
+-      old_step_even ? &profile::Metrics::corrected_even_s
+-                    : &profile::Metrics::corrected_odd_s,
+-      correction != nullptr);
+-#endif
+-  // Only identical ordered producer and interior boxes share launch lists.
+-  // Exchange directions and correction phases still follow the AA clock.
+-  int const parity =
+-      old_step_even || m_halo_exchange->m_shared_dependencies ? 0 : 1;
+-  if (streams.interior_count > 0) {
+-    // A corrected level needs only the odd dependency plan. A nonempty
+-    // stream vector also marks a built plan on ranks with no interior cells.
+-    if (m_aa_plan->interior[parity].empty()) {
+-      BuildAARegionGroups(parity, streams.interior_count);
+-      m_halo_exchange->ReleaseDependencies(parity);
+-    }
+-    Gpu::Device::resetStreamIndex();
+-    profile::StreamTimer const timer(&profile::Metrics::remote_collision_ms);
+-    launch_collision(&m_aa_plan->remote[parity]);
+-  } else {
+-    bool const batched = correction || !m_aa_plan->sponge_patches.empty();
+-    // A correction brackets the collision without changing its cell set.
+-    // The fused whole-level launch needs no explicit groups, even for IBM.
+-    bool const need_groups = batched && !m_aa_plan->fuse_small_boxes;
+-    if (need_groups && !m_aa_plan->all_cells_built) {
+-      BuildAACellGroups();
+-    }
+-    profile::HostTimer const timer(&profile::Metrics::fallback_launch_s);
+-    profile::StreamTimer const batched_timer(&profile::Metrics::batched_ms,
+-                                             batched);
+-    launch_collision(need_groups ? &m_aa_plan->all_cells : nullptr);
+-  }
+-
+-  if (old_step_even) {
+-    if (correction) {
+-      correction->Apply(f, true);
+-    }
++      detail::AAStreamLayout::Plan(Gpu::numGpuStreams(), false);
++  if (old_step_even)
+     m_halo_exchange->BeginFill();
+-  } else {
++  else
+     m_halo_exchange->BeginScatterAA();
+-  }
+-  if (streams.interior_count > 0) {
+-    for (int stream = 0; stream < streams.interior_count; ++stream) {
+-      Gpu::Device::setStreamIndex(streams.Interior(stream));
+-      profile::StreamTimer const timer(&profile::Metrics::interior_stream_ms);
+-      launch_collision(&m_aa_plan->interior[parity][stream]);
+-    }
+-    Gpu::Device::resetStreamIndex();
+-  }
+   m_halo_exchange->Finish(streams);
+-  if (correction && !old_step_even) {
+-    correction->Apply(f, false);
+-  }
+   ApplyNonperiodicBoundaries(old_step_even);
+ }
+-
+ } // namespace lbm3d
+--- a/Source/LBM3D/Equilibrium.H
++++ b/Source/LBM3D/Equilibrium.H
+@@ -3,6 +3,7 @@
+
+ #include <AMReX_GpuQualifiers.H>
+ #include <AMReX_REAL.H>
++#include "Hydro6E.H"
+
+ namespace lbm3d {
+
+@@ -18,8 +19,8 @@
+ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real
+ Equilibrium(amrex::Real weight, amrex::Real cx, amrex::Real cy, amrex::Real cz,
+             amrex::Real rho, amrex::Real ux, amrex::Real uy, amrex::Real uz) {
+-  return EquilibriumFromProjection(weight, cx * ux + cy * uy + cz * uz, rho, ux,
+-                                   uy, uz);
++  return hydro6e::Equilibrium(rho, ux, uy, uz, weight, static_cast<int>(cx),
++                              static_cast<int>(cy), static_cast<int>(cz));
+ }
+ } // namespace lbm3d
+
+--- /dev/null
++++ b/Source/LBM3D/Hydro6E.H
+@@ -0,0 +1,285 @@
++#ifndef EXAFLOW_RESEARCH_HYDRO6E_H_
++#define EXAFLOW_RESEARCH_HYDRO6E_H_
++
++#include <cmath>
++
++// Periodic, unforced D3Q19 research collision. Lattice units, physical FP64
++// populations and same-time macros. No AA decoding, halo or wall closure.
++#ifdef __CUDACC__
++#define H6_INLINE __host__ __device__ __forceinline__
++#define H6_EXPAND _Pragma("unroll")
++#else
++#define H6_INLINE inline
++#define H6_EXPAND
++#endif
++
++namespace hydro6e {
++struct Macro {
++  double rho, x, y, z;
++};
++
++namespace detail {
++// Differentiate the actual two iterations. The covariance formula would
++// differentiate the exact minimum of the entropy instead of its P2 iterate.
++struct Jet {
++  double f, x, y, z;
++  H6_INLINE Jet(double a = 0, double b = 0, double c = 0, double d = 0) noexcept
++      : f(a), x(b), y(c), z(d) {}
++  H6_INLINE double Dot(const double v[3]) const noexcept {
++    return x * v[0] + y * v[1] + z * v[2];
++  }
++};
++H6_INLINE Jet operator+(Jet a, Jet b) noexcept {
++  return {a.f + b.f, a.x + b.x, a.y + b.y, a.z + b.z};
++}
++H6_INLINE Jet operator-(Jet a, Jet b) noexcept {
++  return {a.f - b.f, a.x - b.x, a.y - b.y, a.z - b.z};
++}
++H6_INLINE Jet operator*(Jet a, Jet b) noexcept {
++  return {a.f * b.f, a.f * b.x + a.x * b.f, a.f * b.y + a.y * b.f,
++          a.f * b.z + a.z * b.f};
++}
++H6_INLINE Jet operator/(Jet a, Jet b) noexcept {
++  double const inv = 1.0 / b.f, r = a.f * inv;
++  return {r, (a.x - r * b.x) * inv, (a.y - r * b.y) * inv,
++          (a.z - r * b.z) * inv};
++}
++H6_INLINE Jet Root(Jet a) noexcept {
++  double const r = std::sqrt(a.f), h = 0.5 / r;
++  return {r, a.x * h, a.y * h, a.z * h};
++}
++H6_INLINE double Root(double a) noexcept { return std::sqrt(a); }
++
++// Correct the raw P2 pressure using the static quadratic Hermite tensor.
++// This retains the third-order moments of P2 and restores S F = I/3+uu^T.
++template <class Scalar> struct Corrected {
++  Scalar hx, hy, hz, sx, sy, sz, iz;
++  Scalar xx, yy, zz, xy, xz, yz;
++  H6_INLINE static Scalar Cosh(Scalar u2, Scalar a) noexcept {
++    return (Root(1 + (a * a - 1) * u2) + a * u2) / (1 - u2);
++  }
++  H6_INLINE static Scalar Cross(Scalar a, Scalar b) noexcept {
++    return 2 + (a - 1) * (b - 1) / (1 + a + b);
++  }
++  H6_INLINE Corrected(Scalar ux, Scalar uy, Scalar uz) noexcept {
++    Scalar x2 = ux * ux, y2 = uy * uy, z2 = uz * uz;
++    hx = Cosh(x2, 2);
++    hy = Cosh(y2, 2);
++    hz = Cosh(z2, 2);
++    H6_EXPAND
++    for (int p = 0; p < 2; ++p) {
++      Scalar ax = Cross(hy, hz), ay = Cross(hx, hz), az = Cross(hx, hy);
++      hx = Cosh(x2, ax);
++      hy = Cosh(y2, ay);
++      hz = Cosh(z2, az);
++    }
++    Scalar z9 = 3 + hx + hy + hz + hx * hy + hy * hz + hz * hx;
++    iz = 1 / z9;
++    sx = ux * z9 / (1 + hy + hz);
++    sy = uy * z9 / (1 + hx + hz);
++    sz = uz * z9 / (1 + hx + hy);
++    xx = 1. / 3 + x2 - hx * (1 + hy + hz) * iz;
++    yy = 1. / 3 + y2 - hy * (1 + hx + hz) * iz;
++    zz = 1. / 3 + z2 - hz * (1 + hx + hy) * iz;
++    xy = ux * uy - sx * sy * iz;
++    xz = ux * uz - sx * sz * iz;
++    yz = uy * uz - sy * sz * iz;
++  }
++  H6_INLINE Scalar Unit(double w, int x, int y, int z) const noexcept {
++    Scalar a = x == 0 ? Scalar(1) : hx + x * sx;
++    Scalar b = y == 0 ? Scalar(1) : hy + y * sy;
++    Scalar c = z == 0 ? Scalar(1) : hz + z * sz;
++    Scalar pressure = (x * x - 1. / 3) * xx + (y * y - 1. / 3) * yy +
++                      (z * z - 1. / 3) * zz +
++                      2 * (x * y * xy + x * z * xz + y * z * yz);
++    return 9 * w * (iz * a * b * c + 0.5 * pressure);
++  }
++};
++
++struct Stress {
++  double v[3][3]{};
++  H6_INLINE void Add(const int c[3], double a) noexcept {
++    H6_EXPAND
++    for (int i = 0; i < 3; ++i) {
++      H6_EXPAND
++      for (int j = 0; j < 3; ++j)
++        v[i][j] += a * (c[i] * c[j]);
++    }
++  }
++  // Linear-in-u stress lift, of zero mass, zero momentum and stress v.
++  H6_INLINE double Lift(double w, const int c[3],
++                        const double u[3]) const noexcept {
++    double cc = 0., cu = 0., a = 0.;
++    H6_EXPAND
++    for (int i = 0; i < 3; ++i) {
++      a += c[i] * u[i];
++      cc -= v[i][i] / 3;
++      H6_EXPAND
++      for (int j = 0; j < 3; ++j) {
++        cc += (c[i] * c[j]) * v[i][j];
++        cu += c[i] * v[i][j] * u[j];
++      }
++    }
++    return 4.5 * w * (cc * (1 + 3 * a) - 2 * cu);
++  }
++};
++} // namespace detail
++
++H6_INLINE double Equilibrium(double rho, double ux, double uy, double uz,
++                             double w, int cx, int cy, int cz) noexcept {
++  return rho * detail::Corrected<double>(ux, uy, uz).Unit(w, cx, cy, cz);
++}
++
++struct Collision {
++  // neighbors in the order +x,-x,+y,-y,+z,-z. tau = 1/2+3*nu, cs2 = Cs^2.
++  H6_INLINE Collision(const double *incoming, const Macro &center,
++                      const Macro *neighbors, double tau, double cs2) noexcept {
++    using namespace detail;
++    constexpr double t = 0.75;
++    const double rho = center.rho;
++    const double u[3]{center.x, center.y, center.z};
++    double b = 0., div = 0., gu[3][3], gr[3], d[3]{};
++    // Pair ij uses slot k=3-i-j. All contributions from the pure
++    // fourth-order lift below have zero moments through degree three.
++    double fourth[3]{};
++    Stress skew{};
++    H6_EXPAND
++    for (int i = 0; i < 3; ++i)
++      b += u[i] * u[i];
++    H6_EXPAND
++    for (int i = 0; i < 3; ++i) {
++      const Macro up = neighbors[2 * i], um = neighbors[2 * i + 1];
++      const double vp[3]{up.x, up.y, up.z}, vm[3]{um.x, um.y, um.z};
++      gr[i] = 0.5 * (up.rho - um.rho);
++      H6_EXPAND
++      for (int j = 0; j < 3; ++j) {
++        gu[i][j] = 0.5 * (vp[j] - vm[j]);
++        double const second = (vp[j] - u[j]) + (vm[j] - u[j]);
++        d[j] += 0.25 * (i == j ? 1. : t) * second;
++        if (i != j) {
++          int const k = 3 - i - j;
++          double const p =
++              u[j] * (2 * u[j] * u[j] - b + 3 * (1 - t) * u[k] * u[k]) / 20;
++          double const h =
++              u[k] * (2 * u[k] * u[k] - b + 3 * (1 - t) * u[j] * u[j]) / 40;
++          double const s =
++              (-3. / 32) * (3 - 2 * t) * u[i] * (u[j] * u[j] - u[k] * u[k]);
++          // Both the in-plane and the normal component are needed
++          // at the period-three face resonance.
++          fourth[k] += (0.125 * u[k] * u[k] - 0.2 * u[i] * u[i]) * u[j] * second;
++          skew.v[i][i] += p * second;
++          skew.v[k][k] -= p * second;
++          skew.v[i][j] += s * second;
++          skew.v[j][i] += s * second;
++          skew.v[k][j] += h * second;
++          skew.v[j][k] += h * second;
++        }
++      }
++      div += gu[i][i];
++    }
++    Corrected<Jet> F({u[0], 1, 0, 0}, {u[1], 0, 1, 0}, {u[2], 0, 0, 1});
++    constexpr int cx[19] = {0,  1, -1, 0, 0,  0, 0, 1, -1, 1,
++                            -1, 1, -1, 1, -1, 0, 0, 0, 0};
++    constexpr int cy[19] = {0, 0, 0, 1, -1, 0, 0,  1, -1, -1,
++                            1, 0, 0, 0, 0,  1, -1, 1, -1};
++    constexpr int cz[19] = {0, 0, 0,  0,  0, 1, -1, 0,  0, 0,
++                            0, 1, -1, -1, 1, 1, -1, -1, 1};
++    Stress pi{}, z2{};
++    double delta[19], z[19];
++    H6_EXPAND
++    for (int q = 0; q < 19; ++q) {
++      double const w = (q == 0 ? 12 : q < 7 ? 2 : 1) / 36.;
++      int const c[3]{cx[q], cy[q], cz[q]};
++      Jet const eq = F.Unit(w, c[0], c[1], c[2]);
++      double dd = 0., grad = -rho * div, g[3];
++      H6_EXPAND
++      for (int j = 0; j < 3; ++j) {
++        dd += (c[j] - u[j]) * d[j];
++        grad += (c[j] - u[j]) * gr[j];
++        g[j] = -gr[j] / 3;
++        H6_EXPAND
++        for (int i = 0; i < 3; ++i)
++          g[j] += rho * (c[i] - u[i]) * gu[i][j];
++      }
++      // The unfiltered equilibrium supplies the first-order CE derivative.
++      double const effective =
++          rho * (eq.f + eq.Dot(d) - 3 * eq.f * dd + skew.Lift(w, c, u));
++      delta[q] = incoming[q] - effective;
++      z[q] = grad * eq.f + eq.Dot(g);
++      pi.Add(c, delta[q]);
++      z2.Add(c, z[q]);
++    }
++    Stress chi{}, source{}, total{};
++    double norm = 0.;
++    H6_EXPAND
++    for (int i = 0; i < 3; ++i) {
++      H6_EXPAND
++      for (int j = 0; j < 3; ++j) {
++        chi.v[i][j] = z2.v[i][j] - rho * (gu[i][j] + gu[j][i]) / 3;
++        double const sg = pi.v[i][j] + 0.5 * chi.v[i][j];
++        norm += sg * sg;
++      }
++    }
++    double const te =
++        0.5 *
++        (tau + std::sqrt(tau * tau + 18 * cs2 * std::sqrt(2 * norm) / rho));
++    double const omega = 1 / te, r = 1 - omega;
++    double const u3 = b * std::sqrt(b), alpha = 25 * u3;
++    H6_EXPAND
++    for (int k = 0; k < 3; ++k)
++      fourth[k] = rho * ((omega + r * alpha) * fourth[k] +
++                         u3 * 0.04 * (div - 1.5 * gu[k][k]));
++    H6_EXPAND
++    for (int i = 0; i < 3; ++i) {
++      H6_EXPAND
++      for (int j = 0; j < 3; ++j) {
++        double const beta =
++            i == j ? 0.135 * b * (b - u[i] * u[i]) : 0.;
++        double const n2 = omega + r * beta;
++        total.v[i][j] = pi.v[i][j] + te * z2.v[i][j];
++        source.v[i][j] = r * (alpha - beta) * total.v[i][j] +
++                         n2 * (te - 0.5) * chi.v[i][j];
++      }
++    }
++    H6_EXPAND
++    for (int q = 0; q < 19; ++q) {
++      int const c[3]{cx[q], cy[q], cz[q]};
++      double const w = (q == 0 ? 12 : q < 7 ? 2 : 1) / 36.;
++      double lift4 = 0.;
++      H6_EXPAND
++      for (int k = 0; k < 3; ++k)
++        if (c[k] == 0)
++          lift4 += (q == 0 ? 1. : q < 7 ? -0.5 : 0.25) * fourth[k];
++      post[q] = incoming[q] + lift4 - (omega + r * alpha) * delta[q] +
++                (1 - te) * alpha * z[q] + source.Lift(w, c, u);
++    }
++    // Change only the odd part of (I-GS)(delta + te*z). The even
++    // ghost relaxation also acts on the pure fourth-order lift above.
++    // D3Q19 stores opposite pairs at q and q+1 for odd q=1,...,17.
++    double const split = 0.5 * r * (alpha - 6 * u3);
++    H6_EXPAND
++    for (int q = 1; q < 19; q += 2) {
++      int const c[3]{cx[q], cy[q], cz[q]};
++      int const cm[3]{-cx[q], -cy[q], -cz[q]};
++      double const w = (q < 7 ? 2 : 1) / 36.;
++      double const stress = total.Lift(w, c, u) - total.Lift(w, cm, u);
++      double const y = split * ((delta[q] - delta[q + 1]) +
++                                te * (z[q] - z[q + 1]) - stress);
++      post[q] += y;
++      post[q + 1] -= y;
++    }
++  }
++  // q indexes the same physical ordering as incoming. Arguments other than
++  // q are redundant because all 19 results share the two stress reductions.
++  H6_INLINE double Post(double, double, int, int, int, int q) const noexcept {
++    return post[q];
++  }
++
++private:
++  double post[19];
++};
++} // namespace hydro6e
++
++#undef H6_INLINE
++#undef H6_EXPAND
++#endif
+--- a/Source/LBM3D/InitializeState.cpp
++++ b/Source/LBM3D/InitializeState.cpp
+@@ -214,11 +214,13 @@
+   auto const& ba = m_grid_layout.boxes;
+   auto const& mapping = m_grid_layout.mapping;
+   m_distribution.define(ba, mapping, d3q19::ndir, nghost);
++  m_hydro.define(ba, mapping, 4, 1);
+   amrex::Print() << "LBM_STORAGE mode=aa f_ncomp=" << m_distribution.nComp()
+                  << " f_ngrow=" << m_distribution.nGrow()
+                  << " f_bytes=" << sizeof(Population)
+                  << " f_representation=" << population_representation
+-                 << " macro_ncomp=0 macro_ngrow=0\n";
++                 << " macro_ncomp=" << m_hydro.nComp()
++                 << " macro_ngrow=" << m_hydro.nGrow() << "\n";
+   bool has_reflecting_face = false;
+   for (int d = 0; d < 3; ++d) {
+     has_reflecting_face |= IsReflectingBoundary(m_boundary.lo[d]) ||
+--- a/Source/LBM3D/LBM3D.H
++++ b/Source/LBM3D/LBM3D.H
+@@ -164,6 +164,8 @@
+   amrex::Gpu::DeviceVector<amrex::Real> m_sponge_reference;
+   EquilibriumSponge m_equilibrium_sponge;
+   std::shared_ptr<amrex::MultiFab const> m_sponge_strength;
++  // Experimental periodic stencil. Same step and layout as the AA state.
++  amrex::MultiFab m_hydro;
+   DistributionFab m_distribution;
+   std::unique_ptr<detail::AAWorkPlan> m_aa_plan;
+   amrex::Gpu::DeviceVector<detail::PopulationStencil> m_stencil;
+--- a/Source/LBM3D/LBM3D.cpp
++++ b/Source/LBM3D/LBM3D.cpp
+@@ -199,6 +199,12 @@
+       "Uniform body-force impulse must be finite; reduce the force density "
+       "or cell spacing.");
+   m_has_body_force = !BodyForceZero(case_definition.uniform_body_force);
++  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
++      (m_geometry.isAllPeriodic() || UseFluxPlanes(m_boundary)) &&
++          m_grid_layout.covers_domain && !m_has_body_force &&
++          !m_sponge_strength,
++      "H6E requires a complete periodic or axial channel level without body "
++      "force or sponge.");
+ }
+
+ LBM3D::PlanarWallView LBM3D::LastPlanarWall() const {
+@@ -234,7 +240,7 @@
+   for (auto const& streams : plan.interior)
+     for (auto const& batch : streams)
+       count += groups(batch);
+-  return count * sizeof(detail::AACellGroup) +
++  return LocalFabBytes(m_hydro) + count * sizeof(detail::AACellGroup) +
+          plan.force_mask_offsets.size() * sizeof(int) +
+          plan.force_mask_patches.size() * sizeof(SpongeForcePatch) +
+          m_sponge_reference.size() * sizeof(amrex::Real) +
+@@ -343,6 +349,8 @@
+ void LBM3D::AdvanceOneStep(PopulationStepCorrection* correction) {
+   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+       m_initialized, "LBM3D must be initialized before advancing.");
++  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
++      !correction, "H6E does not support step corrections or IBM sampling.");
+   // Direct library callers can advance a restored state without a Driver.
+   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+       m_step < std::numeric_limits<int>::max(),
+--- a/Source/LBM3D/OpenBoundary.H
++++ b/Source/LBM3D/OpenBoundary.H
+@@ -3,6 +3,7 @@
+
+ #include "BoundaryPlan.H"
+ #include <AMReX_GpuContainers.H>
++#include <AMReX_GpuMemory.H>
+
+ #include <D3Q19.H>
+ #include <Distribution.H>
+@@ -23,7 +24,8 @@
+ };
+ } // namespace detail
+
+-// Velocity planes use local stress regularization. Density planes use
++// Axial periodic-sided test channels use weighted and half-range fluxes.
++// Elsewhere, velocity planes use stress regularization. Density planes use
+ // in-plane moments and an adjacent-cell correction at fixed density.
+ // No-slip junctions extrapolate only missing, unreflected links.
+ // At far-field intersections fill only missing links after reflection;
+@@ -44,6 +46,7 @@
+   void SampleSponge(PhysicalPopulationReader reader,
+                     amrex::MultiFab const& strength,
+                     EquilibriumSponge const& sponge, double tau);
++  // The flux experiment checks its flag locally before returning.
+   // Enqueue after HaloExchange::Finish; the caller synchronizes after all
+   // boundary modules. old_step_even is the pre-advance step parity.
+   void Apply(bool old_step_even, PhysicalPopulationReader post_step_reader);
+@@ -51,6 +54,8 @@
+ private:
+   std::unique_ptr<MassWindow> m_mass;
+   DistributionFab& m_distribution;
++  bool const m_flux_planes;
++  std::unique_ptr<amrex::Gpu::DeviceScalar<int>> m_invalid_flux;
+   // A negative face denotes a disjoint edge or corner.
+   detail::BoundaryPlan<detail::BoundaryGroup<int>> m_faces;
+   amrex::GpuArray<int, 3> m_domain_lo{};
+--- a/Source/LBM3D/OpenBoundary.cpp
++++ b/Source/LBM3D/OpenBoundary.cpp
+@@ -12,9 +12,12 @@
+ #include <AMReX_Array4.H>
+ #include <AMReX_BoxList.H>
+ #include <AMReX_GpuLaunch.H>
++#include <AMReX_GpuAtomic.H>
+ #include <AMReX_MFIter.H>
+
+ #include <array>
++#include <cmath>
++#include <limits>
+ #include <vector>
+
+ using namespace amrex;
+@@ -43,6 +46,7 @@
+
+ std::size_t OpenBoundary::DeviceBytes() const {
+   return m_faces.DeviceBytes() + m_far_values.size() * sizeof(Real) +
++         (m_invalid_flux ? sizeof(int) : 0) +
+          (m_mass ? m_mass->patches.DeviceBytes() : 0);
+ }
+
+@@ -263,6 +267,17 @@
+           inner.uz + momentum[2] / rho};
+ }
+
++// Flux formulas use the oriented normal as x. Permute the direction,
++// never the AA slot or the coordinates of a physical population.
++AMREX_GPU_DEVICE AMREX_FORCE_INLINE GpuArray<int, 3>
++AxialDirection(int axis, int sign, int x, int y, int z) noexcept {
++  if (axis == 0)
++    return {sign * x, y, z};
++  if (axis == 1)
++    return {sign * y, z, x};
++  return {sign * z, x, y};
++}
++
+ void PrepareFarField(Real* values, GpuArray<detail::OpenFaceState, 6> refs,
+                      detail::PopulationStencil stencil) {
+   ParallelFor(30, [=] AMREX_GPU_DEVICE(int n) noexcept {
+@@ -279,7 +294,7 @@
+
+ OpenBoundary::OpenBoundary(DistributionFab& distribution, Box const& domain,
+                            BoundaryConditions const& boundary)
+-    : m_distribution(distribution) {
++    : m_distribution(distribution), m_flux_planes(UseFluxPlanes(boundary)) {
+   for (int axis = 0; axis < 3; ++axis) {
+     m_domain_lo[axis] = domain.smallEnd(axis);
+     m_domain_hi[axis] = domain.bigEnd(axis);
+@@ -294,7 +309,7 @@
+         {state.velocity[0], state.velocity[1], state.velocity[2]}};
+   }
+   auto const planes = detail::BoundaryFaces(domain);
+-  bool has_far = false;
++  bool has_far = false, has_flux_face = false;
+   std::vector<OpenGroup> groups;
+   for (MFIter mfi(distribution, false); mfi.isValid(); ++mfi) {
+     int const local = mfi.LocalIndex();
+@@ -350,6 +365,7 @@
+       if (interior.ok() &&
+           m_face_conditions[first] == BoundaryCondition::FarField)
+         has_far = true;
++      has_flux_face |= interior.ok() && m_flux_planes;
+       OpenGroup::Append(groups, interior, local, first);
+     }
+     for (Box const& edge : removeOverlap(intersections)) {
+@@ -357,6 +373,8 @@
+     }
+   }
+   m_faces.Upload(groups);
++  if (has_flux_face)
++    m_invalid_flux = std::make_unique<Gpu::DeviceScalar<int>>(0);
+   if (has_far) {
+     // Evaluate on device to retain the kernel's FP64 contraction rules.
+     m_far_values.resize(6 * 5, amrex::GrowthStrategy::Exact);
+@@ -373,6 +391,9 @@
+   }
+   if (m_mass)
+     SampleMass(post_step_reader, true);
++  bool const flux_planes = m_flux_planes;
++  int* const invalid_flux =
++      m_invalid_flux ? m_invalid_flux->dataPtr() : nullptr;
+   auto const references = m_reference;
+   auto const* far_values = m_far_values.data();
+   auto const& stencil = OpenStencil();
+@@ -401,69 +422,202 @@
+       };
+   // The interior neighbour is in this FAB and cannot be another extrapolated
+   // face. After reflection it is also valid along walls and specular planes.
+-  auto const close_plane =
+-      [=] AMREX_GPU_DEVICE(Array4<Population> const& state,
+-                           Array4<Population const> const& stored,
+-                           int local_box, int i, int j, int k, int face,
+-                           bool wall_edge) noexcept {
+-        int const axis = face / 2;
+-        int const offset = face % 2 ? -1 : 1;
+-        bool const inlet =
+-            face_conditions[face] == BoundaryCondition::VelocityInlet;
+-        auto const reference_velocity = references[face].velocity;
+-        Real const reference_density = references[face].density;
+-        if (inlet && !wall_edge) {
+-          RegularizedInlet(post_step_reader, stored, state, i, j, k, axis,
+-                           offset, reference_velocity, store_population);
+-          return;
++  auto const close_plane = [=] AMREX_GPU_DEVICE(
++                               Array4<Population> const& state,
++                               Array4<Population const> const& stored,
++                               int local_box, int i, int j, int k, int face,
++                               bool wall_edge) noexcept {
++    int const axis = face / 2;
++    int const offset = face % 2 ? -1 : 1;
++    bool const inlet =
++        face_conditions[face] == BoundaryCondition::VelocityInlet;
++    auto const reference_velocity = references[face].velocity;
++    Real const reference_density = references[face].density;
++    if (inlet && flux_planes) {
++      // Project the mass of known populations at prescribed axial U.
++      // The pressure response must scale with the travel time between
++      // planes. Use a global length, independent of the local FAB. The
++      // factor 1/6 trades startup fidelity against long-wave decay.
++      Real const response = (domain_hi[axis] - domain_lo[axis]) / 6.;
++      Real const plane_weight = response > 1 ? response : 1;
++      Real a = 0, pxy = 0, pxz = 0;
++      for (int q = 0; q < d3q19::ndir; ++q) {
++        auto const local =
++            AxialDirection(axis, inlet ? offset : -offset, cx[q], cy[q], cz[q]);
++        if (local[0] > 0)
++          continue;
++        Real const value = post_step_reader.Read(stored, i, j, k, q);
++        a += (local[0] == 0 ? plane_weight : 1) * value;
++        // For axial U the equilibrium tangential momentum on the outgoing half
++        // vanishes. Recover only the two normal-tangential stresses.
++        if (local[0] == -1) {
++          pxy -= 2 * local[1] * value;
++          pxz -= 2 * local[2] * value;
+         }
+-        GpuArray<int, 3> inner_cell{i, j, k};
+-        inner_cell[axis] += offset;
+-        Real inner_populations[d3q19::ndir];
+-        post_step_reader.ReadCell(stored, inner_cell[0], inner_cell[1],
+-                                  inner_cell[2], inner_populations);
+-        Moments const inner = post_step_reader.MomentsFrom(
+-            inner_populations, local_box, inner_cell[0], inner_cell[1],
+-            inner_cell[2]);
+-        if (!wall_edge) {
+-          auto const u =
+-              OutletVelocity(post_step_reader, stored, i, j, k, axis, -offset,
+-                             reference_density, inner, inner_populations);
+-          for (int q = 0; q < d3q19::ndir; ++q)
+-            store_population(state, i, j, k, q,
+-                             Equilibrium(weights[q], cx[q], cy[q], cz[q],
+-                                         reference_density, u[0], u[1], u[2]));
++      }
++      Real const u = offset * reference_velocity[axis];
++      Real const pi = 1. / 3 + u * u;
++      Real const minus = (pi - u) / 2;
++      Real const tangent = 1 - pi;
++      Real const rho = a / (minus + plane_weight * tangent);
++      // Only face diagonals receive shear, at most |Pi|/4 per link.
++      // Bound the vector smoothly by four times the smaller diagonal
++      // equilibrium. Its tangent at zero is unchanged, as are rho and u.
++      // Leave a margin of eight storage epsilons times w_diag = 1/36
++      // for cancellation when decoding the stored deviation near -w_diag.
++      constexpr Real margin =
++          (8. / 9) * std::numeric_limits<Population>::epsilon();
++      Real const bound = (2. / 3) * rho * minus - margin;
++      Real const magnitude = std::sqrt(bound * bound + pxy * pxy + pxz * pxz);
++      if (!(bound > 0) || !(magnitude > 0) ||
++          !(magnitude < std::numeric_limits<Real>::max())) {
++        Gpu::Atomic::Max(invalid_flux, 2);
++        return;
++      }
++      Real const scale = bound / magnitude;
++      pxy *= scale;
++      pxz *= scale;
++      for (int q = 0; q < d3q19::ndir; ++q) {
++        auto const local =
++            AxialDirection(axis, inlet ? offset : -offset, cx[q], cy[q], cz[q]);
++        Real const shear =
++            9 * weights[q] * local[0] * (local[1] * pxy + local[2] * pxz);
++        store_population(state, i, j, k, q,
++                         Equilibrium(weights[q], local[0], local[1], local[2],
++                                     rho, u, 0, 0) +
++                             shear);
++      }
++      return;
++    }
++    if (inlet && !wall_edge) {
++      RegularizedInlet(post_step_reader, stored, state, i, j, k, axis, offset,
++                       reference_velocity, store_population);
++      return;
++    }
++    if (flux_planes) {
++      // Invert only arrived links. The conditional distribution at
++      // normal=+1 is supported on (0,0), (0,+/-1) and (+/-1,0).
++      Real a = 0, b = 0, d = 0;
++      for (int q = 0; q < d3q19::ndir; ++q) {
++        auto const local =
++            AxialDirection(axis, inlet ? offset : -offset, cx[q], cy[q], cz[q]);
++        if (local[0] != 1)
++          continue;
++        Real const value = post_step_reader.Read(stored, i, j, k, q);
++        a += value;
++        b += local[1] * value;
++        d += local[2] * value;
++      }
++      Real const m = a / reference_density;
++      if (!(m > 0 && m < 1 && std::abs(b) + std::abs(d) < a)) {
++        Gpu::Atomic::Max(invalid_flux, 1);
++        return;
++      }
++      // The corrected pressure fixes the normal velocity from M+.
++      // The quadratic stress lift is even and leaves third moments
++      // unchanged. On D3Q19, Qxxy/rho = uy hx/(1+hx+hz).
++      Real const discriminant = 2 * m - 1. / 12;
++      if (!(discriminant > 0)) {
++        Gpu::Atomic::Max(invalid_flux, 1);
++        return;
++      }
++      Real const ux = (2 * m - 1. / 3) / (.5 + std::sqrt(discriminant));
++      Real const by = 2 * b / reference_density, bz = 2 * d / reference_density;
++      // Start with the axial marginal and solve the two transverse
++      // equations simultaneously. The final physical residual is checked
++      // even after the last iteration, before writing any populations.
++      Real const h0 = hydro6e::detail::Corrected<double>::Cosh(ux * ux, 2.);
++      Real const p0 = ux + h0 / (2 + h0);
++      if (!(p0 > 0)) {
++        Gpu::Atomic::Max(invalid_flux, 1);
++        return;
++      }
++      Real uy = by / p0, uz = bz / p0;
++      for (int pass = 0; pass < 10; ++pass) {
++        hydro6e::detail::Corrected<double> const e(ux, uy, uz);
++        Real const py = ux + e.hx / (1 + e.hx + e.hz);
++        Real const pz = ux + e.hx / (1 + e.hx + e.hy);
++        if (!(py > 0 && pz > 0)) {
++          Gpu::Atomic::Max(invalid_flux, 1);
+           return;
+         }
+-        Real const rho = inlet ? inner.rho : reference_density;
+-        Real const ux = inlet ? reference_velocity[0] : inner.ux;
+-        Real const uy = inlet ? reference_velocity[1] : inner.uy;
+-        Real const uz = inlet ? reference_velocity[2] : inner.uz;
+-        for (int q = 0; q < d3q19::ndir; ++q) {
+-          // Preserve bounced links, including diagonals crossing both faces.
+-          GpuArray<int, 3> const direction{cx[q], cy[q], cz[q]};
+-          if (direction[axis] * offset <= 0)
+-            continue;
+-          GpuArray<int, 3> const cell{i, j, k};
+-          bool bounced = false;
+-          for (int d = 0; d < 3; ++d) {
+-            int const source = cell[d] - direction[d];
+-            bounced |=
+-                (source < domain_lo[d] &&
+-                 face_conditions[2 * d] == BoundaryCondition::NoSlipWall) ||
+-                (source > domain_hi[d] &&
+-                 face_conditions[2 * d + 1] == BoundaryCondition::NoSlipWall);
+-          }
+-          if (bounced)
+-            continue;
+-          Real const population =
+-              Equilibrium(weights[q], cx[q], cy[q], cz[q], rho, ux, uy, uz) +
+-              inner_populations[q] -
+-              Equilibrium(weights[q], cx[q], cy[q], cz[q], inner.rho, inner.ux,
+-                          inner.uy, inner.uz);
+-          store_population(state, i, j, k, q, population);
++        if (std::abs(uy * py - by) + std::abs(uz * pz - bz) <
++            16 * std::numeric_limits<Real>::epsilon())
++          break;
++        uy = by / py;
++        uz = bz / pz;
++      }
++      hydro6e::detail::Corrected<double> const e(ux, uy, uz);
++      Real const residual =
++          std::abs(uy * (ux + e.hx / (1 + e.hx + e.hz)) - by) +
++          std::abs(uz * (ux + e.hx / (1 + e.hx + e.hy)) - bz) +
++          std::abs((1. / 3 + ux * ux + ux) - 2 * m);
++      if (!(residual < 64 * std::numeric_limits<Real>::epsilon())) {
++        Gpu::Atomic::Max(invalid_flux, 1);
++        return;
++      }
++      for (int q = 0; q < d3q19::ndir; ++q) {
++        auto const local = AxialDirection(axis, -offset, cx[q], cy[q], cz[q]);
++        Real const value = reference_density *
++                           e.Unit(weights[q], local[0], local[1], local[2]);
++        // At the edge of the moment cone a positive link can become
++        // negative when its deviation from the rest weight is stored.
++        Real const decoded =
++            DecodePopulation(EncodePopulation(value, weights[q]), weights[q]);
++        if (!(decoded > 0 && decoded < std::numeric_limits<Real>::max())) {
++          Gpu::Atomic::Max(invalid_flux, 3);
++          return;
+         }
+-      };
++        store_population(state, i, j, k, q, value);
++      }
++      return;
++    }
++    GpuArray<int, 3> inner_cell{i, j, k};
++    inner_cell[axis] += offset;
++    Real inner_populations[d3q19::ndir];
++    post_step_reader.ReadCell(stored, inner_cell[0], inner_cell[1],
++                              inner_cell[2], inner_populations);
++    Moments const inner = post_step_reader.MomentsFrom(
++        inner_populations, local_box, inner_cell[0], inner_cell[1],
++        inner_cell[2]);
++    if (!wall_edge) {
++      auto const u =
++          OutletVelocity(post_step_reader, stored, i, j, k, axis, -offset,
++                         reference_density, inner, inner_populations);
++      for (int q = 0; q < d3q19::ndir; ++q)
++        store_population(state, i, j, k, q,
++                         Equilibrium(weights[q], cx[q], cy[q], cz[q],
++                                     reference_density, u[0], u[1], u[2]));
++      return;
++    }
++    Real const rho = inlet ? inner.rho : reference_density;
++    Real const ux = inlet ? reference_velocity[0] : inner.ux;
++    Real const uy = inlet ? reference_velocity[1] : inner.uy;
++    Real const uz = inlet ? reference_velocity[2] : inner.uz;
++    for (int q = 0; q < d3q19::ndir; ++q) {
++      // Preserve bounced links, including diagonals crossing both faces.
++      GpuArray<int, 3> const direction{cx[q], cy[q], cz[q]};
++      if (direction[axis] * offset <= 0)
++        continue;
++      GpuArray<int, 3> const cell{i, j, k};
++      bool bounced = false;
++      for (int d = 0; d < 3; ++d) {
++        int const source = cell[d] - direction[d];
++        bounced |= (source < domain_lo[d] &&
++                    face_conditions[2 * d] == BoundaryCondition::NoSlipWall) ||
++                   (source > domain_hi[d] && face_conditions[2 * d + 1] ==
++                                                 BoundaryCondition::NoSlipWall);
++      }
++      if (bounced)
++        continue;
++      Real const population =
++          Equilibrium(weights[q], cx[q], cy[q], cz[q], rho, ux, uy, uz) +
++          inner_populations[q] -
++          Equilibrium(weights[q], cx[q], cy[q], cz[q], inner.rho, inner.ux,
++                      inner.uy, inner.uz);
++      store_population(state, i, j, k, q, population);
++    }
++  };
+
+   auto const states = m_distribution.arrays();
+   auto const stored_states = m_distribution.const_arrays();
+@@ -577,6 +731,15 @@
+       store_population(state, i, j, k, q, sum / count);
+     }
+   });
++  // A device assertion can vanish in Release. Reject an unphysical root
++  // before reading any incomplete AA plane, with a local check on flux runs.
++  int const invalid = m_invalid_flux ? m_invalid_flux->dataValue() : 0;
++  if (invalid == 3)
++    amrex::Abort("Unrepresentable H6E outlet population on density face");
++  if (invalid == 2)
++    amrex::Abort("Invalid H6E inlet mass or shear");
++  if (invalid == 1)
++    amrex::Abort("Invalid H6E outlet mass, tangential flux or moment residual");
+   if (m_mass)
+     SampleMass(post_step_reader, false);
+ }
+--- a/Source/LBM3D/PhysicalPopulations.H
++++ b/Source/LBM3D/PhysicalPopulations.H
+@@ -129,34 +129,14 @@
+         j, k);
+   }
+
+-  // Recompute BGK/Guo postcollision values at one valid cell in FP64.
+-  // Call only where no additional collision source, such as a sponge,
+-  // applies; this reader has no access to those source coefficients.
++  // H6E needs neighbor macros. A local IBM sampler cannot reconstruct it.
+   template <bool Forced, typename Relaxation>
+-  AMREX_GPU_DEVICE AMREX_FORCE_INLINE void ReadPostCollisionCell(
+-      amrex::Array4<Population const> const& stored, int local_box, int i,
+-      int j, int k, Relaxation const& relaxation, amrex::Real* values,
+-      int directions = (1 << d3q19::ndir) - 1) const noexcept {
+-    amrex::Real incoming[d3q19::ndir];
+-    ReadCell(stored, i, j, k, incoming);
+-    auto const impulse = m_force_mask.Active(local_box, i, j, k)
+-                             ? amrex::GpuArray<amrex::Real, 3>{0.0, 0.0, 0.0}
+-                             : m_force_impulse;
+-    // As in AdvanceCell, fold fixed D3Q19 products at compile time.
+-    // Keep parity-dependent gathering in ReadCell.
+-    constexpr auto cx = d3q19::cx;
+-    constexpr auto cy = d3q19::cy;
+-    constexpr auto cz = d3q19::cz;
+-    CellCollision<Forced> const collision(incoming, cx.data(), cy.data(),
+-                                          cz.data(), relaxation, impulse,
+-                                          EquilibriumSponge{}, 0.0);
+-    for (int q = 0; q < d3q19::ndir; ++q) {
+-      // Only the outputs are sparse. Moments and relaxation always use
+-      // the full incoming cell in their original order.
+-      if (directions & (1 << q))
+-        values[q] = collision.PopulationAfterCollision(
+-            incoming[q], m_stencil->weights[q], cx[q], cy[q], cz[q], q);
+-    }
++  AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
++  ReadPostCollisionCell(amrex::Array4<Population const> const&, int, int, int,
++                        int, Relaxation const&, amrex::Real*,
++                        int = (1 << d3q19::ndir) - 1) const noexcept {
++    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(false,
++                                     "H6E has no local postcollision reader");
+   }
+
+ private:
+--- a/Source/Model/BoundaryConditions.H
++++ b/Source/Model/BoundaryConditions.H
+@@ -54,6 +54,27 @@
+   }
+ };
+
++// H6E channel experiment. A single pair of opposite planes,
++// normal inflow and periodic sides. Checkpoints use this same selector.
++inline bool UseFluxPlanes(BoundaryConditions const& b) {
++  using BC = BoundaryCondition;
++  for (int face = 0; face < 6; ++face) {
++    if (b.Face(face) != BC::VelocityInlet)
++      continue;
++    if (b.Face(face ^ 1) != BC::DensityOutlet)
++      return false;
++    int const axis = face / 2;
++    for (int other = 0; other < 6; ++other)
++      if (other / 2 != axis && b.Face(other) != BC::Periodic)
++        return false;
++    auto const v = b.State(face).velocity;
++    amrex::Real const u = face % 2 ? -v[axis] : v[axis];
++    return u >= 0 && u * u < .03 && v[(axis + 1) % 3] == 0 &&
++           v[(axis + 2) % 3] == 0;
++  }
++  return false;
++}
++
+ AMREX_GPU_HOST_DEVICE inline bool IsSpecular(BoundaryCondition condition) {
+   return condition == BoundaryCondition::Symmetry ||
+          condition == BoundaryCondition::SlipWall;
+--- a/Source/Model/NumericalModel.H
++++ b/Source/Model/NumericalModel.H
+@@ -4,7 +4,8 @@
+ namespace lbm3d {
+ // Shared by both executables. Storage schema numbers never identify a seam.
+ struct NumericalModel {
+-  static constexpr char const* kinetic = "D3Q19 BGK EQ3 AA dimensionless";
++  static constexpr char const* kinetic =
++      "D3Q19 P2_H6E_CHANNEL_REST_v1 AA dimensionless";
+   static constexpr char const* refinement = "coarse_fine=chen2006_v1";
+ };
+ } // namespace lbm3d

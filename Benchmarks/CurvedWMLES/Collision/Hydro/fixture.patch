@@ -1,0 +1,30 @@
+--- a/Source/Preprocess/UniformCase.cpp
++++ b/Source/Preprocess/UniformCase.cpp
+@@ -23,8 +23,25 @@
+       "Uniform initial density must be positive and all fields finite.");
+
+   PreprocessCase result;
+-  result.initial_condition = [uniform](InitialMacroWriter& writer) {
+-    writer.Fill([uniform](int, int, int) noexcept { return uniform; });
++  // Single periodic small-amplitude probe, in radians per lattice cell.
++  double kx, ky, kz, dr, du, dv, dw;
++  case_pp.get("kx", kx);
++  case_pp.get("ky", ky);
++  case_pp.get("kz", kz);
++  case_pp.get("dr", dr);
++  case_pp.get("du", du);
++  case_pp.get("dv", dv);
++  case_pp.get("dw", dw);
++  result.initial_condition = [=](InitialMacroWriter& writer) {
++    writer.Fill([=](int i, int j, int k) noexcept {
++      auto state = uniform;
++      double const wave = std::cos(i * kx + j * ky + k * kz);
++      state.rho += dr * wave;
++      state.ux += du * wave;
++      state.uy += dv * wave;
++      state.uz += dw * wave;
++      return state;
++    });
+   };
+   if (case_pp.contains("x_min.type")) {
+     auto& boundary = result.boundary;

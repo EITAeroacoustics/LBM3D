@@ -1,0 +1,62 @@
+--- a/Source/Application/Checkpoint.cpp
++++ b/Source/Application/Checkpoint.cpp
+@@ -293,7 +293,7 @@
+   if (inlet)
+     out << " inlet=regularized_v1";
+   if (outlet)
+-    out << " outlet=research_outward_eq3";
++    out << " outlet=research_outward_guard_eq3";
+   input_options.Model().AppendIdentity(out);
+   // A raw AA array does not identify the method used at a refinement seam.
+   if (levels > 1)
+--- a/Source/LBM3D/OpenBoundary.cpp
++++ b/Source/LBM3D/OpenBoundary.cpp
+@@ -251,18 +251,28 @@
+   // two transverse equations are coupled only at cubic order.
+   Real const p = m - 1. / 3;
+   Real const r = a - 1. / 6;
+-  Real u = r / p, v = b / a, w = d / a;
++
+   constexpr Real eps = 64 * std::numeric_limits<Real>::epsilon();
+   if (p > 0 && a > 0) {
+-    for (int it = 0; it < 8; ++it) {
++    Real u = r / p, v = b / a, w = d / a;
++    for (int it = 0; it <= 8; ++it) {
++      Real const y_mass = a - .25 * w * w;
++      Real const z_mass = a - .25 * v * v;
++      if (!(y_mass > 0 && z_mass > 0))
++        break;
+       Real const g = u * (p + .5 * u * u) - r;
+       if (amrex::Math::abs(g) <= eps &&
+-          amrex::Math::abs(v * (a - .25 * w * w) - b) <= eps &&
+-          amrex::Math::abs(w * (a - .25 * v * v) - d) <= eps)
++          amrex::Math::abs(v * y_mass - b) <= eps &&
++          amrex::Math::abs(w * z_mass - d) <= eps)
+         return {u, v, w};
++      if (it == 8)
++        break;
+       u -= g / (p + 1.5 * u * u);
+-      v = b / (a - .25 * w * w);
+-      w = d / (a - .25 * v * v);
++      v = b / y_mass;
++      Real const updated = a - .25 * v * v;
++      if (!(updated > 0))
++        break;
++      w = d / updated;
+     }
+   }
+   return {std::numeric_limits<Real>::quiet_NaN(), 0, 0};
+--- a/Source/LBM3D/OpenBoundary.H
++++ b/Source/LBM3D/OpenBoundary.H
+@@ -23,8 +23,9 @@
+ };
+ } // namespace detail
+
+-// Velocity planes use local stress regularization. Density planes use
+-// in-plane moments and an adjacent-cell correction at fixed density.
++// Velocity planes use local stress regularization. The fixed density research
++// outlet uses the 14 known links for the normal relative momentum and
++// just the five outward links for the tangential relative momenta.
+ // No-slip junctions extrapolate only missing, unreflected links.
+ // At far-field intersections fill only missing links after reflection;
+ // a reflected link stays with ReflectingBoundary when its source exists.

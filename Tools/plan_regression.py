@@ -64,6 +64,9 @@ P3_COMMANDS = {
     "history": "python3 -B Tests/FWH/check_p3_history.py --preprocess <preprocess> --build <cuda-build> --hdf5 <parallel-hdf5-prefix>",
 }
 EXTRA = {
+    "pressure-study": "OPENBLAS_NUM_THREADS=1 python3 -B Benchmarks/CurvedWMLES/Pressure/check.py，按 pressure.md 和 selection.md 复核受影响的谱、独立构建与同输入出口对照",
+    "hydro-study": "OPENBLAS_NUM_THREADS=1 python3 -B Benchmarks/CurvedWMLES/Collision/Hydro/check.py，按 hydrodynamics.md 复核受影响的独立构建、同题波和失败路径",
+    "collision-study": "OPENBLAS_NUM_THREADS=1 python3 -B Benchmarks/CurvedWMLES/Collision/spectrum.py，另按 collision.md 和 open_stability.md 核对有改动的试验构建及同题复测",
     "backend-probe": "CPU 与 CUDA 分别构建 lbm3d_backend_probe，单秩运行后用 Tests/Core/check_backend_probe.py cpu.log gpu.log 对照",
     "eb-analysis": "在既有曲壁结果副本上复核受影响的读回、载荷和近壁统计。J 两律用 j_fixed.py 回读，省略 --solver，环通量用 ring_flux.py 单独核对",
     "eb-long75-analysis": "按 long75/REPRODUCE.md 在副本上从变更的归约、统计或绘图步骤回放，使用已有输出或 NPZ，核对受影响的下游结果，原档只读",
@@ -282,6 +285,10 @@ SOURCE = {
         "PopulationMessages": f"08 11 18 21 74 81 T76 T16 {REFINEMENT} diag shear density 34",
         "HaloExchange HaloExchangePlan": "08 11 18 21 31 74 81 T76 T16",
         "AAWorkPlan AdvanceAA Collision Distribution Equilibrium Moments": CORE,
+        # Only present when the matching research patch is applied. Their
+        # callers still carry all production obligations.
+        "Transport": f"{CORE} {COARSE_FINE} {RESTART} consumer smagsamples eb-wmles hydro-study",
+        "Hydro6E": f"{CORE} {OPEN_FACES} {RESTART} consumer 10 smagsamples hydro-study",
         "CellOffset": CORE + " backend-probe 18 21 31 74 81 T76 T16",
         "RelaxationPolicy": f"{CORE} consumer smagsamples 61-sparse-sponge fwh-p3@les",
         "LBM3D": CORE + " 10",
@@ -406,6 +413,42 @@ SOURCE = {
 
 # Explicit paths for scripts and shared fixtures.
 SCRIPTS = {
+    # Only archived study inputs bypass production jobs. Keep new drivers
+    # and patches subject to the usual review of unmapped paths.
+    **{
+        f"Benchmarks/CurvedWMLES/{folder}/{name}": jobs
+        for folder, jobs, files in (
+            (
+                "Collision",
+                "collision-study hydro-study pressure-study",
+                "c2.patch replay.py",
+            ),
+            (
+                "Collision",
+                "collision-study",
+                "spectrum.py entropy.patch ports.patch paired.patch",
+            ),
+            (
+                "Collision/Hydro",
+                "hydro-study",
+                "check.py waves.py boost.py boost.patch fixture.patch eq2.patch q2.patch h6e.patch",
+            ),
+            (
+                "Pressure",
+                "pressure-study",
+                "bulk.py channel.py check.py holdout.py linear.py measure.py parity.py "
+                "re300.py reference.py stress.py "
+                "extra.patch fd.patch fixture.patch guard.patch mixed.patch mixed-storage.patch "
+                "outward.patch pal.patch relative.patch spin.patch storage.patch unit.patch "
+                "unit-storage.patch zou.patch "
+                "gates.csv modes.csv spectrum.csv sphere.csv windows.csv "
+                "selection_gates.csv selection_sphere.csv selection_spectrum.csv "
+                "selection_modes.csv selection_start.csv selection_re300.csv selection_tail.csv "
+                "selection_re300.png selection_layers.png",
+            ),
+        )
+        for name in files.split()
+    },
     "Tools/AcousticTunnel/test_plan.py": "p0-unit",
     "Tools/AcousticTunnel/trial.py": "p0-unit p0-run p0-report",
     "Tools/AcousticTunnel/plan.py": "p0-unit p0-run p0-report",
@@ -1056,10 +1099,6 @@ def affected(path: str) -> str | None:
         return "eb-long75"
     if file.parent.as_posix() == "Benchmarks/CurvedWMLES" and file.suffix == ".py":
         return "eb-wmles"
-    if path.startswith("Benchmarks/CurvedWMLES/") and (
-        file.suffix in {".json", ".png", ".csv", ".md"} or file.name == "matched48.txt"
-    ):
-        return ""
     if path in SCRIPTS:
         jobs = SCRIPTS[path]
         if path in (
@@ -1073,6 +1112,10 @@ def affected(path: str) -> str | None:
         ):
             jobs += " fwh-p5"
         return jobs
+    if path.startswith("Benchmarks/CurvedWMLES/") and (
+        file.suffix in {".json", ".png", ".csv", ".md"} or file.name == "matched48.txt"
+    ):
+        return ""
     if (
         path in LOCAL
         or path in ASSET_CHECKS

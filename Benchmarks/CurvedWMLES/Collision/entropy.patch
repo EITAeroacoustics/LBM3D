@@ -1,0 +1,333 @@
+--- a/Source/Application/PlanarProfile.cpp
++++ b/Source/Application/PlanarProfile.cpp
+@@ -78,14 +78,10 @@
+               reader.ReadCell(input, i, j, k, f);
+               auto const m = reader.MomentsFrom(f, local, i, j, k);
+               auto const [rho, u, v, w] = m;
+-              Real raw[2];
++              Real shear[2];
+               Real const effective = relaxation.EffectiveTau<true>(
+-                  f, m, cx.data(), cy.data(), cz.data(), impulse, raw);
+-              Real xy = raw[0], zy = raw[1];
+-              xy -= rho * u * v;
+-              zy -= rho * w * v;
+-              xy += 0.5 * (u * impulse[1] + v * impulse[0]);
+-              zy += 0.5 * (w * impulse[1] + v * impulse[2]);
++                  f, m, cx.data(), cy.data(), cz.data(), impulse, shear);
++              Real const xy = shear[0], zy = shear[1];
+               Real const mol = -(tau - .5) / effective,
+                          sgs = -(effective - tau) / effective;
+               Real const values[columns] = {
+--- a/Source/LBM3D/Collision.H
++++ b/Source/LBM3D/Collision.H
+@@ -11,22 +11,6 @@
+
+ namespace lbm3d {
+
+-template <bool Forced>
+-AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real PostCollisionPopulation(
+-    amrex::Real incoming, amrex::Real weight, int cx, int cy, int cz,
+-    Moments const& moments, amrex::Real tau,
+-    amrex::GpuArray<amrex::Real, 3> const& force_impulse) noexcept {
+-  amrex::Real const cu = cx * moments.ux + cy * moments.uy + cz * moments.uz;
+-  amrex::Real const equilibrium = lbm3d::EquilibriumFromProjection(
+-      weight, cu, moments.rho, moments.ux, moments.uy, moments.uz);
+-  amrex::Real post_collision = incoming - (incoming - equilibrium) / tau;
+-  if constexpr (Forced) {
+-    post_collision += GuoSourceFromProjection(cu, weight, cx, cy, cz, moments,
+-                                              force_impulse, tau);
+-  }
+-  return post_collision;
+-}
+-
+ // The level supplies molecular tau. A local model sees physical FP64
+ // populations and collision-time moments, never AA slots or ghost cells.
+ struct MolecularRelaxation {
+@@ -52,13 +36,10 @@
+                 int const* cz, Relaxation const& relaxation,
+                 amrex::GpuArray<amrex::Real, 3> const& force_impulse,
+                 EquilibriumSponge const& sponge, amrex::Real strength) noexcept
+-      : m_moments(ComputeMoments(incoming, cx, cy, cz)),
++      : m_moments(Correct(ComputeMoments(incoming, cx, cy, cz), force_impulse,
++                          sponge, strength)),
++        m_equilibrium(m_moments.ux, m_moments.uy, m_moments.uz),
+         m_force_impulse(force_impulse), m_sponge(sponge), m_strength(strength) {
+-    if constexpr (Sponge) {
+-      m_moments = m_sponge.CorrectedMoments(m_moments, m_strength);
+-    } else if constexpr (Forced) {
+-      m_moments = ApplyHalfForce(m_moments, m_force_impulse);
+-    }
+     constexpr bool apply_force = Forced && !Sponge;
+     m_tau = relaxation.template EffectiveTau<apply_force>(
+         incoming, m_moments, cx, cy, cz, force_impulse);
+@@ -67,11 +48,10 @@
+   AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
+   PopulationAfterCollision(amrex::Real incoming, amrex::Real weight, int cx,
+                            int cy, int cz, int q = -1) const noexcept {
++    amrex::Real const equilibrium =
++        m_equilibrium.Population(weight, cx, cy, cz, m_moments.rho);
++    amrex::Real result = incoming - (incoming - equilibrium) / m_tau;
+     if constexpr (Sponge) {
+-      amrex::Real const equilibrium =
+-          Equilibrium(weight, cx, cy, cz, m_moments.rho, m_moments.ux,
+-                      m_moments.uy, m_moments.uz);
+-      amrex::Real result = incoming - (incoming - equilibrium) / m_tau;
+       amrex::Real const reference =
+           q >= 0 && m_sponge.reference_values
+               ? m_sponge.reference_values[q]
+@@ -79,14 +59,28 @@
+                             m_sponge.reference_ux, m_sponge.reference_uy,
+                             m_sponge.reference_uz);
+       result += m_strength * (reference - equilibrium);
+-      return result;
++    } else if constexpr (Forced) {
++      amrex::Real const cu =
++          cx * m_moments.ux + cy * m_moments.uy + cz * m_moments.uz;
++      result += GuoSourceFromProjection(cu, weight, cx, cy, cz, m_moments,
++                                        m_force_impulse, m_tau);
+     }
+-    return PostCollisionPopulation<Forced>(incoming, weight, cx, cy, cz,
+-                                           m_moments, m_tau, m_force_impulse);
++    return result;
+   }
+
+ private:
++  AMREX_GPU_DEVICE AMREX_FORCE_INLINE static Moments
++  Correct(Moments value, amrex::GpuArray<amrex::Real, 3> const& force,
++          EquilibriumSponge const& sponge, amrex::Real strength) noexcept {
++    if constexpr (Sponge)
++      return sponge.CorrectedMoments(value, strength);
++    if constexpr (Forced)
++      return ApplyHalfForce(value, force);
++    return value;
++  }
++
+   Moments m_moments;
++  EntropyEquilibrium m_equilibrium;
+   amrex::GpuArray<amrex::Real, 3> m_force_impulse;
+   EquilibriumSponge m_sponge;
+   amrex::Real m_strength;
+--- a/Source/LBM3D/Equilibrium.H
++++ b/Source/LBM3D/Equilibrium.H
+@@ -4,22 +4,80 @@
+ #include <AMReX_GpuQualifiers.H>
+ #include <AMReX_REAL.H>
+
++#include <cmath>
++
+ namespace lbm3d {
+
+-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real
+-EquilibriumFromProjection(amrex::Real weight, amrex::Real cu, amrex::Real rho,
+-                          amrex::Real ux, amrex::Real uy, amrex::Real uz) {
+-  amrex::Real const speed_squared = ux * ux + uy * uy + uz * uz;
+-  return weight * rho *
+-         (1.0 + 3.0 * cu + 4.5 * cu * cu + 4.5 * cu * cu * cu -
+-          1.5 * speed_squared - 4.5 * speed_squared * cu);
+-}
++// Research only. D3Q19 discrete entropy minimizer, using two simultaneous
++// corrections to the independent-axis solution. No D3Q27 corner populations.
++// See collision.md for the pressure defect and range of the approximation.
++struct EntropyEquilibrium {
++  using Real = amrex::Real;
++
++  // For fixed transverse factors, sinh(beta) = u (a + cosh(beta)).
++  AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE static Real Cosh(Real u2,
++                                                            Real a) noexcept {
++    return (std::sqrt(1 + (a * a - 1) * u2) + a * u2) / (1 - u2);
++  }
++
++  AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE static Real
++  Transverse(Real h, Real k) noexcept {
++    return 2 + (h - 1) * (k - 1) / (1 + h + k);
++  }
++
++  AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
++  EntropyEquilibrium(Real ux, Real uy, Real uz) noexcept {
++    Real const x2 = ux * ux, y2 = uy * uy, z2 = uz * uz;
++    hx = Cosh(x2, 2);
++    hy = Cosh(y2, 2);
++    hz = Cosh(z2, 2);
++    for (int pass = 0; pass < 2; ++pass) {
++      Real const ax = Transverse(hy, hz);
++      Real const ay = Transverse(hx, hz);
++      Real const az = Transverse(hx, hy);
++      hx = Cosh(x2, ax);
++      hy = Cosh(y2, ay);
++      hz = Cosh(z2, az);
++    }
++    // 9 Z = 3 + hx + hy + hz + hx hy + hy hz + hz hx.
++    // Obtain the odd factors from the prescribed first moments, so the
++    // velocity is exact even before the iteration has fully converged.
++    Real const z9 = 3 + hx + hy + hz + hx * hy + hy * hz + hz * hx;
++    inv_z = 9 / z9;
++    sx = ux * z9 / (1 + hy + hz);
++    sy = uy * z9 / (1 + hx + hz);
++    sz = uz * z9 / (1 + hx + hy);
++  }
++
++  // The weight may already include an open link's fluid volume.
++  AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE Real
++  Population(Real weight, Real cx, Real cy, Real cz, Real rho) const noexcept {
++    return weight * rho * inv_z * (cx == 0 ? 1 : hx + cx * sx) *
++           (cy == 0 ? 1 : hy + cy * sy) * (cz == 0 ? 1 : hz + cz * sz);
++  }
++
++  // Subtract the second moment of this same equilibrium. Subtracting the
++  // polynomial pressure tensor would generate eddy viscosity in uniform flow.
++  AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
++  SubtractStress(Real rho, Real& xx, Real& yy, Real& zz, Real& xy, Real& xz,
++                 Real& yz) const noexcept {
++    Real const scale = rho * inv_z / 9;
++    xx -= scale * hx * (1 + hy + hz);
++    yy -= scale * hy * (1 + hx + hz);
++    zz -= scale * hz * (1 + hx + hy);
++    xy -= scale * sx * sy;
++    xz -= scale * sx * sz;
++    yz -= scale * sy * sz;
++  }
++
++private:
++  Real hx, hy, hz, sx, sy, sz, inv_z;
++};
+
+ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real
+ Equilibrium(amrex::Real weight, amrex::Real cx, amrex::Real cy, amrex::Real cz,
+             amrex::Real rho, amrex::Real ux, amrex::Real uy, amrex::Real uz) {
+-  return EquilibriumFromProjection(weight, cx * ux + cy * uy + cz * uz, rho, ux,
+-                                   uy, uz);
++  return EntropyEquilibrium(ux, uy, uz).Population(weight, cx, cy, cz, rho);
+ }
+ } // namespace lbm3d
+
+--- a/Source/LBM3D/Smagorinsky.H
++++ b/Source/LBM3D/Smagorinsky.H
+@@ -1,6 +1,7 @@
+ #ifndef LBM3D_SMAGORINSKY_H_
+ #define LBM3D_SMAGORINSKY_H_
+
++#include "Equilibrium.H"
+ #include "Moments.H"
+
+ #include <AMReX_GpuContainers.H>
+@@ -19,7 +20,7 @@
+   EffectiveTau(amrex::Real const* incoming, Moments const& moments,
+                int const* cx, int const* cy, int const* cz,
+                amrex::GpuArray<amrex::Real, 3> const& impulse,
+-               amrex::Real* raw_shear = nullptr) const noexcept {
++               amrex::Real* deviator = nullptr) const noexcept {
+     using amrex::Real;
+     Real xx = 0, yy = 0, zz = 0, xy = 0, xz = 0, yz = 0;
+     for (int q = 1; q < d3q19::ndir; ++q) {
+@@ -31,19 +32,8 @@
+       xz += value * (cx[q] * cz[q]);
+       yz += value * (cy[q] * cz[q]);
+     }
+-    // Profiles use the original xy and zy expression order after this sum.
+-    if (raw_shear) {
+-      raw_shear[0] = xy;
+-      raw_shear[1] = yz;
+-    }
+-    // The cubic equilibrium terms are odd and vanish in the second moment.
+     auto const [rho, ux, uy, uz] = moments;
+-    xx -= rho * (1.0 / 3.0 + ux * ux);
+-    yy -= rho * (1.0 / 3.0 + uy * uy);
+-    zz -= rho * (1.0 / 3.0 + uz * uz);
+-    xy -= rho * ux * uy;
+-    xz -= rho * ux * uz;
+-    yz -= rho * uy * uz;
++    EntropyEquilibrium(ux, uy, uz).SubtractStress(rho, xx, yy, zz, xy, xz, yz);
+     if constexpr (Forced) {
+       // Half the second moment of the unprefactored Guo source.
+       xx += ux * impulse[0];
+@@ -53,6 +43,11 @@
+       xz += 0.5 * (ux * impulse[2] + uz * impulse[0]);
+       yz += 0.5 * (uy * impulse[2] + uz * impulse[1]);
+     }
++    // Profiles and the SGS model must use the same equilibrium stress.
++    if (deviator) {
++      deviator[0] = xy;
++      deviator[1] = yz;
++    }
+     Real const norm = std::sqrt(2.0 * (xx * xx + yy * yy + zz * zz +
+                                        2.0 * (xy * xy + xz * xz + yz * yz)));
+     return 0.5 * (tau + std::sqrt(tau * tau + 18.0 * cs_squared * norm / rho));
+--- a/Source/Model/NumericalModel.H
++++ b/Source/Model/NumericalModel.H
+@@ -4,7 +4,8 @@
+ namespace lbm3d {
+ // Shared by both executables. Storage schema numbers never identify a seam.
+ struct NumericalModel {
+-  static constexpr char const* kinetic = "D3Q19 BGK EQ3 AA dimensionless";
++  static constexpr char const* kinetic =
++      "D3Q19 BGK ENTROPY19_P2_v1 AA dimensionless";
+   static constexpr char const* refinement = "coarse_fine=chen2006_v1";
+ };
+ } // namespace lbm3d
+--- a/Tests/Core/aa_double_buffer_contract.cpp
++++ b/Tests/Core/aa_double_buffer_contract.cpp
+@@ -66,15 +66,43 @@
+   return {rho, ux, uy, uz};
+ }
+
++template <bool Residual = false>
+ AMREX_GPU_DEVICE amrex::Real
+ ReferenceEquilibrium(amrex::Real weight, int cx, int cy, int cz,
+-                     lbm3d::MacroscopicState macro) noexcept {
+-  amrex::Real const cu = cx * macro.ux + cy * macro.uy + cz * macro.uz;
+-  amrex::Real const speed_squared =
+-      macro.ux * macro.ux + macro.uy * macro.uy + macro.uz * macro.uz;
+-  return weight * macro.rho *
+-         (1.0 + 3.0 * cu + 4.5 * cu * cu + 4.5 * cu * cu * cu -
+-          1.5 * speed_squared - 4.5 * speed_squared * cu);
++                     lbm3d::MacroscopicState macro,
++                     amrex::Real incoming = 0) noexcept {
++  using amrex::Real;
++  Real const x = macro.ux, y = macro.uy, z = macro.uz;
++  Real a = 2, b = 2, d = 2;
++  Real h = 0, j = 0, k = 0;
++  for (int t = 0; t < 3; ++t) {
++    h = (std::sqrt(1 + (a * a - 1) * (x * x)) + a * (x * x)) / (1 - x * x);
++    j = (std::sqrt(1 + (b * b - 1) * (y * y)) + b * (y * y)) / (1 - y * y);
++    k = (std::sqrt(1 + (d * d - 1) * (z * z)) + d * (z * z)) / (1 - z * z);
++    a = 2 + (j - 1) * (k - 1) / (1 + j + k);
++    b = 2 + (h - 1) * (k - 1) / (1 + h + k);
++    d = 2 + (h - 1) * (j - 1) / (1 + h + j);
++  }
++  Real const total = 3 + h + j + k + h * j + j * k + k * h;
++  Real const px = cx ? h + cx * (x * total / (1 + j + k)) : 1;
++  Real const py = cy ? j + cy * (y * total / (1 + h + k)) : 1;
++  Real const pz = cz ? k + cz * (z * total / (1 + h + j)) : 1;
++  Real const wr = weight * macro.rho;
++  Real const norm = 9 / total;
++  Real const base = wr * norm;
++  if constexpr (Residual) {
++    // On this CUDA build, constant directions remove trailing unit factors
++    // before contraction. Reproduce the last active product in f_in - f_eq
++    // explicitly. Keep independent moments, equilibrium and double buffering.
++    if (cz != 0)
++      return std::fma(-base * px * py, pz, incoming);
++    if (cy != 0)
++      return std::fma(-base * px, py, incoming);
++    if (cx != 0)
++      return std::fma(-base, px, incoming);
++    return std::fma(-wr, norm, incoming);
++  }
++  return base * px * py * pz;
+ }
+
+ AMREX_GPU_DEVICE amrex::Real ReferenceDecode(lbm3d::Population stored,
+@@ -151,10 +179,9 @@
+           }
+           lbm3d::MacroscopicState const macro{rho, mx / rho, my / rho,
+                                               mz / rho};
+-          amrex::Real const equilibrium =
+-              ReferenceEquilibrium(weights[q], cx[q], cy[q], cz[q], macro);
+-          amrex::Real const collided =
+-              incoming[q] - (incoming[q] - equilibrium) / tau;
++          amrex::Real const delta = ReferenceEquilibrium<true>(
++              weights[q], cx[q], cy[q], cz[q], macro, incoming[q]);
++          amrex::Real const collided = incoming[q] - delta / tau;
+           output(i, j, k, q) = ReferenceEncode(collided, weights[q]);
+         });
+   }

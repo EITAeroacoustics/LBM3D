@@ -1,0 +1,46 @@
+--- a/Benchmarks/TGV3D/PreprocessCase.cpp
++++ b/Benchmarks/TGV3D/PreprocessCase.cpp
+@@ -17,19 +17,30 @@
+   amrex::Real u0 = 0.02;
+   amrex::ParmParse("tgv").query("U0", u0);
+   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(u0), "tgv.U0 must be finite.");
+-  preprocess_case.initial_condition = [u0](lbm3d::InitialMacroWriter& writer) {
+-    std::array<amrex::Real, 3> problo{};
+-    std::array<amrex::Real, 3> probhi{};
+-    std::array<amrex::Real, 3> dx{};
+-    for (int axis = 0; axis < 3; ++axis) {
+-      problo[axis] = writer.Geom().ProbLo(axis);
+-      probhi[axis] = writer.Geom().ProbHi(axis);
+-      dx[axis] = writer.Geom().CellSize(axis);
+-    }
+-    writer.Fill([=](int i, int j, int k) noexcept {
+-      return tgv3d::InitializeCell(i, j, k, problo, probhi, dx, u0);
+-    });
+-  };
++  // Isolated Galilean-translation experiment in lattice units.
++  amrex::Real shift_x, shift_y;
++  case_pp.get("boost_x", shift_x);
++  case_pp.get("boost_y", shift_y);
++  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(shift_x) &&
++                                       std::isfinite(shift_y),
++                                   "TGV translation must be finite.");
++  preprocess_case.initial_condition =
++      [u0, shift_x, shift_y](lbm3d::InitialMacroWriter& writer) {
++        std::array<amrex::Real, 3> problo{};
++        std::array<amrex::Real, 3> probhi{};
++        std::array<amrex::Real, 3> dx{};
++        for (int axis = 0; axis < 3; ++axis) {
++          problo[axis] = writer.Geom().ProbLo(axis);
++          probhi[axis] = writer.Geom().ProbHi(axis);
++          dx[axis] = writer.Geom().CellSize(axis);
++        }
++        writer.Fill([=](int i, int j, int k) noexcept {
++          auto state = tgv3d::InitializeCell(i, j, k, problo, probhi, dx, u0);
++          state.ux += shift_x;
++          state.uy += shift_y;
++          return state;
++        });
++      };
+
+   int body_force = 0;
+   case_pp.query("body_force", body_force);

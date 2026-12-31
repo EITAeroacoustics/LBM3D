@@ -1,0 +1,222 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -508,6 +508,7 @@
+     Source/LBM3D/Spalding.H
+     Source/LBM3D/Distribution.H
+     Source/LBM3D/Equilibrium.H
++    Source/LBM3D/Transport.H
+     Source/LBM3D/GridLayout.H
+     Source/LBM3D/InitialStateWriter.H
+     Source/LBM3D/ArrayCapacity.H
+--- a/Source/Application/ModelOptions.cpp
++++ b/Source/Application/ModelOptions.cpp
+@@ -129,6 +129,10 @@
+ void ModelOptions::ValidatePackage(CaseInput const& source, double nu,
+                                    std::ostream* report) const {
+   auto const& package = source.package;
++  if (!BodyForceZero(package.uniform_body_force) ||
++      !package.sponge_layout.boxes.empty())
++    throw std::invalid_argument(
++        "Q2 requires a level without body force or sponge.");
+   // Use the checkpoint formatter. Emit
+   // before restart validation so a rejected configuration is still comparable.
+   if (report) {
+--- a/Source/LBM3D/Collision.H
++++ b/Source/LBM3D/Collision.H
+@@ -43,6 +43,22 @@
+     constexpr bool apply_force = Forced && !Sponge;
+     m_tau = relaxation.template EffectiveTau<apply_force>(
+         incoming, m_moments, cx, cy, cz, force_impulse);
++    if constexpr (!Forced && !Sponge) {
++      transport::Stress h{};
++      for (int q = 1; q < d3q19::ndir; ++q) {
++        auto const value = incoming[q];
++        h.xx += value * (cx[q] * cx[q]);
++        h.yy += value * (cy[q] * cy[q]);
++        h.zz += value * (cz[q] * cz[q]);
++        h.xy += value * (cx[q] * cy[q]);
++        h.xz += value * (cx[q] * cz[q]);
++        h.yz += value * (cy[q] * cz[q]);
++      }
++      auto const [rho, ux, uy, uz] = m_moments;
++      m_equilibrium.SubtractStress(rho, h.xx, h.yy, h.zz, h.xy, h.xz, h.yz);
++      m_transport =
++          transport::Prepare({ux, uy, uz}, m_equilibrium.Factors(), h, m_tau);
++    }
+   }
+
+   AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::Real
+@@ -65,6 +81,8 @@
+       result += GuoSourceFromProjection(cu, weight, cx, cy, cz, m_moments,
+                                         m_force_impulse, m_tau);
+     }
++    if constexpr (!Forced && !Sponge)
++      result += m_transport.Addend(equilibrium / m_moments.rho, cx, cy, cz);
+     return result;
+   }
+
+@@ -85,6 +103,7 @@
+   EquilibriumSponge m_sponge;
+   amrex::Real m_strength;
+   amrex::Real m_tau;
++  transport::Correction m_transport{};
+ };
+
+ } // namespace lbm3d
+--- a/Source/LBM3D/Equilibrium.H
++++ b/Source/LBM3D/Equilibrium.H
+@@ -5,6 +5,7 @@
+ #include <AMReX_REAL.H>
+
+ #include <cmath>
++#include "Transport.H"
+
+ namespace lbm3d {
+
+@@ -70,6 +71,11 @@
+     yz -= scale * sy * sz;
+   }
+
++  AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE transport::Factors
++  Factors() const noexcept {
++    return {hx, hy, hz, sx, sy, sz, inv_z};
++  }
++
+ private:
+   Real hx, hy, hz, sx, sy, sz, inv_z;
+ };
+--- a/Source/LBM3D/LBM3D.cpp
++++ b/Source/LBM3D/LBM3D.cpp
+@@ -199,6 +199,9 @@
+       "Uniform body-force impulse must be finite; reduce the force density "
+       "or cell spacing.");
+   m_has_body_force = !BodyForceZero(case_definition.uniform_body_force);
++  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
++      !m_has_body_force && !m_sponge_strength,
++      "Q2 requires a level without body force or sponge.");
+ }
+
+ LBM3D::PlanarWallView LBM3D::LastPlanarWall() const {
+--- /dev/null
++++ b/Source/LBM3D/Transport.H
+@@ -0,0 +1,109 @@
++#ifndef D3Q19_RESEARCH_TRANSPORT_H_
++#define D3Q19_RESEARCH_TRANSPORT_H_
++
++// Bulk diagnostic without forcing or sponges. All populations in physical
++// units. Assemble Prepare once per site using pre-collision stress - rho*P2 and
++// tau. Add Addend to the ordinary BGK result, using the UNIT-density P2
++// population.
++#ifdef __CUDACC__
++#define D19_INLINE __host__ __device__ __forceinline__
++#else
++#define D19_INLINE inline
++#endif
++namespace transport {
++struct Velocity {
++  double x, y, z;
++};
++struct Factors {
++  double hx, hy, hz, sx, sy, sz, inv_z;
++};
++struct Stress {
++  double xx, yy, zz, xy, xz, yz;
++  D19_INLINE Stress operator+(Stress b) const noexcept {
++    return {xx + b.xx, yy + b.yy, zz + b.zz, xy + b.xy, xz + b.xz, yz + b.yz};
++  }
++  D19_INLINE Stress operator*(double t) const noexcept {
++    return {xx * t, yy * t, zz * t, xy * t, xz * t, yz * t};
++  }
++  D19_INLINE Stress operator-(Stress b) const noexcept {
++    return *this + b * (-1.);
++  }
++};
++struct Correction {
++  Stress l;
++  Velocity d;
++  double p;
++  D19_INLINE double Addend(double unit_eq, int i, int j, int k) const noexcept {
++    return unit_eq *
++           (i * (i * l.xx - d.x) + j * (j * l.yy - d.y) + k * (k * l.zz - d.z) +
++            2 * (i * j * l.xy + i * k * l.xz + j * k * l.yz) - p);
++  }
++};
++D19_INLINE Stress Quadratic(Velocity u, Stress h) noexcept {
++  double const x = u.x, y = u.y, z = u.z;
++  return {4.5 * x * x * h.xx + .75 * (z * z * h.yy + y * y * h.zz) +
++              3 * y * z * h.yz,
++          4.5 * y * y * h.yy + .75 * (z * z * h.xx + x * x * h.zz) +
++              3 * x * z * h.xz,
++          4.5 * z * z * h.zz + .75 * (y * y * h.xx + x * x * h.yy) +
++              3 * x * y * h.xy,
++          1.5 * (x * y * h.zz + z * z * h.xy + 2 * z * (y * h.xz + x * h.yz)),
++          1.5 * (x * z * h.yy + y * y * h.xz + 2 * y * (z * h.xy + x * h.yz)),
++          1.5 * (y * z * h.xx + x * x * h.yz + 2 * x * (z * h.xy + y * h.xz))};
++}
++
++struct Projection {
++  Velocity u;
++  Stress m, c, inv;
++  double xxy, xxz, yyx, yyz, zzx, zzy;
++
++  D19_INLINE Projection(Velocity v, Factors f) noexcept : u(v) {
++    double const x = f.hx, y = f.hy, z = f.hz, q = f.inv_z / 9;
++    double const sx = f.sx, sy = f.sy, sz = f.sz;
++    m = Stress{x * (1 + y + z), y * (1 + x + z), z * (1 + x + y),
++               sx * sy,         sx * sz,         sy * sz} *
++        q;
++    c = m - Stress{u.x * u.x, u.y * u.y, u.z * u.z,
++                   u.x * u.y, u.x * u.z, u.y * u.z};
++    Stress const a = {c.yy * c.zz - c.yz * c.yz, c.xx * c.zz - c.xz * c.xz,
++                      c.xx * c.yy - c.xy * c.xy, c.xz * c.yz - c.xy * c.zz,
++                      c.xy * c.yz - c.xz * c.yy, c.xy * c.xz - c.yz * c.xx};
++    inv = a * (1 / (c.xx * a.xx + c.xy * a.xy + c.xz * a.xz));
++    xxy = q * x * sy;
++    xxz = q * x * sz;
++    yyx = q * y * sx;
++    yyz = q * y * sz;
++    zzx = q * z * sx;
++    zzy = q * z * sy;
++  }
++
++  // Orthogonal lift in the entropy metric. Avoid a separate fit for each q.
++  D19_INLINE Correction Lift(Stress l) const noexcept {
++    double const a = m.xx * l.xx + m.yy * l.yy + m.zz * l.zz +
++                     2 * (m.xy * l.xy + m.xz * l.xz + m.yz * l.yz);
++    double const x = u.x * (l.xx - a) + yyx * l.yy + zzx * l.zz +
++                     2 * (xxy * l.xy + xxz * l.xz);
++    double const y = u.y * (l.yy - a) + xxy * l.xx + zzy * l.zz +
++                     2 * (yyx * l.xy + yyz * l.yz);
++    double const z = u.z * (l.zz - a) + xxz * l.xx + yyz * l.yy +
++                     2 * (zzx * l.xz + zzy * l.yz);
++    Velocity const d{inv.xx * x + inv.xy * y + inv.xz * z,
++                     inv.xy * x + inv.yy * y + inv.yz * z,
++                     inv.xz * x + inv.yz * y + inv.zz * z};
++    return {l, d, a - u.x * d.x - u.y * d.y - u.z * d.z};
++  }
++};
++
++// Two terms of the velocity-dependent stress correction. Leave density,
++// momentum, the P2 fixed point and the nonstress kinetic modes unchanged.
++D19_INLINE Correction Prepare(Velocity u, Factors f, Stress h,
++                              double tau) noexcept {
++  Projection const p(u, f);
++  double const t = (tau - .5) / tau;
++  Stress l = Quadratic(u, h);
++  l = l + Quadratic(u, l) * (1 + .5 / tau);
++  return p.Lift(l * (4.5 * t / tau));
++}
++} // namespace transport
++#undef D19_INLINE
++#endif
+--- a/Source/Model/NumericalModel.H
++++ b/Source/Model/NumericalModel.H
+@@ -5,7 +5,7 @@
+ // Shared by both executables. Storage schema numbers never identify a seam.
+ struct NumericalModel {
+   static constexpr char const* kinetic =
+-      "D3Q19 BGK ENTROPY19_P2_REST_v3 AA dimensionless";
++      "D3Q19 ENTROPY19_P2_Q2_REST_v1 AA dimensionless";
+   static constexpr char const* refinement = "coarse_fine=chen2006_v1";
+ };
+ } // namespace lbm3d

@@ -1,0 +1,201 @@
+--- a/Source/Application/Checkpoint.cpp
++++ b/Source/Application/Checkpoint.cpp
+@@ -1,3 +1,4 @@
++#include <cstdlib>
+ #include <ArchiveCollectives.H>
+ #include <CollectiveCallback.H>
+ #include <FixedLevelClock.H>
+@@ -297,4 +298,6 @@
+   input_options.Model().AppendIdentity(out);
++  if (auto const* tag = std::getenv("EXAFLOW_R300_SPIN"))
++    out << " d48_spin=" << tag;
+   // A raw AA array does not identify the method used at a refinement seam.
+   if (levels > 1)
+     out << " " << LBM3D::Model::refinement;
+--- a/Source/IBM/ReflectedPopulationGpu.cpp
++++ b/Source/IBM/ReflectedPopulationGpu.cpp
+@@ -15,6 +15,8 @@
+ #include <algorithm>
+ #include <bit>
+ #include <cmath>
++#include <cstdio>
++#include <cstdlib>
+ #include <limits>
+ #include <stdexcept>
+ #include <string>
+@@ -106,6 +108,19 @@
+     detail::OrderReflectedSources(sources);
+   }
+   CheckedCount(path_count);
++  // Isolated D48 validation fixture. A positive spin ratio denotes -z.
++  // Omega is in physical time units. The lattice speed dx/dt equals one.
++  auto const* setting = std::getenv("EXAFLOW_R300_SPIN");
++  std::string const tag = setting ? setting : "";
++  if (tag != "zero" && tag != "cw05" && tag != "ccw05" && tag != "cw10" &&
++      tag != "ccw10")
++    throw std::invalid_argument("Select an explicit D48 Re300 spin fixture.");
++  double const omega = tag == "zero"
++                           ? 0.
++                           : (tag.starts_with("ccw") ? 1. : -1.) *
++                                 (tag.ends_with("05") ? 0.05 : 0.10) / 12.;
++  std::vector<double> wall(path_count, 0.);
++  double wall_sum = 0., absolute_sum = 0., max_mismatch = 0.;
+   std::vector<double> volumes(path_count);
+   std::array<std::vector<double>, 3> moments;
+   for (auto& component : moments)
+@@ -229,6 +244,35 @@
+     }
+
+     job.source_cell_index = CheckedCount(m_source_cells.size() - 1);
++    // Delta f = -2 w_q rho_ref c_q . (Omega x r) / cs^2 .
++    // c_q . (Omega x r) is constant along each segment in direction +/-q.
++    // Odd reflections have one net shift, even pairs cancel. Integrate it
++    // over each source support. The existing solid load multiplies by two,
++    // so supply half the extra mass and its first moment to that reduction.
++    int const incoming = job.incoming_direction;
++    double const coeff = -6. * d3q19::weight_numerators[incoming] /
++                         d3q19::weight_denominator * omega;
++    double const gradient[3] = {coeff * d3q19::cy[incoming],
++                                -coeff * d3q19::cx[incoming], 0.};
++    double bias = 0.;
++    double rad2 = 0.;
++    for (int i = 0; i < 3; ++i) {
++      double const lower = source.source_cell[i] * 0.25 - 96.;
++      bias += gradient[i] * lower;
++      rad2 += (lower + 0.125) * (lower + 0.125);
++    }
++    if (source.hit.volume > 0 && std::abs(std::sqrt(rad2) - 6.) > 0.8)
++      throw std::invalid_argument(
++          "D48 spin requires radius 6 and center (96,96,96)");
++    job.wall_mass = bias * source.hit.volume;
++    for (int i = 0; i < 3; ++i) {
++      job.wall_mass += gradient[i] * job.hit_first_moment[i];
++      job.wall_first[i] = bias * job.hit_first_moment[i];
++      for (int j = 0; j < 3; ++j)
++        job.wall_first[i] +=
++            gradient[j] * source.hit_second_moment[symmetric[i][j]];
++    }
++    double per_source = 0.;
+     double routed_volume = 0.0;
+     double reflected_volume = 0.0;
+     for (int path = 0; path < job.route_count; ++path) {
+@@ -282,8 +326,19 @@
+       routed_volume += volumes[slot];
+       if (flags[slot].Reflected()) {
+         reflected_volume += volumes[slot];
++        double delta = bias * volumes[slot];
++        for (int i = 0; i < 3; ++i)
++          delta += gradient[i] * target.moment.first_moment[i];
++        wall[slot] = delta;
++        per_source += delta;
++        wall_sum += delta;
++        absolute_sum += std::abs(delta);
+       }
+     }
++    max_mismatch = std::max(max_mismatch, std::abs(per_source - job.wall_mass));
++    if (!std::isfinite(per_source) ||
++        std::abs(per_source - job.wall_mass) > 1e-13)
++      throw std::runtime_error("D48 spin route and hit moments differ");
+     double const volume_tolerance =
+         route_closure_roundoff_ulps * std::numeric_limits<double>::epsilon() *
+         (source.targets.size() + 1) * source.fluid.volume;
+@@ -307,9 +362,13 @@
+   decltype(sources)().swap(sources);
+   decltype(gradients)().swap(gradients);
+   // Host mirrors remain live through the final synchronous route upload.
+-  m_upload_host_bytes = CapacityBytes(jobs, terms, volumes, flags, moments[0],
+-                                      moments[1], moments[2]);
++  m_upload_host_bytes = CapacityBytes(jobs, terms, volumes, wall, flags,
++                                      moments[0], moments[1], moments[2]);
++  std::printf(
++      "R300_SPIN omega=%.17g signed=%.17g absolute=%.17g mismatch=%.17g\n",
++      omega, wall_sum, absolute_sum, max_mismatch);
+   m_jobs.Upload(jobs);
++  CopyToDevice(wall, m_wall_return);
+   CopyToDevice(terms, m_terms);
+   CopyToDevice(volumes, m_route_volumes);
+   for (int axis = 0; axis < 3; ++axis)
+@@ -407,6 +466,7 @@
+   }
+   auto const* terms = m_terms.data();
+   auto const* volumes = m_route_volumes.data();
++  auto const* spin = m_wall_return.data();
+   amrex::GpuArray<double const*, 3> moments{};
+   for (int axis = 0; axis < 3; ++axis)
+     moments[axis] = m_route_moments[axis].data();
+@@ -469,6 +529,7 @@
+     }
+     double reflected_mass = 0.0;
+     double target_mass = 0.;
++    double target_shift = 0.;
+     double routed_mass = 0.;
+     int output_slot = job.first_output;
+     for (int index = 0; index < job.route_count; ++index) {
+@@ -485,9 +546,16 @@
+                                 (Failure(source_index) << 8) | 2ULL);
+         return;
+       }
++      if (!(mass + spin[slot] >= 0.0)) {
++        amrex::Gpu::Atomic::Min(first_failure,
++                                (Failure(source_index) << 8) | 2ULL);
++        return;
++      }
++      target_shift += spin[slot];
+       target_mass += mass;
+       if (flags[slot].LastForTarget()) {
+-        route_masses[output_slot++] = target_mass;
++        route_masses[output_slot++] = target_mass + target_shift;
++        target_shift = 0.;
+         // Accumulate only completed groups, in the original FP64 output
+         // order.
+         routed_mass += target_mass;
+@@ -509,9 +577,13 @@
+       }
+       output.reflected_first_mass_moment[axis] = first_mass_moment;
+     }
+-    if (load_moments)
+-      load_moments[source_index] = LoadMoments{
+-          output.reflected_mass, output.reflected_first_mass_moment};
++    if (load_moments) {
++      auto load = LoadMoments{output.reflected_mass + 0.5 * job.wall_mass,
++                              output.reflected_first_mass_moment};
++      for (int i = 0; i < 3; ++i)
++        load.reflected_first_mass_moment[i] += 0.5 * job.wall_first[i];
++      load_moments[source_index] = load;
++    }
+     if (source_masses)
+       source_masses[source_index] = output;
+     if (!amrex::Math::isfinite(output.source_mass) ||
+--- a/Source/IBM/ReflectedPopulationGpu.H
++++ b/Source/IBM/ReflectedPopulationGpu.H
+@@ -142,6 +142,8 @@
+     int first_route;
+     int route_count;
+     int first_output;
++    double wall_mass;
++    double wall_first[3];
+     double fluid_volume;
+     double hit_first_moment[3];
+     double hit_offset[3][3];
+@@ -180,9 +182,9 @@
+                 m_result.source_masses);
+     m_first_failure.AddStorage(bytes);
+     bytes.Count(bytes.device, m_load_cells, m_load_moments, m_source_masses);
+-    bytes.Count(bytes.device, m_jobs, m_terms, m_route_volumes, m_route_flags,
+-                m_route_masses, m_body_indices, m_body_chunks, m_body_ranges,
+-                m_body_totals, m_load_partials, m_load_total);
++    bytes.Count(bytes.device, m_jobs, m_terms, m_route_volumes, m_wall_return,
++                m_route_flags, m_route_masses, m_body_indices, m_body_chunks,
++                m_body_ranges, m_body_totals, m_load_partials, m_load_total);
+     for (auto const& axis : m_route_moments)
+       bytes.Count(bytes.device, axis);
+     bytes.Count(bytes.pinned, m_host_bodies, m_host_source_masses, m_host_load,
+@@ -206,7 +208,7 @@
+   bool m_loads_valid = false;
+   lbm3d::detail::BoundaryPlan<SourceJob> m_jobs;
+   amrex::Gpu::DeviceVector<GradientTerm> m_terms;
+-  amrex::Gpu::DeviceVector<double> m_route_volumes;
++  amrex::Gpu::DeviceVector<double> m_route_volumes, m_wall_return;
+   std::array<amrex::Gpu::DeviceVector<double>, 3> m_route_moments;
+   amrex::Gpu::DeviceVector<RouteFlags> m_route_flags;
+   amrex::Gpu::DeviceVector<double> m_route_masses;
