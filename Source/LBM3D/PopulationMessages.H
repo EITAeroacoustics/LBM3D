@@ -34,9 +34,10 @@ template <class T> struct ExchangeStaging {
                  ? CapacityBytes(buffer)
                  : ArrayCapacity::VectorBytes(count, sizeof(T));
     };
-    return bytes(device, std::max(outgoing, incoming)) <= limit &&
-           ArrayCapacity::Sum(bytes(send, outgoing),
-                              bytes(receive, incoming)) <= limit;
+    return FitsArrayBudget(
+        {0, ArrayCapacity::Sum(bytes(send, outgoing), bytes(receive, incoming)),
+         bytes(device, std::max(outgoing, incoming))},
+        limit);
   }
   ArrayCapacity Capacity() const {
     return {0, CapacityBytes(send, receive), CapacityBytes(device)};

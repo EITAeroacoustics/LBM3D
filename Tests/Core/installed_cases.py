@@ -55,15 +55,18 @@ def dataset_digest(values):
 
 
 def check(
-    work, writer, solver, name, native, kind, pre_file="preprocess.inputs", *, reference
+    work, writer, solver, name, native, kind, pre_file="preprocess.inputs", *, reference, cpu=False
 ):
     reference_writer, reference_solver = reference
     env = dict(os.environ, OMP_NUM_THREADS="2")
     env.pop("DISPLAY", None)
+    if cpu:
+        env.pop("LBM_GPU_MAP", None)
+        env["CUDA_VISIBLE_DEVICES"] = ""
 
     def launch(binary, ranks, *options, error=None):
         cmd, child = launch_prefix(
-            env, ranks, gpu=binary in (solver, reference_solver), unbound=True
+            env, ranks, gpu=not cpu and binary in (solver, reference_solver), unbound=True
         )
         result = subprocess.run(
             [*cmd, str(binary), *options],
@@ -403,6 +406,7 @@ def main():
         metavar=("WRITER", "SOLVER"),
         help="Build-tree AMReX contract runners",
     )
+    parser.add_argument("--cpu", action="store_true", help="use CPU solver and reference")
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument(
         "--refined-only",
@@ -455,6 +459,7 @@ def main():
                 None,
                 pre_file,
                 reference=reference,
+                cpu=args.cpu,
             )
     for name in ("FixedSTL", "NonconvexSTL", "RefinedTGV", "RefinedSphere3D"):
         if args.only and name not in args.only:
@@ -473,6 +478,7 @@ def main():
                 native,
                 kind,
                 reference=reference,
+                cpu=args.cpu,
             )
     if args.refined_only:
         return
@@ -493,6 +499,7 @@ def main():
                 ROOT / "Benchmarks" / name / file,
                 kind,
                 reference=reference,
+                cpu=args.cpu,
             )
 
 

@@ -101,6 +101,7 @@ def main(rest_check=None):
     ap = argparse.ArgumentParser()
     for name in ["solver", "preprocess"]:
         ap.add_argument("--" + name, type=Path, required=True)
+    ap.add_argument("--cpu", action="store_true", help="use an MPI/OpenMP solver")
     if rest_check is None:
         ap.add_argument(
             "--native-only",
@@ -125,7 +126,7 @@ def main(rest_check=None):
                 prep = prep.replace("subdivisions = 4", "subdivisions = 2").replace(
                     "0.02 0 0", "0 0 0"
                 )
-            run(args.preprocess.resolve(), w, prep)
+            run(args.preprocess.resolve(), w, prep, gpu=False)
             base = (w / "run.inputs").read_text()
             inp = base + "\nsurface_sampling.output = fwh\nsurface_sampling.interval_steps = 1\nsurface_sampling.wall.type = solid\n"
             if case == "Assembly":
@@ -140,18 +141,19 @@ def main(rest_check=None):
                         inp.replace("lower upper", "lower " + body),
                         check=True,
                         reject=msg,
+                        gpu=not args.cpu,
                     )
             if rest:
                 inp = inp.replace("max_steps = 2", "max_steps = 10")
             save = CORE["SAVE"].format(checkpoint=10 if rest else 1)
-            run(exe, w, inp + save, 2)
+            run(exe, w, inp + save, 2, gpu=not args.cpu)
             reference = None
             if case == "FixedSTL" and not rest:
                 # Keep the same checkpoint schedule and MPI layout. Only FW-H changes.
                 off = w / "native_only"
                 off.mkdir()
                 (off / "package").symlink_to(w / "package")
-                log = run(exe, off, base + save, 2)
+                log = run(exe, off, base + save, 2, gpu=not args.cpu)
                 assert "FWH_PLAN" not in log and not list(off.glob("fwh.*")), log
                 reference = density_by_face(off)
             error = evaluate(w, case, rest, reference)
@@ -180,7 +182,7 @@ def main(rest_check=None):
                 child = w / "restart"
                 child.mkdir()
                 (child / "package").symlink_to(w / "package")
-                run(exe, child, inp + f"restart.path = {w}/state_1\n")
+                run(exe, child, inp + f"restart.path = {w}/state_1\n", gpu=not args.cpu)
                 for a, b in zip(
                     read_frames(w / "fwh.xdmf"),
                     read_frames(child / "fwh.xdmf"),

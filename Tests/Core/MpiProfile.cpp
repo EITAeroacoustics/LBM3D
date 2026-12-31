@@ -44,14 +44,16 @@ void ReportInterface(double dx, amrex::BoxArray const& boxes,
 }
 
 namespace {
+std::vector<Metrics> rows;
+#ifdef AMREX_USE_CUDA
 struct Interval {
   cudaEvent_t start{}, stop{};
   amrex::gpuStream_t stream{};
   double* total{};
 };
-std::vector<Metrics> rows;
 std::vector<Interval> intervals;
 std::size_t used = 0;
+#endif
 
 template <class Row, class Value = double> struct Column {
   char const* name;
@@ -183,6 +185,7 @@ void ReportDevice() {
   char host[MPI_MAX_PROCESSOR_NAME];
   int length = 0;
   BL_MPI_REQUIRE(MPI_Get_processor_name(host, &length));
+#ifdef AMREX_USE_CUDA
   auto const* visible = std::getenv("CUDA_VISIBLE_DEVICES");
   using Device = amrex::Gpu::Device;
   amrex::AllPrint() << "LBM_PROFILE_DEVICE rank="
@@ -194,19 +197,28 @@ void ReportDevice() {
                     << '.' << Device::devicePropMinor() << '|'
                     << Device::totalGlobalMem()
                     << " uuid=" << input::DeviceUUID() << '\n';
+#else
+  amrex::AllPrint() << "LBM_PROFILE_DEVICE rank="
+                    << amrex::ParallelDescriptor::MyProc()
+                    << " backend=cpu hardware=" << std::string(host, length)
+                    << '\n';
+#endif
 }
 
 void Begin(int levels) {
   rows.assign(levels, {});
   current = &rows.front();
+#ifdef AMREX_USE_CUDA
   // Events never span a completed Halo. No allocation inside timed steps.
   intervals.resize(amrex::Gpu::numGpuStreams() + 8);
   for (auto& interval : intervals) {
     AMREX_GPU_SAFE_CALL(cudaEventCreate(&interval.start));
     AMREX_GPU_SAFE_CALL(cudaEventCreate(&interval.stop));
   }
+#endif
 }
 
+#ifdef AMREX_USE_CUDA
 StreamTimer::StreamTimer(double Metrics::* field, bool active) {
   if (!current || !active)
     return;
@@ -235,21 +247,28 @@ void CollectStreamTimers() {
   }
   used = 0;
 }
+#else
+void CollectStreamTimers() {}
+#endif
 
 void Finish(double elapsed) {
   if (!current)
     return;
   current = nullptr;
+#ifdef AMREX_USE_CUDA
   AMREX_ALWAYS_ASSERT(used == 0);
   for (auto& interval : intervals) {
     AMREX_GPU_SAFE_CALL(cudaEventDestroy(interval.start));
     AMREX_GPU_SAFE_CALL(cudaEventDestroy(interval.stop));
   }
   intervals.clear();
+  auto const device_used = input::DeviceUsedBytes();
+#else
+  constexpr std::size_t device_used = 0;
+#endif
   namespace pd = amrex::ParallelDescriptor;
   rusage usage{};
   getrusage(RUSAGE_SELF, &usage);
-  auto const device_used = input::DeviceUsedBytes();
   // One compact row per rank at a time on the I/O rank, outside timing.
   constexpr int width =
       4 + std::size(columns) + std::size(plans) * std::size(plan_columns);

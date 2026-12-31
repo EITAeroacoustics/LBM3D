@@ -116,6 +116,7 @@ def run(
     *,
     two_gpu: bool = False,
     capture_reference: bool = True,
+    cpu: bool = False,
 ) -> tuple[dict, bytearray | None]:
     """Stream every byte through SHA-256. Only materialize a requested reference."""
     if not 1 <= ranks <= 4:
@@ -128,7 +129,11 @@ def run(
         raise ValueError(
             f"expected {expected_bytes} reference bytes, got {len(baseline)}"
         )
-    command, env = launch_prefix(os.environ, ranks, gpu=True)
+    command, env = launch_prefix(os.environ, ranks, gpu=not cpu, unbound=cpu)
+    if cpu:
+        env["CUDA_VISIBLE_DEVICES"] = ""
+        env.pop("LBM_GPU_MAP", None)
+        env.setdefault("OMP_NUM_THREADS", "1")
     command.append(str(binary))
     command += [
         f"physics.nu={nu:.17g}",
@@ -141,7 +146,8 @@ def run(
     if expected_boxes is not None:
         command.append("package.mapping_detail=1")
     command.extend(extra_options)
-    log_path = output / f"{ranks}gpu_step{steps}.log"
+    backend = "cpu" if cpu else "gpu"
+    log_path = output / f"{ranks}{backend}_step{steps}.log"
     with field_stream(command, env, log_path) as (read_fd, process):
         received, digest, captured, mismatch = read_field(
             read_fd,
@@ -160,6 +166,10 @@ def run(
         or re.search(r"^AMReX \([^)]+\) finalized$", content, re.M) is None
     ):
         raise RuntimeError(f"incomplete MPI field run: {log_path}")
+    if cpu == ("Initializing CUDA..." in content) or (
+        cpu and "OMP initialized with " not in content
+    ):
+        raise RuntimeError(f"expected {backend} solver: {log_path}")
     if mismatch is not None:
         raise ValueError(f"distribution mismatch at byte {mismatch}: {log_path}")
     result = {
@@ -196,6 +206,7 @@ def main() -> None:
     parser.add_argument("run_root", type=Path)
     parser.add_argument("--preprocess", type=Path, required=True)
     parser.add_argument("--max-grid-size", type=int, default=32)
+    parser.add_argument("--cpu", action="store_true", help="use a CPU hooks build")
     parser.add_argument("--smagorinsky-cs", type=float)
     args = parser.parse_args()
     extra_options = ()
@@ -230,6 +241,7 @@ def main() -> None:
         )
     report = {
         "status": "running",
+        "backend": "cpu" if args.cpu else "cuda",
         "smagorinsky_cs": args.smagorinsky_cs,
         "binary_sha256": sha256(binary),
         "preprocess_sha256": sha256(preprocess),
@@ -253,6 +265,7 @@ def main() -> None:
                 package,
                 extra_options=extra_options,
                 expected_boxes=report["expected_boxes"],
+                cpu=args.cpu,
             )
             report["runs"].append(result)
             if ranks == 1:

@@ -47,10 +47,12 @@ struct SampleStorage : ArrayCapacity {
   void CheckCapacity(bool report) const;
 
   void Report(char const* phase) const {
+    auto const bytes = Physical();
     amrex::AllPrint() << "LBM_OUTPUT_STORAGE phase=" << phase
                       << " rank=" << amrex::ParallelDescriptor::MyProc()
-                      << " host_bytes=" << host << " pinned_bytes=" << pinned
-                      << " device_bytes=" << device << '\n';
+                      << " host_bytes=" << bytes.host
+                      << " pinned_bytes=" << bytes.pinned
+                      << " device_bytes=" << bytes.device << '\n';
   }
 };
 

@@ -6,7 +6,11 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
 option(LBM_DISTRIBUTION_FP32 "Store D3Q19 rest-equilibrium deviations in FP32" ON)
-option(LBM_PREPROCESS_ONLY "Build the MPI/OpenMP preprocessor without the CUDA solver" OFF)
+option(LBM_PREPROCESS_ONLY "Build only the MPI/OpenMP preprocessor" OFF)
+option(LBM_CPU_SOLVER "Build the MPI/OpenMP solver instead of the CUDA solver" OFF)
+if (LBM_PREPROCESS_ONLY AND LBM_CPU_SOLVER)
+    message(FATAL_ERROR "LBM_CPU_SOLVER and LBM_PREPROCESS_ONLY are mutually exclusive")
+endif ()
 option(LBM_NATIVE_CASE_FIELDS "Pilot VisMF for CPU case fields when no HDF5 driver is specified" OFF)
 option(LBM_NATIVE_AA_CHECKPOINT "Pilot AMReX integer FAB storage for ordinary FP32 AA checkpoints" OFF)
 option(LBM_ENABLE_CGNS "Enable the optional 64-bit ADF CGNS volume writer and test reader" OFF)
@@ -55,6 +59,8 @@ endif()
 
 if (LBM_PREPROCESS_ONLY)
     set(LBM_PACKAGE_BACKEND OPENMP)
+elseif (LBM_CPU_SOLVER)
+    set(LBM_PACKAGE_BACKEND OPENMP_SOLVER)
 else ()
     set(LBM_PACKAGE_BACKEND CUDA)
 endif ()
@@ -63,14 +69,25 @@ if (_lbm3d_error)
     message(FATAL_ERROR "${_lbm3d_error}")
 endif ()
 find_package(Threads REQUIRED)
-if (LBM_PREPROCESS_ONLY)
-    find_package(OpenMP REQUIRED)
-else ()
-    if (NOT AMReX_PARTICLES OR NOT AMReX_PARTICLES_PRECISION STREQUAL "DOUBLE")
-        message(FATAL_ERROR "Sampling requires AMReX with double-precision particle interpolation")
-    endif ()
+if (AMReX_CUDA)
     enable_language(CUDA)
     include(AMReXTargetHelpers)
+else ()
+    find_package(OpenMP REQUIRED)
+endif ()
+
+# CPU targets inherit OpenMP from AMReX::amrex_3d and use plain C++.
+function(lbm3d_setup_target target)
+    if (AMReX_CUDA)
+        setup_target_for_cuda_compilation(${target})
+    endif ()
+endfunction()
+
+# Native output reads weights built by the preprocessor. Multi-body FW-H
+# rebuilds the same weights on the solver, independently of AA contraction.
+if (NOT AMReX_CUDA AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    set_property(SOURCE Source/Sampling/SurfaceSupport.cpp APPEND PROPERTY
+        COMPILE_OPTIONS -ffp-contract=off)
 endif ()
 
 # One opt-in source exercises host and device execution without linking
@@ -80,7 +97,7 @@ target_link_libraries(lbm3d_backend_probe PRIVATE AMReX::amrex_3d)
 target_include_directories(lbm3d_backend_probe PRIVATE Source/LBM3D Source/Model)
 target_compile_features(lbm3d_backend_probe PRIVATE cxx_std_20)
 target_compile_definitions(lbm3d_backend_probe PRIVATE LBM_DISTRIBUTION_FP32=1)
-if (NOT LBM_PREPROCESS_ONLY)
+if (AMReX_CUDA)
     target_include_directories(lbm3d_backend_probe PRIVATE Source/Input)
     setup_target_for_cuda_compilation(lbm3d_backend_probe)
 endif ()
@@ -93,9 +110,7 @@ target_include_directories(lbm3d_input PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Source
 set_property(SOURCE Source/Output/SurfaceSeries.cpp APPEND PROPERTY COMPILE_DEFINITIONS LBM_VERSION="${PROJECT_VERSION}")
 target_compile_definitions(lbm3d_input PRIVATE LBM_VERSION="${PROJECT_VERSION}")
 target_link_libraries(lbm3d_input PRIVATE AMReX::amrex_3d)
-if (NOT LBM_PREPROCESS_ONLY)
-    setup_target_for_cuda_compilation(lbm3d_input)
-endif ()
+lbm3d_setup_target(lbm3d_input)
 install(DIRECTORY Examples/Assembly Examples/UniformFlow Examples/ChannelWMLES
     Examples/WallComparison
     DESTINATION ${CMAKE_INSTALL_DATADIR}/exaflow COMPONENT Runtime
@@ -200,7 +215,7 @@ if (LBM_PREPROCESS_ONLY)
     include(cmake/ExportPackage.cmake)
     return()
 endif ()
-setup_target_for_cuda_compilation(lbm3d_caseio)
+lbm3d_setup_target(lbm3d_caseio)
 
 add_library(lbm3d_kernel STATIC
     Source/LBM3D/LBM3D.cpp
@@ -215,6 +230,28 @@ add_library(lbm3d_kernel STATIC
 add_library(LBM3D::kernel ALIAS lbm3d_kernel)
 set_target_properties(lbm3d_kernel PROPERTIES EXPORT_NAME kernel)
 target_link_libraries(lbm3d_kernel PUBLIC AMReX::amrex_3d)
+# AA and all consumers of its inline collision routines (including IBM)
+# need the same contraction policy. Keep portable builds available.
+if (LBM_CPU_SOLVER)
+    if (CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$" AND NOT CMAKE_CROSSCOMPILING)
+        include(CheckCXXSourceRuns)
+        include(CMakePushCheckState)
+        cmake_push_check_state(RESET)
+        set(CMAKE_REQUIRED_FLAGS "-mfma -ffp-contract=fast")
+        check_cxx_source_runs([=[
+            int main() { return __builtin_cpu_supports("fma") ? 0 : 1; }
+        ]=] LBM_HOST_FMA)
+        cmake_pop_check_state()
+    endif ()
+    option(LBM_CPU_FMA "Require an FMA-capable x86 CPU at runtime" ${LBM_HOST_FMA})
+    if (LBM_CPU_FMA)
+        if (NOT LBM_HOST_FMA)
+            message(FATAL_ERROR "LBM_CPU_FMA requires native x86 hardware and compiler FMA support")
+        endif ()
+        target_compile_options(lbm3d_kernel PUBLIC
+            "$<$<COMPILE_LANGUAGE:CXX>:-mfma;-ffp-contract=fast>")
+    endif ()
+endif ()
 if (LBM_DISTRIBUTION_FP32)
     target_compile_definitions(lbm3d_kernel PUBLIC LBM_DISTRIBUTION_FP32=1)
 else ()
@@ -230,7 +267,7 @@ if (LBM_ENABLE_TEST_HOOKS)
     set_property(SOURCE Tests/Core/MpiProfile.cpp APPEND PROPERTY
         INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/Source/Input")
 endif ()
-setup_target_for_cuda_compilation(lbm3d_kernel)
+lbm3d_setup_target(lbm3d_kernel)
 
 add_library(lbm3d_solver STATIC
     Source/Solver/MultiRegionDriver.cpp
@@ -243,7 +280,7 @@ target_link_libraries(lbm3d_solver PUBLIC lbm3d_kernel)
 target_include_directories(lbm3d_solver PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Solver>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>)
-setup_target_for_cuda_compilation(lbm3d_solver)
+lbm3d_setup_target(lbm3d_solver)
 
 add_library(lbm3d_hierarchy STATIC
     Source/Solver/FixedHierarchyDriver.cpp
@@ -256,7 +293,7 @@ set_target_properties(lbm3d_hierarchy PROPERTIES EXPORT_NAME hierarchy)
 target_link_libraries(lbm3d_hierarchy PUBLIC lbm3d_solver)
 target_include_directories(lbm3d_hierarchy PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Refinement)
-setup_target_for_cuda_compilation(lbm3d_hierarchy)
+lbm3d_setup_target(lbm3d_hierarchy)
 
 add_library(lbm3d_ibm STATIC
     Source/IBM/CompositeFluidVolumeCorrection.cpp
@@ -279,7 +316,7 @@ target_include_directories(lbm3d_ibm PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/IBM>
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Source/Case>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/lbm3d>)
-setup_target_for_cuda_compilation(lbm3d_ibm)
+lbm3d_setup_target(lbm3d_ibm)
 
 # Fixed and independent-region samplers share one archive and reconstruction
 # implementation. No flow driver or fixture is required by an SDK consumer.
@@ -303,7 +340,7 @@ if (LBM_NATIVE_AA_CHECKPOINT)
     target_sources(lbm3d_fwh PRIVATE Source/Application/NativeCheckpoint.cpp)
     target_compile_definitions(lbm3d_fwh PRIVATE LBM_NATIVE_AA_CHECKPOINT=1)
 endif()
-setup_target_for_cuda_compilation(lbm3d_fwh)
+lbm3d_setup_target(lbm3d_fwh)
 
 # Shared by the application and T17. Keep the three hook-sensitive units
 # separate so verification only needs a second copy of those sources.
@@ -334,7 +371,7 @@ if (LBM_ENABLE_CGNS)
 endif()
 foreach(target IN ITEMS exaflow_diagnostics exaflow_observers)
     target_include_directories(${target} PRIVATE Source/Application Source/Sampling Source/Output)
-    setup_target_for_cuda_compilation(${target})
+    lbm3d_setup_target(${target})
 endforeach()
 target_compile_definitions(exaflow_diagnostics PRIVATE LBM_ENABLE_TEST_HOOKS=0)
 target_compile_definitions(exaflow_observers PRIVATE
@@ -387,26 +424,26 @@ if (LBM_ENABLE_TEST_HOOKS)
         ${CMAKE_CURRENT_SOURCE_DIR}/Tests/PackageConsumer
         ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
 endif ()
-setup_target_for_cuda_compilation(exaflow_objects)
+lbm3d_setup_target(exaflow_objects)
 # ConfigEntry and the HDF5 trace wrappers are host-only. The region
 # fixture supplies its own main and keeps its own CUDA link.
 add_library(exaflow_config_entry OBJECT Source/Input/ConfigEntry.cpp)
 target_link_libraries(exaflow_config_entry PRIVATE lbm3d_input AMReX::amrex_3d)
 add_library(exaflow_parameters OBJECT Source/Application/SolverInput.cpp)
 target_link_libraries(exaflow_parameters PRIVATE lbm3d_solver)
-setup_target_for_cuda_compilation(exaflow_parameters)
+lbm3d_setup_target(exaflow_parameters)
 
 # Resolve the complete solver device graph once. Launchers may replace
 # the input constructor, but must not contribute relocatable device code.
 add_library(exaflow_main OBJECT Source/Application/run.cpp)
 target_link_libraries(exaflow_main PRIVATE lbm3d_input lbm3d_caseio lbm3d_hierarchy)
-setup_target_for_cuda_compilation(exaflow_main)
+lbm3d_setup_target(exaflow_main)
 
 # A static CUDA device link may have only order dependencies on archives.
 # Stage the main object with explicit file dependencies so an archive update
 # reruns nvlink without recompiling run.cpp or any application objects.
 set(main_object "$<TARGET_OBJECTS:exaflow_main>")
-if (AMReX_GPU_RDC)
+if (AMReX_CUDA AND AMReX_GPU_RDC)
     set(main_object "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/exaflow_main.o")
     add_custom_command(OUTPUT "${main_object}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>"
@@ -420,9 +457,11 @@ add_library(exaflow_runtime STATIC "${main_object}")
 target_link_libraries(exaflow_runtime
     PRIVATE exaflow_objects exaflow_diagnostics exaflow_observers exaflow_parameters
     PUBLIC lbm3d_input lbm3d_caseio)
-setup_target_for_cuda_compilation(exaflow_runtime)
-set_target_properties(exaflow_runtime PROPERTIES LINKER_LANGUAGE CUDA
-    CUDA_RESOLVE_DEVICE_SYMBOLS "${AMReX_GPU_RDC}")
+if (AMReX_CUDA)
+    setup_target_for_cuda_compilation(exaflow_runtime)
+    set_target_properties(exaflow_runtime PROPERTIES LINKER_LANGUAGE CUDA
+        CUDA_RESOLVE_DEVICE_SYMBOLS "${AMReX_GPU_RDC}")
+endif ()
 # Internal only. GNU thin archives reference the original objects in this build tree.
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     execute_process(COMMAND "${CMAKE_AR}" --version OUTPUT_VARIABLE ar_version ERROR_QUIET)
@@ -435,17 +474,19 @@ add_executable(exaflow $<TARGET_OBJECTS:exaflow_config_entry>)
 target_link_libraries(exaflow PRIVATE exaflow_runtime)
 add_executable(lbm3d_solver_contract EXCLUDE_FROM_ALL Tests/Core/ContractInput.cpp)
 target_link_libraries(lbm3d_solver_contract PRIVATE exaflow_runtime)
-# AMReX.H needs the CUDA frontend, even for its host-only Initialize call.
-setup_target_for_cuda_compilation(lbm3d_solver_contract)
-set_target_properties(lbm3d_solver_contract PROPERTIES CUDA_SEPARABLE_COMPILATION OFF)
-set_target_properties(exaflow lbm3d_solver_contract PROPERTIES CUDA_RESOLVE_DEVICE_SYMBOLS OFF)
+if (AMReX_CUDA)
+    # AMReX.H needs the CUDA frontend, even for its host-only Initialize call.
+    setup_target_for_cuda_compilation(lbm3d_solver_contract)
+    set_target_properties(lbm3d_solver_contract PROPERTIES CUDA_SEPARABLE_COMPILATION OFF)
+    set_target_properties(exaflow lbm3d_solver_contract PROPERTIES CUDA_RESOLVE_DEVICE_SYMBOLS OFF)
+endif ()
 # Explicit test-only owner. No test input or code in the installed solver.
 if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/FWH/p5/region_case.cpp")
     add_executable(fwh_region_case EXCLUDE_FROM_ALL
         Tests/FWH/p5/region_case.cpp $<TARGET_OBJECTS:exaflow_config_entry>)
     target_include_directories(fwh_region_case PRIVATE Source/Application)
     target_link_libraries(fwh_region_case PRIVATE exaflow_objects exaflow_diagnostics exaflow_observers exaflow_parameters)
-    setup_target_for_cuda_compilation(fwh_region_case)
+    lbm3d_setup_target(fwh_region_case)
 endif ()
 
 if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/FWH/p5/joint_case.cpp")
@@ -453,7 +494,7 @@ if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/FWH/p5/joint_case.cpp")
         Tests/FWH/p5/joint_case.cpp)
     target_include_directories(fwh_joint_case PRIVATE Source/Application Source/Sampling Source/Input)
     target_link_libraries(fwh_joint_case PRIVATE lbm3d_fwh)
-    setup_target_for_cuda_compilation(fwh_joint_case)
+    lbm3d_setup_target(fwh_joint_case)
 endif ()
 # Test-only host wrappers. Share the production device closure without
 # reading generator-private link commands or modifying the installed launcher.
@@ -462,7 +503,9 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_executable(${target} EXCLUDE_FROM_ALL
             $<TARGET_OBJECTS:exaflow_config_entry> ${source})
         target_link_libraries(${target} PRIVATE exaflow_runtime)
-        set_target_properties(${target} PROPERTIES CUDA_RESOLVE_DEVICE_SYMBOLS OFF)
+        if (AMReX_CUDA)
+            set_target_properties(${target} PROPERTIES CUDA_RESOLVE_DEVICE_SYMBOLS OFF)
+        endif ()
         foreach(symbol IN LISTS ARGN)
             target_link_options(${target} PRIVATE "$<HOST_LINK:LINKER:--wrap=${symbol}>")
         endforeach()
@@ -526,10 +569,12 @@ install(FILES
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/lbm3d)
 include(cmake/ExportPackage.cmake)
 
-add_executable(lbm3d_p4_affine EXCLUDE_FROM_ALL Tests/FWH/P4Affine.cu)
-target_include_directories(lbm3d_p4_affine PRIVATE Source/Sampling)
-target_link_libraries(lbm3d_p4_affine PRIVATE AMReX::amrex_3d)
-setup_target_for_cuda_compilation(lbm3d_p4_affine)
+if (AMReX_CUDA)
+    add_executable(lbm3d_p4_affine EXCLUDE_FROM_ALL Tests/FWH/P4Affine.cu)
+    target_include_directories(lbm3d_p4_affine PRIVATE Source/Sampling)
+    target_link_libraries(lbm3d_p4_affine PRIVATE AMReX::amrex_3d)
+    setup_target_for_cuda_compilation(lbm3d_p4_affine)
+endif ()
 
 add_executable(lbm3d_lifecycle_contract EXCLUDE_FROM_ALL
     Tests/Core/lifecycle_contract.cpp
@@ -539,12 +584,12 @@ target_include_directories(lbm3d_lifecycle_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Sampling
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Output)
-setup_target_for_cuda_compilation(lbm3d_lifecycle_contract)
+lbm3d_setup_target(lbm3d_lifecycle_contract)
 
 add_executable(lbm3d_sparse_sponge_contract EXCLUDE_FROM_ALL
     Tests/Core/sparse_sponge_contract.cpp)
 target_link_libraries(lbm3d_sparse_sponge_contract PRIVATE lbm3d_solver)
-setup_target_for_cuda_compilation(lbm3d_sparse_sponge_contract)
+lbm3d_setup_target(lbm3d_sparse_sponge_contract)
 
 add_executable(lbm3d_equilibrium_sponge_response EXCLUDE_FROM_ALL
     Tests/Core/equilibrium_sponge_response.cpp)
@@ -555,12 +600,12 @@ target_include_directories(lbm3d_equilibrium_sponge_response PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Sampling
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Output)
-setup_target_for_cuda_compilation(lbm3d_equilibrium_sponge_response)
+lbm3d_setup_target(lbm3d_equilibrium_sponge_response)
 
 add_executable(lbm3d_sponge_force_exclusion EXCLUDE_FROM_ALL
     Tests/Core/sponge_force_exclusion.cpp)
 target_link_libraries(lbm3d_sponge_force_exclusion PRIVATE lbm3d_solver)
-setup_target_for_cuda_compilation(lbm3d_sponge_force_exclusion)
+lbm3d_setup_target(lbm3d_sponge_force_exclusion)
 
 add_executable(lbm3d_oblique_sponge_response EXCLUDE_FROM_ALL
     Tests/Core/oblique_sponge_response.cpp)
@@ -568,7 +613,7 @@ target_link_libraries(lbm3d_oblique_sponge_response PRIVATE
     lbm3d_solver lbm3d_caseio)
 target_include_directories(lbm3d_oblique_sponge_response PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
-setup_target_for_cuda_compilation(lbm3d_oblique_sponge_response)
+lbm3d_setup_target(lbm3d_oblique_sponge_response)
 
 add_executable(lbm3d_far_field_response EXCLUDE_FROM_ALL
     Tests/Core/far_field_response.cpp)
@@ -576,7 +621,7 @@ target_link_libraries(lbm3d_far_field_response PRIVATE
     lbm3d_solver lbm3d_caseio)
 target_include_directories(lbm3d_far_field_response PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
-setup_target_for_cuda_compilation(lbm3d_far_field_response)
+lbm3d_setup_target(lbm3d_far_field_response)
 
 add_executable(lbm3d_multiface_sponge_response EXCLUDE_FROM_ALL
     Tests/Core/multiface_sponge_response.cpp)
@@ -584,7 +629,7 @@ target_link_libraries(lbm3d_multiface_sponge_response PRIVATE
     lbm3d_solver lbm3d_caseio)
 target_include_directories(lbm3d_multiface_sponge_response PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
-setup_target_for_cuda_compilation(lbm3d_multiface_sponge_response)
+lbm3d_setup_target(lbm3d_multiface_sponge_response)
 
 add_executable(lbm3d_step_correction_contract EXCLUDE_FROM_ALL
     Tests/Core/step_correction_contract.cpp)
@@ -592,28 +637,28 @@ target_link_libraries(lbm3d_step_correction_contract PRIVATE
     lbm3d_caseio lbm3d_solver)
 target_include_directories(lbm3d_step_correction_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
-setup_target_for_cuda_compilation(lbm3d_step_correction_contract)
+lbm3d_setup_target(lbm3d_step_correction_contract)
 
 add_executable(lbm3d_aa_double_buffer_contract EXCLUDE_FROM_ALL
     Tests/Core/aa_double_buffer_contract.cpp)
 target_link_libraries(lbm3d_aa_double_buffer_contract PRIVATE
     lbm3d_caseio lbm3d_solver)
-setup_target_for_cuda_compilation(lbm3d_aa_double_buffer_contract)
+lbm3d_setup_target(lbm3d_aa_double_buffer_contract)
 
 add_executable(lbm3d_smagorinsky_contract EXCLUDE_FROM_ALL
     Tests/Core/smagorinsky_contract.cpp)
 target_link_libraries(lbm3d_smagorinsky_contract PRIVATE lbm3d_solver)
-setup_target_for_cuda_compilation(lbm3d_smagorinsky_contract)
+lbm3d_setup_target(lbm3d_smagorinsky_contract)
 
 add_executable(lbm3d_channel_wmles EXCLUDE_FROM_ALL
     Benchmarks/ChannelWMLES/channel.cpp)
 target_link_libraries(lbm3d_channel_wmles PRIVATE lbm3d_solver lbm3d_caseio)
-setup_target_for_cuda_compilation(lbm3d_channel_wmles)
+lbm3d_setup_target(lbm3d_channel_wmles)
 
 add_executable(lbm3d_spalding_contract EXCLUDE_FROM_ALL
     Tests/Core/spalding_contract.cpp)
 target_link_libraries(lbm3d_spalding_contract PRIVATE lbm3d_solver)
-setup_target_for_cuda_compilation(lbm3d_spalding_contract)
+lbm3d_setup_target(lbm3d_spalding_contract)
 
 add_executable(lbm3d_wall_boundary_contract EXCLUDE_FROM_ALL
     Tests/Core/wall_boundary_contract.cpp
@@ -625,17 +670,17 @@ target_include_directories(lbm3d_wall_boundary_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Application
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Sampling
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Output)
-setup_target_for_cuda_compilation(lbm3d_wall_boundary_contract)
+lbm3d_setup_target(lbm3d_wall_boundary_contract)
 
 add_executable(lbm3d_symmetry_mirror_contract EXCLUDE_FROM_ALL
     Tests/Core/symmetry_mirror_contract.cpp)
 target_link_libraries(lbm3d_symmetry_mirror_contract PRIVATE lbm3d_solver)
-setup_target_for_cuda_compilation(lbm3d_symmetry_mirror_contract)
+lbm3d_setup_target(lbm3d_symmetry_mirror_contract)
 
 add_executable(lbm3d_halo_exchange_contract EXCLUDE_FROM_ALL
     Tests/Core/halo_exchange_contract.cpp)
 target_link_libraries(lbm3d_halo_exchange_contract PRIVATE lbm3d_solver)
-setup_target_for_cuda_compilation(lbm3d_halo_exchange_contract)
+lbm3d_setup_target(lbm3d_halo_exchange_contract)
 
 add_executable(lbm3d_final_state_contract EXCLUDE_FROM_ALL
     Tests/Core/final_state_contract.cpp)
@@ -652,12 +697,12 @@ target_include_directories(lbm3d_final_state_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Sampling
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Output)
 target_compile_definitions(lbm3d_final_state_contract PRIVATE LBM_ENABLE_TEST_HOOKS=0)
-setup_target_for_cuda_compilation(lbm3d_final_state_contract)
+lbm3d_setup_target(lbm3d_final_state_contract)
 
 add_executable(lbm3d_refinement_package_contract EXCLUDE_FROM_ALL
     Tests/Core/refinement_package_contract.cpp)
 target_link_libraries(lbm3d_refinement_package_contract PRIVATE lbm3d_caseio)
-setup_target_for_cuda_compilation(lbm3d_refinement_package_contract)
+lbm3d_setup_target(lbm3d_refinement_package_contract)
 
 add_executable(lbm3d_refinement_level_contract EXCLUDE_FROM_ALL
     Tests/Core/refinement_level_contract.cpp)
@@ -665,13 +710,13 @@ target_link_libraries(lbm3d_refinement_level_contract PRIVATE
     lbm3d_caseio lbm3d_hierarchy)
 target_include_directories(lbm3d_refinement_level_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Refinement)
-setup_target_for_cuda_compilation(lbm3d_refinement_level_contract)
+lbm3d_setup_target(lbm3d_refinement_level_contract)
 
 add_executable(lbm3d_composite_force_contract EXCLUDE_FROM_ALL
     Tests/Core/composite_force_contract.cpp)
 target_link_libraries(lbm3d_composite_force_contract PRIVATE
     lbm3d_caseio lbm3d_hierarchy)
-setup_target_for_cuda_compilation(lbm3d_composite_force_contract)
+lbm3d_setup_target(lbm3d_composite_force_contract)
 
 add_executable(lbm3d_full_fine_reference_contract EXCLUDE_FROM_ALL
     Tests/Core/full_fine_reference_contract.cpp)
@@ -679,21 +724,21 @@ target_link_libraries(lbm3d_full_fine_reference_contract PRIVATE
     lbm3d_caseio lbm3d_solver)
 target_include_directories(lbm3d_full_fine_reference_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
-setup_target_for_cuda_compilation(lbm3d_full_fine_reference_contract)
+lbm3d_setup_target(lbm3d_full_fine_reference_contract)
 
 add_executable(lbm3d_interface_stress EXCLUDE_FROM_ALL
     Tests/Core/interface_stress.cpp)
 target_link_libraries(lbm3d_interface_stress PRIVATE lbm3d_hierarchy)
 target_include_directories(lbm3d_interface_stress PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Refinement)
-setup_target_for_cuda_compilation(lbm3d_interface_stress)
+lbm3d_setup_target(lbm3d_interface_stress)
 
 add_executable(lbm3d_interface_diagnostics EXCLUDE_FROM_ALL
     Tests/Core/interface_diagnostics.cpp)
 target_link_libraries(lbm3d_interface_diagnostics PRIVATE lbm3d_hierarchy)
 target_include_directories(lbm3d_interface_diagnostics PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Benchmarks/TGV3D)
-setup_target_for_cuda_compilation(lbm3d_interface_diagnostics)
+lbm3d_setup_target(lbm3d_interface_diagnostics)
 
 add_executable(lbm3d_refinement_hierarchy_contract EXCLUDE_FROM_ALL
     Tests/Core/refinement_hierarchy_contract.cpp)
@@ -701,7 +746,7 @@ target_link_libraries(lbm3d_refinement_hierarchy_contract PRIVATE
     lbm3d_caseio lbm3d_hierarchy)
 target_include_directories(lbm3d_refinement_hierarchy_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core)
-setup_target_for_cuda_compilation(lbm3d_refinement_hierarchy_contract)
+lbm3d_setup_target(lbm3d_refinement_hierarchy_contract)
 
 add_executable(lbm3d_refinement_sparse_gap_contract EXCLUDE_FROM_ALL
     Tests/Core/refinement_sparse_gap_contract.cpp)
@@ -710,7 +755,7 @@ target_link_libraries(lbm3d_refinement_sparse_gap_contract PRIVATE
 target_include_directories(lbm3d_refinement_sparse_gap_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Tests/Core
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Refinement)
-setup_target_for_cuda_compilation(lbm3d_refinement_sparse_gap_contract)
+lbm3d_setup_target(lbm3d_refinement_sparse_gap_contract)
 
 add_executable(lbm3d_refinement_macro_compare EXCLUDE_FROM_ALL
     Benchmarks/Refinement/refinement_macro_compare.cpp)
@@ -723,7 +768,7 @@ target_include_directories(lbm3d_volumetric_transfer_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Case
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Model
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Refinement)
-setup_target_for_cuda_compilation(lbm3d_volumetric_transfer_contract)
+lbm3d_setup_target(lbm3d_volumetric_transfer_contract)
 
 add_executable(lbm3d_reflected_transport_distributed_contract EXCLUDE_FROM_ALL
     Tests/IBM/reflected_transport_distributed.cpp)
@@ -731,7 +776,7 @@ target_link_libraries(lbm3d_reflected_transport_distributed_contract PRIVATE
     lbm3d_caseio)
 target_compile_options(lbm3d_reflected_transport_distributed_contract PRIVATE
     -UNDEBUG)
-setup_target_for_cuda_compilation(lbm3d_reflected_transport_distributed_contract)
+lbm3d_setup_target(lbm3d_reflected_transport_distributed_contract)
 
 add_executable(lbm3d_reflected_population_gather_contract EXCLUDE_FROM_ALL
     Tests/IBM/reflected_population_gather.cpp)
@@ -741,7 +786,7 @@ target_link_libraries(lbm3d_reflected_population_gather_contract PRIVATE
     lbm3d_ibm)
 target_compile_options(lbm3d_reflected_population_gather_contract PRIVATE
     -UNDEBUG)
-setup_target_for_cuda_compilation(lbm3d_reflected_population_gather_contract)
+lbm3d_setup_target(lbm3d_reflected_population_gather_contract)
 
 add_executable(lbm3d_reflected_target_routes_contract EXCLUDE_FROM_ALL
     Tests/IBM/reflected_target_routes.cpp)
@@ -751,7 +796,7 @@ target_link_libraries(lbm3d_reflected_target_routes_contract PRIVATE
     lbm3d_ibm)
 target_compile_options(lbm3d_reflected_target_routes_contract PRIVATE
     -UNDEBUG)
-setup_target_for_cuda_compilation(lbm3d_reflected_target_routes_contract)
+lbm3d_setup_target(lbm3d_reflected_target_routes_contract)
 
 add_executable(lbm3d_reflected_population_gpu_contract EXCLUDE_FROM_ALL
     Tests/IBM/reflected_population_gpu.cpp
@@ -763,7 +808,7 @@ target_link_libraries(lbm3d_reflected_population_gpu_contract PRIVATE
     lbm3d_ibm)
 target_compile_options(lbm3d_reflected_population_gpu_contract PRIVATE
     -UNDEBUG)
-setup_target_for_cuda_compilation(lbm3d_reflected_population_gpu_contract)
+lbm3d_setup_target(lbm3d_reflected_population_gpu_contract)
 
 add_executable(lbm3d_refined_surfel_contract EXCLUDE_FROM_ALL
     Tests/IBM/refined_surfel_contract.cpp
@@ -777,7 +822,7 @@ target_include_directories(lbm3d_refined_surfel_contract PRIVATE
 target_compile_definitions(lbm3d_refined_surfel_contract PRIVATE
     LBM_ENABLE_TEST_HOOKS=$<BOOL:${LBM_ENABLE_TEST_HOOKS}>)
 target_compile_options(lbm3d_refined_surfel_contract PRIVATE -UNDEBUG)
-setup_target_for_cuda_compilation(lbm3d_refined_surfel_contract)
+lbm3d_setup_target(lbm3d_refined_surfel_contract)
 
 if (LBM_ENABLE_TEST_HOOKS)
     add_executable(lbm3d_wall_channel_contract EXCLUDE_FROM_ALL
@@ -786,5 +831,5 @@ if (LBM_ENABLE_TEST_HOOKS)
         lbm3d_ibm lbm3d_caseio lbm3d_solver)
     target_compile_definitions(lbm3d_wall_channel_contract PRIVATE LBM_ENABLE_TEST_HOOKS=1)
     target_compile_options(lbm3d_wall_channel_contract PRIVATE -UNDEBUG)
-    setup_target_for_cuda_compilation(lbm3d_wall_channel_contract)
+    lbm3d_setup_target(lbm3d_wall_channel_contract)
 endif()

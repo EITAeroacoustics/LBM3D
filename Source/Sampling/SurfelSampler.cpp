@@ -540,8 +540,13 @@ void MomentFrame::PlanStorage(std::size_t peak_cells, bool sample,
   pd::ReduceLongSum(sum);
   amrex::Print() << "FWH_SHELL peak_rank=" << rank
                  << " sum_rank_peak_cells=" << sum
+#ifdef AMREX_USE_GPU
                  << " bind_pinned_max_bytes=" << peak * sizeof(int)
                  << " first_frame_device_max_bytes="
+#else
+                 << " bind_host_max_bytes=" << peak * sizeof(int)
+                 << " first_frame_host_max_bytes="
+#endif
                  << (sample ? peak * moment_bytes : 0)
                  << " excludes=stencils,halo,staging,arena_padding\n";
 }

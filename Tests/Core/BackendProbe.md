@@ -17,3 +17,41 @@ python3 -B Tests/Core/check_backend_probe.py "$out/cpu.log" "$out/gpu.log"
 - 在同一设备上交错执行固定 128 线程与 AMReX 默认配置，检查每个分布值、存储位及尾部哨兵。计时只包括启动及流同步，不代替整包基准。
 
 容量与恢复测试中，T75、T77、T81、T83 使用 `--default-mapping-only` 省略分区和权重参数。仍按各自矩阵切换进程数。未指定此开关时保留历史复现行为。
+
+## MPI/OpenMP 求解器
+
+`LBM_CPU_SOLVER=ON` 选择开发中的 CPU 后端。默认求解器仍为 CUDA。CPU 求解和仅前处理分别构建，不能同时启用 `LBM_PREPROCESS_ONLY` 和 `LBM_CPU_SOLVER`。正式 CUDA 运行包拒绝混入 CPU 求解目标。两种求解器使用相同的模型、案例包、用户输入和断点格式。
+
+CPU 依赖为三维 MPI/OpenMP AMReX、双精度 Real 和粒子、并行 HDF5、Open MPI 5.0.11。工作站已有的 CPU AMReX 满足要求。以下命令在源码根目录执行，使用现有依赖环境、可用的 CPU 前处理器和独立目录。安装 SDK 时给 CPU 与 CUDA 指定不同前缀。
+
+```sh
+cmake -S . -B "$cpu" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DLBM_CPU_SOLVER=ON -DAMReX_DIR="$CPU_AMREX" -DHDF5_DIR="$HDF5_DIR" \
+  -DMPI_C_COMPILER="$MPI_C_COMPILER" -DMPI_CXX_COMPILER="$MPI_CXX_COMPILER"
+python3 -B Tools/incremental_build.py "$cpu" -j 8 exaflow lbm3d_aa_double_buffer_contract
+cmake --install "$cpu" --prefix "$cpu_prefix"
+OMP_NUM_THREADS=2 "$cpu/lbm3d_aa_double_buffer_contract"
+OMP_NUM_THREADS=2 mpirun --map-by slot:PE=2 --bind-to core -np 2 \
+  "$cpu_prefix/bin/exaflow" --config "$run_inputs"
+```
+
+每个 MPI 进程显式分配 OpenMP 线程和物理核。单进程可直接执行，先设 `OMP_NUM_THREADS=1` 建立基准。按默认分区测试不同进程和线程组合。CPU 求解无需 GPU 绑定脚本。普通求解日志含 `# solver_backend=cpu`。CPU 容量按实际主机缓冲合计，MPI 计时中的流事件用同步调用墙钟毫秒数表示。D2H/H2D 字段对应主机暂存复制。启动时间可能包含计算，避免重复累加各段时间。
+
+**浮点要求**　在原生 x86-64 构建时探测硬件和编译器 FMA 支持。探测成功时默认 `LBM_CPU_FMA=ON`，核心及其 C++ SDK 调用方一起使用 `-mfma -ffp-contract=fast`，保持 AA 推进和 IBM 碰撞后重算的舍入策略一致。不使用 fast-math。检查构建缓存与所有运行节点，开启该选项的程序需要带 FMA 的处理器。面向不确定的目标节点时显式设 `-DLBM_CPU_FMA=OFF`，同时避免外部编译参数强制新指令集。该配置保留 CPU 内部一致性检查，跨 CUDA 的逐位一致性需另验。
+
+**跨后端复测**　使用同版前处理器生成两份 T08 报告。CUDA 命令需分配两卡并设置现行设备掩码。CPU 进程覆盖 1、2、4 秩，分别与相同步数的单秩 CUDA 比较。保留 T08 的马赫数、23 分量位置哈希和统计量绝对差上限 `1e-9`。两端一起加 `--smagorinsky-cs 0.1` 可复测 LES，另选新的输出目录。
+
+```sh
+tgv=Benchmarks/TGV3D
+python3 -B "$tgv/T08_gpu_smoke.py" "$gpu/exaflow" "$out/cuda" \
+  --preprocess "$writer" --two-gpu
+OMP_NUM_THREADS=2 python3 -B "$tgv/T08_gpu_smoke.py" "$cpu/exaflow" "$out/cpu" \
+  --preprocess "$writer" --cpu --mpi-options='--bind-to none' \
+  --cuda-reference "$out/cuda/result.json"
+```
+
+- T11 使用单独的 `LBM_CPU_SOLVER=ON`、`LBM_ENABLE_TEST_HOOKS=ON` 构建。用 `OMP_NUM_THREADS=2 python3 -B "$tgv/T11_mpi_bitwise.py" "$cpu_hooks/lbm3d_solver_contract" "$out/fifo" --cpu --preprocess "$prep/lbm3d_preprocess_contract"` 检查 1 至 4 秩的奇偶步整场字节，包含不能均分的 3 秩。
+- 安装消费使用 `Tests/PackageConsumer` 和 CPU AMReX。模板检查 `Tests/Core/installed_cases.py` 加 `--cpu`，同时提供 CPU 原生参考程序。FW-H 联合面用 `Tests/FWH/p5/check_online.py --cpu --with-joint`，传入 `--owner "$cpu/fwh_joint_case" --preprocess "$writer"`。
+- 涉及断点、边界和 IBM 时，分别验证 CPU 写 GPU 读、GPU 写 CPU 读。对照未中断的同一步完整分布。MPI 秩数改变可能导致 HDF5 载荷偏移不同，使用 `lbm3d_compare_state` 按各级身份和块编号比对。小球还须核对各层步数与载荷。短步软件回归不代表工程物理验收。
+- 用 `python3 -B Tests/FWH/check_p3_archive.py --cpu --preprocess "$writer" --solver "$cpu/exaflow"` 检查 FW-H 采样。圆柱面的本地和跨秩插值须按相同次序和舍入方式累加。第 3 步由 2 秩转为 1 秩续算后，逐帧对照 8 步连续输出。另加 `--compare-sampling` 核对采样开关对流场和断点的影响。
+- 用 `python3 -B Tests/FWH/check_p4.py --cpu --preprocess "$writer" --solver "$cpu/exaflow"` 核对单体与双体表面。原生质心密度和 FW-H 四分量中的密度须按面元逐项相等。

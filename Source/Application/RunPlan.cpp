@@ -299,7 +299,8 @@ void CheckLayoutCapacity(RunPlan const& plan, VolumeRequest const& volume,
 }
 
 void LogCapacity(amrex::AllPrint& log, char const* prefix,
-                 ArrayCapacity const& bytes) {
+                 ArrayCapacity const& capacity) {
+  auto const bytes = capacity.Physical();
   log << ' ' << prefix << "host_bytes=" << bytes.HostBytes() << ' ' << prefix
       << "pinned_subset_bytes=" << bytes.pinned << ' ' << prefix
       << "device_bytes=" << bytes.device;
@@ -378,18 +379,25 @@ struct RunSession {
       transport = surface->Correction()->StorageBytes();
     auto const fluid = surface ? surface->FluidPlanBytes(false) : 0;
     auto const ibm_device = ArrayCapacity::Sum(transport.device, fluid);
-    amrex::AllPrint() << "LBM_PAYLOAD phase=" << phase
-                      << " rank=" << amrex::ParallelDescriptor::MyProc()
-                      << " device_bytes="
-                      << ArrayCapacity::Sum(
-                             ArrayCapacity::Sum(fixed.device, plans),
-                             ibm_device)
-                      << " pinned_bytes=" << fixed.pinned + transport.pinned
-                      << " level_plan_device_bytes=" << plans
-                      << " ibm_host_bytes=" << transport.host
-                      << " ibm_device_bytes=" << ibm_device
-                      << " fluid_plan_device_bytes=" << fluid
-                      << " ibm_pinned_bytes=" << transport.pinned << '\n';
+    ArrayCapacity const ibm{transport.host, transport.pinned, ibm_device};
+    ArrayCapacity total{0, fixed.pinned,
+                        ArrayCapacity::Sum(fixed.device, plans)};
+    total.Add(ibm);
+    amrex::AllPrint log;
+    log << "LBM_PAYLOAD phase=" << phase
+        << " rank=" << amrex::ParallelDescriptor::MyProc();
+#ifdef AMREX_USE_GPU
+    log << " device_bytes=" << total.device << " pinned_bytes=" << total.pinned
+        << " level_plan_device_bytes=" << plans
+        << " ibm_host_bytes=" << ibm.host << " ibm_device_bytes=" << ibm.device
+        << " fluid_plan_device_bytes=" << fluid
+        << " ibm_pinned_bytes=" << ibm.pinned << '\n';
+#else
+    log << " host_bytes=" << total.Physical().host
+        << " level_plan_host_bytes=" << plans
+        << " ibm_host_bytes=" << ibm.Physical().host
+        << " fluid_plan_host_bytes=" << fluid << '\n';
+#endif
   }
 
   double FluidMass() {

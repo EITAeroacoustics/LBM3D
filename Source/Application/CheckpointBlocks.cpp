@@ -113,15 +113,14 @@ struct Workspace {
               "Native AA: pending boundary capacity exceeded bytes=" +
               std::to_string(tail_bytes) +
               " limit=" + std::to_string(native_aa::HardLimit));
-        if (tail_bytes > A::limit)
-          return 0;
       }
       auto n = cells * d3q19::ndir;
       max_values =
           std::max(max_values, operation == Operation::Read ? n : n + links);
       if (operation == Operation::Read)
         max_links = std::max(max_links, links);
-      if (DevicePeakBytes() > device_limit)
+      if (!detail::FitsArrayBudget({tail_bytes, 0, DevicePeakBytes()},
+                                   device_limit))
         return 0;
       return (n + links) * sizeof(Population);
     };
@@ -134,17 +133,19 @@ struct Workspace {
   }
   void Report(char const* phase, int level, int step,
               std::size_t host_bytes) const {
+#ifdef AMREX_USE_GPU
+    constexpr auto space = "device";
+#else
+    constexpr auto space = "host";
+#endif
     amrex::AllPrint() << "LBM_CHECKPOINT_BUFFER phase=" << phase
                       << " rank=" << amrex::ParallelDescriptor::MyProc()
-                      << " level=" << level << " step=" << step
-                      << " device_bytes="
-                      << packed.capacity() * sizeof(Population)
-                      << " host_aux_bytes=" << host_bytes
-                      << " deferred_device_bytes="
-                      << max_links * sizeof(Population)
-                      << " tail_payload_bytes=" << tail_bytes
-                      << " device_peak_plan_bytes=" << DevicePeakBytes()
-                      << '\n';
+                      << " level=" << level << " step=" << step << " " << space
+                      << "_bytes=" << packed.capacity() * sizeof(Population)
+                      << " host_aux_bytes=" << host_bytes << " deferred_"
+                      << space << "_bytes=" << max_links * sizeof(Population)
+                      << " tail_payload_bytes=" << tail_bytes << " " << space
+                      << "_peak_plan_bytes=" << DevicePeakBytes() << '\n';
   }
 };
 void CheckRaw(std::span<char const> data) {

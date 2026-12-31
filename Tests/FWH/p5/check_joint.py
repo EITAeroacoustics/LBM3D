@@ -15,30 +15,24 @@ from verify import close, geometry, moving_surfaces, read_frames, same
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "Benchmarks/TGV3D"))
-from rank_gpu import selected_devices  # noqa: E402
+from rank_gpu import launch_prefix, selected_devices  # noqa: E402
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from check_p3 import archive_fixture, run  # noqa: E402
 
 
-def launch(folder, binary, tag, mode, ranks=1):
-    devices = selected_devices(os.environ, ranks)
-    gpu = ",".join(devices)
-    cmd = [binary, tag, mode]
-    if ranks > 1:
-        cmd = [
-            "mpirun",
-            "--bind-to",
-            "none",
-            "-np",
-            str(ranks),
-            sys.executable,
-            ROOT / "Benchmarks/TGV3D/rank_gpu.py",
-            *cmd,
-        ]
+def launch(folder, binary, tag, mode, ranks=1, *, cpu=False):
+    env = os.environ.copy()
+    if cpu:
+        env["CUDA_VISIBLE_DEVICES"] = ""
+        env.pop("LBM_GPU_MAP", None)
+        env.setdefault("OMP_NUM_THREADS", "1")
+    else:
+        selected_devices(env, ranks)
+    prefix, env = launch_prefix(env, ranks, gpu=not cpu, unbound=True)
+    cmd = [*prefix, binary, tag, mode]
     # This fixture initializes AMReX without the production input session.
-    env = dict(os.environ, CUDA_VISIBLE_DEVICES=gpu, LBM_GPU_MAP=gpu)
     env.setdefault("AMREX_THE_ARENA_INIT_SIZE", "0")
     return subprocess.run(
         cmd,
@@ -51,8 +45,8 @@ def launch(folder, binary, tag, mode, ranks=1):
     )
 
 
-def sample(folder, binary, tag, mode, ranks=1, reject=None):
-    proc = launch(folder, binary, tag, mode, ranks)
+def sample(folder, binary, tag, mode, ranks=1, reject=None, *, cpu=False):
+    proc = launch(folder, binary, tag, mode, ranks, cpu=cpu)
     if reject:
         assert proc.returncode and reject in proc.stdout, proc.stdout
         assert not list(folder.glob(tag + "*")), list(folder.glob(tag + "*"))
@@ -135,7 +129,7 @@ def prepare(root, preprocess):
             .replace("16 8 8", f"16 {y - 16} 8")
             .replace("48 40 40", f"48 {y + 16} 40")
         )
-        run(preprocess, folder, text)
+        run(preprocess, folder, text, gpu=False)
     for name, ids in (("single", (7,)), ("dual", (2, 7))):
         directory = root / name / "package"
         directory.mkdir(parents=True)
@@ -143,20 +137,24 @@ def prepare(root, preprocess):
             (directory / str(rid)).symlink_to(root / str(rid) / "package")
 
 
-def check(source, binary, dual, first=1):
+def check(source, binary, dual, first=1, *, cpu=False):
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         (folder / "package").symlink_to(source / "package")
-        seed = launch(folder, binary, "seed", "live-seed", first)
+
+        def read(*args):
+            return sample(folder, binary, *args, cpu=cpu)
+
+        seed = launch(folder, binary, "seed", "live-seed", first, cpu=cpu)
         assert seed.returncode == 0, seed.stdout
-        parent = sample(folder, binary, "parent", "parent", first)
+        parent = read("parent", "parent", first)
         if first == 1:
-            raw = sample(folder, binary, "reference", "raw")
+            raw = read("reference", "raw")
             verify(parent, raw, [2, 7] if dual else [7])
         if not dual:
             return parent
         if first == 1:
-            same(parent, sample(folder, binary, "parallel", "full", 2))
+            same(parent, read("parallel", "full", 2))
             print("PASS partition 1/2 bitwise")
 
         def disturb(row):
@@ -165,7 +163,7 @@ def check(source, binary, dual, first=1):
                 v[0, 0] += 0.125
 
         disturb(1)
-        child = sample(folder, binary, "resumed", "resume", first * 2)
+        child = read("resumed", "resume", first * 2)
         same(parent, child)
         print(
             f"PASS {first}->{first * 2} joint restart, reversed declaration and damaged old tail",
@@ -189,22 +187,22 @@ def check(source, binary, dual, first=1):
             ("missing", "incomplete state"),
             ("frame", "frame or layout mismatch"),
         ]:
-            sample(folder, binary, "bad", mode, 2 if mode == "phase" else 1, msg)
+            read("bad", mode, 2 if mode == "phase" else 1, msg)
         disturb(0)
-        sample(folder, binary, "bad", "resume", 2, "checksum mismatch")
+        read("bad", "resume", 2, "checksum mismatch")
         return parent
 
 
-def exercise(root, binary, four):
-    one = check(root / "single", binary, False)
-    both = check(root / "dual", binary, True)
+def exercise(root, binary, four, *, cpu=False):
+    one = check(root / "single", binary, False, cpu=cpu)
+    both = check(root / "dual", binary, True, cpu=cpu)
     for a, b in zip(one, both, strict=True):
         for key, value in a.fields["rotor_7"].items():
             np.testing.assert_array_equal(value, b.fields["rotor_7"][key])
     print("PASS unchanged rotor 7 in single and dual short runs")
 
     if four:
-        same(both, check(root / "dual", binary, True, first=2))
+        same(both, check(root / "dual", binary, True, first=2, cpu=cpu))
         print("PASS 1/2/4 split and restart bitwise")
 
 
@@ -213,10 +211,11 @@ if __name__ == "__main__":
     for key in ("owner", "preprocess"):
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument("--four", action="store_true")
+    parser.add_argument("--cpu", action="store_true")
     args = parser.parse_args()
     if not __debug__:
         parser.error("enable assertions")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         prepare(root, args.preprocess.resolve())
-        exercise(root, args.owner.resolve(), args.four)
+        exercise(root, args.owner.resolve(), args.four, cpu=args.cpu)

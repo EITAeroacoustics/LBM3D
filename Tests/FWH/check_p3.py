@@ -23,6 +23,8 @@ sys.path.insert(0, str(ROOT))
 from Tools.incremental_build import locked_build  # noqa: E402
 
 CORE = runpy.run_path(str(ROOT / "Tests/Core/T84_step_observer.py"))
+from Benchmarks.TGV3D.rank_gpu import launch_prefix  # noqa: E402
+
 SPEC = "6.25 6.5 6.75 9.75 9.5 9.25 1"
 
 
@@ -63,24 +65,16 @@ def options(spec, name="envelope", prefix="fwh"):
     )
 
 
-def run(binary, work, inputs, ranks=1, spec=None, check=False, reject=None):
+def run(binary, work, inputs, ranks=1, spec=None, check=False, reject=None, *, gpu=True):
     (work / "case.inputs").write_text(inputs + (options(spec) if spec else ""))
     env = dict(os.environ, OMP_NUM_THREADS="1")
-    devices = CORE["selected_devices"](env, ranks, "0,1")
-    env["CUDA_VISIBLE_DEVICES"] = ",".join(devices)
-    env["LBM_GPU_MAP"] = env["CUDA_VISIBLE_DEVICES"]
-    cmd = [binary, "--check-config" if check else "--config", "case.inputs"]
-    if ranks > 1:
-        cmd = [
-            "mpirun",
-            "--bind-to",
-            "none",
-            "-np",
-            str(ranks),
-            sys.executable,
-            CORE["RANK_WRAPPER"],
-            *cmd,
-        ]
+    if gpu:
+        env["LBM_GPU_MAP"] = ",".join(CORE["selected_devices"](env, ranks, "0,1"))
+    else:
+        env.pop("LBM_GPU_MAP", None)
+        env["CUDA_VISIBLE_DEVICES"] = ""
+    prefix, env = launch_prefix(env, ranks, gpu=gpu, unbound=True)
+    cmd = [*prefix, binary, "--check-config" if check else "--config", "case.inputs"]
     result = subprocess.run(
         cmd,
         env=env,

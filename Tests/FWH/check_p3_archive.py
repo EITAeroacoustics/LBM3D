@@ -122,7 +122,7 @@ def paraview(exe, entry, frames):
 
 
 def check(args, root):
-    run(args.preprocess, root, CORE["TGV"])
+    run(args.preprocess, root, CORE["TGV"], gpu=False)
     base = CORE["BASE"].format(stop=8)
     save = CORE["SAVE"].format(checkpoint=3)
     inner = options(SPEC[:-1] + "2")
@@ -145,6 +145,7 @@ def check(args, root):
             ranks,
             check=check,
             reject=reason,
+            gpu=not args.cpu,
         )
         if check or reason:
             assert not list(w.glob("fwh.*"))
@@ -157,6 +158,14 @@ def check(args, root):
             if line.startswith("SAMPLING_CAPACITY ")
         ]
         return capacity
+
+    def check_active_storage(capacity):
+        if args.cpu:
+            assert int(capacity["job_host_bytes"]) > 0
+            assert int(capacity["job_device_bytes"]) == 0
+            assert int(capacity["job_pinned_subset_bytes"]) == 0
+        else:
+            assert int(capacity["job_device_bytes"]) > 0
 
     original = job("original", save)
     assert "FWH_BATCH " not in original and "FWH_BUFFER " not in original
@@ -182,7 +191,7 @@ def check(args, root):
     assert "clock_upper_bound=1" in wall
     assert wall.split("required_payload_bytes=")[1].split()[0] == "0"
     # The first poll may stop before any frame, but later frames are possible.
-    assert int(sampling_capacity(wall)["job_device_bytes"]) > 0
+    check_active_storage(sampling_capacity(wall))
     bounded = job(
         "bounded",
         control=sample + "surface_sampling.end_step = 5\n",
@@ -226,7 +235,7 @@ def check(args, root):
         if start == 3:
             assert "FWH_WINDOW new_frames=1 prefix_frames=0 " in log
             assert log.count("FWH_BATCH rank=") == 2
-            assert int(capacity["job_device_bytes"]) > 0
+            check_active_storage(capacity)
         else:
             assert "FWH_WINDOW new_frames=0 prefix_frames=1 " in log
             assert "FWH_RESTORE frames=1 " in log and "FWH_BATCH " not in log
@@ -328,7 +337,7 @@ def check(args, root):
         reason="empty sampling window",
     )
     existing = root / "original"
-    run(args.solver, existing, base + sample, check=True, reject="fwh")
+    run(args.solver, existing, base + sample, check=True, reject="fwh", gpu=not args.cpu)
     assert digest(parent) == before
     print(
         "PASS zero prefix, history-only continuation, default cadence and file protection",
@@ -471,7 +480,7 @@ def check(args, root):
 
 
 def compare_sampling(args, root):
-    run(args.preprocess, root, CORE["TGV"] + CORE["PATCH"])
+    run(args.preprocess, root, CORE["TGV"] + CORE["PATCH"], gpu=False)
     for name, exe, spec in [
         ("base", args.solver, None),
         ("off", args.solver, None),
@@ -485,7 +494,7 @@ def compare_sampling(args, root):
             + CORE["SAVE"].format(checkpoint=2)
             + "plane.output = center\nplane.axis = y\nplane.position = 8\nvolume.output = volume\nseries.interval_steps = 1\n"
         )
-        log = run(exe, w, inputs, 2, spec)
+        log = run(exe, w, inputs, 2, spec, gpu=not args.cpu)
         print(
             name,
             *[s for s in log.splitlines() if "max space (MB) used" in s],
@@ -540,6 +549,7 @@ def main():
     if not __debug__:
         parser.error("enable assertions")
     parser.add_argument("--compare-sampling", action="store_true")
+    parser.add_argument("--cpu", action="store_true", help="use an MPI/OpenMP solver")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
         if args.compare_sampling:

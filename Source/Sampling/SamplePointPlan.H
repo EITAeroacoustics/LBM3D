@@ -76,8 +76,15 @@ inline std::array<double, 4> Interpolate(LinearStencil const& stencil,
     if (stencil.slots[k] < 0)
       continue;
     auto const* src = read(stencil.slots[k]);
-    for (int c = 0; c < fields; ++c)
+    for (int c = 0; c < fields; ++c) {
+#if defined(__FMA__) && !defined(AMREX_USE_GPU)
+      // Local and remote rows must round identically even when only one
+      // of the two call sites is vectorized.
+      result[c] = std::fma(stencil.weights[k], src[c], result[c]);
+#else
       result[c] += stencil.weights[k] * src[c];
+#endif
+    }
   }
   return result;
 }

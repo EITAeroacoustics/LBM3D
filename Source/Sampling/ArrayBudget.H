@@ -34,14 +34,17 @@ inline void CheckArrayBudget(ArrayCapacity const& bytes, bool report,
                              std::size_t device_limit = DeviceByteLimit(),
                              std::size_t pin_limit = PinnedByteLimit()) {
   namespace pd = amrex::ParallelDescriptor;
-  auto const host = bytes.HostBytes();
   auto const owner =
       case_io::FirstFailure(!FitsArrayBudget(bytes, device_limit, pin_limit));
+  auto const physical = bytes.Physical();
   if (owner != pd::NProcs()) {
-    auto const reason = "host_bytes=" + std::to_string(host) +
-                        " pinned_bytes=" + std::to_string(bytes.pinned) +
+    // Explicit limits on a buffer role still diagnose that role on CPU.
+    auto const& failed =
+        physical.HostBytes() > ArrayCapacity::limit ? physical : bytes;
+    auto const reason = "host_bytes=" + std::to_string(failed.HostBytes()) +
+                        " pinned_bytes=" + std::to_string(failed.pinned) +
                         " pinned_limit=" + std::to_string(pin_limit) +
-                        " device_bytes=" + std::to_string(bytes.device) +
+                        " device_bytes=" + std::to_string(failed.device) +
                         " device_limit=" + std::to_string(device_limit);
     throw std::runtime_error(
         (phase ? std::string("combined capacity exceeded phase=") + phase +
@@ -50,8 +53,9 @@ inline void CheckArrayBudget(ArrayCapacity const& bytes, bool report,
         std::to_string(owner) + " " + case_io::FailureMessage(owner, reason));
   }
   if (report) {
-    amrex::Long local[]{amrex::Long(host), amrex::Long(bytes.pinned),
-                        amrex::Long(bytes.device)};
+    amrex::Long local[]{amrex::Long(physical.HostBytes()),
+                        amrex::Long(physical.pinned),
+                        amrex::Long(physical.device)};
     amrex::Long peak[3];
     std::copy_n(local, 3, peak);
     pd::ReduceLongMax(peak, 3);

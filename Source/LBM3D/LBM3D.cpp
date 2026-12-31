@@ -171,9 +171,15 @@ LBM3D::LBM3D(Real nu, PhysicsParameters const& physics,
             m_sponge_strength->boxArray().isDisjoint(),
         "A sponge field needs nonempty disjoint boxes, one valid-cell "
         "coefficient and no ghost cells.");
+#ifdef AMREX_USE_GPU
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         m_sponge_strength->arena()->isDeviceAccessible(),
         "CaseDefinition.sponge_strength must use a device-accessible Arena.");
+#else
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+        m_sponge_strength->arena()->isHostAccessible(),
+        "CaseDefinition.sponge_strength must use a host-accessible Arena.");
+#endif
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
         case_definition.sponge_reference.has_value(),
         "CaseDefinition.sponge_reference is required with sponge_strength.");

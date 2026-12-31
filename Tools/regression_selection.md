@@ -14,7 +14,7 @@
 
 ## 后端和多格式整场输出
 
-CPU 与 CUDA 的同源执行、地址借用和归约探针见 [BackendProbe](../Tests/Core/BackendProbe.md)。探针不能替代 AA、IBM 和多卡通信验收。
+CPU 与 CUDA 的同源执行、地址借用和归约探针见 [BackendProbe](../Tests/Core/BackendProbe.md)。探针不能替代 AA、IBM 和多卡通信验收。涉及 CPU 求解路径时，按[求解器对照步骤](../Tests/Core/BackendProbe.md#mpiopenmp-求解器)在独立构建上复测 T08、T11、安装消费及改动涉及的计算和恢复路径。
 
 `grid-formats` 使用默认分区 T67 包、生产求解器和独立 CPU 目标 `read_grid_formats`。使用全新输出目录。默认构建检查 Plotfile、未启用 CGNS 时的拒绝路径和对照 HDF5。两端都按[科学输出说明](../Source/ScientificOutputDesign.md)启用 CGNS 时，在前两个命令末尾追加 `--cgns`。第一项默认从两秩恢复为四秩，只有两卡时用 `--two-gpu` 从两秩恢复为一秩。
 

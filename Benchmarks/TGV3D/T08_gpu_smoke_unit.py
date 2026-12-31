@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -9,7 +10,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import compare_field_summary as compact
-from T08_gpu_smoke import SUMMARY_FIELDS, parse_metrics
+from T08_gpu_smoke import SUMMARY_FIELDS, compare_backends, parse_metrics
 
 
 def smoke_log(ranks, steps):
@@ -147,8 +148,7 @@ class SmokeMetrics(unittest.TestCase):
 
         root = self.path.parent
         for n, expected in [(1, "5"), (2, "5,3")]:
-            with patch("subprocess.run") as launch:
-                launch.return_value.returncode = 0
+            with patch("subprocess.run", side_effect=self.cuda_launch) as launch:
                 compact.run(
                     Path("solver"),
                     root,
@@ -169,12 +169,16 @@ class SmokeMetrics(unittest.TestCase):
                 env["CUDA_VISIBLE_DEVICES" if n == 1 else "LBM_GPU_MAP"], expected
             )
 
+    @staticmethod
+    def cuda_launch(cmd, **kwargs):
+        kwargs["stdout"].write("Initializing CUDA...\n")
+        return subprocess.CompletedProcess(cmd, 0)
+
     @patch.dict(os.environ, {}, clear=True)
     def test_portable_rank_defaults(self):
         from T11_mpi_bitwise import run
 
-        with patch("subprocess.run") as launch:
-            launch.return_value.returncode = 0
+        with patch("subprocess.run", side_effect=self.cuda_launch):
             result = compact.run(
                 Path("solver"),
                 self.path.parent,
@@ -191,6 +195,57 @@ class SmokeMetrics(unittest.TestCase):
         for ranks in (0, 5):
             with self.assertRaises(ValueError):
                 run(Path("solver"), self.path.parent, 0, ranks, None, self.path.parent)
+
+    @patch.dict(os.environ, CUDA_VISIBLE_DEVICES="3,1", LBM_GPU_MAP="3,1")
+    def test_cpu_launch_and_backend_mismatch(self):
+        def launch(cmd, **kwargs):
+            kwargs["stdout"].write("# solver_backend=cpu\n")
+            return subprocess.CompletedProcess(cmd, 0)
+
+        args = (
+            Path("solver"),
+            self.path.parent,
+            2,
+            "mpi",
+            "",
+            Path("rank_gpu.py"),
+            frozenset(),
+        )
+        with patch("subprocess.run", side_effect=launch) as start:
+            result = compact.run(*args, cpu=True)
+            self.assertEqual(result["command"][:4], ["mpi", "-np", "2", "solver"])
+            env = start.call_args.kwargs["env"]
+            self.assertEqual(env["CUDA_VISIBLE_DEVICES"], "")
+            self.assertNotIn("LBM_GPU_MAP", env)
+            with self.assertRaisesRegex(RuntimeError, "backend mismatch"):
+                compact.run(*args)
+        with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0)):
+            with self.assertRaisesRegex(RuntimeError, "backend mismatch"):
+                compact.run(*args, cpu=True)
+            with self.assertRaisesRegex(RuntimeError, "backend mismatch"):
+                compact.run(*args)
+
+    def test_cpu_reference(self):
+        meta = dict(preprocess_sha256="p", input_sha256="i", smagorinsky_cs=None)
+        metrics = dict.fromkeys(("initial", "final"), {"max_ma": 0.01})
+
+        def run(total=1.0, bits="12"):
+            return {"metrics": metrics, "fields": {"0:0": [total, 1, 0, 1, bits, "34"]}}
+
+        cpu = dict(meta, runs={"4:10": run()})
+        cuda = dict(meta, backend="cuda", status="passed", binary_sha256="g")
+        compare_backends(cpu, dict(cuda, runs={"1:10": run()}))
+        self.assertTrue(cpu["cuda_comparisons"]["4:10"]["position_hashes_match"])
+        for change in (
+            {"runs": {}},
+            {"runs": {"1:10": run(bits="13")}},
+            {"runs": {"1:10": run(total=1.000001)}},
+            {"status": "failed"},
+            {"backend": "cpu"},
+            {"smagorinsky_cs": 0.1},
+        ):
+            with self.assertRaises(ValueError):
+                compare_backends(cpu, dict(cuda, **change))
 
     def test_model_identity(self):
         laminar = smoke_log(4, 10)

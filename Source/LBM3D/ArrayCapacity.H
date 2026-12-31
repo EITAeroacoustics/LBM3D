@@ -33,6 +33,15 @@ struct ArrayCapacity {
     return bytes;
   }
   std::size_t HostBytes() const { return Sum(host, pinned); }
+  // Plans track buffer roles even on CPU. Fold them into host memory only
+  // when checking the address range or reporting physical storage.
+  ArrayCapacity Physical() const {
+#ifdef AMREX_USE_GPU
+    return *this;
+#else
+    return {Sum(HostBytes(), device)};
+#endif
+  }
   void Add(ArrayCapacity const& other) {
     host = Sum(host, other.host);
     pinned = Sum(pinned, other.pinned);
@@ -62,7 +71,7 @@ inline std::size_t DeviceByteLimit() {
 inline bool FitsArrayBudget(ArrayCapacity const& bytes,
                             std::size_t device_limit,
                             std::size_t pinned_limit = ArrayCapacity::limit) {
-  return bytes.HostBytes() <= ArrayCapacity::limit &&
+  return bytes.Physical().HostBytes() <= ArrayCapacity::limit &&
          bytes.pinned <= pinned_limit &&
          bytes.device <= std::min(ArrayCapacity::limit, device_limit);
 }

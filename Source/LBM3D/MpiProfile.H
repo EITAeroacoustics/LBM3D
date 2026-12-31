@@ -83,15 +83,15 @@ private:
   Metrics* m_parent;
 };
 
-class HostTimer {
+template <int scale> class WallTimer {
 public:
-  explicit HostTimer(double* total)
+  explicit WallTimer(double* total)
       : m_total(total), m_start(m_total ? amrex::second() : 0) {}
-  explicit HostTimer(double Metrics::* field, bool active = true)
-      : HostTimer(current && active ? &(current->*field) : nullptr) {}
-  ~HostTimer() {
+  explicit WallTimer(double Metrics::* field, bool active = true)
+      : WallTimer(current && active ? &(current->*field) : nullptr) {}
+  ~WallTimer() {
     if (m_total)
-      *m_total += amrex::second() - m_start;
+      *m_total += scale * (amrex::second() - m_start);
   }
 
 private:
@@ -99,6 +99,11 @@ private:
   double m_start;
 };
 
+using HostTimer = WallTimer<1>;
+#ifndef AMREX_USE_CUDA
+// CPU kernels return synchronously. Stream metrics are in milliseconds.
+using StreamTimer = WallTimer<1000>;
+#else
 class StreamTimer {
 public:
   explicit StreamTimer(double Metrics::* field, bool active = true);
@@ -107,6 +112,7 @@ public:
 private:
   std::size_t m_slot = 0; // One-based slot in the test-only interval pool.
 };
+#endif
 
 #else
 inline constexpr Metrics* current = nullptr;

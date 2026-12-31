@@ -22,7 +22,7 @@ from block_archive import blocks, digest  # noqa: E402
 
 def test(args, folder):
     def run(tag, mode, ranks=1, reject=None):
-        proc = launch(folder, args.owner, tag, "live-" + mode, ranks)
+        proc = launch(folder, args.owner, tag, "live-" + mode, ranks, cpu=args.cpu)
         xml = folder / (tag + ".xdmf")
         if reject:
             assert proc.returncode and reject in proc.stdout, proc.stdout
@@ -145,6 +145,7 @@ if __name__ == "__main__":
         action="store_true",
         help="reuse both blade packages for the four-rank restart checks",
     )
+    parser.add_argument("--cpu", action="store_true")
     if not __debug__:
         parser.error("enable assertions")
     with tempfile.TemporaryDirectory() as tmp:
@@ -152,7 +153,7 @@ if __name__ == "__main__":
         root = Path(tmp)
         prepare(root, args.preprocess)
         if args.with_joint:
-            exercise(root, args.owner, True)
+            exercise(root, args.owner, True, cpu=args.cpu)
         args.single = root / "single"
         args.dual = root / "dual"
         test(args, root)

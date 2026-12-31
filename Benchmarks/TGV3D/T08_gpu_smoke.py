@@ -1,4 +1,4 @@
-"""Fast mixed-precision AA parity and MPI decomposition gate on two or four GPUs."""
+"""Fast mixed-precision AA parity and MPI decomposition gate on CPU or CUDA."""
 
 from __future__ import annotations
 
@@ -137,6 +137,45 @@ def parse_metrics(
     return {"initial": rows[0], "final": rows[-1], "samples": len(rows)}
 
 
+def compare_runs(reference, run, results, key):
+    for phase in ("initial", "final"):
+        if reference["metrics"][phase]["max_ma"] != run["metrics"][phase]["max_ma"]:
+            raise ValueError(f"peak Mach differs at {key}, {phase}")
+    baseline, current = reference["fields"], run["fields"]
+    difference = compact.max_numeric_difference(baseline, current)
+    hashes_match = baseline.keys() == current.keys() and all(
+        baseline[field][4:] == current[field][4:] for field in baseline
+    )
+    results[key] = {
+        "max_abs_compact_stat_difference": difference,
+        "position_hashes_match": hashes_match,
+    }
+    if difference > STAT_TOL or not hashes_match:
+        raise ValueError(f"fields differ at {key}")
+
+
+def compare_backends(cpu, cuda):
+    if (
+        not isinstance(cuda, dict)
+        or cuda.get("backend") != "cuda"
+        or cuda.get("status") != "passed"
+    ):
+        raise ValueError("expected a passing CUDA T08 report")
+    for name in ("preprocess_sha256", "input_sha256", "smagorinsky_cs"):
+        if name not in cuda or cpu[name] != cuda[name]:
+            raise ValueError(f"CUDA reference differs in {name}")
+    # Each backend has already checked its own rank matrix. Anchor every
+    # CPU run to the same CUDA rank, even with fewer GPUs than CPU ranks.
+    cpu["cuda_binary_sha256"] = cuda["binary_sha256"]
+    results = cpu["cuda_comparisons"] = {}
+    for key, run in cpu["runs"].items():
+        step = key.split(":")[1]
+        reference = cuda["runs"].get(f"1:{step}")
+        if reference is None:
+            raise ValueError(f"missing CUDA reference at step {step}")
+        compare_runs(reference, run, results, key)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -152,8 +191,19 @@ def main() -> None:
         default=HERE.parents[1] / "Examples/TGV3D/preprocess.inputs",
     )
     parser.add_argument("--quick", action="store_true", help="Check steps 0, 2 and 3")
-    parser.add_argument("--two-gpu", action="store_true", help="limit to two allocated GPUs")
+    backend = parser.add_mutually_exclusive_group()
+    backend.add_argument(
+        "--two-gpu", action="store_true", help="limit to two allocated GPUs"
+    )
+    backend.add_argument("--cpu", action="store_true", help="use an MPI/OpenMP solver")
+    parser.add_argument(
+        "--cuda-reference",
+        type=Path,
+        help="compare CPU runs with a CUDA T08 result.json",
+    )
     args = parser.parse_args()
+    if args.cuda_reference and not args.cpu:
+        parser.error("--cuda-reference requires --cpu")
     rank_counts = (1, 2) if args.two_gpu else (1, 2, 4)
     even, odd = (2, 3) if args.quick else (10, 11)
     if args.smagorinsky_cs is not None and not (0 <= args.smagorinsky_cs < math.inf):
@@ -181,6 +231,7 @@ def main() -> None:
     report_path = args.run_root / "result.json"
     report = {
         "status": "running",
+        "backend": "cpu" if args.cpu else "cuda",
         "smagorinsky_cs": args.smagorinsky_cs,
         "gate": f"mixed precision AA parity and {'/'.join(map(str, rank_counts))}-rank consistency",
         "binary_sha256": compact.sha256(binary),
@@ -221,6 +272,7 @@ def main() -> None:
                 args.rank_wrapper,
                 SUMMARY_FIELDS,
                 two_gpu=args.two_gpu,
+                cpu=args.cpu,
             )
             result["run_input_sha256"] = compact.sha256(config)
             result["metrics"] = parse_metrics(
@@ -246,28 +298,20 @@ def main() -> None:
                 )
 
         for steps in (even, odd):
-            baseline = report["runs"][f"1:{steps}"]["fields"]
             for ranks in rank_counts[1:]:
-                single = report["runs"][f"1:{steps}"]["metrics"]
-                parallel = report["runs"][f"{ranks}:{steps}"]["metrics"]
-                for phase in ("initial", "final"):
-                    if single[phase]["max_ma"] != parallel[phase]["max_ma"]:
-                        raise ValueError(
-                            f"MPI peak Mach differs at {ranks} ranks, {steps} steps"
-                        )
-                current = report["runs"][f"{ranks}:{steps}"]["fields"]
-                difference = compact.max_numeric_difference(baseline, current)
-                hashes_match = baseline.keys() == current.keys() and all(
-                    baseline[key][4:] == current[key][4:] for key in baseline
+                key = f"{ranks}:{steps}"
+                compare_runs(
+                    report["runs"][f"1:{steps}"],
+                    report["runs"][key],
+                    report["comparisons"],
+                    key,
                 )
-                report["comparisons"][f"{ranks}:{steps}"] = {
-                    "max_abs_compact_stat_difference": difference,
-                    "position_hashes_match": hashes_match,
-                }
-                if difference > STAT_TOL or not hashes_match:
-                    raise ValueError(
-                        f"MPI fields differ at {ranks} ranks, step {steps}"
-                    )
+        if args.cuda_reference:
+            try:
+                reference = json.loads(args.cuda_reference.read_text())
+                compare_backends(report, reference)
+            except (OSError, KeyError, TypeError, AttributeError, IndexError) as error:
+                raise ValueError(f"invalid CUDA reference: {error}") from error
         report["status"] = "passed"
     except (RuntimeError, ValueError) as error:
         report["status"] = "failed"

@@ -122,9 +122,13 @@ void InputSession::Configure(int argc, char** argv, Stage stage,
            << (config.parameters.count("lbm3d.timing") ? "" : ProgramRecord())
            << config.summary;
     if (stage == Stage::Solve && !config.parameters.count("lbm3d.timing")) {
+#ifdef AMREX_USE_GPU
       amrex::Long initial_bytes = 0;
       amrex::ParmParse("amrex").get("the_arena_init_size", initial_bytes);
       header << "# gpu_arena initial_bytes=" << initial_bytes << '\n';
+#else
+      header << "# solver_backend=cpu\n";
+#endif
     }
     // T16 retains its replay inputs and captures stdout. Keep the timed
     // run directory free of files other than the launcher log.

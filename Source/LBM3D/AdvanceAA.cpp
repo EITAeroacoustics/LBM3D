@@ -88,8 +88,12 @@ void LaunchRegularBox(amrex::Array4<Population> const& state, Box const& bx,
                       Relaxation relaxation,
                       amrex::GpuArray<Real, 3> const& force_impulse,
                       EquilibriumSponge const& sponge) {
-  // Use the same thread block size as the batched collision kernel.
+  // Unlike a whole FabArray, a single box needs explicit CPU threading.
+#ifdef AMREX_USE_GPU
   ParallelFor<detail::aa_group_size>(
+#else
+  ParallelForOMP(
+#endif
       bx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
         AdvanceCell<Even, Forced, false>(state, i, j, k, relaxation,
                                          force_impulse, sponge, 0.0);
@@ -109,7 +113,11 @@ void LaunchAABatchedImpl(DistributionFab& distribution,
   auto const states = distribution.arrays();
   auto const strengths = Sponge ? sponge_strength->const_arrays()
                                 : decltype(sponge_strength->const_arrays()){};
+#ifdef AMREX_USE_GPU
   ParallelFor<detail::aa_group_size>(
+#else
+  ParallelForOMP(
+#endif
       group_count * detail::aa_group_size,
       [=] AMREX_GPU_DEVICE(amrex::Long index) noexcept {
         auto const& group = groups[index / detail::aa_group_size];

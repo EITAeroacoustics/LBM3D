@@ -25,7 +25,7 @@ if (_lbm3d_error)
 endif ()
 unset(_lbm3d_error)
 find_dependency(Threads REQUIRED)
-if ("@LBM_PACKAGE_BACKEND@" STREQUAL "OPENMP")
+if (NOT "@LBM_PACKAGE_BACKEND@" STREQUAL "CUDA")
     find_dependency(OpenMP REQUIRED COMPONENTS CXX)
 endif ()
 

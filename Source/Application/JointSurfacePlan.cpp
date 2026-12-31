@@ -89,7 +89,8 @@ std::uint64_t CheckLayout(RegionGrid const& g, std::set<int> const& fluid) {
   }
   return hash;
 }
-bool DeviceReadable(amrex::FArrayBox const& fab) {
+bool KernelReadable(amrex::FArrayBox const& fab) {
+#ifdef AMREX_USE_GPU
   if (!fab.isAllocated() || !fab.arena()->isDeviceAccessible())
     return false;
 #ifdef AMREX_USE_CUDA
@@ -97,6 +98,9 @@ bool DeviceReadable(amrex::FArrayBox const& fab) {
     return input::BorrowedDeviceAddress(fab.dataPtr());
 #endif
   return true;
+#else
+  return fab.isAllocated() && fab.arena()->isHostAccessible();
+#endif
 }
 // Inspect local descriptors only. FabArray::ok() would enter a collective
 // even when another rank has already rejected an earlier input.
@@ -128,8 +132,8 @@ void CheckMomentStorage(std::vector<RegionMoments> const& views) {
         throw invalid("missing FAB");
       auto const& fab = field.atLocalIdx(local);
       if (fab.nComp() != field.nComp() || fab.box() != field.fabbox(id) ||
-          !DeviceReadable(fab))
-        throw invalid("invalid or GPU-inaccessible FAB");
+          !KernelReadable(fab))
+        throw invalid("invalid or inaccessible FAB");
       // make_alias shifts the first component. Use the view's actual extent,
       // including ghost cells, rather than the allocation's spare capacity.
       auto const begin = reinterpret_cast<std::uintptr_t>(fab.dataPtr());

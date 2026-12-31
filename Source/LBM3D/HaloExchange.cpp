@@ -60,7 +60,12 @@ void LaunchGroupedHaloExchange(MultiArray4<Population> fields, Long group_count,
                                HaloExchangeGroup const* groups,
                                HaloExchangeTag const* tags, Population* buffer,
                                HaloOperation operation) {
+  // Only disjoint targets take this path. Ordered segments remain serial.
+#ifdef AMREX_USE_GPU
   ParallelFor<halo_group_size>(
+#else
+  ParallelForOMP(
+#endif
       group_count * halo_group_size, [=] AMREX_GPU_DEVICE(Long index) noexcept {
         auto const& group = groups[index / halo_group_size];
         int const in_group = static_cast<int>(index % halo_group_size);

@@ -34,8 +34,8 @@ struct RegionGrid {
 };
 // Borrowed only for the duration of Sample. The owner has already applied
 // its force correction. No distribution, halo or integration state is shared.
-// Each local FAB must be allocated and GPU-readable. The four components,
-// including ghosts, must not overlap storage borrowed by another region.
+// Each local FAB must be allocated and readable by the active backend.
+// The four components, including ghosts, must not overlap another region.
 struct RegionMoments {
   int id, level, step;
   double dt, time, angle;

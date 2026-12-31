@@ -85,6 +85,12 @@ int main(int argc, char* argv[]) {
     AMREX_ALWAYS_ASSERT(!buffers.Fits(-1, 0) && !buffers.Fits(0, -1));
     AMREX_ALWAYS_ASSERT(!buffers.Fits(max_count, 0));
     AMREX_ALWAYS_ASSERT(!buffers.Fits(0, max_count));
+#ifndef AMREX_USE_GPU
+    // Each role fits separately, but all three buffers occupy host memory.
+    constexpr auto half =
+        lbm3d::ArrayCapacity::limit / sizeof(lbm3d::Population) / 2;
+    AMREX_ALWAYS_ASSERT(!buffers.Fits(half, half));
+#endif
     AMREX_ALWAYS_ASSERT(!owner.Capacity().device && !owner.Capacity().pinned);
     owner.Define(3, 0, nullptr);
     borrower.Define(1, 257, &owner);

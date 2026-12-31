@@ -553,6 +553,10 @@ void CheckShellCapacity() {
   assert(SampleStorage::VectorBytes(0, 8) == 0);
   assert(SampleStorage::VectorBytes(address_limit, 8) > address_limit);
   assert((SampleStorage{address_limit, 1}.HostBytes() > address_limit));
+  // CPU device and pinned vectors occupy the same host address space.
+  auto const physical = SampleStorage{11, 3, 7}.Physical();
+  assert(physical.host == 21 && !physical.pinned && !physical.device);
+  assert(detail::FitsArrayBudget({address_limit - 2, 1, 1}, address_limit));
   CheckShell(cells, sizeof(int), 1372000000ULL, "binding");
   CheckShell(cells, moment_bytes, 10976000000ULL, "field");
   auto reject = [](std::size_t count, std::size_t limit) {
@@ -610,6 +614,7 @@ void CheckShellCapacity() {
     }
   };
   reject_combined(both, 0, 21952000000ULL - 1);
+  reject_combined({pd::MyProc() ? 0 : address_limit - 1, 1, 1}, 1, 1);
   reject_combined({0, 0, pd::MyProc() ? 0 : address_limit + 1}, 0,
                   std::numeric_limits<std::size_t>::max());
   if (pd::NProcs() > 1) {

@@ -68,13 +68,23 @@ LevelPayload PrintLevelStorage(LBM3D const& solver, int level,
     amrex::AllPrint() << "LBM_STORAGE rank="
                       << amrex::ParallelDescriptor::MyProc()
                       << " level=" << level << " aa_bytes=" << local.populations
+#ifdef AMREX_USE_GPU
                       << " halo_device_bytes=" << halo_device
                       << " halo_pinned_bytes=" << local.halo_per_space
+#else
+                      << " halo_host_bytes="
+                      << halo_device + local.halo_per_space
+#endif
                       << " sponge_bytes=" << local.sponge
                       << " interface_field_bytes=" << seam.fields
+#ifdef AMREX_USE_GPU
                       << " interface_device_buffer_bytes=" << interface_device
                       << " interface_pinned_buffer_bytes="
                       << seam.exchange_per_space
+#else
+                      << " interface_host_buffer_bytes="
+                      << interface_device + seam.exchange_per_space
+#endif
                       << " odd_links=" << seam.odd_links
                       << " odd_link_bytes=" << seam.odd_bytes
                       << " interface_plan_bytes=" << interface_plan << '\n';

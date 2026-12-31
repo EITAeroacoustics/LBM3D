@@ -82,11 +82,18 @@ def run(
     expected_fields: frozenset[str],
     *,
     two_gpu: bool = False,
+    cpu: bool = False,
 ) -> dict:
     if ranks not in ((1, 2) if two_gpu else (1, 2, 4)):
         raise ValueError("unsupported rank count or GPU budget exceeded")
     env = os.environ.copy()
-    visible = ",".join(selected_devices(env, ranks, "0,1,2,3"))
+    if cpu:
+        visible = ""
+        rank_wrapper = None
+        env.pop("LBM_GPU_MAP", None)
+        env.setdefault("OMP_NUM_THREADS", "1")
+    else:
+        visible = ",".join(selected_devices(env, ranks, "0,1,2,3"))
     root.mkdir(parents=True, exist_ok=True)
     log = root / "run.log"
     command = []
@@ -109,6 +116,10 @@ def run(
     if full_fields:
         raise RuntimeError(f"unexpected full-field output in {root}: {full_fields}")
     log_text = log.read_text(errors="replace")
+    if cpu != ("# solver_backend=cpu" in log_text.splitlines()) or cpu == (
+        "Initializing CUDA..." in log_text
+    ):
+        raise RuntimeError(f"solver backend mismatch: {log}")
     summaries = parse_summaries(log, log_text, expected_fields)
     halo_send = HALO_SEND.search(log_text)
     return {"command": command, "visible_devices": visible,

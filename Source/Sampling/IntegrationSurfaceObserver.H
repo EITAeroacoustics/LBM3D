@@ -822,20 +822,19 @@ public:
       layout.AddStorage(bytes);
       // Vector capacity only. Pinned storage is a subset of host bytes.
       auto const plan = PlannedStorage();
-      auto const host_bytes = SampleStorage::Sum(bytes.host, plan.HostBytes());
-      auto const device_bytes =
-          SampleStorage::Sum(bytes.device, CapacityBytes(device));
+      bytes.Add({plan.host, plan.pinned, CapacityBytes(device)});
+      auto const physical = bytes.Physical();
       amrex::AllPrint() << "FWH_BATCH rank=" << pd::MyProc()
                         << " level=" << level << " surfaces=" << segments.size()
                         << " reads=" << layout.LocalCount()
                         << " send_peers=" << send_peers
                         << " recv_peers=" << recv_peers
-                        << " pinned_bytes=" << plan.pinned
+                        << " pinned_bytes=" << physical.pinned
                         << " remote_bytes=" << outgoing.size() * sizeof(double)
                         << " local_rows=" << local_rows
                         << " local_runs=" << local_runs.size()
-                        << " host_bytes=" << host_bytes
-                        << " device_bytes=" << device_bytes << "\n";
+                        << " host_bytes=" << physical.HostBytes()
+                        << " device_bytes=" << physical.device << "\n";
     }
   }
   int Level() const { return level; }

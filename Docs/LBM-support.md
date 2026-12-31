@@ -2,10 +2,11 @@
 
 0.2.0 开发版须[重新生成案例包与断点](../Examples/README.md#升级旧算例包)。含速度入口或密度出口的旧 V25 包可从初态运行，旧入口或旧密度出口断点须由原程序续算。下表引用的历史验收仅记录对应版本的物理证据，不能作为新文件格式已通过定版验收的依据。
 
-依据[硬性规范](LBM-development-standard.md)维护。表中每一行均采用三维固定立方格、[D3Q19](../Source/Model/D3Q19.H)、BGK 三阶平衡态、原地 AA。此清单限定于 FP32 偏差存储、FP64 计算和累加、CPU 前处理与 CUDA/MPI 求解的维护范围。CPU 写包只验证数据准备。完整配置组合与排斥规则见[输入手册](../Examples/InputNames.md)。
+依据[硬性规范](LBM-development-standard.md)维护。表中每一行均采用三维固定立方格、[D3Q19](../Source/Model/D3Q19.H)、BGK 三阶平衡态、原地 AA。采用 FP32 偏差存储、FP64 计算和累加。除单列的 CPU 求解外，均为 CPU 前处理与 CUDA/MPI 求解。CPU 写包只验证数据准备。完整配置组合与排斥规则见[输入手册](../Examples/InputNames.md)。
 
 | 工况与网格 | 模型、外力和边界 | 并行范围与证据 | 状态 |
 | --- | --- | --- | --- |
+| CPU 求解，单层与固定加密 | 层流和 Smagorinsky，周期涡、体积力方管、轴向进出口和带缓冲的固定球体 | 单机 MPI/OpenMP，详见[构建与跨后端复测](../Tests/Core/BackendProbe.md#mpiopenmp-求解器)。逐位对照限于实测的编译配置、处理器及步窗 | 开发中，独立构建，未纳入 CUDA 运行包 |
 | TGV 周期立方体，单层 | Smagorinsky，无外力，三轴周期 | [LES 集成复核](../Tests/Reviews/les_main_20261219/M3.md)中的历史时程与谱，限定原算例资源 | 限定通过 |
 | H48/L7、H35/L4 双初态，单层 | Smagorinsky、定常流向体积力、光滑平壁 Spalding，横向和流向周期 | [三个统计窗](../Tests/Reviews/les_main_20261219/M3.md)，单机，跨卡校对不扩大统计签收范围 | 限定通过 |
 | 固定单体短窗，四层 2:1 | Smagorinsky，无体积力，EB2 普通反射，速度入口、密度出口、远场 | [原流程](P0.7-signoff.md)与 [V24 复验](../Tests/Reviews/v24_4329fc5f/README.md)，限单机 32 帧启动窗和指定跨卡续算 | 限定通过，仅流程 |

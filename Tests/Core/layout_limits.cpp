@@ -246,17 +246,9 @@ void GhostWidths() {
     def.initial_condition = [](InitialStateWriter&) {};
     def.sponge_reference = SpongeReferenceState{1., {}};
     def.sponge_strength = std::make_shared<MultiFab>(boxes, owners, 1, halo);
-    // The CPU Arena cannot satisfy the next (GPU-access) check. Only
-    // malformed shapes may fail the earlier zero-ghost assertion.
-    try {
-      LBM3D solver(.02, {}, def, geom, {boxes, owners});
-      Check(axis < 0, "sponge accepted ghost");
-    } catch (std::runtime_error const& error) {
-      std::string_view message(error.what());
-      auto expected =
-          axis < 0 ? "device-accessible Arena" : "A sponge field needs";
-      Check(message.find(expected) != std::string_view::npos, "sponge ghost");
-    }
+    Check(Rejected([&] { LBM3D solver(.02, {}, def, geom, {boxes, owners}); },
+                   "A sponge field needs") == (axis >= 0),
+          "sponge ghost");
   }
 }
 

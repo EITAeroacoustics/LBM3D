@@ -5,6 +5,7 @@
 #include <PhysicalPopulations.H>
 
 #include <AMReX.H>
+#include <AMReX_CompensatedSum.H>
 #include <AMReX_ParReduce.H>
 #include <AMReX_Print.H>
 
@@ -40,7 +41,25 @@ FieldHash(amrex::Real value, int i, int j, int k, int comp) noexcept {
 
 using Real = amrex::Real;
 using Word = unsigned long long;
-using Summary = amrex::GpuTuple<Real, Real, Real, Real, Word, Word>;
+#ifdef AMREX_USE_GPU
+using Sum = Real;
+#else
+// CPU reduction lanes can each traverse many boxes. Carry their Kahan
+// residuals through the local merges before the usual FP64 MPI reduction.
+struct Sum {
+  Real value, correction = 0;
+
+  Sum(Real initial = 0) noexcept : value(initial) {}
+  operator Real() const noexcept { return value; }
+  Sum& operator+=(Sum const& other) noexcept {
+    amrex::compensatedAdd(value, correction, other.value);
+    if (other.correction != 0)
+      amrex::compensatedAdd(value, correction, -other.correction);
+    return *this;
+  }
+};
+#endif
+using Summary = amrex::GpuTuple<Sum, Sum, Real, Real, Word, Word>;
 template <class... T> using Four = amrex::TypeList<T..., T..., T..., T...>;
 template <template <class...> class List>
 using Operations =
@@ -95,7 +114,7 @@ void PrintStateSummary(LBM3D const& solver) {
   // Share one decoded cell across the four moments. Keep the direct
   // population reductions small instead of materializing a macro field.
   auto const macro = amrex::ParReduce(
-      Operations<Four>{}, Four<Real, Real, Real, Real, Word, Word>{}, f,
+      Operations<Four>{}, Four<Sum, Sum, Real, Real, Word, Word>{}, f,
       amrex::IntVect(0),
       [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept {
         auto const m = physical.ReadMoments(arrays[box], box, i, j, k);
@@ -110,7 +129,7 @@ void PrintStateSummary(LBM3D const& solver) {
   for (int q = 0; q < d3q19::ndir; ++q) {
     auto const link = amrex::ParReduce(
         Operations<amrex::TypeList>{},
-        amrex::TypeList<Real, Real, Real, Real, Word, Word>{}, f,
+        amrex::TypeList<Sum, Sum, Real, Real, Word, Word>{}, f,
         amrex::IntVect(0),
         [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept {
           return Terms(physical.Read(arrays[box], i, j, k, q), i, j, k,

@@ -17,7 +17,9 @@
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <utility>
 
 namespace {
@@ -37,10 +39,11 @@ struct Stencil {
 AMREX_GPU_DEVICE bool DifferentBits(lbm3d::Population left,
                                     lbm3d::Population right) noexcept {
 #if LBM_DISTRIBUTION_FP32
-  return __float_as_uint(left) != __float_as_uint(right);
+  using Bits = std::uint32_t;
 #else
-  return __double_as_longlong(left) != __double_as_longlong(right);
+  using Bits = std::uint64_t;
 #endif
+  return std::bit_cast<Bits>(left) != std::bit_cast<Bits>(right);
 }
 
 Stencil MakeStencil() {

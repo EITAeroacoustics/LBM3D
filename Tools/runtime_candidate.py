@@ -52,6 +52,8 @@ def cache_values(root):
 
 
 def role_for(cache):
+    if cache.get("LBM_CPU_SOLVER", "OFF") != "OFF":
+        raise ValueError("The CUDA runtime bundle requires LBM_CPU_SOLVER=OFF")
     cpu = cache["LBM_PREPROCESS_ONLY"] == "ON"
     flags = {"LBM_PREPROCESS_ONLY": "ON" if cpu else "OFF"}
     if cpu:
