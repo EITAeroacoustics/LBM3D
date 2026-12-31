@@ -137,6 +137,17 @@ def compare(path):
         assert perf["workers"] == workers and perf["decoded_frames"] == 64
         files.append(out.read_bytes())
     assert files[0] == files[1] == files[2]
+    # A complete set of fixed walls still needs independent reception windows.
+    cfg.write_text(
+        cfg.read_text() + "estimate.all.surfaces = wall0 wall1 wall2 wall3\n"
+    )
+    pair = acoustic.InputPair()
+    options = acoustic.job.plan(cfg, pair, 1 << 30, workers=4)
+    assert not pair.record["window_groups"]
+    acoustic.check_config(options, pair)
+    groups = pair.record["window_groups"]
+    assert not pair.record["joint_window"] and len(set(groups.values())) == 5
+    assert groups["wall0"] == groups["repeat"]
     print("PASS one scan, duplicate labels, distinct windows, exact worker output")
 
 

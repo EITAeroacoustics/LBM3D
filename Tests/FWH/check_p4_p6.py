@@ -45,6 +45,7 @@ def verify(work):
             [commands / name, *args],
             cwd=work,
             env=dict(
+                HOME=str(work),  # Open MPI needs HOME when fwh-repair runs the packer.
                 PATH=path
                 or os.pathsep.join([os.environ["FWH_PACK_BIN"], "/usr/bin", "/bin"]),
                 OPENBLAS_NUM_THREADS="1",

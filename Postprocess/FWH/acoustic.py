@@ -166,19 +166,25 @@ def observer_distances(first, names, obs, record):
     record["distance_at_emission"] = float(first.time)
 
 
-def window_tables(record, estimates, union, joint):
-    result = {}
-    for label, names in estimates.items():
-        key = tuple(union if joint else names)
-        if key not in result:
-            group = f"group_{len(result) + 1}"
-            table = {}
-            result[key] = group, table
-            record["observer_windows"][group] = table
-        record["window_groups"][label] = result[key][0]
-    record["workers_effective"] = min(record["workers_requested"], len(result))
-    record["joint_window"] = joint
-    return {key: table for key, (_, table) in result.items()}
+def prepare_windows(pair, first, obs, bins, dt, last, **metadata):
+    record = pair.record
+    record.update(
+        sample_interval=dt, first_emission=first.time, last_emission=last, **metadata
+    )
+    job.frequencies(
+        record, bins, dt, first.metadata["committed_count"], estimated=False
+    )
+    observer_distances(first, pair.active, obs, record)
+    ids = {key: f"group_{i}" for i, key in enumerate(pair.window_labels, 1)}
+    tables = {key: {} for key in ids}
+    record["observer_windows"] = {ids[key]: table for key, table in tables.items()}
+    record["window_groups"] = {
+        label: ids[tuple(pair.active if pair.joint else names)]
+        for label, names in record["estimates"].items()
+    }
+    record["workers_effective"] = min(record["workers_requested"], len(ids))
+    record["joint_window"] = pair.joint
+    return tables
 
 
 def stamp(stat):
@@ -546,25 +552,13 @@ def check_config(settings, pair):
             penultimate, last = last, frame
     pair.verify()
     count = first.metadata["committed_count"]
-    pair.record.update(
-        sample_interval=dt,
-        first_emission=first.time,
-        last_emission=last.time,
-        field_payload_checked=False,
+    tables = prepare_windows(
+        pair, first, obs, bins, dt, last.time, field_payload_checked=False
     )
-    job.frequencies(pair.record, bins, dt, count, estimated=False)
-    union, joint = job.grouping(estimates)
-    observer_distances(first, union, obs, pair.record)
-    joint = joint and all(
-        first.motions[first.surfaces[n]["attributes"]["region_id"]]["motion_type"]
-        == "uniform_rotation"
-        for n in union
-    )
-    tables = window_tables(pair.record, estimates, union, joint)
     windows = {}
     checked = set()
     for label, names in estimates.items():
-        key = tuple(union if joint else names)
+        key = tuple(pair.active if pair.joint else names)
         if key not in windows:
             surfaces, _, moving = check_geometry(
                 first, key, obs, stream, bins, checked=checked
@@ -604,11 +598,8 @@ def check_config(settings, pair):
 
 def estimates_from(settings, pair):
     entry, estimates, obs, stream, order, block, bins = settings
-    union, joint = job.grouping(estimates)
     pair.verify()
-    labels = {}
-    for name, names in estimates.items():
-        labels.setdefault(tuple(names), name)
+    union, joint, labels = pair.active, pair.joint, pair.window_labels
     metrics = dict(decoded_frames=0, batches=0, read_validate_s=0.0, integration_s=0.0)
     pair.record["performance"] = metrics
     with ExitStack() as stack:
@@ -625,31 +616,10 @@ def estimates_from(settings, pair):
             dt = pair.interval(first, second)
             setup_start = perf_counter()
             metrics["read_validate_s"] += setup_start - start
-            pair.record.update(
-                sample_interval=dt,
-                first_emission=first.time,
-                last_emission=pair.last,
-                integrity=first.integrity,
+            tables = prepare_windows(
+                pair, first, obs, bins, dt, pair.last, integrity=first.integrity
             )
-            job.frequencies(
-                pair.record,
-                bins,
-                dt,
-                first.metadata["committed_count"],
-                estimated=False,
-            )
-            observer_distances(first, union, obs, pair.record)
             source = uniform(chain((first, second), frames), first.time, dt)
-            joint = joint and all(
-                first.motions[first.surfaces[n]["attributes"]["region_id"]][
-                    "motion_type"
-                ]
-                == "uniform_rotation"
-                for n in union
-            )
-            if joint:
-                labels = {tuple(union): "joint"}
-            tables = window_tables(pair.record, estimates, union, joint)
             states = []
             clocks = []
             # All window processes coexist until the final batch, even with

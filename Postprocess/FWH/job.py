@@ -381,17 +381,6 @@ def space(target, required):
     return free
 
 
-def grouping(estimates):
-    union = sorted({n for group in estimates.values() for n in group})
-    singles = {g[0] for g in estimates.values() if len(g) == 1}
-    joint = (
-        len(union) > 1
-        and len(singles) == len(union)
-        and any(len(g) == len(union) for g in estimates.values())
-    )
-    return union, joint
-
-
 def plan(path, pair, limit, target=None, *, workers=1, block_frames=None, amrex=None):
     require(1 <= workers <= 4, "expected 1..4 workers")
     record = pair.record
@@ -471,7 +460,9 @@ def plan(path, pair, limit, target=None, *, workers=1, block_frames=None, amrex=
                 f"{group.name}: rotating permeable surfaces unsupported",
             )
             kinds[name] = (body, rotating)
+        groups = {}
         for label, names in estimates.items():
+            groups.setdefault(tuple(names), label)
             where = locations[record["estimate_keys"][label]]
             require(
                 len(names) == 1 or all(kinds[s][0] == "solid" for s in names),
@@ -487,8 +478,17 @@ def plan(path, pair, limit, target=None, *, workers=1, block_frames=None, amrex=
             for s, (kind, moving) in kinds.items()
         }
         n = sum(sizes.values())
-        active = {s for names in estimates.values() for s in names}
-        groups = dict.fromkeys(map(tuple, estimates.values()))
+        active = sorted({s for group in groups for s in group})
+        # Only a complete set of rotating walls can share a reception window.
+        joint = (
+            len(active) > 1
+            and all(kinds[s][1] and (s,) in groups for s in active)
+            and any(len(group) == len(active) for group in groups)
+        )
+        pair.window_labels = {tuple(active): "joint"} if joint else groups
+        pair.active = active
+        pair.joint = joint
+        # Keep the host budget conservative even when the windows are shared.
         selected = sum(sizes[s] for g in groups for s in g)
         windows = max(len(groups), len(active))
         terms["worker_stacks"] = (
@@ -526,14 +526,11 @@ def plan(path, pair, limit, target=None, *, workers=1, block_frames=None, amrex=
             )
             # Each distinct window retains a process through the last batch.
             # Include native array storage in the host estimate even on CUDA.
-            union, joint = grouping(estimates)
-            joint = joint and all(kinds[s][1] for s in union)
-            windows_native = [union] if joint else groups
             # Fixed traces run from zero to the exclusive stencil end, not
             # just over the shorter interval eventually written to the CSV.
             end = count - order // 2
             pair.native_windows = {}
-            for group in windows_native:
+            for group in pair.window_labels:
                 panels = sum(sizes[s] for s in group)
                 try:
                     if any(kinds[s][1] for s in group):
@@ -541,8 +538,10 @@ def plan(path, pair, limit, target=None, *, workers=1, block_frames=None, amrex=
                     else:
                         required = fixed_buffers(panels, len(obs), end)
                 except ValueError as exc:
-                    raise ValueError(f"surfaces {group}: {exc}") from exc
-                pair.native_windows[tuple(group)] = required
+                    raise ValueError(
+                        f"surfaces {active if joint else group}: {exc}"
+                    ) from exc
+                pair.native_windows[group] = required
             terms["native_arrays"] = sum(map(sum, pair.native_windows.values()))
             terms["native_runtime"] = WORKER_OVERHEAD * len(pair.native_windows)
             guard(terms, limit)
