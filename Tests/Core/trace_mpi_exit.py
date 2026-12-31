@@ -129,7 +129,7 @@ def inspect_exit(
     case="t16",
     require_pmix=False,
 ):
-    """Require independent PMPI, child wait and Open MPI 4 ORTE evidence."""
+    """Require independent PMPI, child wait and launcher state evidence."""
     ranks = {}
     issues = []
     expected = {str(i) for i in range(rank_count)}
@@ -161,14 +161,16 @@ def inspect_exit(
     # Match one local launcher/job. IOF and waitpid may arrive in either order.
     states = {}
     launchers = set()
-    for parent, job, rank, state in re.findall(
+    # Retain archived ORTE logs. PRRTE includes the launcher PID in its namespace.
+    for pattern in (
         r"^\[[^]]+:(\d+)\] \[\[(\d+),0\],0\] ACTIVATE PROC "
         r"\[\[\2,1\],(\d+)\] STATE (.+?) AT ",
-        log,
-        re.M,
+        r"^\[[^]]+:(\d+)\] \[(prterun-[^@\s]+-\1)@0,0\] \[\d+\.\d+\] "
+        r"ACTIVATE PROC \[\2@1,(\d+)\] STATE (.+?) AT ",
     ):
-        launchers.add((parent, job))
-        states.setdefault(rank, []).append(state)
+        for parent, job, rank, state in re.findall(pattern, log, re.M):
+            launchers.add((parent, job))
+            states.setdefault(rank, []).append(state)
     if len(launchers) != 1 or set(states) != expected:
         issues.append("missing or inconsistent Open MPI launcher records")
 

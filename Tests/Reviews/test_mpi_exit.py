@@ -31,6 +31,18 @@ class ExitTest(unittest.TestCase):
     def test_normal(self):
         self.assertEqual(inspect_exit(self.log, self.waits, 0)["issues"], [])
 
+    def test_prrte_launcher_and_job_must_match(self):
+        log = self.log.replace("[[8,0],0]", "[prterun-node-99@0,0] [10.123]").replace(
+            "[[8,1],", "[prterun-node-99@1,"
+        )
+        self.assertEqual(inspect_exit(log, self.waits, 0)["issues"], [])
+        for bad in (
+            log.replace("node-99@", "node-98@"),
+            log.replace("node-99@1", "other-99@1", 1),
+            log.replace("NORMALLY TERMINATED", "ABORTED", 1),
+        ):
+            self.assertTrue(inspect_exit(bad, self.waits, 0)["issues"])
+
     def test_split_wait4_requires_same_launcher_and_normal_status(self):
         waits = self.waits.replace(
             "wait4(-1, ",
