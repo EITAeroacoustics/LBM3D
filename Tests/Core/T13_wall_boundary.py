@@ -3,19 +3,17 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
-import select
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Benchmarks/TGV3D"))
 from rank_gpu import selected_devices  # noqa: E402
+from T11_mpi_bitwise import field_stream, read_field  # noqa: E402
 
 
 HERE = Path(__file__).resolve().parent
@@ -65,85 +63,31 @@ def run_with_fields(
     captured = {} if reference is None else None
     digests = {}
     mismatches = {}
-    with tempfile.TemporaryDirectory(dir=directory, prefix="field-") as temporary:
-        fifo = Path(temporary) / "field.fifo"
-        os.mkfifo(fifo)
-        read_fd = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)
-        env["LBM_FIELD_FIFO"] = str(fifo)
-        log_path = directory / "run.log"
-        with log_path.open("w") as output:
-            process = subprocess.Popen(
-                command,
-                cwd=directory,
-                env=env,
-                stdout=output,
-                stderr=subprocess.STDOUT,
-            )
+    log_path = directory / "run.log"
+    with field_stream(command, env, log_path, cwd=directory) as (read_fd, process):
+        try:
             deadline = time.monotonic() + 120
-            try:
-                for step in STREAM_STEPS:
-                    received = 0
-                    digest = hashlib.sha256()
-                    field = bytearray() if captured is not None else None
-                    while received < expected_bytes:
-                        remaining = deadline - time.monotonic()
-                        if remaining <= 0:
-                            raise RuntimeError(
-                                f"timed out reading step {step}: {log_path}"
-                            )
-                        ready, _, _ = select.select(
-                            [read_fd], [], [], min(0.5, remaining)
-                        )
-                        if ready:
-                            try:
-                                block = os.read(
-                                    read_fd, min(1024 * 1024, expected_bytes - received)
-                                )
-                            except BlockingIOError:
-                                block = b""
-                            if block:
-                                digest.update(block)
-                                if field is not None:
-                                    field.extend(block)
-                                elif step not in mismatches:
-                                    baseline = reference[step][
-                                        received : received + len(block)
-                                    ]
-                                    if block != baseline:
-                                        first = next(
-                                            index
-                                            for index, (actual, wanted) in enumerate(
-                                                zip(block, baseline)
-                                            )
-                                            if actual != wanted
-                                        )
-                                        mismatches[step] = received + first
-                                received += len(block)
-                        if (
-                            process.poll() is not None
-                            and not ready
-                            and received < expected_bytes
-                        ):
-                            raise RuntimeError(
-                                f"process exited before step {step} field completed: {log_path}"
-                            )
-                    digests[step] = digest.hexdigest()
-                    if field is not None:
-                        captured[step] = field
-                exit_code = process.wait(timeout=max(1.0, deadline - time.monotonic()))
-            except subprocess.TimeoutExpired as error:
-                raise RuntimeError(
-                    f"process timed out after field stream: {log_path}"
-                ) from error
-            finally:
-                os.close(read_fd)
-                if process.poll() is None:
-                    process.terminate()
-                    try:
-                        process.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        process.wait()
+            for step in STREAM_STEPS:
+                _, digests[step], field, mismatch = read_field(
+                    read_fd,
+                    process,
+                    expected_bytes,
+                    None if reference is None else reference[step],
+                    exit_error=(
+                        f"process exited before step {step} field completed: {log_path}"
+                    ),
+                    deadline=deadline,
+                    timeout_error=f"timed out reading step {step}: {log_path}",
+                )
+                if mismatch is not None:
+                    mismatches[step] = mismatch
+                if field is not None:
+                    captured[step] = field
+            exit_code = process.wait(timeout=max(1.0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired as error:
+            raise RuntimeError(
+                f"process timed out after field stream: {log_path}"
+            ) from error
     return (
         exit_code,
         log_path.read_text(errors="replace"),

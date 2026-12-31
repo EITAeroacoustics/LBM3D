@@ -2046,7 +2046,10 @@ class SelectionTest(unittest.TestCase):
                 "verify",
             },
             "Benchmarks/TGV3D/T08_gpu_smoke.py": {"08", "verify"},
-            "Benchmarks/TGV3D/T11_mpi_bitwise.py": {"11", "15", "19", "23", "24", "62"},
+            "Benchmarks/TGV3D/T11_mpi_bitwise.py": set(
+                "tgv-unit 11 13 15 19 23 24 62".split()
+            ),
+            "Tests/Core/T13_wall_boundary.py": {"tgv-unit", "13"},
             "Benchmarks/RefinedSphere3D/block_archive.py": {
                 "channel",
                 "field-replay",

@@ -340,7 +340,7 @@ T08、T11 和 T18 按设备列表顺序选卡，不假设 NUMA 节点数或卡�
 ### 采样和启动器快速检查
 
 - 修改固壁归档行序或缓冲管理，先设 `CPU_AMREX` 为 CPU 安装前缀（含 `include` 和 `lib`），执行 `bash Tests/FWH/p5/supports.sh`。脚本只编译一次，分别在单进程和双进程检查跨进程采样、空所有者、四帧压力和速度、驻留与非驻留质心表切换及工作区复用。合入前另验实际 GPU 采样、归档和续算。
-- `tgv-unit` 用 `python3 -B -m unittest discover -s Benchmarks/TGV3D -p T08_gpu_smoke_unit.py`，只检查启动器、失败清理、时间点和摘要。T11 默认保留供逐字节比较的参考场。仅消费摘要时可用 `capture_reference=False`，返回的场为 `None`。传入参考场时仍检查完整长度和首个不一致字节。
+- `tgv-unit` 用 `python3 -B -m unittest discover -s Benchmarks/TGV3D -p T08_gpu_smoke_unit.py`，在 CPU 上检查启动器、失败清理、时间点、摘要和 T11／T13 共用的单帧 FIFO 读取。T13 的四帧共用 120 秒期限，按帧长读取并分别记录首个差异。T11 默认保留供逐字节比较的参考场。仅消费摘要时可用 `capture_reference=False`，返回的场为 `None`。传入参考场时仍检查完整长度和首个不一致字节。
 
 ### 固定 STL 快速检查
 

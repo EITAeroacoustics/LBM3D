@@ -1,10 +1,12 @@
-"""Check T08 log identity, sample clocks and completion without a GPU."""
+"""Check smoke logs, launchers and field streams without a GPU."""
 
+import hashlib
 import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import compare_field_summary as compact
 from T08_gpu_smoke import SUMMARY_FIELDS, parse_metrics
@@ -85,6 +87,60 @@ class SmokeMetrics(unittest.TestCase):
             self.assertEqual(result["initial"]["step"], 1 if steps else 0)
             self.assertEqual(result["final"]["time"], steps)
 
+    def test_field_frames_at_exit(self):
+        from T11_mpi_bitwise import read_field
+
+        fd, writer = os.pipe()
+        self.addCleanup(os.close, fd)
+        self.addCleanup(os.close, writer)
+        os.set_blocking(fd, False)
+        process = Mock()
+        process.poll.return_value = None
+        args = fd, process, 3
+
+        # Simulate a writer finishing immediately after select times out.
+        def finish(*_):
+            os.write(writer, b"abcaxxabc!")
+            process.poll.return_value = 0
+            return [], [], []
+
+        with patch("select.select", side_effect=finish):
+            size, digest, field, mismatch = read_field(*args, None, exit_error="short")
+        self.assertEqual((size, field, mismatch), (3, b"abc", None))
+        self.assertEqual(digest, hashlib.sha256(b"abc").hexdigest())
+        self.assertEqual(
+            read_field(*args, field, exit_error="short"),
+            (3, hashlib.sha256(b"axx").hexdigest(), None, 1),
+        )
+        self.assertEqual(
+            read_field(*args, None, capture_reference=False, exit_error="short"),
+            (3, digest, None, None),
+        )
+        with self.assertRaisesRegex(RuntimeError, "short"):
+            read_field(*args, None, exit_error="short")
+        with self.assertRaisesRegex(RuntimeError, "timed out"):
+            read_field(*args, None, deadline=0, exit_error="short")
+
+    def test_wall_fifo_closed_on_launch_failure(self):
+        core = Path(__file__).resolve().parents[2] / "Tests/Core"
+        with patch.object(sys, "path", [str(core), *sys.path]):
+            from T13_wall_boundary import run_with_fields
+
+        self.check_launch_failure(
+            run_with_fields, ["solver"], self.path.parent, "0", 4, None
+        )
+
+    def check_launch_failure(self, run, *args, **kwargs):
+        with (
+            patch("os.set_blocking") as fifo,
+            patch("subprocess.Popen", side_effect=FileNotFoundError) as start,
+            self.assertRaises(FileNotFoundError),
+        ):
+            run(*args, **kwargs)
+        with self.assertRaises(OSError):
+            os.fstat(fifo.call_args.args[0])
+        return start.call_args.kwargs["env"]
+
     @patch.dict(os.environ, {"CUDA_VISIBLE_DEVICES": "5,3"}, clear=True)
     def test_launchers_preserve_allocation(self):
         from T11_mpi_bitwise import run
@@ -106,18 +162,12 @@ class SmokeMetrics(unittest.TestCase):
                 env = launch.call_args.kwargs["env"]
                 self.assertEqual(env["CUDA_VISIBLE_DEVICES"], expected)
                 self.assertEqual(env["LBM_GPU_MAP"], expected)
-            with (
-                patch("os.set_blocking") as fifo,
-                patch("subprocess.Popen", side_effect=FileNotFoundError) as start,
-                self.assertRaises(FileNotFoundError),
-            ):
-                run(Path("solver"), root, 0, n, None, root, two_gpu=True)
-            env = start.call_args.kwargs["env"]
+            env = self.check_launch_failure(
+                run, Path("solver"), root, 0, n, None, root, two_gpu=True
+            )
             self.assertEqual(
                 env["CUDA_VISIBLE_DEVICES" if n == 1 else "LBM_GPU_MAP"], expected
             )
-            with self.assertRaises(OSError):
-                os.fstat(fifo.call_args.args[0])
 
     @patch.dict(os.environ, {}, clear=True)
     def test_portable_rank_defaults(self):

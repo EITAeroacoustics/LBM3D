@@ -10,6 +10,8 @@ import re
 import select
 import subprocess
 import tempfile
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 if __package__:
@@ -22,6 +24,81 @@ else:
 
 HERE = Path(__file__).resolve().parent
 EXPECTED_BYTES = 128**3 * 19 * 4
+
+
+@contextmanager
+def field_stream(command, env, log_path: Path, *, cwd: Path | None = None):
+    """Keep the FIFO open between frames and reap the writer on any failure."""
+    with tempfile.TemporaryDirectory(dir=cwd, prefix="lbm3d-fifo-") as temporary:
+        fifo = Path(temporary).resolve() / "field.fifo"
+        os.mkfifo(fifo)
+        env["LBM_FIELD_FIFO"] = str(fifo)
+        with log_path.open("w") as log, fifo.open("r+b", buffering=0) as stream:
+            read_fd = stream.fileno()
+            os.set_blocking(read_fd, False)
+            process = subprocess.Popen(
+                command, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT
+            )
+            try:
+                yield read_fd, process
+            finally:
+                if process.poll() is None:
+                    stream.close()  # Release a blocked writer before termination.
+                    process.terminate()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
+
+
+def read_field(
+    read_fd: int,
+    process: subprocess.Popen,
+    expected_bytes: int,
+    baseline: bytearray | None,
+    *,
+    exit_error: str,
+    capture_reference: bool = True,
+    deadline: float | None = None,
+    timeout_error: str = "timed out reading field",
+) -> tuple[int, str, bytearray | None, int | None]:
+    """Consume exactly one frame from a nonblocking FIFO, even after a mismatch."""
+    digest = hashlib.sha256()
+    captured = bytearray() if baseline is None and capture_reference else None
+    mismatch = None
+    received = 0
+    while received < expected_bytes:
+        wait = 0.5
+        if deadline is not None:
+            wait = min(wait, deadline - time.monotonic())
+            if wait <= 0:
+                raise RuntimeError(timeout_error)
+        # Poll first so an exit racing with select still gets a final drain.
+        exited = process.poll() is not None
+        if not exited and not select.select([read_fd], [], [], wait)[0]:
+            continue
+        try:
+            block = os.read(read_fd, min(1024 * 1024, expected_bytes - received))
+        except BlockingIOError:
+            block = b""
+        if not block:
+            if exited:
+                raise RuntimeError(exit_error)
+            continue
+        digest.update(block)
+        if captured is not None:
+            captured.extend(block)
+        elif baseline is not None and mismatch is None:
+            reference = memoryview(baseline)[received : received + len(block)]
+            if block != reference:
+                mismatch = next(
+                    i
+                    for i, (a, b) in enumerate(zip(block, reference), received)
+                    if a != b
+                )
+        received += len(block)
+    return received, digest.hexdigest(), captured, mismatch
 
 
 def run(
@@ -51,111 +128,66 @@ def run(
         raise ValueError(
             f"expected {expected_bytes} reference bytes, got {len(baseline)}"
         )
-    with tempfile.TemporaryDirectory(prefix="lbm3d-fifo-") as temporary:
-        fifo = Path(temporary) / "field.fifo"
-        os.mkfifo(fifo)
-        command, env = launch_prefix(os.environ, ranks, gpu=True)
-        command.append(str(binary))
-        command += [
-            f"physics.nu={nu:.17g}",
-            f"max_step={steps}",
-            "stop_time=1.e30",
-            "lbm3d.progress_interval=11",
-            "amrex.the_arena_init_size=0",
-        ]
-        command.append(f"package.path={package_path}")
-        if expected_boxes is not None:
-            command.append("package.mapping_detail=1")
-        command.extend(extra_options)
-        env["LBM_FIELD_FIFO"] = str(fifo)
-        log_path = output / f"{ranks}gpu_step{steps}.log"
-        digest = hashlib.sha256()
-        received = 0
-        mismatch = None
-        captured = bytearray() if baseline is None and capture_reference else None
-        with log_path.open("w") as log, fifo.open("r+b", buffering=0) as stream:
-            read_fd = stream.fileno()
-            os.set_blocking(read_fd, False)
-            process = subprocess.Popen(
-                command, stdout=log, stderr=subprocess.STDOUT, env=env
-            )
-            try:
-                while received < expected_bytes:
-                    ready, _, _ = select.select([read_fd], [], [], 0.5)
-                    if ready:
-                        try:
-                            block = os.read(
-                                read_fd, min(1024 * 1024, expected_bytes - received)
-                            )
-                        except BlockingIOError:
-                            block = b""
-                        if block:
-                            digest.update(block)
-                            if captured is not None:
-                                captured.extend(block)
-                            elif baseline is not None and mismatch is None:
-                                reference = memoryview(baseline)[
-                                    received : received + len(block)
-                                ]
-                                if block != reference:
-                                    offset = next(
-                                        i
-                                        for i, (left, right) in enumerate(
-                                            zip(block, reference)
-                                        )
-                                        if left != right
-                                    )
-                                    mismatch = received + offset
-                            received += len(block)
-                    if (
-                        process.poll() is not None
-                        and not ready
-                        and received < expected_bytes
-                    ):
-                        raise RuntimeError(
-                            f"{ranks} ranks exited before field completion: {log_path}"
-                        )
-                exit_code = process.wait(timeout=30)
-            finally:
-                if process.poll() is None:
-                    process.terminate()
-                    process.wait()
-        content = log_path.read_text(errors="replace")
-        marker = f"FIELD_BITS_MPI cells={cell_count} bytes={expected_bytes}"
+    command, env = launch_prefix(os.environ, ranks, gpu=True)
+    command.append(str(binary))
+    command += [
+        f"physics.nu={nu:.17g}",
+        f"max_step={steps}",
+        "stop_time=1.e30",
+        "lbm3d.progress_interval=11",
+        "amrex.the_arena_init_size=0",
+    ]
+    command.append(f"package.path={package_path}")
+    if expected_boxes is not None:
+        command.append("package.mapping_detail=1")
+    command.extend(extra_options)
+    log_path = output / f"{ranks}gpu_step{steps}.log"
+    with field_stream(command, env, log_path) as (read_fd, process):
+        received, digest, captured, mismatch = read_field(
+            read_fd,
+            process,
+            expected_bytes,
+            baseline,
+            exit_error=f"{ranks} ranks exited before field completion: {log_path}",
+            capture_reference=capture_reference,
+        )
+        exit_code = process.wait(timeout=30)
+    content = log_path.read_text(errors="replace")
+    marker = f"FIELD_BITS_MPI cells={cell_count} bytes={expected_bytes}"
+    if (
+        exit_code
+        or marker not in content
+        or re.search(r"^AMReX \([^)]+\) finalized$", content, re.M) is None
+    ):
+        raise RuntimeError(f"incomplete MPI field run: {log_path}")
+    if mismatch is not None:
+        raise ValueError(f"distribution mismatch at byte {mismatch}: {log_path}")
+    result = {
+        "steps": steps,
+        "ranks": ranks,
+        "bytes": received,
+        "sha256": digest,
+        "first_mismatch_byte": mismatch,
+        "log": str(log_path),
+        "log_sha256": sha256(log_path),
+        "command": command,
+    }
+    if expected_boxes is not None:
+        # MPI may append another rank's mapping to an existing log line.
+        mapping_rows = re.findall(
+            r"CASE_MAPPING rank=(\d+) boxes=(\d+) cells=(\d+)",
+            content,
+        )
+        owned_boxes = {int(rank): int(boxes) for rank, boxes, _ in mapping_rows}
         if (
-            exit_code
-            or marker not in content
-            or re.search(r"^AMReX \([^)]+\) finalized$", content, re.M) is None
+            len(mapping_rows) != ranks
+            or set(owned_boxes) != set(range(ranks))
+            or any(count == 0 for count in owned_boxes.values())
+            or sum(owned_boxes.values()) != expected_boxes
         ):
-            raise RuntimeError(f"incomplete MPI field run: {log_path}")
-        if mismatch is not None:
-            raise ValueError(f"distribution mismatch at byte {mismatch}: {log_path}")
-        result = {
-            "steps": steps,
-            "ranks": ranks,
-            "bytes": received,
-            "sha256": digest.hexdigest(),
-            "first_mismatch_byte": mismatch,
-            "log": str(log_path),
-            "log_sha256": sha256(log_path),
-            "command": command,
-        }
-        if expected_boxes is not None:
-            # MPI may append another rank's mapping to an existing log line.
-            mapping_rows = re.findall(
-                r"CASE_MAPPING rank=(\d+) boxes=(\d+) cells=(\d+)",
-                content,
-            )
-            owned_boxes = {int(rank): int(boxes) for rank, boxes, _ in mapping_rows}
-            if (
-                len(mapping_rows) != ranks
-                or set(owned_boxes) != set(range(ranks))
-                or any(count == 0 for count in owned_boxes.values())
-                or sum(owned_boxes.values()) != expected_boxes
-            ):
-                raise RuntimeError(f"invalid rank-to-box mapping: {log_path}")
-            result["owned_boxes"] = [owned_boxes[rank] for rank in range(ranks)]
-        return result, captured
+            raise RuntimeError(f"invalid rank-to-box mapping: {log_path}")
+        result["owned_boxes"] = [owned_boxes[rank] for rank in range(ranks)]
+    return result, captured
 
 
 def main() -> None:
