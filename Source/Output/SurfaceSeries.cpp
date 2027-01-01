@@ -942,8 +942,10 @@ public:
     Check(archive_size.Minimum(prefix, segments) >= 0,
           "surface_sampling history exceeds file offset range");
     count = prefix;
-    storage.resize(SurfaceRows::WorkspaceElements(boxes),
-                   amrex::GrowthStrategy::Exact);
+    // A fresh preflight checks capacity but never reads or writes a frame.
+    if (!check_only || prefix)
+      storage.resize(SurfaceRows::WorkspaceElements(boxes),
+                     amrex::GrowthStrategy::Exact);
     if (prefix)
       Restore(!check_only);
     prepared = !check_only;
