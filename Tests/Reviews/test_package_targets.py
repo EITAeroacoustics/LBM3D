@@ -13,7 +13,10 @@ from Tests.Core import T83_package_contract as package_test
 
 
 class PackageTargetTest(unittest.TestCase):
-    def exercise(self, *targets, default_only=False):
+    def assert_table_restored(self, path):
+        self.assertEqual(path.read_bytes(), b"AA1 fixture")
+
+    def exercise(self, *targets, default_only=False, interrupt=None):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         work = Path(directory.name)
@@ -32,8 +35,11 @@ class PackageTargetTest(unittest.TestCase):
                 if not default_only:
                     self.assertIn("run.mapping = locality_sfc", text)
                 hint = work / "package" / error
-                if hint.exists():
+                present = hint.exists()
+                if present:
                     self.assertEqual(hint.read_bytes(), b"AA1 fixtureextra")
+                if interrupt == (error, present):
+                    raise RuntimeError("interrupted table check")
             if error:
                 return ""
             if binary == "preprocess":
@@ -47,6 +53,7 @@ class PackageTargetTest(unittest.TestCase):
                     self.assertIn("boundary.x_min.velocity = 0.02 0 -0.005", text)
                     for hint in ("EbRoutes", "EbSamples"):
                         (package / hint).write_bytes(b"AA1 fixture")
+                        self.addCleanup(self.assert_table_restored, package / hint)
                     (package / "SurfaceSupportV2").mkdir()
                     (package / "EbWork").write_text("0 1\n")
                     (package / "Manifest").write_text(
@@ -121,6 +128,24 @@ class PackageTargetTest(unittest.TestCase):
         self.assertTrue(
             all(binary == "preprocess" and check for binary, _, _, check, _ in calls)
         )
+
+    def test_interrupted_manifest_restores_tables(self):
+        for name in ("EbRoutes", "EbSamples"):
+            for present in (True, False):
+                with (
+                    self.subTest(table=name, present=present),
+                    self.assertRaisesRegex(RuntimeError, "interrupted table check"),
+                ):
+                    self.exercise("manifest", interrupt=(name, present))
+
+    def test_input_rejection_needs_a_changed_fixture(self):
+        template = package_test.ROOT / "Examples/RefinedSphere3D/preprocess.inputs"
+        text = template.read_text().replace("boundary.z_max.density = 1", "")
+        with (
+            patch.object(Path, "read_text", return_value=text),
+            self.assertRaisesRegex(AssertionError, "unchanged for same density"),
+        ):
+            self.exercise("input")
 
     def test_rejection_failure_reaches_caller(self):
         def reject(binary, text, ranks=1, check=False, error=None):

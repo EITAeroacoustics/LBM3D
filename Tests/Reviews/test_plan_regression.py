@@ -2286,6 +2286,15 @@ class SelectionTest(unittest.TestCase):
             command = f"local:python3 -B -m unittest Tests.Reviews.test_{name}"
             self.assertEqual(checks[command], [path])
 
+    def test_package_checks_are_grouped(self):
+        script = "Tests/Core/T83_package_contract.py"
+        unit = "Tests/Reviews/test_package_targets.py"
+        command = "local:python3 -B -m unittest Tests.Reviews.test_package_targets"
+        for paths in ([script], [unit], [script, unit]):
+            result = regression.plan(paths)
+            self.assertCountEqual(result["selection"]["required"][command], paths)
+            self.assertEqual("83" in result["jobs"], script in paths)
+
     def test_shared_test_helpers(self):
         for path, expected in {
             "Benchmarks/TGV3D/mpi_log.py": {
