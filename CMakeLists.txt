@@ -181,6 +181,22 @@ if (LBM_PREPROCESS_ONLY)
         Source/Model/RefinedLevelInput.H
         Source/Preprocess/SurfelTypes.H)
     include(cmake/PreprocessTargets.cmake)
+    add_executable(lbm3d_pgram_geometry EXCLUDE_FROM_ALL
+        Tests/SlidingInterface/PgramGeometry.cpp)
+    target_include_directories(lbm3d_pgram_geometry PRIVATE Source/SlidingInterface)
+    target_compile_features(lbm3d_pgram_geometry PRIVATE cxx_std_17)
+    if (AMReX_EB)
+        add_executable(lbm3d_pgram_eb_reference EXCLUDE_FROM_ALL
+            Tests/SlidingInterface/PgramEbReference.cpp Source/Preprocess/EbTransport.cpp)
+        target_include_directories(lbm3d_pgram_eb_reference PRIVATE
+            Source/SlidingInterface Source/Case Source/Model Tests/Preprocess)
+        target_link_libraries(lbm3d_pgram_eb_reference PRIVATE lbm3d_distributed_records)
+    endif ()
+    add_executable(lbm3d_pgram_revolution EXCLUDE_FROM_ALL
+        Tests/SlidingInterface/PgramRevolution.cpp)
+    target_include_directories(lbm3d_pgram_revolution PRIVATE
+        Source/SlidingInterface Source/LBM3D Source/Model)
+    target_link_libraries(lbm3d_pgram_revolution PRIVATE AMReX::amrex_3d)
     if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/FWH/P3Archive.cpp")
         # The producer must compile without MPI, HDF5 or AMReX headers.
         add_library(fwh_frame_contract OBJECT EXCLUDE_FROM_ALL Tests/FWH/P3Archive.cpp)
@@ -590,6 +606,24 @@ add_executable(lbm3d_sparse_sponge_contract EXCLUDE_FROM_ALL
     Tests/Core/sparse_sponge_contract.cpp)
 target_link_libraries(lbm3d_sparse_sponge_contract PRIVATE lbm3d_solver)
 lbm3d_setup_target(lbm3d_sparse_sponge_contract)
+
+# Research drivers are opt-in and stay outside the production solver.
+function(lbm3d_pgram_driver name source)
+    set(target lbm3d_pgram_${name})
+    add_executable(${target} EXCLUDE_FROM_ALL Tests/SlidingInterface/Pgram${source}.cpp)
+    target_include_directories(${target} PRIVATE Source/SlidingInterface)
+    target_link_libraries(${target} PRIVATE ${ARGN})
+    lbm3d_setup_target(${target})
+endfunction()
+
+lbm3d_pgram_driver(aligned Aligned lbm3d_solver)
+lbm3d_pgram_driver(stator Stator lbm3d_solver)
+target_include_directories(lbm3d_pgram_stator PRIVATE Source/Case)
+lbm3d_pgram_driver(flow Flow AMReX::amrex_3d)
+target_include_directories(lbm3d_pgram_flow PRIVATE Source/LBM3D Source/Model)
+lbm3d_pgram_driver(eb_flow EbFlow lbm3d_ibm lbm3d_caseio lbm3d_hierarchy)
+lbm3d_pgram_driver(parallel Parallel lbm3d_kernel lbm3d_caseio)
+target_include_directories(lbm3d_pgram_parallel PRIVATE Source/Input)
 
 add_executable(lbm3d_equilibrium_sponge_response EXCLUDE_FROM_ALL
     Tests/Core/equilibrium_sponge_response.cpp)

@@ -54,6 +54,7 @@ ALLOWED_IMPORTS = {
     "CaseIO": {"Case", "Model"},
     "Preprocess": {"Input", "CaseIO", "Case", "Model"},
     "LBM3D": {"Model"},
+    "SlidingInterface": set(),  # Header-only research operators.
     "Refinement": {"LBM3D"},
     "Solver": {"LBM3D", "Refinement"},
     "IBM": {"LBM3D", "Case", "Model"},
@@ -92,6 +93,7 @@ SUPPORT_IMPORT = (
 )
 PUBLIC_IMPORTS = {
     SUPPORT_IMPORT,
+    ("Source/SlidingInterface/Transfer.H", "Source/LBM3D/Collision.H"),
     ("Source/Solver/MultiRegionDriver.H", "Source/Model/CaseRegion.H"),
     ("Source/Application/JointSurfacePlan.H", "Source/Model/CaseRegion.H"),
 }

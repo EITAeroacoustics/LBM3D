@@ -37,6 +37,20 @@ class ModuleBoundariesTest(unittest.TestCase):
         path.write_text(text)
         return path
 
+    def test_sliding_headers_only_consume_collision(self):
+        self.write("LBM3D/Collision.H")
+        transfer = self.write("SlidingInterface/Transfer.H", "#include <Collision.H>")
+        self.write("SlidingInterface/Meridian.H", '#include "Transfer.H"')
+        self.assertFalse(check_repository(self.root))
+        transfer.write_text("#include <Core.H>")
+        self.core.write_text("#include <Meridian.H>")
+        findings = check_repository(self.root)
+        for forbidden in (
+            "Core.H from forbidden module LBM3D",
+            "Meridian.H from forbidden module SlidingInterface",
+        ):
+            self.assertTrue(any(forbidden in line for line in findings), findings)
+
     def test_preprocessor_only_imports_host_surface_support(self):
         self.write("Sampling/SurfaceSupport.H")
         self.write("Sampling/SurfelSampler.H")

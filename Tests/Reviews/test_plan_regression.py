@@ -1995,6 +1995,193 @@ class SelectionTest(unittest.TestCase):
                     else:
                         self.assertTrue(selected["jobs"])
 
+    def test_sliding_research_dependencies(self):
+        for name, expected in (
+            ("Benchmarks/SlidingInterface/pgram_acoustics.py", {"pgram-flow"}),
+            ("Benchmarks/SlidingInterface/test_pgram_acoustics.py", {"si-operators"}),
+            ("Benchmarks/SlidingInterface/pulse_reference.py", {"si-operators"}),
+            (
+                "Benchmarks/SlidingInterface/run.py",
+                {
+                    "si-operators",
+                    "pgram-flow",
+                    "pgram-eb-flow",
+                    "pgram-parallel",
+                    "pgram-stator",
+                },
+            ),
+            (
+                "Source/SlidingInterface/Meridian.H",
+                {
+                    "si-operators",
+                    "pgram-revolution",
+                    "pgram-flow",
+                    "pgram-eb-flow",
+                    "pgram-parallel",
+                    "pgram-stator",
+                },
+            ),
+            (
+                "Benchmarks/SlidingInterface/refinement.py",
+                {"si-operators"},
+            ),
+            (
+                "Benchmarks/SlidingInterface/acoustics.py",
+                {"si-operators", "pgram-flow"},
+            ),
+            (
+                "Benchmarks/SlidingInterface/tail.py",
+                {"si-operators", "pgram-flow"},
+            ),
+            (
+                "Benchmarks/SlidingInterface/axial.py",
+                {"si-operators", "pgram-flow"},
+            ),
+            (
+                "Benchmarks/SlidingInterface/shear.py",
+                {"si-operators", "pgram-flow"},
+            ),
+            ("Benchmarks/SlidingInterface/test_shear.py", {"si-operators"}),
+            ("Tests/SlidingInterface/PgramPeer.H", {"pgram-parallel", "pgram-stator"}),
+            ("Tests/SlidingInterface/PgramStatorSlots.H", {"pgram-stator"}),
+            ("Tests/SlidingInterface/PgramCheckpoint.H", {"pgram-parallel"}),
+            ("Tests/SlidingInterface/PgramPorts.H", {"pgram-flow", "pgram-eb-flow"}),
+            (
+                "Tests/SlidingInterface/Pgram3D.H",
+                {"pgram-revolution", "pgram-flow", "pgram-eb-flow"},
+            ),
+            ("Tests/SlidingInterface/PgramAllCheck.H", {"pgram-revolution"}),
+            (
+                "Tests/SlidingInterface/PgramAll.H",
+                {"pgram-revolution", "pgram-flow", "pgram-eb-flow"},
+            ),
+            (
+                "Tests/SlidingInterface/PgramSweep.H",
+                {"pgram-revolution", "pgram-flow", "pgram-eb-flow"},
+            ),
+            (
+                "Benchmarks/SlidingInterface/pgram_remap.py",
+                {"pgram-flow", "pgram-eb-flow"},
+            ),
+            ("Benchmarks/SlidingInterface/pgram_parallel.py", {"pgram-parallel"}),
+            ("Benchmarks/SlidingInterface/pgram_stator.py", {"pgram-stator"}),
+            ("Benchmarks/SlidingInterface/pgram_eb.py", {"pgram-eb-flow"}),
+            ("Benchmarks/SlidingInterface/pgram_open.py", {"pgram-eb-flow"}),
+            ("Benchmarks/SlidingInterface/pgram_attribution.py", {"pgram-eb-flow"}),
+            ("Benchmarks/SlidingInterface/pgram_consistency.py", {"pgram-eb-flow"}),
+            ("Tests/SlidingInterface/PgramOpen.H", {"pgram-eb-flow"}),
+            (
+                "Benchmarks/SlidingInterface/sphere_pressure.py",
+                {"si-operators", "pgram-flow", "pgram-eb-flow"},
+            ),
+            (
+                "Benchmarks/SlidingInterface/sphere_fixture.py",
+                {"pgram-eb-flow"},
+            ),
+            ("Benchmarks/SlidingInterface/test_sphere_pressure.py", {"si-operators"}),
+            (
+                "Benchmarks/SlidingInterface/qualification.py",
+                {
+                    "si-operators",
+                    "pgram-flow",
+                    "pgram-eb-flow",
+                },
+            ),
+            (
+                "Benchmarks/SlidingInterface/parallel.py",
+                {
+                    "si-operators",
+                    "pgram-parallel",
+                    "pgram-stator",
+                },
+            ),
+            ("Benchmarks/SlidingInterface/test_qualification.py", {"si-operators"}),
+            ("Benchmarks/SlidingInterface/restart.py", {"si-operators"}),
+            ("Benchmarks/SlidingInterface/test_restart.py", {"si-operators"}),
+            (
+                "Benchmarks/SlidingInterface/stability.py",
+                {"si-operators", "pgram-flow"},
+            ),
+        ):
+            with self.subTest(name=name):
+                jobs = regression.plan([name])
+                self.assertFalse(jobs["unmapped"])
+                self.assertEqual(set(jobs["additional"]), expected)
+        retired = {"si-restart", "si-stability", "si-parallel", "si-dynamic"}
+        self.assertTrue(retired.isdisjoint(regression.EXTRA))
+        self.assertIn(
+            "pg.all_check=1 pg.ring_sampling=1", regression.EXTRA["pgram-revolution"]
+        )
+
+    def test_pgram_research_dependencies(self):
+        targets = {
+            "pgram-geometry": ("Geometry", "CPU", "lbm3d_pgram_geometry"),
+            "pgram-eb": ("EbReference", "CPU", "lbm3d_pgram_eb_reference"),
+            "pgram-revolution": ("Revolution", "CPU", "lbm3d_pgram_revolution"),
+            "pgram-aligned": ("Aligned", "GPU", "lbm3d_pgram_aligned"),
+            "pgram-parallel": ("Parallel", "GPU", "lbm3d_pgram_parallel"),
+            "pgram-eb-flow": ("EbFlow", "GPU", "lbm3d_pgram_eb_flow"),
+            "pgram-stator": ("Stator", "GPU", "lbm3d_pgram_stator"),
+            "pgram-flow": ("Flow", "GPU", "lbm3d_pgram_flow"),
+        }
+        for job, (stem, backend, target) in targets.items():
+            with self.subTest(job=job):
+                path = f"Tests/SlidingInterface/Pgram{stem}.cpp"
+                plan = regression.plan([path])
+                self.assertEqual(plan["additional"], {job: [path]})
+                self.assertFalse(plan["jobs"])
+                self.assertEqual(
+                    regression.build_batch(plan, [])["targets"], {backend: [target]}
+                )
+        transport = {"pgram-flow", "pgram-eb-flow", "pgram-parallel", "pgram-stator"}
+        for name, expected in (
+            ("PgramGeometry.H", set(targets)),
+            ("PgramRevolution.H", transport | {"pgram-revolution"}),
+            ("PgramTransit.H", transport | {"pgram-revolution"}),
+            ("PgramLayout.H", transport | {"pgram-revolution"}),
+            ("PgramMotion.H", transport | {"pgram-revolution"}),
+            ("PgramCollision.H", transport | {"pgram-aligned", "pgram-revolution"}),
+            ("PgramFlow.H", transport | {"pgram-revolution"}),
+            ("PgramStress.H", transport | {"pgram-revolution"}),
+        ):
+            with self.subTest(name=name):
+                plan = regression.plan([f"Source/SlidingInterface/{name}"])
+                self.assertIn("aa", plan["jobs"])
+                self.assertEqual(set(plan["additional"]), expected)
+        for name in ("Arc.H", "Meridian.H", "Stress.H", "Transfer.H"):
+            plan = regression.plan([f"Source/SlidingInterface/{name}"])
+            shared = transport | {"pgram-revolution"}
+            self.assertTrue(shared <= plan["additional"].keys())
+        script = "Benchmarks/SlidingInterface/pgram.py"
+        self.assertEqual(
+            regression.plan([script])["additional"], {"pgram-flow": [script]}
+        )
+        self.assertIn(
+            "Benchmarks.SlidingInterface.pgram", regression.EXTRA["pgram-flow"]
+        )
+        mixed = regression.plan([script, "Source/SlidingInterface/PgramGeometry.H"])
+        batch = regression.build_batch(mixed, list(targets))
+        self.assertEqual(
+            batch["targets"],
+            {
+                "CPU": [
+                    "lbm3d_pgram_eb_reference",
+                    "lbm3d_pgram_geometry",
+                    "lbm3d_pgram_revolution",
+                ],
+                "GPU": [
+                    "lbm3d_pgram_aligned",
+                    "lbm3d_pgram_eb_flow",
+                    "lbm3d_pgram_flow",
+                    "lbm3d_pgram_parallel",
+                    "lbm3d_pgram_stator",
+                ],
+            },
+        )
+        self.assertIn("aa", batch["remaining"])
+        full = regression.plan([], full=True)
+        self.assertTrue(targets.keys().isdisjoint(full["additional"]))
+
     def test_sliding_research_is_offline(self):
         paths = [
             f"Benchmarks/SlidingInterface/{name}.py"

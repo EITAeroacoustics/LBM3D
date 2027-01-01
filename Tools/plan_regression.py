@@ -112,6 +112,15 @@ EXTRA = {
     "pressure-study": "OPENBLAS_NUM_THREADS=1 python3 -B Benchmarks/CurvedWMLES/Pressure/check.py，按 pressure.md 和 selection.md 复核受影响的谱、独立构建与同输入出口对照",
     "hydro-study": "OPENBLAS_NUM_THREADS=1 python3 -B Benchmarks/CurvedWMLES/Collision/Hydro/check.py，按 hydrodynamics.md 复核受影响的独立构建、同题波和失败路径",
     "collision-study": "OPENBLAS_NUM_THREADS=1 python3 -B Benchmarks/CurvedWMLES/Collision/spectrum.py，另按 collision.md 和 open_stability.md 核对有改动的试验构建及同题复测",
+    "pgram-geometry": '"$CPU/lbm3d_pgram_geometry"',
+    "pgram-eb": '启用 AMReX_EB 的 CPU 构建，单秩运行 "$CPU/lbm3d_pgram_eb_reference"',
+    "pgram-revolution": '"$CPU/lbm3d_pgram_revolution" 及 pg.layout=1 pg.scale=3 pg.shape=3 细小切格检查，交体改动运行 pg.all_check=1 pg.ring_sampling=1',
+    "pgram-stator": '无钩子构建并单卡运行 "$GPU/lbm3d_pgram_stator"，核对 AA 写回、应力和收支，另用两卡 python3 -B -m Benchmarks.SlidingInterface.pgram_stator --build <gpu> --output <new-dir> 对照跨块读写、定转域快照和双向扰动',
+    "pgram-aligned": '单卡无钩子构建运行 "$GPU/lbm3d_pgram_aligned"',
+    "pgram-parallel": "两卡 python3 -B -m Benchmarks.SlidingInterface.pgram_parallel --build <gpu> --output <new-dir>，核对分域奇偶步及单侧失败，另用独立目录加 --steps 9 --shape 2 --incident --restart 核对封口圆柱跨卡续算",
+    "pgram-eb-flow": '复用 SI06 的 D24 V25 案例包，单卡运行 "$GPU/lbm3d_pgram_eb_flow" pg.package=<case>，按 PGRAM.md 核对体积、奇偶步及壁面收支，涉及声压时用 pgram_eb 回放整转对照，开放边界按需补 pg.open 双层六组与 pgram_open 回放，重映射改动核对 Pgram-3D 短窗',
+    "pgram-flow": "单卡无钩子构建运行 python3 -B -m Benchmarks.SlidingInterface.pgram --build <gpu> --output <new-dir>，按改动补 --reference、--stability、--bgk、--tau/--cs、张量试验或 pgram_acoustics，重映射改动另按 Benchmarks/SlidingInterface/README.md 运行 Pgram-3D 剪切和应力检查",
+    "si-operators": "python3 -B -m unittest Benchmarks/SlidingInterface/test_*.py",
     "backend-probe": "CPU 与 CUDA 分别构建 lbm3d_backend_probe，单秩运行后用 Tests/Core/check_backend_probe.py cpu.log gpu.log 对照",
     "backend-parity": backend_parity_command(),
     "backend-smoke": backend_smoke_command(quick=True),
@@ -1207,6 +1216,106 @@ def affected(path: str) -> str | None:
         "Tests/FWH/P5_F4.md",
     ):
         return "fwh-p5"
+    if file.parent.as_posix() == "Source/SlidingInterface" and file.suffix == ".H":
+        transport = "pgram-flow pgram-eb-flow pgram-parallel pgram-stator"
+        if file.name == "PgramGeometry.H":
+            return (
+                f"aa pgram-geometry pgram-eb pgram-revolution pgram-aligned {transport}"
+            )
+        if file.name in {
+            "PgramRevolution.H",
+            "PgramTransit.H",
+            "PgramLayout.H",
+            "PgramMotion.H",
+        }:
+            return f"aa pgram-revolution {transport}"
+        if file.name == "PgramCollision.H":
+            return f"aa pgram-aligned pgram-revolution {transport}"
+        if file.name in {"PgramFlow.H", "PgramStress.H"}:
+            return f"aa pgram-revolution {transport}"
+        # Shared ring, axis and stress operators feed the Pgram layout.
+        return f"aa si-operators pgram-revolution {transport}"
+    if file.parent.as_posix() == "Tests/SlidingInterface":
+        if file.name == "PgramGeometry.cpp":
+            return "pgram-geometry"
+        if file.name == "PgramEbReference.cpp":
+            return "pgram-eb"
+        if file.name in {"PgramRevolution.cpp", "PgramAllCheck.H"}:
+            return "pgram-revolution"
+        if file.name in {"PgramStator.cpp", "PgramStatorSlots.H"}:
+            return "pgram-stator"
+        if file.name == "PgramAligned.cpp":
+            return "pgram-aligned"
+        if file.name == "PgramPeer.H":
+            return "pgram-parallel pgram-stator"
+        if file.name in {"PgramParallel.cpp", "PgramCheckpoint.H"}:
+            return "pgram-parallel"
+        if file.name in {"PgramEbFlow.cpp", "PgramOpen.H"}:
+            return "pgram-eb-flow"
+        if file.name in {"PgramSweep.H", "PgramAll.H", "Pgram3D.H"}:
+            return "pgram-revolution pgram-flow pgram-eb-flow"
+        if file.name == "PgramPorts.H":
+            return "pgram-flow pgram-eb-flow"
+        if file.name == "PgramFlow.cpp":
+            return "pgram-flow"
+    if file.parent.as_posix() == "Benchmarks/SlidingInterface":
+        if file.name == "pgram_remap.py":
+            return "pgram-flow pgram-eb-flow"
+        if file.name == "pgram_parallel.py":
+            return "pgram-parallel"
+        if file.name == "pgram_stator.py":
+            return "pgram-stator"
+        if file.name in {
+            "pgram_eb.py",
+            "pgram_open.py",
+            "pgram_attribution.py",
+            "pgram_consistency.py",
+        }:
+            return "pgram-eb-flow"
+        if file.name in {
+            "test_pgram.py",
+            "test_pgram_acoustics.py",
+            "test_pgram_parallel.py",
+        }:
+            return "si-operators"
+        if file.name in {"pgram.py", "pgram_acoustics.py"}:
+            return "pgram-flow"
+        if file.name == "run.py":
+            return "si-operators pgram-flow pgram-eb-flow pgram-parallel pgram-stator"
+        if file.name == "sphere_fixture.py":
+            return "pgram-eb-flow"
+        if file.name in {"sphere_pressure.py", "qualification.py"}:
+            return "si-operators pgram-flow pgram-eb-flow"
+        if file.name in {
+            "shear.py",
+            "acoustics.py",
+            "tail.py",
+            "axial.py",
+            "stability.py",
+        }:
+            return "si-operators pgram-flow"
+        if file.name == "parallel.py":
+            return "si-operators pgram-parallel pgram-stator"
+        if (
+            file.stem.removeprefix("test_")
+            in {
+                "acoustics",
+                "pulse_reference",
+                "flow_metrics",
+                "ledger",
+                "revolution",
+                "stability",
+                "refinement",
+                "tail",
+                "axial",
+                "shear",
+                "restart",
+                "qualification",
+                "sphere_pressure",
+            }
+            and file.suffix == ".py"
+        ):
+            return "si-operators"
     # Only known offline readers bypass production jobs. New drivers keep
     # the conservative directory defaults below.
     if path in CURVED_READERS:
@@ -2051,6 +2160,15 @@ _BUILD_TARGETS = {
     "capacity-unit": {},
     "rotating-unit": {},
     "plane-reference": {"CPU": "lbm3d_plane_reference"},
+    "pgram-geometry": {"CPU": "lbm3d_pgram_geometry"},
+    "pgram-eb": {"CPU": "lbm3d_pgram_eb_reference"},
+    "pgram-revolution": {"CPU": "lbm3d_pgram_revolution"},
+    "pgram-stator": {"GPU": "lbm3d_pgram_stator"},
+    "pgram-aligned": {"GPU": "lbm3d_pgram_aligned"},
+    "pgram-eb-flow": {"GPU": "lbm3d_pgram_eb_flow"},
+    "pgram-parallel": {"GPU": "lbm3d_pgram_parallel"},
+    "pgram-flow": {"GPU": "lbm3d_pgram_flow"},
+    "si-operators": {},
 }
 
 
