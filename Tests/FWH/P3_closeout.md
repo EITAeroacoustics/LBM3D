@@ -51,7 +51,7 @@
 |---|---|---|
 | [Checkpoint.cpp](../../Source/Application/Checkpoint.cpp#L358)、[Checkpoint.H](../../Source/Application/Checkpoint.H#L27) | 核心按字面识别 `FWH_BOX`，通过可写字符串引用交给发布器，Header 的校验依赖字符串拼接 | 由核心持有可选的带版本扩展记录，模块提供解析与序列化。旧记录保留读取迁移路径。关闭时保持原 Header 和 Complete 字节不变 |
 | [SurfaceSeries.H](../../Source/Output/SurfaceSeries.H#L3)、[采样接口](../../Source/Sampling/IntegrationSurfaceObserver.H#L4) | 发布入口包含完整观察者，间接依赖 LBM3D、MPI 和设备采样。接收器直接绑定盒面，不便 P4 复用 | 单独定义时钟、几何描述、行段和只读值视图。以独立 CPU 编译和回放小夹具验收，禁止把求解器指针放进归档 |
-| [ParallelSeries.H](../../Source/Output/ParallelSeries.H#L91) | 文件句柄可复制，靠调用方手动配对开关。`Rows` 以 first 非零判断追加，依赖所有进程都传同一全局轴索引 | 禁止句柄复制，分开创建、追加和读操作。明确集体关闭时点，不能在单 rank 异常析构中隐式关闭并行文件。模拟空 rank、首帧和重复关闭 |
+| [P3 整改后的 File 和 Rows](https://github.com/EITAeroacoustics/LBM3D/blob/5a525558c262cce90b52460e88be792e0748d21a/Source/Output/ParallelSeries.H#L116-L169)，[现行声明](../../Source/CaseIO/ParallelSeries.H#L98-L139) | 文件句柄可复制，靠调用方手动配对开关。`Rows` 以 first 非零判断追加，依赖所有进程都传同一全局轴索引 | 禁止句柄复制，分开创建、追加和读操作。明确集体关闭时点，不能在单 rank 异常析构中隐式关闭并行文件。模拟空 rank、首帧和重复关闭 |
 | [SurfacePlan.cpp](../../Source/Application/SurfacePlan.cpp#L52)、[SurfaceSeries.cpp](../../Source/Output/SurfaceSeries.cpp#L461) | 每个盒各调用一次共享接收器，依靠注册顺序和重复刷出保护共同提交。构造接收器时就扫描历史，早于本地支撑拒绝 | 先完成参数和几何支撑预检，再验证历史。应用层统一封帧与刷出，缺任一面禁止前进提交计数。检查多面换序、空进程和错误传播 |
 
 ## 量测口径
@@ -60,7 +60,7 @@
 
 父作业由原生产构建生成，按目标步数落盘。仅对临时重链接副本以 GNU ld `--wrap` 观测 H5Fopen、H5Fclose、H5Dread 和 H5Dwrite，没有在生产代码留下故障开关。父文件的串行属性阶段和并行数据阶段分开计时。计数为应用调用，包含空选择，不是物理磁盘请求。未清理操作系统缓存，不外推分布式文件系统带宽。每种长度分别运行两次独立预检及两次续算至下一粗步，逐帧核对历史三组场值字节、步号和段首。小样本只报告范围。
 
-[恢复入口](../../Source/Output/SurfaceSeries.cpp#L316)在构造时调用一次，首次实际写入前再次调用。一次正常续算读取父数据两遍、写出历史一遍。另行执行 `--check-config` 后合计读取三遍。对于 S 张面、P 个授权帧、K 个有效段，一次完整扫描的每进程 H5Dread 次数为 `6S + K + (2 + 3S)P`。其中 `6S` 为静态几何，两个时间值分别读取和广播。每项读取还要[核对链接、布局、类型与形状](../../Source/Output/ParallelSeries.H#L104)。生产日志中的 `FWH_RESTORE seconds` 含第二次读取和历史写出调用，未覆盖首次校验、全部最终刷新和 XML 发布。`write_seconds_max` 又包含恢复路径，二者不能直接相加。日志中的 payload_bytes 只统计历史场值。
+收口前，恢复入口在构造时调用一次，首次实际写入前再次调用。一次正常续算读取父数据两遍、写出历史一遍。另行执行 `--check-config` 后合计读取三遍。对于 S 张面、P 个授权帧、K 个有效段，一次完整扫描的每进程 H5Dread 次数为 `6S + K + (2 + 3S)P`。其中 `6S` 为静态几何，两个时间值分别读取和广播。每项读取还要[核对链接、布局、类型与形状](https://github.com/EITAeroacoustics/LBM3D/blob/5a525558c262cce90b52460e88be792e0748d21a/Source/Output/ParallelSeries.H#L204-L238)，现行实现见 [Restore](../../Source/Output/SurfaceSeries.cpp#L665)、[CheckLinks](../../Source/CaseIO/ParallelSeries.cpp#L81) 与 [TransferRows](../../Source/CaseIO/ParallelSeries.cpp#L292)。生产日志中的 `FWH_RESTORE seconds` 含第二次读取和历史写出调用，未覆盖首次校验、全部最终刷新和 XML 发布。`write_seconds_max` 又包含恢复路径，二者不能直接相加。日志中的 payload_bytes 只统计历史场值。
 
 
 | 授权帧数 | 字段字节 / H5 文件字节 | 每遍 H5Dread | 独立预检数据阶段 ms | 生产启动校验数据阶段 ms | 生产复制路径 ms |

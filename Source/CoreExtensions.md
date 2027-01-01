@@ -125,26 +125,27 @@ physics.planar_wall = lbm3d::PlanarWallParameters{4};
 
 确需修改已验收模块时，在改动说明中列明复现依据或具体接口缺口、最小改动位置和受影响的调用方。将基础改动与功能实现分开审查。用原有案例核对默认路径，再验证新增功能。若仅靠现有接口即可实现，保留原模块源码。
 
-## P0　从安装包确定依赖
+## P0 从安装包确定依赖
 
-完整开发安装提供下列头文件和静态库。两种后端分别安装到独立前缀。仅安装 `Runtime` 适用于运行算例。完整头文件清单由 [CMakeLists.txt](../CMakeLists.txt) 的 `lbm3d_caseio_headers` 及各后端 `install(FILES ...)` 维护。
+前处理、CUDA 求解和独立 CPU 求解的完整开发安装各用一个前缀。表中“求解”适用于两种求解后端。仅安装 `Runtime` 适用于运行算例。完整头文件清单由 [CMakeLists.txt](../CMakeLists.txt) 的 `lbm3d_caseio_headers` 及各后端 `install(FILES ...)` 维护。
 
 | 安装后端和导出目标 | 关键公开头文件 | 直接依赖的项目库 |
 | --- | --- | --- |
-| 两端 `LBM3D::caseio` | `CasePackage.H`、`EbPackage.H`、`SpongePackage.H`、`SurfelPackage.H` 及对应模型和记录类型 | 无 |
-| CPU `LBM3D::caseio_writer` | `PreprocessCase.H`、`InitialMacroWriter.H`、`CasePackageWriter.H` 等写入接口 | `caseio` |
-| CUDA `LBM3D::kernel` | `CaseDefinition.H`、`LBM3D.H`、`GridLayout.H`、`PhysicalPopulations.H`、`RelaxationPolicy.H` | 无 |
-| CUDA `LBM3D::solver` | `SingleLevelDriver.H`、`PhysicalStateDiagnostics.H` | `kernel` |
-| CUDA `LBM3D::hierarchy` | `FixedHierarchyDriver.H`、`CompositeMetrics.H` | `solver` |
-| CUDA `LBM3D::ibm` | `ReflectedTransportCorrection.H`、`CompositeFluidVolumeCorrection.H` | `kernel` |
+| 前处理及求解 `LBM3D::caseio` | `CasePackage.H`、`EbPackage.H`、`SpongePackage.H`、`SurfelPackage.H` 及对应模型和记录类型 | 无 |
+| 前处理 `LBM3D::caseio_writer` | `PreprocessCase.H`、`InitialMacroWriter.H`、`CasePackageWriter.H` 等写入接口 | `caseio` |
+| 求解 `LBM3D::kernel` | `CaseDefinition.H`、`LBM3D.H`、`GridLayout.H`、`PhysicalPopulations.H`、`RelaxationPolicy.H` | 无 |
+| 求解 `LBM3D::solver` | `SingleLevelDriver.H`、`PhysicalStateDiagnostics.H` | `kernel` |
+| 求解 `LBM3D::hierarchy` | `FixedHierarchyDriver.H`、`CompositeMetrics.H` | `solver` |
+| 求解 `LBM3D::ibm` | `ReflectedTransportCorrection.H`、`CompositeFluidVolumeCorrection.H` | `kernel` |
+| 求解 `LBM3D::fwh` | `JointSurfacePlan.H`、`SurfaceData.H` | `solver`、`caseio` |
 
 `StepObserver.H` 是应用层的只读观察接口。应用程序装配输入、案例包和所需库。`RunPlan`、`RunDiagnostics`、`ProbeSeries`、`Checkpoint`、输入解析器和 Halo 实现属于内部细节。外部模块从安装前缀获取头文件，不添加源码目录。开发者编译扩展，用户通过配置启用随程序交付的功能。
 
-[模块检查](../Tools/check_module_boundaries.py)按目录检查源码依赖，分别核对 CPU 与 CUDA 的安装头闭包，并检查根 CMake 文件和 `cmake/*.cmake` 中生产目标的直接链接。包括私有依赖、显式别名和生成器表达式内的字面目标名。变量拼接、函数动态生成的边需要复核展开结果。用[反向链接负例](../Tests/Reviews/test_module_boundaries.py)验证规则，用[独立消费者](../Tests/PackageConsumer/CMakeLists.txt)实际编译和链接两个安装前缀，并检查错配 AMReX 后端会被拒绝。
+[模块检查](../Tools/check_module_boundaries.py)按目录检查源码依赖，分别核对前处理与求解的安装头闭包，并检查根 CMake 文件和 `cmake/*.cmake` 中生产目标的直接链接。包括私有依赖、显式别名和生成器表达式内的字面目标名。变量拼接、函数动态生成的边需要复核展开结果。用[反向链接负例](../Tests/Reviews/test_module_boundaries.py)验证规则，用[独立消费者](../Tests/PackageConsumer/CMakeLists.txt)实际编译和链接对应前缀，并检查错配 AMReX 后端会被拒绝。
 
 ### 如何验证新接口
 
-在独立的 CPU 和 CUDA 安装前缀上分别构建 [PackageConsumer](../Tests/PackageConsumer/CMakeLists.txt)。默认构建从导出目标读取公开目录，每个头文件使用单独的编译单元。即使消费工程启用 Unity 构建，也不能借用前一个头的包含顺序。编译通过后仍须运行链接、初始化和异常分支测试。
+在受影响的安装前缀上分别构建 [PackageConsumer](../Tests/PackageConsumer/CMakeLists.txt)。默认构建从导出目标读取公开目录，每个头文件使用单独的编译单元。即使消费工程启用 Unity 构建，也不能借用前一个头的包含顺序。编译通过后仍须运行链接、初始化和异常分支测试。
 
 ### 自定义初始化与恢复
 
@@ -267,4 +268,4 @@ python3 -B Tests/Core/T84_step_observer.py "$pre" "$prod" "$verification" "$resu
 - `Source/CaseIO` 默认归读取库。写入器归 CPU 端 `lbm3d_caseio_writer`。共享目录中的上层组件在 `SPLIT_COMPONENTS` 登记一次，私有头也遵守边界。
 - 静态检查覆盖 `add_library`、`add_executable`、`target_sources`、`target_link_libraries` 中的项目字面路径、显式别名和对象库依赖。验证钩子的实现只允许登记在指定目标。变量拼接、动态生成路径、条件分支的实际启用状态仍需对照构建产物。
 - 两个后端中任一安装清单包含的公开头发生变化时，[按需选测](../Tools/regression_selection.md)同时选择 `consumer`。新头文件还需要独立登记自身功能测试。私有实现变化继续按相关功能选择。
-- 三个编入前处理程序的开发案例各自拥有 `PreprocessCase.cpp`。独立工具 `lbm3d_layout` 只依赖外部库。新增此类生产构建入口时，同步核对 `EXTERNAL_SOURCES` 与 `ALLOWED_LINKS`。
+- [可选开发案例](README.md#原生开发案例与并行案例包)各自拥有 `PreprocessCase.cpp`。独立工具 `lbm3d_layout` 只依赖外部库。新增此类生产构建入口时，同步核对 `EXTERNAL_SOURCES` 与 `ALLOWED_LINKS`。

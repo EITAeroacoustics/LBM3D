@@ -69,7 +69,12 @@ endif()
                         result.returncode, 0, result.stdout + result.stderr
                     )
 
+            from Tools.runtime_candidate import cache_values, role_for
+
             for i, path in enumerate(builds):
+                pilot = (
+                    "LBM_NATIVE_CASE_FIELDS" if i == 0 else "LBM_NATIVE_AA_CHECKPOINT"
+                )
                 run(
                     "build",
                     "-j",
@@ -80,10 +85,13 @@ endif()
                     "-DLBM_BUILD_BENCHMARK_CASES=ON",
                     "-DLBM_DISTRIBUTION_FP32=ON",
                     "-DLBM_ENABLE_TEST_HOOKS=" + ("ON" if i == 2 else "OFF"),
+                    f"-D{pilot}=OFF",
                     f"-DAMReX_DIR={tools}",
                     f"-DHDF5_DIR={tools}",
                     folder=copy if i == 1 else source,
                 )
+                with self.assertRaisesRegex(ValueError, f"Expected {pilot}=OFF"):
+                    role_for(cache_values(path) | {pilot: "ON"})
             run("check", *builds)
             from Tools.runtime_candidate import source_id, verify
 

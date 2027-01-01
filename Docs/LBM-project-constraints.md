@@ -46,7 +46,7 @@ Chen 2006 冻结标签 `lbm3d-chen2006-baseline-20261214` 是数值与性能对�
 
 ### 计算与精度
 
-- 生产求解器只构建三维 CUDA/MPI，前处理只构建三维 MPI/OpenMP CPU。两者使用独立的双精度 AMReX 安装和构建目录，均启用 Parallel HDF5。数值格式固定 D3Q19、三阶平衡态、BGK、原地 AA，目标 Ma < 0.3。[三阶方管 T14](../Benchmarks/SquareDuct/validation_20261213.json)已有对应版本的解析对照。TGV DNS 与分层全细参考按构建和层间算法区分，二阶记录不得直接外推。球体 Re=250／100／300 物理验收仍未完成。
+- 生产求解使用三维 CUDA/MPI，前处理使用三维 CPU MPI/OpenMP。独立 CPU 求解的开发范围见[支持清单](LBM-support.md)。各程序分目录构建，按 CPU 或 CUDA 后端选择匹配的双精度 AMReX 安装，均启用 Parallel HDF5。数值格式固定 D3Q19、三阶平衡态、BGK、原地 AA，目标 Ma < 0.3。[三阶方管 T14](../Benchmarks/SquareDuct/validation_20261213.json)已有对应版本的解析对照。TGV DNS 与分层全细参考按构建和层间算法区分，二阶记录不得直接外推。球体 Re=250／100／300 物理验收仍未完成。
 - 运算使用 FP64。默认以 FP32 `fMultiFab` 存储 `g_q=f_q-w_q`（全局静止平衡态 ρ₀=1、u=0）。二阶平衡态构建的 Re=1600 TGV 已通过公开 DNS 的常规标量精度检查；混合精度作为确定路线，不再例行校验其计算结果或精度误差，也不再与 FP64 存储对照。`-DLBM_DISTRIBUTION_FP32=OFF` 仅供历史复现或明确的专项调查。
 - 单层常驻一份 19 分量分布函数和一层 ghost；固定加密时每层各有一份，界面暂存仅占界面面积级内存。碰撞在格点局部计算宏观量，诊断按需归约，不常驻整场密度或速度。AA 奇偶步的物理方向和 ghost 时间语义必须明确。
 - 诊断读取物理 `f_q` 或格点宏观量时使用核心的 `PhysicalPopulationReader`；案例不自行解释 AA 存储分量或 FP32 偏差编码。`DistributionState()` 只提供归约容器，不代表物理方向。
@@ -59,7 +59,7 @@ Chen 2006 冻结标签 `lbm3d-chen2006-baseline-20261214` 是数值与性能对�
 ### 案例与求解流程
 
 - 前处理案例通过 `PreprocessCase` 和 `InitialMacroWriter` 生成四分量初态；独立求解器案例通过 `CaseDefinition` 和 `InitialStateWriter` 提供初始状态、逐面边界条件与可选的均匀体积力密度。核心负责平衡态生成、存储编码、Guo 力项、AA 单步推进、Halo 和域外边界；求解驱动器负责运行控制。非海绵格点有力时宏观速度按半步冲量修正；海绵强度为正的格点跳过 Guo 力，包括半步冲量和碰撞源项。这是确定路线，后续只检查该行为的正确性，不再例行比较海绵层内施加与不施加 Guo 力的性能。开放边界与体积力仍不可组合。支持周期面、静止无滑移壁面和镜面对称面组合；单层和固定分层 Surfel 案例的对称面可与开放面组合。只与对称面相交的 x 开放面先完成镜面反射，速度入口按本格已知分布正则化，密度出口按[面内矩和内格标量修正](../Benchmarks/CurvedWMLES/outlet.md)重建给定密度的平衡分布。若交线同时落在 y/z 开放面，则只补缺失方向。其余开放／反射交线按反射源格是否存在分配方向归属。x-low 速度入口、x-high 固定密度出口可与 y/z 周期面、镜面对称面或成对开放远场面组合，开边界及球体载荷均尚未物理验收。每个轴上的周期面必须成对，且与 AMReX `geometry.is_periodic` 输入一致。
-- 两个生产程序分别构建：`LBM_PREPROCESS_ONLY=ON` 的 CPU 构建生成 `exaflow_preprocess`，默认 CUDA 构建生成 `exaflow`。前处理不保留 GPU 实现。均匀场前处理入口始终可用；TGV、方管和球体开发案例可选择编入前处理程序。普通用户通过[两个配置文件](../Examples/README.md)预检和运行，无需编译或 Python。局部加密专项验证另显式构建测试目标。案例物理判据在脚本中应用；求解器运行适配层提供按需指标、紧凑摘要、分组探针、载荷和科学场输出。固定步窗计时和测试 FIFO 字节流只在 `LBM_ENABLE_TEST_HOOKS=ON` 的验证构建中启用，生产构建默认关闭。
+- 两个生产程序分别构建：`LBM_PREPROCESS_ONLY=ON` 的 CPU 构建生成 `exaflow_preprocess`，默认 CUDA 构建生成 `exaflow`。前处理不保留 GPU 实现。常驻入口和可选开发案例见[前处理案例说明](../Source/README.md#原生开发案例与并行案例包)。普通用户通过[两个配置文件](../Examples/README.md)预检和运行，无需编译或 Python。局部加密专项验证另显式构建测试目标。案例物理判据在脚本中应用；求解器运行适配层提供按需指标、紧凑摘要、分组探针、载荷和科学场输出。固定步窗计时和测试 FIFO 字节流只在 `LBM_ENABLE_TEST_HOOKS=ON` 的验证构建中启用，生产构建默认关闭。
 - 案例包的 `Header` 是网格、几何与单位约定的唯一运行来源，统一采用 `dimensionless`。V25 统一保存逐面边界、固定 2:1 嵌套层级与逐层四分量宏观初态。按需包含 L0 稀疏缓冲、分层 EB2 几何与反射计划。案例包写入接口检查初态，分层包逐层生成、写入并释放暂存场；所有文件写完后才写 `Complete`。`CaseIO` 解释包内几何，求解器入口按本次 MPI rank 数分配网格块并分布式读取初态，再将显式 `Geometry`、`GridLayout` 和内存初态交给核心；Surfel 求解经过独立模块和问题无关的单步修正接口。求解器运行时必须显式传入无量纲运动黏度，用户键 `fluid.kinematic_viscosity` 对应内部 `physics.nu`；停止条件和诊断来自运行输入。
 - `SingleLevelDriver` 和 `FixedHierarchyDriver` 仅负责问题无关的初始化、推进、停止条件和步数进度；多层递归每个父步包含两个子步。不强制全局质量归约；质量及其容差由需要该诊断的案例或测试决定。
 - 单层 `uniform` 的 V25 逐面模式支持六个独立状态，速度入口与密度出口仅限同一轴，任一开放面都不能配合体积力。`slip_wall` 共用镜面输运。改动逐面输入、包或边界时运行 `Tests/Core/user_config.py` 和 `Tests/Core/T23_face_boundaries.py`，核对固定几何各入口和远场的速度一致、出口和远场的密度一致。

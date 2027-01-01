@@ -58,8 +58,10 @@ def role_for(cache):
     flags = {"LBM_PREPROCESS_ONLY": "ON" if cpu else "OFF"}
     if cpu:
         flags["LBM_BUILD_BENCHMARK_CASES"] = "ON"
+        flags["LBM_NATIVE_CASE_FIELDS"] = "OFF"
     else:
         flags["LBM_DISTRIBUTION_FP32"] = "ON"
+        flags["LBM_NATIVE_AA_CHECKPOINT"] = "OFF"
         flags["LBM_ENABLE_TEST_HOOKS"] = (
             "ON" if cache["LBM_ENABLE_TEST_HOOKS"] == "ON" else "OFF"
         )

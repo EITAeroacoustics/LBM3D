@@ -1,5 +1,4 @@
 #include <AMReX.H>
-#include <mpi.h>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 
@@ -29,14 +28,6 @@ static_assert(
     std::is_same_v<decltype(&lbm3d::WriteEbBlocksWithSamples), EbWriter>);
 
 int main(int argc, char* argv[]) {
-  int provided = MPI_THREAD_SINGLE;
-  if (MPI_Init_thread(&argc, &argv, MPI_THREAD_FUNNELED, &provided) !=
-      MPI_SUCCESS)
-    return 1;
-  if (provided < MPI_THREAD_FUNNELED) {
-    MPI_Abort(MPI_COMM_WORLD, 1);
-    return 1;
-  }
   amrex::Initialize(argc, argv);
   {
     // Use package.path as a prefix. Keep existing packages and failed runs.
@@ -153,5 +144,4 @@ int main(int argc, char* argv[]) {
     pd::Barrier();
   }
   amrex::Finalize();
-  return MPI_Finalize() == MPI_SUCCESS ? 0 : 1;
 }

@@ -8,7 +8,7 @@
 
 产品命令为 `exaflow_preprocess` 和 `exaflow`。对应的 CMake 目标与命令同名，数值核心与安装开发包保留 LBM3D 名称。
 
-[安装后验证](../Examples/README.md#安装后验证)复用生产程序和独立的 T16 验证构建。启用测试钩子后，构建目标 `exaflow` 同时生成离线 HDF5 比较工具。开发者可用 `python3 Tests/Core/verify_state_contract.py <验证构建>/Tools/verification/lbm3d_compare_state` 复测 HDF5 索引、数据损坏与块重排，构造测试文件需 h5py，并将同一版本 CPU 构建的 `exaflow_fwh_pack` 所在目录加入 `PATH`。Linux 上 T72 的 MPI 统计库由 CPU 构建目标 `lbm3d_eb_package_contract` 一并生成。
+[安装后验证](../Examples/README.md#安装后验证)复用生产程序和独立的 T16 验证构建。[运行包构建与复用检查](../Tools/runtime_candidate.py)要求前处理关闭 `LBM_NATIVE_CASE_FIELDS`，求解和验证构建关闭 `LBM_NATIVE_AA_CHECKPOINT`，保证省略驱动时写出 V25 案例包和 HDF5 断点。试用存储格式请用独立构建。启用测试钩子后，构建目标 `exaflow` 同时生成离线 HDF5 比较工具。开发者可用 `python3 Tests/Core/verify_state_contract.py <验证构建>/Tools/verification/lbm3d_compare_state` 复测 HDF5 索引、数据损坏与块重排，构造测试文件需 h5py，并将同一版本 CPU 构建的 `exaflow_fwh_pack` 所在目录加入 `PATH`。Linux 上 T72 的 MPI 统计库由 CPU 构建目标 `lbm3d_eb_package_contract` 一并生成。
 
 固定浸入边界的几何来源已确定为 CPU 前处理的 [AMReX EB2](../LBM3D实施任务.md#p2-ibm-eb2)。前处理写出 V25，`ReadRefinedFluidBoxes` 读取各层流体记录，`ReadEbBlocks` 读取最细层边界、梯度和输运计划。固定边界只接受 V25，早于 V25 的包须重新前处理。[GPU 反射和载荷](../Tests/IBM/eb_gpu_20261212.md)已接入，含 EB2 面片的 V25 支持 `lbm3d.surfel_density_path`。求解器继续从案例包获取几何，不在 GPU 端二次重建。
 
@@ -18,7 +18,7 @@ V25 案例包在发布后视为不可变。读取端以同一份广播的 `Heade
 
 EB2 先按同一编码顺序校验并计长，再填充同步写入的一批记录。批次上限不限制单条超大记录的连续编码空间，该情况下按单条占用暂存并分段传输。每个进程仅为无序输入建立本地块排列，AMReX 布局直接使用本地槽。T70 用已有归档逐块核对长度、字节、短缓冲拒绝及旧静态身份，T83 检查损坏元数据被拒绝。
 
-默认 CUDA 求解器要求三维 CUDA、MPI、并行 HDF5 和双精度 AMReX。[实验性 CPU 求解器](../Tests/Core/BackendProbe.md#mpiopenmp-求解器)使用独立的 MPI/OpenMP 构建目录和安装前缀。场点采样使用 AMReX 的格心插值头文件，构建 AMReX 时需启用 `AMReX_PARTICLES=ON` 和 `AMReX_PARTICLES_PRECISION=DOUBLE`。既有 TGV 物理验收基于二阶平衡态构建，三阶平衡态下须重新验证。周期体积力方管已通过[三阶平衡态 T14 解析剖面检查](../Benchmarks/SquareDuct/README.md)。问题无关的数值核心采用 D3Q19、三阶平衡态、BGK 和原地 Alternating Access（AA），支持均匀体积力以及静止无滑移壁面与周期面的组合。固定 2:1 局部加密的 V25 路径用于全周期无 Surfel 场；V25 在稀疏层级的最细层支持固定 EB2 边界的反射输运，可配 y/z 开放远场、镜面对称或周期面，L0 可在开放面设置稀疏缓冲；球体物理尚未验收。求解器通过 AMReX 的 `ParallelFor`、`amrex::Gpu` 和 `MultiFab` 接口执行 GPU 计算与数据管理。
+默认 CUDA 求解器要求三维 CUDA、MPI、并行 HDF5 和双精度 AMReX。独立 MPI/OpenMP 求解器的开发验证范围见[支持清单](../Docs/LBM-support.md)。场点采样使用 AMReX 的格心插值头文件，构建 AMReX 时需启用 `AMReX_PARTICLES=ON` 和 `AMReX_PARTICLES_PRECISION=DOUBLE`。既有 TGV 物理验收基于二阶平衡态构建，三阶平衡态下须重新验证。周期体积力方管已通过[三阶平衡态 T14 解析剖面检查](../Benchmarks/SquareDuct/README.md)。问题无关的数值核心采用 D3Q19、三阶平衡态、BGK 和原地 Alternating Access（AA），支持均匀体积力以及静止无滑移壁面与周期面的组合。固定 2:1 局部加密的 V25 路径用于全周期无 Surfel 场；V25 在稀疏层级的最细层支持固定 EB2 边界的反射输运，可配 y/z 开放远场、镜面对称或周期面，L0 可在开放面设置稀疏缓冲；球体物理尚未验收。求解器通过 AMReX 的 `ParallelFor`、`amrex::Gpu` 和 `MultiFab` 接口执行 GPU 计算与数据管理。
 
 三阶平衡态采用 [Ribeiro 等《Blade-resolved and actuator line simulations of rotor wakes》式 (7)](https://doi.org/10.1016/j.compfluid.2024.106477) 在 D3Q19 的格子声速平方 `1/3` 下的展开：在原二阶式上增加 `+4.5(c·u)^3−4.5|u|²(c·u)`。初始化、碰撞、速度入口和固定密度出口共用 `Equilibrium()`。速度入口投影局部非平衡应力，密度出口按面内矩与内格残差修正速度，再按给定密度写入平衡分布。开放面与反射面交线的方向归属见[项目专项约束](../Docs/LBM-project-constraints.md)。
 
@@ -80,7 +80,7 @@ EB2 先按同一编码顺序校验并计长，再填充同步写入的一批记�
 
 源码依赖按“依赖方 → 被依赖方”表示：`Preprocess → CaseIO／Case／Model`，`CaseIO → Case／Model`，`LBM3D → Model`，`Refinement → LBM3D`，`Solver → LBM3D／Refinement`，`IBM → LBM3D／Case／Model`，`Application → Sampling／Output／Solver／LBM3D／CaseIO／IBM／Case`。构建目标中，`lbm3d_kernel` 包含独立单层数值核心，`lbm3d_solver` 提供单层驱动、运行控制和状态诊断，并公开链接内核。`lbm3d_hierarchy` 包含固定层级驱动器、复合诊断和层间接口，并依赖 `lbm3d_solver`。`lbm3d_ibm` 依赖单层核心，生产程序显式链接层级目标与案例包读取目标。
 
-CUDA 安装包导出 `LBM3D::kernel`、`LBM3D::solver`、`LBM3D::hierarchy`、`LBM3D::ibm` 和 `LBM3D::caseio`，不安装案例包写入及反射输运合并头文件；CPU 前处理安装包另导出 `LBM3D::caseio_writer`，编入静态记录写入和反射输运片段合并。单层案例链接 `LBM3D::solver`，固定层级案例链接 `LBM3D::hierarchy`；需要固定 EB2 Surfel 修正时另链接 `LBM3D::ibm` 并包含 `ReflectedTransportCorrection.H`。`LBM3D::ibm` 是实验性接口，导出只保证构建与链接契约，不表示球体物理验收完成。
+按 [SDK 依赖表](CoreExtensions.md#p0-从安装包确定依赖)选择链接目标。案例包写入和反射输运片段合并仅在前处理 SDK 中提供。单层案例链接 `LBM3D::solver`，固定层级案例链接 `LBM3D::hierarchy`。需要固定 EB2 Surfel 修正时另链接 `LBM3D::ibm` 并包含 `ReflectedTransportCorrection.H`。该实验性接口只保证构建与链接，球体物理仍待验收。
 
 外部 CUDA 案例可用 `target_link_libraries(my_case PRIVATE LBM3D::hierarchy LBM3D::ibm)` 链接分层求解器与 Surfel 修正；`ReflectedTransportCorrection::Initialize()` 应在最细层初态建立后、首个推进步前集体调用。
 
@@ -245,6 +245,8 @@ cmake --build build/lbm3d --parallel 4
 
 ## 原生开发案例与并行案例包
 
+CPU 前处理的[案例注册表](Preprocess/CaseRegistry.cpp)常驻 `uniform`、`assembly` 和 `fixed_stl` 三个用户配置入口，后两者复用原生 `case.kind=uniform` 初态。默认另编入 `channel_wmles`、`tgv`、`square_duct` 和 `sphere_static` 四个开发案例。用 `-DLBM_BUILD_BENCHMARK_CASES=OFF` 可省去这四个案例。安装模板分组见[用户手册](../Examples/README.md)。
+
 `case.kind=sphere_static` 从必填的 `surface.stl_file` 读取闭合单体三角面，基于 EB2 生成 V25 静态边界与最细层反射目标计划。可选的 `sphere.radius`、球心与 `sphere.subdivisions` 仅服务球体回归及尾流初态；输入还可指定初始速度及 x 向入口／出口设置；要求 `refinement.layout_file` 提供多层稀疏矩形块。包可用不同 rank 数重新映射。T33 检查分布式写读和几何，T34 检查 0／1／2／10 粗步的整场逐位一致。
 
 均匀场前处理按[六面边界](../Examples/InputNames.md#六面边界)分别给定 x 低端入口速度和 x 高端出口密度。核心直接 API 对应 `BoundaryCondition::VelocityInlet` 与 `BoundaryCondition::DensityOutlet`；案例包仍以整数 2／3 编码。两种边界各有一种实现。局部正则化定速度入口给定三分量速度，用局部质量和法向动量关系确定密度，按[正则化方法](https://pubmed.ncbi.nlm.nih.gov/18643191/)重构 19 个分布函数。配矩修正定压力出口用格子状态方程 `p = ρ/3` 固定压力，输入目标密度，在内格速度上加入面内质量、面内动量与一个内格非平衡标量的修正，重建 19 个平衡分布。具体公式和适用限制见[出口稳定性与声反射](../Benchmarks/CurvedWMLES/outlet.md)。该条件仍反射声波，大压差可直接引起启动越限。与 y/z 开放侧面相交的格点只补齐缺失方向，不额外强制局部宏观量。`T24_open_boundary.py` 检查 AA 奇偶步、多卡逐位一致、瞬态边界宏观量和长步数混合边界稳定性；球体的同类边界通过 V25 分层包使用，物理精度仍需单独验收。
@@ -346,7 +348,7 @@ lbm3d.probe.velocity.interval_steps = 1
 
 CPU 前处理默认启用 AMReX DenseBins，用于 STL 候选分组和表面采样障碍格索引。两项可以分别用 `-DLBM_STL_DENSE_BINS=OFF` 和 `-DLBM_SUPPORT_DENSE_BINS=OFF` 关闭。已有构建目录保留 CMake 缓存值。如需将旧目录切换到新默认值，重新配置时加上 `-DLBM_STL_DENSE_BINS=ON -DLBM_SUPPORT_DENSE_BINS=ON`，再增量构建。分箱的适用条件和自动回退见[空间查询审计](../Docs/spatial-query-audit.md)。
 
-`-DLBM_BUILD_BENCHMARK_CASES=OFF` 在 CPU 前处理中保留 `uniform` 与 `fixed_stl` 两种配置入口，省去 TGV、方管和球体开发案例。CPU 安装包导出 `LBM3D::caseio` 和前处理公共头文件；CUDA 安装包导出 `LBM3D::kernel`、`LBM3D::solver`、`LBM3D::hierarchy` 和求解器读取案例包所需的 `LBM3D::caseio`。外部案例须分别使用与其 AMReX 后端相匹配的安装前缀。单层求解器案例的 CMake 配置例如：
+外部案例使用与其 AMReX 后端相匹配的安装前缀。以下示例链接单层 CUDA 求解器。
 
 ```cmake
 find_package(LBM3D 0.2.0 EXACT CONFIG REQUIRED)
