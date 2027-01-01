@@ -116,9 +116,9 @@ def run(
     if full_fields:
         raise RuntimeError(f"unexpected full-field output in {root}: {full_fields}")
     log_text = log.read_text(errors="replace")
-    if cpu != ("# solver_backend=cpu" in log_text.splitlines()) or cpu == (
-        "Initializing CUDA..." in log_text
-    ):
+    expected = "cpu" if cpu else "cuda"
+    backends = re.findall(r"^# solver_backend=(.*)$", log_text, re.M)
+    if backends != [expected] or cpu == ("Initializing CUDA..." in log_text):
         raise RuntimeError(f"solver backend mismatch: {log}")
     summaries = parse_summaries(log, log_text, expected_fields)
     halo_send = HALO_SEND.search(log_text)

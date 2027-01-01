@@ -171,7 +171,7 @@ class SmokeMetrics(unittest.TestCase):
 
     @staticmethod
     def cuda_launch(cmd, **kwargs):
-        kwargs["stdout"].write("Initializing CUDA...\n")
+        kwargs["stdout"].write("Initializing CUDA...\n# solver_backend=cuda\n")
         return subprocess.CompletedProcess(cmd, 0)
 
     @patch.dict(os.environ, {}, clear=True)
@@ -224,6 +224,28 @@ class SmokeMetrics(unittest.TestCase):
                 compact.run(*args, cpu=True)
             with self.assertRaisesRegex(RuntimeError, "backend mismatch"):
                 compact.run(*args)
+
+    @patch.dict(os.environ, {"CUDA_VISIBLE_DEVICES": "2"}, clear=True)
+    def test_reject_ambiguous_backend(self):
+        for tags in ([], ["cpu"], ["unknown"], ["cuda", "cpu"], ["cuda", "cuda"]):
+
+            def launch(cmd, **kwargs):
+                kwargs["stdout"].write("Initializing CUDA...\n")
+                for tag in tags:
+                    kwargs["stdout"].write(f"# solver_backend={tag}\n")
+                return subprocess.CompletedProcess(cmd, 0)
+
+            with self.subTest(tags=tags), patch("subprocess.run", side_effect=launch):
+                with self.assertRaisesRegex(RuntimeError, "backend mismatch"):
+                    compact.run(
+                        Path("solver"),
+                        self.path.parent,
+                        1,
+                        "mpi",
+                        "",
+                        None,
+                        frozenset(),
+                    )
 
     def test_cpu_reference(self):
         meta = dict(preprocess_sha256="p", input_sha256="i", smagorinsky_cs=None)

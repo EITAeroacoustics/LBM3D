@@ -217,7 +217,7 @@ def main() -> None:
     package_temp = tempfile.TemporaryDirectory(dir=args.run_root)
     package = Path(package_temp.name) / "package"
     prepare_env = os.environ.copy()
-    prepare_env.pop("CUDA_VISIBLE_DEVICES", None)
+    prepare_env["CUDA_VISIBLE_DEVICES"] = ""
     prepare_env.pop("LBM_GPU_MAP", None)
     with (args.run_root / "preprocess.log").open("w") as output:
         subprocess.run(

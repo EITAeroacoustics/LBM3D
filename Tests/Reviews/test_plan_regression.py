@@ -13,6 +13,35 @@ from Tools import plan_regression as regression
 
 
 class ReviewTest(unittest.TestCase):
+    def test_backend_solver_builds(self):
+        for path in (
+            "Source/LBM3D/AdvanceAA.cpp",
+            "Source/LBM3D/InitializeState.cpp",
+            "Source/Input/InputSession.cpp",
+            "cmake/LBM3DBackend.cmake",
+            "CMakeLists.txt",
+        ):
+            with self.subTest(path=path):
+                plan = regression.plan([path])
+                group = regression.build_batch(plan, ["backend-smoke"])
+                self.assertEqual(
+                    group["targets"],
+                    {
+                        "CPU": ["exaflow_preprocess"],
+                        "CPU_SOLVER": ["exaflow"],
+                        "GPU": ["exaflow"],
+                    },
+                )
+                command = group["fixture_commands"]["backend-smoke"]
+                for flag in ("--two-gpu", "--cpu", "--cuda-reference", "$CPU_SOLVER/"):
+                    self.assertIn(flag, command)
+        cuda = regression.build_batch(plan, ["08"])
+        self.assertNotIn("CPU_SOLVER", cuda["targets"])
+        self.assertNotIn(
+            "backend-smoke",
+            regression.plan(["Tools/AcousticTunnel/view.py"])["additional"],
+        )
+
     def test_local_checks_and_omissions(self):
         paths = [
             "Tools/plan_regression.py",

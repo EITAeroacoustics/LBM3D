@@ -125,7 +125,8 @@ void InputSession::Configure(int argc, char** argv, Stage stage,
 #ifdef AMREX_USE_GPU
       amrex::Long initial_bytes = 0;
       amrex::ParmParse("amrex").get("the_arena_init_size", initial_bytes);
-      header << "# gpu_arena initial_bytes=" << initial_bytes << '\n';
+      header << "# solver_backend=cuda\n"
+             << "# gpu_arena initial_bytes=" << initial_bytes << '\n';
 #else
       header << "# solver_backend=cpu\n";
 #endif

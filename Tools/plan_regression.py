@@ -68,6 +68,14 @@ EXTRA = {
     "hydro-study": "OPENBLAS_NUM_THREADS=1 python3 -B Benchmarks/CurvedWMLES/Collision/Hydro/check.py，按 hydrodynamics.md 复核受影响的独立构建、同题波和失败路径",
     "collision-study": "OPENBLAS_NUM_THREADS=1 python3 -B Benchmarks/CurvedWMLES/Collision/spectrum.py，另按 collision.md 和 open_stability.md 核对有改动的试验构建及同题复测",
     "backend-probe": "CPU 与 CUDA 分别构建 lbm3d_backend_probe，单秩运行后用 Tests/Core/check_backend_probe.py cpu.log gpu.log 对照",
+    "backend-smoke": (
+        'test -n "${CUDA_VISIBLE_DEVICES-${LBM_GPU_MAP-}}" && '
+        'python3 -B Benchmarks/TGV3D/T08_gpu_smoke.py "$GPU/exaflow" '
+        '"${BACKEND_RUN:?}/cuda" --preprocess "$CPU/exaflow_preprocess" --quick --two-gpu && '
+        "OMP_NUM_THREADS=1 python3 -B Benchmarks/TGV3D/T08_gpu_smoke.py "
+        '"$CPU_SOLVER/exaflow" "$BACKEND_RUN/cpu" --preprocess "$CPU/exaflow_preprocess" '
+        '--quick --cpu --mpi-options="--bind-to none" --cuda-reference "$BACKEND_RUN/cuda/result.json"'
+    ),
     "eb-analysis": "在既有曲壁结果副本上复核受影响的读回、载荷和近壁统计。J 两律用 j_fixed.py 回读，省略 --solver，环通量用 ring_flux.py 单独核对",
     "eb-long75-analysis": "按 long75/REPRODUCE.md 在副本上从变更的归约、统计或绘图步骤回放，使用已有输出或 NPZ，核对受影响的下游结果，原档只读",
     "channel-re5200": "按 Examples/ChannelWMLES/README.md 核对 Re5200 受影响的原始或反号续算链、安装映射和统计证据，延长窗单列",
@@ -198,7 +206,7 @@ FAR_FIELD = "far_field_response-1 far_field_response-2 far_field_response-4"
 OPEN_FACES = f"19@inlet,far-field 21 23@inlet,far-field 24 83@inlet user@boundary {SPHERE} {FAR_FIELD}"
 EQUILIBRIUM = "equilibrium_sponge_response-1 equilibrium_sponge_response-2 equilibrium_sponge_response-4"
 SPONGE = f"24 61-sparse-sponge 61-mixed-sponge {FAMILIES['缓冲与远场响应']}"
-CORE = "08 aa 11 13 14 17 18 21 24 27 31 34 74 81 T16"
+CORE = "08 backend-smoke aa 11 13 14 17 18 21 24 27 31 34 74 81 T16"
 
 # Match exact module and stem. Unknown source files must remain visible.
 SOURCE = {
@@ -271,7 +279,8 @@ SOURCE = {
     "Input": {
         "FilePlan": DIAGNOSTIC_FILES + " regions",
         "StagedTextFile": STAGED_TEXT,
-        "InputSession UserInput ConfigEntry": "user regions 23 81 82 83 smaginput installed T84",
+        "InputSession": "user regions 23 81 82 83 smaginput installed T84 backend-smoke",
+        "UserInput ConfigEntry": "user regions 23 81 82 83 smaginput installed T84",
         "MpiRuntime": "build consumer installed user 08 10 11 18 65 verify-state T16",
         "DeviceTelemetry": "81 74 T76 fwh-p5",
         "ResourceLog": "81 74 T76",
@@ -292,7 +301,7 @@ SOURCE = {
         "CellOffset": CORE + " backend-probe 18 21 31 74 81 T76 T16",
         "RelaxationPolicy": f"{CORE} consumer smagsamples 61-sparse-sponge fwh-p3@les",
         "LBM3D": CORE + " 10",
-        "InitialStateWriter InitializeState CaseDefinition": "08 10 11 15 17 27 layout-limits",
+        "InitialStateWriter InitializeState CaseDefinition": "08 backend-smoke 10 11 15 17 27 layout-limits",
         "GridLayout": "15 18 27 33 34 74 T76 81 T16",
         "CheckedRefinement": f"{COARSE_FINE} layout-limits",
         "FixedLevelClock": f"{COARSE_FINE} 10 75 82@restart 83@control {PROBE} eb-wmles",
@@ -628,8 +637,8 @@ SCRIPTS = {
     "Benchmarks/TGV3D/T09_128_bitwise.py": "11",
     "Benchmarks/TGV3D/TGVCase.H": "08 15 27 installed@TGV3D,RefinedTGV",
     "Benchmarks/TGV3D/TGVInput.H": "installed@TGV3D,RefinedTGV",
-    "Benchmarks/TGV3D/compare_field_summary.py": "diag shear 21 trace T76 tgv-unit 08 10 11 15 17 18 19 23 24 62 verify@tgv",
-    "Benchmarks/TGV3D/T08_gpu_smoke.py": "tgv-unit 08 verify@tgv",
+    "Benchmarks/TGV3D/compare_field_summary.py": "diag shear 21 trace T76 tgv-unit 08 backend-smoke 10 11 15 17 18 19 23 24 62 verify@tgv",
+    "Benchmarks/TGV3D/T08_gpu_smoke.py": "tgv-unit 08 backend-smoke verify@tgv",
     "Benchmarks/TGV3D/inputs_smoke_64": "15 installed@TGV3D",
     "Benchmarks/SquareDuct/T14_square_duct.py": "14 verify@duct",
     "Benchmarks/TGV3D/T11_mpi_bitwise.py": "tgv-unit 11 13 15 19 23 24 62",
@@ -742,7 +751,8 @@ SCRIPTS = {
     "Tools/verification/CMakeLists.txt": "build installed install verify verify-state",
     "Tools/verification/compare_state.cpp": "build verify@sphere verify-state",
     "Tools/amrex_layout.cpp": "regions sphere-layout-unit",
-    "CMakeLists.txt": "build consumer checkdeps installed install verify verify-state 08 grid-formats",
+    "CMakeLists.txt": "build consumer checkdeps installed install verify verify-state 08 backend-smoke grid-formats",
+    "cmake/LBM3DBackend.cmake": "build consumer checkdeps installed backend-smoke",
 }
 SCRIPTS["Tests/Core/StateStream.H"] = SCRIPTS["Tests/Core/StateStream.cpp"]
 
@@ -1494,6 +1504,7 @@ def plan(
             "field-replay",
             "sphere-layout-unit",
             "tgv-unit",
+            "backend-smoke",
             "bodies",
             "layout-limits",
             "callback-mpi",
@@ -1765,6 +1776,7 @@ _EB_GPU = {**_EB, "TEST": "lbm3d_refined_surfel_contract lbm3d_solver_contract"}
 _EXTERNAL = {"pv": "pvpython", "79": "numpy h5py pvpython", "T77": "mpicxx"}
 _BUILD_TARGETS = {
     "08": _RUNTIME,
+    "backend-smoke": {**_RUNTIME, "CPU_SOLVER": "exaflow"},
     "aa": {"GPU": "lbm3d_aa_double_buffer_contract"},
     "10": {"GPU": "lbm3d_lifecycle_contract"},
     "13": {"GPU": "lbm3d_wall_boundary_contract"},
@@ -1860,8 +1872,9 @@ def build_batch(result: dict, requested: list[str]) -> dict:
     if "aa" in batch:
         target = _BUILD_TARGETS["aa"]["GPU"]
         runs["aa"] = " ".join([f'"$GPU/{target}"', *result["arguments"].get("aa", [])])
-    if "bodies" in batch:
-        runs["bodies"] = EXTRA["bodies"]
+    for job in ("bodies", "backend-smoke"):
+        if job in batch:
+            runs[job] = EXTRA[job]
     # Each driver owns its temporary directory. Keep all of its selected
     # checks in a single invocation, even when several changes requested them.
     for job, script in (
