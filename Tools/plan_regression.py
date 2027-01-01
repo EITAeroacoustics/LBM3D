@@ -18,6 +18,14 @@ else:
     from check_module_boundaries import HEADER_SUFFIXES, installed_header_sets
 
 ROOT = Path(__file__).resolve().parents[1]
+TIERS = {
+    "T0": "静态检查",
+    "T1": "开发自测",
+    "T2": "合入回归",
+    "T3": "阶段验收",
+    "T4": "关键定版",
+}
+DOC_CHECK = "核对内容、引用及是否改变验收约定"
 
 # Keep the historical job IDs so a plan can be reconciled with a status log.
 # A job may include a whole rank/step matrix. Do not split those matrices.
@@ -63,6 +71,28 @@ P3_COMMANDS = {
     "r2": "python3 -B Tests/FWH/check_p3_r2.py --preprocess <preprocess> --build <cuda-build> --hdf5 <parallel-hdf5-prefix> --cpu-amrex <cpu-amrex-prefix>",
     "history": "python3 -B Tests/FWH/check_p3_history.py --preprocess <preprocess> --build <cuda-build> --hdf5 <parallel-hdf5-prefix>",
 }
+
+
+def gpu_preflight(count):
+    return (
+        "python3 -B -c 'import os; from Benchmarks.TGV3D.rank_gpu import selected_devices; "
+        f"selected_devices(os.environ, {count})' && "
+    )
+
+
+def backend_smoke_command(quick, suffix=""):
+    window = " --quick" if quick else ""
+    return (
+        gpu_preflight(2)
+        + 'python3 -B Benchmarks/TGV3D/T08_gpu_smoke.py "$GPU/exaflow" '
+        f'"${{BACKEND_RUN:?}}/cuda{suffix}" --preprocess "$CPU/exaflow_preprocess"'
+        f"{window} --two-gpu && "
+        "OMP_NUM_THREADS=1 python3 -B Benchmarks/TGV3D/T08_gpu_smoke.py "
+        f'"$CPU_SOLVER/exaflow" "$BACKEND_RUN/cpu{suffix}" --preprocess "$CPU/exaflow_preprocess"'
+        f'{window} --cpu --mpi-options="--bind-to none" --cuda-reference "$BACKEND_RUN/cuda{suffix}/result.json"'
+    )
+
+
 def backend_parity_command(continuous=False):
     folder = "continuous" if continuous else "parity"
     return (
@@ -72,20 +102,19 @@ def backend_parity_command(continuous=False):
     ) + (" --continuous" if continuous else "")
 
 
+SINGLE_FILE_UNITS = {
+    "tgv-unit": PurePosixPath("Benchmarks/TGV3D/T08_gpu_smoke_unit.py"),
+    "capacity-unit": PurePosixPath("Benchmarks/TGV3D/T02_capacity_unit.py"),
+    "rotating-unit": PurePosixPath("Benchmarks/RotatingSphere/test_conditions.py"),
+}
+
 EXTRA = {
     "pressure-study": "OPENBLAS_NUM_THREADS=1 python3 -B Benchmarks/CurvedWMLES/Pressure/check.py，按 pressure.md 和 selection.md 复核受影响的谱、独立构建与同输入出口对照",
     "hydro-study": "OPENBLAS_NUM_THREADS=1 python3 -B Benchmarks/CurvedWMLES/Collision/Hydro/check.py，按 hydrodynamics.md 复核受影响的独立构建、同题波和失败路径",
     "collision-study": "OPENBLAS_NUM_THREADS=1 python3 -B Benchmarks/CurvedWMLES/Collision/spectrum.py，另按 collision.md 和 open_stability.md 核对有改动的试验构建及同题复测",
     "backend-probe": "CPU 与 CUDA 分别构建 lbm3d_backend_probe，单秩运行后用 Tests/Core/check_backend_probe.py cpu.log gpu.log 对照",
     "backend-parity": backend_parity_command(),
-    "backend-smoke": (
-        'test -n "${CUDA_VISIBLE_DEVICES-${LBM_GPU_MAP-}}" && '
-        'python3 -B Benchmarks/TGV3D/T08_gpu_smoke.py "$GPU/exaflow" '
-        '"${BACKEND_RUN:?}/cuda" --preprocess "$CPU/exaflow_preprocess" --quick --two-gpu && '
-        "OMP_NUM_THREADS=1 python3 -B Benchmarks/TGV3D/T08_gpu_smoke.py "
-        '"$CPU_SOLVER/exaflow" "$BACKEND_RUN/cpu" --preprocess "$CPU/exaflow_preprocess" '
-        '--quick --cpu --mpi-options="--bind-to none" --cuda-reference "$BACKEND_RUN/cuda/result.json"'
-    ),
+    "backend-smoke": backend_smoke_command(quick=True),
     "eb-analysis": "在既有曲壁结果副本上复核受影响的读回、载荷和近壁统计。J 两律用 j_fixed.py 回读，省略 --solver，环通量用 ring_flux.py 单独核对",
     "eb-long75-analysis": "按 long75/REPRODUCE.md 在副本上从变更的归约、统计或绘图步骤回放，使用已有输出或 NPZ，核对受影响的下游结果，原档只读",
     "channel-re5200": "按 Examples/ChannelWMLES/README.md 核对 Re5200 受影响的原始或反号续算链、安装映射和统计证据，延长窗单列",
@@ -96,7 +125,16 @@ EXTRA = {
     "composite-force": "运行 1、2 秩 lbm3d_composite_force_contract，核对体积力、全空子域和全覆盖粗格",
     "layout-limits": "CPU_AMREX=<CPU前缀> bash Tests/Core/layout_limits.sh",
     "callback-mpi": "CPU_AMREX=<CPU前缀> bash Tests/Core/collective_callback_contract.sh",
-    "tgv-unit": "python3 -B -m unittest discover -s Benchmarks/TGV3D -p T08_gpu_smoke_unit.py",
+    **{
+        job: f"python3 -B -m unittest discover -s {path.parent} -p {path.name}"
+        for job, path in SINGLE_FILE_UNITS.items()
+    },
+    "plane-reference": "用 CPU 目标 lbm3d_plane_reference 读取 Benchmarks/RefinedSphere3D/sphere_d96_box_layout.txt，核对 y、z 两个截面各 54816 格",
+    "T60": "按 T60_preprocess_multinode.py 的输入和进程配置复核 CPU 前处理。多节点结论须在目标机器验证实际主机数",
+    "T64": "按 Benchmarks/Sphere3D/README.md 执行 T64 的正入射扫描及 T63 频谱读回",
+    "T66": "按 Benchmarks/Sphere3D/README.md 执行 T66 的三方向、45° 三探针及尾窗频谱诊断",
+    "offline-plot": "按触发脚本用已有数据副本核对读回和绘图，保留原档，不启动求解",
+    "layout-replay": "按 RefinedSphere3D/README.md 核对历史布局、版本和块序，只读原始记录，禁止生成或运行超 D96 工况",
     "p0-unit": "python3 -B -m unittest discover -s Tools/AcousticTunnel",
     "p0-report": "在 B、D 归档副本上用候选 report.py 和 view.py 复核，原档只读",
     "p0-run": "按 Docs/P0.7-independent-replay.md 从空目录复跑并核对历史。后端入口改动时按 Tools/AcousticTunnel/README.md 另验 CPU 1→2→1 秩，CUDA 最多两卡",
@@ -309,7 +347,7 @@ SOURCE = {
         # callers still carry all production obligations.
         "Transport": f"{CORE} {COARSE_FINE} {RESTART} consumer smagsamples eb-wmles hydro-study",
         "Hydro6E": f"{CORE} {OPEN_FACES} {RESTART} consumer 10 smagsamples hydro-study",
-        "CellOffset": CORE + " backend-probe 18 21 31 74 81 T76 T16",
+        "CellOffset": CORE + " 18 21 31 74 81 T76 T16",
         "RelaxationPolicy": f"{CORE} consumer smagsamples 61-sparse-sponge fwh-p3@les",
         "LBM3D": CORE + " 10",
         "InitialStateWriter InitializeState CaseDefinition": "08 backend-smoke 10 11 15 17 27 layout-limits",
@@ -556,15 +594,31 @@ SCRIPTS = {
         "27 28 31 density sphere-layout-unit 61-sparse-sponge 71 fwh-p3@les "
         "fwh-planar 75 bodies fwh-p4-r4"
     ),
-    "Benchmarks/Refinement/T28_four_level.py": "28 thin 29 bits density",
-    "Benchmarks/Refinement/T29_four_level_resolution.py": "29 bits",
+    "Benchmarks/Refinement/T28_four_level.py": "28 thin 29 30 bits density",
+    "Benchmarks/Refinement/T29_four_level_resolution.py": "29 30 bits",
     "Benchmarks/Refinement/T30_four_level_physics.py": "30 bits long",
+    "Benchmarks/Refinement/refinement_macro_compare.cpp": "30",
+    "Tests/Preprocess/plane_reference.cpp": "plane-reference",
+    "Benchmarks/RotatingSphere/conditions.py": "rotating-unit",
+    "Benchmarks/RotatingSphere/test_conditions.py": "rotating-unit",
+    "Benchmarks/TGV3D/plot_dns_re1600.py": "offline-plot",
+    "Benchmarks/RefinedSphere3D/T37_re250_load_plot.py": "offline-plot",
+    "Benchmarks/RefinedSphere3D/grid_preview.py": "offline-plot",
+    "Benchmarks/RefinedSphere3D/T60_preprocess_multinode.py": "T60",
+    "Benchmarks/Sphere3D/T63_sponge_reflection_spectrum.py": "T64",
+    "Benchmarks/Sphere3D/T64_sponge_wave_sensitivity.py": "T64",
+    "Benchmarks/Sphere3D/T66_oblique_sponge_spectrum.py": "T66",
     "Benchmarks/Refinement/chen_density.py": "density",
     "Benchmarks/Refinement/chen_stress.py": "shear",
     "Benchmarks/Refinement/CF01_05_interface.py": "diag shear",
     "Benchmarks/RefinedSphere3D/T34_sparse_sphere_bits.py": f"34 {SPHERE}",
-    "Benchmarks/RefinedSphere3D/T35_re250_sparse.py": "33 34 61-base 61-side-symmetry",
-    "Benchmarks/RefinedSphere3D/T36_near_wall.py": "sphere-layout-unit",
+    "Benchmarks/RefinedSphere3D/T35_re250_sparse.py": "33 34 61-base 61-side-symmetry sphere-layout-unit",
+    "Benchmarks/RefinedSphere3D/re250_d48_sub5_geometry_20261203.json": "sphere-layout-unit",
+    "Benchmarks/RefinedSphere3D/T36_near_wall.py": "sphere-layout-unit eb-analysis eb-long75",
+    "Benchmarks/RefinedSphere3D/side_far_field_small_layout.txt": SPHERE,
+    "Benchmarks/RefinedSphere3D/sphere_shell_r5_8_layout.txt": "33 34",
+    "Benchmarks/RefinedSphere3D/sphere_shell_wake_l1_l2_layout.txt": "sphere-layout-unit",
+    "Benchmarks/RefinedSphere3D/sphere_surface_l4_thin_layout.txt": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/T38_l4_surface_shell.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/T39_l4_package_support.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/T42_l5_surface_shell.py": "sphere-layout-unit",
@@ -590,9 +644,15 @@ SCRIPTS = {
     "Benchmarks/RefinedSphere3D/T61_side_far_field_sphere.py": SPHERE,
     "Benchmarks/RefinedSphere3D/block_archive.py": "78 80 81 field-replay channel 33 34 58 T59 67 70 72 75 T77 installed verify-state fwh-p4 sphere-layout-unit fwh-p3@les fwh-planar",
     "Benchmarks/RefinedSphere3D/generate_d96_box_wake.py": "72 T76",
-    "Benchmarks/RefinedSphere3D/sphere_d96_box_layout.txt": "72 T76",
+    "Benchmarks/RefinedSphere3D/sphere_d96_box_layout.txt": "72 T76 plane-reference",
+    "Benchmarks/RefinedSphere3D/sphere_rectangular_l3_layout.txt": "sphere-layout-unit",
+    "Benchmarks/RefinedSphere3D/sphere_rectangular_l4_layout.txt": "layout-replay",
+    "Benchmarks/RefinedSphere3D/sphere_shell_wake_l1_layout.txt": "layout-replay",
+    "Benchmarks/RefinedSphere3D/sphere_shell_wake_l1_l2_l3_layout.txt": "layout-replay",
+    "Benchmarks/RefinedSphere3D/sphere_shell_wake_l1_l2_l3_front_layout.txt": "layout-replay",
     "Benchmarks/RefinedSphere3D/sphere_test_common.py": "33 34 58 61-base 71 sphere-layout-unit fwh-p3@les fwh-planar 75 bodies fwh-p4-r4",
     "Benchmarks/SquareDuctScaling/compare_scaling.py": "",
+    "Benchmarks/SquareDuctScaling/cell_collision_20261212_n128.json": "",
     "Benchmarks/TGV3D/mpi_log.py": "T16 T76 eb-wmles field-io",
     "Benchmarks/SquareDuctScaling/grids.json": "T16",
     "Benchmarks/SquareDuctScaling/workstation.json": "T16 field-io",
@@ -608,7 +668,7 @@ SCRIPTS = {
     "Tests/Core/inputs_edge_sponge_response": "multiface-response",
     "Tests/Core/inputs_corner_sponge_response": "multiface-response",
     "Tests/Core/inputs_six_face_sponge_response": "multiface-response",
-    "Tests/Core/oblique_sponge_response.cpp": "build 65",
+    "Tests/Core/oblique_sponge_response.cpp": "build 65 T66",
     "Tests/IBM/population_gradient_plan.cpp": "gradient-contract",
     "Tests/IBM/reflected_population_gather.cpp": "gather-contract 33 73",
     "Tests/IBM/reflected_population_gpu.cpp": "build 33 73 gradient-contract",
@@ -622,13 +682,13 @@ SCRIPTS = {
     "Tests/Core/inputs_wall_box_16": "13",
     "Tests/Core/inputs_wall_channel_16": "13",
     "Tests/Core/inputs_wall_slab_16": "13",
-    "Tests/Core/inputs_equilibrium_sponge_response": EQUILIBRIUM,
+    "Tests/Core/inputs_equilibrium_sponge_response": f"{EQUILIBRIUM} T64",
     "Tests/Core/inputs_far_field_response": FAR_FIELD,
-    "Tests/Core/inputs_oblique_sponge_response": "65",
+    "Tests/Core/inputs_oblique_sponge_response": "65 T66",
     "Tests/Core/full_fine_reference_contract.cpp": "density",
     "Benchmarks/ChannelWMLES/PreprocessCase.cpp": "channel installed@ChannelWMLES",
     "Benchmarks/TGV3D/rank_gpu.py": (
-        "08 10 11 13 14 15 17 18 19 21 22 23 24 T16 tgv-unit backend-smoke trace "
+        "08 10 11 13 14 15 17 18 19 21 22 23 24 T16 tgv-unit capacity-unit backend-smoke trace "
         "diag shear density 27 thin 28 29 30 bits long 31 33 34 sphere-layout-unit "
         f"{SPHERE} 62 67 71 T71-les 72 73 75 T76 T77 78 80 81 82 83 T84 "
         "regions installed install verify field-replay field-io bodies channel smaginput user "
@@ -637,18 +697,18 @@ SCRIPTS = {
     "Benchmarks/TGV3D/T07_dns_re1600.py": "wmles tgv-unit",
     "Benchmarks/TGV3D/T08_gpu_smoke_unit.py": "tgv-unit",
     "Benchmarks/TGV3D/PreprocessCase.cpp": "08 15 27",
-    # Capacity and DNS reproduction require an explicit request. Ordinary
-    # changes check their helpers locally and the fixture path using T11.
-    "Benchmarks/TGV3D/T02_capacity_gate.py": "11",
-    "Benchmarks/TGV3D/make_inputs.py": "11",
-    "Benchmarks/TGV3D/inputs_physics_64": "11",
+    # Capacity sweeps require an explicit request. T11 reads the DNS fixture.
+    "Benchmarks/TGV3D/T02_capacity_gate.py": "capacity-unit",
+    "Benchmarks/TGV3D/T02_capacity_unit.py": "capacity-unit",
+    "Benchmarks/TGV3D/make_inputs.py": "capacity-unit",
+    "Benchmarks/TGV3D/inputs_physics_64": "capacity-unit",
     "Benchmarks/TGV3D/inputs_dns_re1600_128": "11 15",
     "Benchmarks/SquareDuct/inputs_duct_32": "installed@SquareDuct",
-    "Benchmarks/TGV3D/T03_single_gpu_limit.py": "11",
+    "Benchmarks/TGV3D/T03_single_gpu_limit.py": "capacity-unit",
     "Benchmarks/TGV3D/T09_128_bitwise.py": "11",
     "Benchmarks/TGV3D/TGVCase.H": "08 15 27 installed@TGV3D,RefinedTGV",
     "Benchmarks/TGV3D/TGVInput.H": "installed@TGV3D,RefinedTGV",
-    "Benchmarks/TGV3D/compare_field_summary.py": "diag shear 21 trace T76 tgv-unit 08 backend-smoke 10 11 15 17 18 19 23 24 62 verify@tgv",
+    "Benchmarks/TGV3D/compare_field_summary.py": "diag shear 21 trace T76 tgv-unit capacity-unit 08 backend-smoke 10 11 15 17 18 19 23 24 62 verify@tgv",
     "Benchmarks/TGV3D/T08_gpu_smoke.py": "tgv-unit 08 backend-smoke verify@tgv",
     "Benchmarks/TGV3D/inputs_smoke_64": "15 installed@TGV3D",
     "Benchmarks/SquareDuct/T14_square_duct.py": "14 verify@duct",
@@ -666,7 +726,7 @@ SCRIPTS = {
     "Tests/Core/StateStream.cpp": "11 13 15 19 23 24 27 31 34 62",
     "Tests/Core/ArchiveDigest.H": "72 verify@sphere verify-state backend-parity",
     "Tests/Core/checkpoint_rss.cpp": "T77",
-    "Tests/Core/ContractInput.cpp": "build installed install 08 15 70 75",
+    "Tests/Core/ContractInput.cpp": "build installed install 08 11 15 70 75",
     "Benchmarks/TGV3D/plane_hdf5.py": "14 17@plane 24 verify@duct",
     "Tests/Core/read_grid_formats.cpp": "grid-formats",
     "Tests/Core/read_grid_paraview.py": "grid-formats",
@@ -722,7 +782,7 @@ SCRIPTS = {
     "Tests/Core/far_field_response.cpp": FAR_FIELD,
     "Tests/Core/sponge_force_exclusion.cpp": "sponge_force_exclusion-1",
     "Tests/Core/sparse_sponge_contract.cpp": "sparse_sponge_contract-1 sparse_sponge_contract-2 sparse_sponge_contract-4",
-    "Tests/Core/equilibrium_sponge_response.cpp": EQUILIBRIUM,
+    "Tests/Core/equilibrium_sponge_response.cpp": f"{EQUILIBRIUM} T64",
     "Tests/Core/T84_step_observer.py": "T84 fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4 fwh-planar",
     "Tests/Core/smagorinsky_inputs.py": "smaginput",
     "Tests/Core/smagorinsky_contract.cpp": "smagsamples",
@@ -764,8 +824,8 @@ SCRIPTS = {
     "Tools/verification/compare_state.cpp": "build verify@sphere verify-state backend-parity",
     "Tools/verification/exaflow_verify.py": "install installed verify backend-parity",
     "Tools/amrex_layout.cpp": "regions sphere-layout-unit",
-    "CMakeLists.txt": "build consumer checkdeps installed install verify verify-state 08 backend-smoke backend-parity grid-formats",
-    "cmake/LBM3DBackend.cmake": "build consumer checkdeps installed backend-smoke backend-parity",
+    "CMakeLists.txt": "build consumer checkdeps installed install verify verify-state 08 backend-probe backend-smoke backend-parity grid-formats",
+    "cmake/LBM3DBackend.cmake": "build consumer checkdeps installed backend-probe backend-smoke backend-parity",
 }
 SCRIPTS["Tests/Core/StateStream.H"] = SCRIPTS["Tests/Core/StateStream.cpp"]
 
@@ -814,7 +874,6 @@ for fixture, users in {
 PHASE_LEDGER = "Docs/Archive/DevelopmentPlans/phase-acceptance.csv"
 FWH_MANIFEST = "Tests/FWH/exaflow-fwh.sha256"
 INPUT_READER_FILES = {
-    "Tests/Reviews/test_user_input.py",
     "Source/Input/UserInput.H",
     "Source/Input/UserInput.cpp",
     "Source/Input/FilePlan.H",
@@ -825,6 +884,10 @@ INPUT_READER_FILES = {
 }
 ASSET_TEST = "Tests.Reviews.test_regression_assets"
 ASSET_CHECKS = {
+    "Benchmarks/TGV3D/T07_dns_re1600.py": "test_dns_inputs",
+    "Benchmarks/TGV3D/T09_128_bitwise.py": "test_dns_inputs",
+    "Benchmarks/TGV3D/reference_tgv128_bits_20261130.json": "test_dns_inputs",
+    "Tests/FWH/v1/expected.json": "test_fwh_v1_reference",
     **{
         f"Benchmarks/TGV3D/inputs_dns_re1600_{grid}": "test_dns_inputs"
         for grid in (128, 256, 512)
@@ -833,6 +896,12 @@ ASSET_CHECKS = {
     PHASE_LEDGER: "test_phase_ledger",
     "Benchmarks/RefinedSphere3D/ACCEPTANCE.md": "test_re250_protocol",
     "Benchmarks/RefinedSphere3D/RE100_RE300_ACCEPTANCE.md": "test_re100_re300_protocol",
+}
+
+SCALING_REPORTS = {
+    f"Tests/Reviews/{folder}/{grid}.json"
+    for folder in ("t16_ucx_20261215", "exaflow_core_20261215", "v24_4329fc5f")
+    for grid in (128, 256, 512)
 }
 
 LOCAL = {
@@ -865,9 +934,7 @@ LOCAL = {
     "Tests/Reviews/test_incremental_build.py",
     "Tools/review_case_versions.py",
     "Tools/style-requirements.txt",
-    *(f"Tests/Reviews/t16_ucx_20261215/{grid}.json" for grid in (128, 256, 512)),
-    *(f"Tests/Reviews/exaflow_core_20261215/{grid}.json" for grid in (128, 256, 512)),
-    *(f"Tests/Reviews/v24_4329fc5f/{grid}.json" for grid in (128, 256, 512)),
+    *SCALING_REPORTS,
 }
 
 
@@ -1065,6 +1132,27 @@ def example_jobs(template: str, name: str) -> str | None:
     return jobs
 
 
+# Includes of Tests/Core/backend_probe.cpp on either backend, including
+# transitive inline implementations. The probe does not link the solver.
+PROBE_HEADERS = {
+    "Source/Input/DeviceTelemetry.H",
+    "Source/Model/D3Q19.H",
+    *(
+        f"Source/LBM3D/{name}.H"
+        for name in (
+            "AAWorkPlan",
+            "CellOffset",
+            "Collision",
+            "Distribution",
+            "Equilibrium",
+            "EquilibriumSponge",
+            "Forcing",
+            "Moments",
+            "SpongeForceMask",
+        )
+    ),
+}
+
 # --no-renames also reports the deleted side of storage moves.
 RETIRED_ARCHIVES = {
     "Source/Output/ParallelSeries.H": "Source/CaseIO/ParallelSeries.H",
@@ -1094,7 +1182,6 @@ def affected(path: str) -> str | None:
             return "install"
         return None
     if path.startswith("Tests/FWH/p5/") or path in (
-        "Tests/FWH/P5.md",
         "Tests/FWH/P5_C1.md",
         "Tests/FWH/P5_C2.md",
         "Tests/FWH/P5_C3.md",
@@ -1105,17 +1192,6 @@ def affected(path: str) -> str | None:
         "Docs/FWH-P5-independent.md",
         "Docs/FWH-P5-release-review.md",
         "Tests/FWH/P5_F4.md",
-        "Tests/FWH/P5_R0.md",
-        "Tests/FWH/P5_R1.md",
-        "Tests/FWH/P5_R2.md",
-        "Tests/FWH/P5_R3_R5.md",
-        "Tests/FWH/P5_R4.json",
-        "Tests/FWH/P5_review.md",
-        "Tests/FWH/P5_R6.md",
-        "Tests/FWH/P5_R7.md",
-        "Tests/FWH/P5_R7.json",
-        "Tests/FWH/P5_R8.json",
-        "Tests/FWH/P5_R8.md",
     ):
         return "fwh-p5"
     # Only known offline readers bypass production jobs. New drivers keep
@@ -1363,6 +1439,9 @@ def select_assets(
                 tests["test_fwh_manifest"] = touched or [FWH_MANIFEST]
     command = f"local:python3 -B -m unittest {ASSET_TEST}"
     source = "Tests/Reviews/test_regression_assets.py"
+    if (tests or source in changes) and not (ROOT / source).is_file():
+        pending[f"path:{source}"] = "核对已删除单测的替代覆盖"
+        return
     if source in changes:
         required[command] = sorted({source}.union(*tests.values()))
     else:
@@ -1374,6 +1453,10 @@ def selection(result: dict, review: dict, changes: list[str]) -> dict:
     """Classify obligations, never execution outcomes."""
     scheduled = result["jobs"] | result["additional"]
     pending = review.get("pending", {}).copy()
+    # unittest discovery alone succeeds with zero tests when its pattern misses.
+    for job, driver in SINGLE_FILE_UNITS.items():
+        if job in scheduled and not (ROOT / driver).is_file():
+            pending.setdefault(job, f"缺少 {driver}，核对替代覆盖")
     for path in result["unmapped"]:
         pending[f"path:{path}"] = "影响范围未知，补查调用方和依赖"
     for job in result["excluded"]:
@@ -1393,17 +1476,39 @@ def selection(result: dict, review: dict, changes: list[str]) -> dict:
             pending.setdefault(job, "等待前置任务 " + " ".join(blocked))
     required = {job: why for job, why in scheduled.items() if job not in pending}
     select_assets(result, changes, required, pending)
-    if readers := INPUT_READER_FILES.intersection(changes):
-        required["local:python3 -B -m unittest Tests.Reviews.test_user_input"] = sorted(
-            readers
-        )
     rank_gpu = "Benchmarks/TGV3D/rank_gpu.py"
     unit_sources = {
+        "checkpoint_io": (
+            "Tests/Core/T77_checkpoint_io.py",
+            "Tests/Core/resource_summary.py",
+        ),
+        "compare_scaling": (
+            rank_gpu,
+            "Benchmarks/SquareDuctScaling/compare_scaling.py",
+            "Benchmarks/SquareDuctScaling/cell_collision_20261212_n128.json",
+            "Benchmarks/SquareDuctScaling/T16_square_duct_scaling.py",
+            "Benchmarks/SquareDuctScaling/workstation.json",
+            "Benchmarks/SquareDuctScaling/grids.json",
+            *SCALING_REPORTS,
+        ),
+        "d96_mapping": ("Tests/Core/T76_d96_mapping.py",),
         "duct_log": ("Benchmarks/SquareDuct/T14_square_duct.py", rank_gpu),
+        "eb_scale": (
+            "Tests/Preprocess/T72_eb_scale.py",
+            "Tests/Core/T76_d96_mapping.py",
+        ),
+        "field_io": ("Tests/Core/field_io_benchmark.py",),
         "incremental_build": ("Tools/incremental_build.py",),
+        "installed_verify": ("Tools/verification/exaflow_verify.py",),
+        "module_boundaries": ("Tools/check_module_boundaries.py",),
+        "mpi_exit": ("Tests/Core/trace_mpi_exit.py",),
         "mpi_profile": ("Tests/Core/T74_mpi_profile.py",),
+        "package_targets": ("Tests/Core/T83_package_contract.py",),
+        "plan_regression": ("Tools/plan_regression.py",),
         "population_budget": ("Tests/Core/T81_population_budget.py",),
+        "review_case_versions": ("Tools/review_case_versions.py",),
         "runtime_candidate": ("Tools/runtime_candidate.py",),
+        "staged_text_file": ("Source/Input/StagedTextFile.H",),
         "time_regression": ("Tools/time_regression.py",),
         "targeted_cases": (
             "Tests/Core/T10_lifecycle_contract.py",
@@ -1412,6 +1517,7 @@ def selection(result: dict, review: dict, changes: list[str]) -> dict:
             "Benchmarks/Refinement/T28_four_level.py",
         ),
         "user_config": ("Tests/Core/user_config.py",),
+        "user_input": INPUT_READER_FILES,
     }
     unit_paths = set()
     refinement = [
@@ -1425,32 +1531,42 @@ def selection(result: dict, review: dict, changes: list[str]) -> dict:
         )
         required[f"local:{check}"] = refinement
         unit_paths.update(refinement)
-    for name, paths in unit_sources.items():
-        sources = {f"Tests/Reviews/test_{name}.py", *paths}.intersection(changes)
-        if sources:
-            required[f"local:python3 -B -m unittest Tests.Reviews.test_{name}"] = (
-                sorted(sources)
-            )
-            unit_paths.update(sources)
+    units = {
+        f"Tests/Reviews/test_{name}.py": paths for name, paths in unit_sources.items()
+    }
+    units["Tests/Preprocess/test_compare_spatial.py"] = (
+        "Tests/Preprocess/compare_spatial.py",
+    )
     for path in result["local_only"]:
         if (
-            path in readers
-            or path in unit_paths
+            re.fullmatch(r"Tests/(IBM|Preprocess|Reviews)/test_\w+\.py", path, re.ASCII)
+            and path != "Tests/Reviews/test_regression_assets.py"
+        ):
+            units.setdefault(path, ())
+    for test, paths in units.items():
+        sources = {test, *paths}.intersection(changes)
+        if sources:
+            unit_paths.update(sources)
+            if not (ROOT / test).is_file():
+                pending[f"path:{test}"] = "核对已删除单测的替代覆盖"
+                continue
+            module = test[:-3].replace("/", ".")
+            required[f"local:python3 -B -m unittest {module}"] = sorted(sources)
+    for path in result["local_only"]:
+        if (
+            path in unit_paths
             or path in ASSET_CHECKS
             or path == "Tests/Reviews/test_regression_assets.py"
         ):
             continue
-        if path in {
-            "Tools/plan_regression.py",
-            "Tests/Reviews/test_plan_regression.py",
-        }:
-            check = "python3 -B -m unittest Tests.Reviews.test_plan_regression"
+        if path == "Tools/check_style.py":
+            check = "python3 -B Tools/check_style.py"
         elif path == "Examples/ChannelWMLES/Statistics.html":
             check = "核对安装路径和 RunReport 链接，用已有通道日志离线复核窗口、合并及 JSON 导出"
         elif path.startswith(".codex/"):
             check = "核对 TOML、角色授权与交接"
         elif path.endswith((".md", ".rst")):
-            check = "核对内容、引用及是否改变验收约定"
+            check = DOC_CHECK
         else:
             check = "本地检查"
         required.setdefault(f"local:{check}", []).append(path)
@@ -1461,7 +1577,7 @@ def selection(result: dict, review: dict, changes: list[str]) -> dict:
         else:
             omitted[job] = f"由 {provider} 同一矩阵覆盖"
     for job in result["deferred"]:
-        omitted[job] = "快速模式延后，定版或长程风险时另验"
+        omitted[job] = "阶段验收或长程风险时另验"
     reuse = {
         job: evidence
         for job, evidence in review.get("reuse", {}).items()
@@ -1478,9 +1594,16 @@ def plan(
     paths: list[str],
     full: bool = False,
     *,
+    tier: str | None = None,
     core_only: bool = False,
     review: dict | None = None,
 ) -> dict:
+    if tier is None:
+        tier = "T4" if full else "T1"
+    if tier not in TIERS or (full and tier != "T4"):
+        raise ValueError("定版清单仅适用 T4，差异选测使用 T0 至 T3")
+    full = tier == "T4"
+    extended = tier in {"T3", "T4"}
     if review is not None and (full or core_only):
         raise ValueError("选测记录仅适用于不限制模块的快速回归")
     review = review or {}
@@ -1528,6 +1651,9 @@ def plan(
             "field-replay",
             "sphere-layout-unit",
             "tgv-unit",
+            "capacity-unit",
+            "plane-reference",
+            "backend-probe",
             "backend-smoke",
             "bodies",
             "layout-limits",
@@ -1548,6 +1674,8 @@ def plan(
         if findings:
             raise ValueError("; ".join(findings))
         for header in headers:
+            if header in PROBE_HEADERS:
+                add("backend-probe", header)
             if any(ROOT / header in files for files in backends):
                 add("consumer", header)
     for path in changes:
@@ -1641,9 +1769,19 @@ def plan(
                     del reasons["installed"]
                     del targets["installed"]
     commands = {}
+    if "backend-smoke" in reasons and (tier != "T1" or "backend-smoke" in forced):
+        commands["backend-smoke"] = backend_smoke_command(quick=False)
+        if "backend-smoke" in review.get("failed", {}):
+            # Steps 10/11 do not reproduce a failure at 2/3.
+            commands["backend-smoke"] = (
+                backend_smoke_command(quick=True, suffix="-quick")
+                + " && "
+                + commands["backend-smoke"]
+            )
     # A rounding mismatch can reach the wall well after the handover check.
     if "backend-parity" in reasons and (
-        full
+        extended
+        or "backend-parity" in forced
         or set(changes).intersection(
             {
                 "Source/LBM3D/AdvanceAA.cpp",
@@ -1725,15 +1863,18 @@ def plan(
         arguments["install"] = ["--core-only"]
         excluded.append("install@ChannelWMLES")
     deferred = {}
-    if full or "24" in forced:
+    if "24" in reasons and (extended or "24" in forced):
         arguments["24"] = ["--release"]
-    if not full:
-        for job in ("08", "T84"):
-            if job in reasons and job not in forced:
-                arguments[job] = ["--quick"]
-        if "long" in reasons and "long" not in forced:
-            deferred["long"] = reasons.pop("long")
+    # Longer runs have different terminal steps, restart points and cases.
+    short_windows = {"08": ["--quick"], "T84": ["--quick"], "24": []}
+    if tier == "T1":
+        for job, flags in short_windows.items():
+            if flags and job in reasons and job not in forced:
+                arguments[job] = flags
+    if not extended and "long" in reasons and "long" not in forced:
+        deferred["long"] = reasons.pop("long")
     result = {
+        "tier": tier,
         "profile": "release" if full else "quick",
         "deferred": deferred,
         "mode": "inventory" if full else "affected",
@@ -1751,6 +1892,19 @@ def plan(
     if batch:
         result["batch"] = batch
     result["selection"] = selection(result, review, changes)
+    if failed := review.get("failed"):
+        result["replay_arguments"] = {
+            job: flags
+            for job, flags in short_windows.items()
+            if job in failed and job in result["selection"]["required"]
+        }
+    if tier == "T0" and (
+        review
+        or deferred
+        or result["selection"]["pending"]
+        or result["selection"]["required"].keys() - {f"local:{DOC_CHECK}"}
+    ):
+        raise ValueError("T0 仅适用于无执行义务的说明变更，请按实际风险选 T1 或更高等级")
     return result
 
 
@@ -1826,6 +1980,8 @@ _EXTERNAL = {
 }
 _BUILD_TARGETS = {
     "08": _RUNTIME,
+    "11": {**_FIELD_FIFO, "CPU_TEST": "lbm3d_solver_contract"},
+    "backend-probe": {"CPU": "lbm3d_backend_probe", "GPU": "lbm3d_backend_probe"},
     "backend-smoke": {**_RUNTIME, "CPU_SOLVER": "exaflow"},
     "backend-parity": {
         **_RUNTIME,
@@ -1879,6 +2035,9 @@ _BUILD_TARGETS = {
     "grid-formats": {"CPU": "read_grid_formats", "GPU": "exaflow"},
     "mesh-contract": {"CPU": "lbm3d_mesh_field_contract"},
     "tgv-unit": {},
+    "capacity-unit": {},
+    "rotating-unit": {},
+    "plane-reference": {"CPU": "lbm3d_plane_reference"},
 }
 
 
@@ -1927,7 +2086,15 @@ def build_batch(result: dict, requested: list[str]) -> dict:
     if "aa" in batch:
         target = _BUILD_TARGETS["aa"]["GPU"]
         runs["aa"] = " ".join([f'"$GPU/{target}"', *result["arguments"].get("aa", [])])
-    for job in ("bodies", "backend-smoke", "backend-parity"):
+    if "11" in batch:
+        runs["11"] = (
+            gpu_preflight(4)
+            + 'python3 -B Benchmarks/TGV3D/T11_mpi_bitwise.py "$CPU_TEST/lbm3d_solver_contract" '
+            '"${BACKEND_RUN:?}/fifo-cpu" --cpu --preprocess "$CPU/lbm3d_preprocess_contract" && '
+            'python3 -B Benchmarks/TGV3D/T11_mpi_bitwise.py "$TEST/lbm3d_solver_contract" '
+            '"$BACKEND_RUN/fifo-cuda" --preprocess "$CPU/lbm3d_preprocess_contract"'
+        )
+    for job in ("bodies", "backend-smoke", "backend-parity", "capacity-unit"):
         if job in batch:
             runs[job] = result["additional_commands"].get(job, EXTRA[job])
     # Each driver owns its temporary directory. Keep all of its selected
@@ -2019,12 +2186,14 @@ def first_pass(result: dict, focus: str) -> dict:
 
 def show(result: dict, explain: bool) -> None:
     jobs = result["jobs"]
+    tier = result["tier"]
+    print(f"{tier} {TIERS[tier]} · 计划不代表验收通过。")
     if result["profile"] == "release":
         print("定版审查 · 核对全部适用证据，补验缺口和最终交付链路。")
-    else:
+    elif tier == "T1":
         print("支线快回归 · 按变更、依赖和风险选测。")
     for job in result["deferred"]:
-        print(f"  定版长窗另验  {job}")
+        print(f"  阶段验收或长程风险时另验  {job}")
     print(f"仅列计划，未执行。球体上限 D96。选中 {len(jobs)}/{len(JOBS)} 个调度任务。")
     decisions = result["selection"]
     labels = {
@@ -2040,6 +2209,9 @@ def show(result: dict, explain: bool) -> None:
         print(f"  复用 {name}  {proof['log']} · {proof['basis']}")
     for name, reason in decisions["pending"].items():
         print(f"  待验证 {name}  {reason}")
+    for job, flags in result.get("replay_arguments", {}).items():
+        window = " ".join(flags) or "默认 960 步"
+        print(f"  失败复验 {job}  先核对原场景，短窗失败或窗口不明时另用 {window}，再验完整窗口")
     if "batch" in result:
         group = result["batch"]
         print("  整批验证  " + "、".join(group["items"]))
@@ -2115,11 +2287,17 @@ def main() -> int:
         description="按变更列出 LBM3D 回归范围，不执行测试。"
     )
     scope = parser.add_mutually_exclusive_group()
-    scope.add_argument("--base", default="HEAD", help="比较提交与当前工作树，默认 HEAD")
+    scope.add_argument("--base", help="比较提交与当前工作树，默认 HEAD")
     scope.add_argument("--manifest", type=Path, help="与上次候选的 SHA-256 清单比较")
     scope.add_argument("--paths", nargs="+", help="模拟指定的仓库相对路径")
     scope.add_argument(
         "--release", "--full", dest="full", action="store_true", help="列出完整定版清单"
+    )
+    parser.add_argument(
+        "--tier",
+        choices=TIERS,
+        type=str.upper,
+        help="H11 验收等级，差异选测默认 T1。T4 等同 --release",
     )
     parser.add_argument(
         "--core-only", action="store_true", help="静态网格、层流和无壁面函数的核心专项"
@@ -2143,6 +2321,10 @@ def main() -> int:
     parser.add_argument("--explain", action="store_true", help="列出触发文件和依赖")
     args = parser.parse_args()
     try:
+        if args.tier == "T4":
+            if args.paths or args.manifest or args.base:
+                raise ValueError("T4 使用完整清单，不能限制差异范围")
+            args.full = True
         if args.paths:
             paths = [relative_path(name) for name in args.paths]
         elif args.manifest:
@@ -2150,11 +2332,12 @@ def main() -> int:
         elif args.full:
             paths = []
         else:
-            paths = changed_paths(ROOT, args.base)
+            paths = changed_paths(ROOT, args.base or "HEAD")
         review = read_review(args.review, args.manifest) if args.review else None
         result = plan(
             paths,
             args.full,
+            tier=args.tier,
             core_only=args.core_only,
             review=review,
         )

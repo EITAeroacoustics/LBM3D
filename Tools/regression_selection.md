@@ -62,6 +62,27 @@ pvpython Tests/Core/read_grid_paraview.py "$snapshot" "$plot_series" "$cgns_seri
 3. 保留当前可复用构建、共享依赖、用户输入、有效断点、冻结制品、工程结果、原始验收证据、已有归档和其他工作树资源。没有归属清单的历史目录仅列清单，另行确认后处理。
 4. 报告归档位置与校验结果、清理数量、归档新增占用、清理前后可用空间和暂留原因。区分删除量与磁盘净变化。无可清理项也要注明。暂留项登记负责人和复查条件，在下次构建或分支退役前复核。
 
+## 按验收等级调度
+
+按 [H11](../Docs/LBM-development-standard.md#h11-分级测试与验收)选择本次需要支持的结论。选择器只列计划。验收等级由 `tier` 表示，L0～L4 表示检查内容，T08 等是既有案例号。为兼容旧记录，差异选测的 `profile` 仍为 `quick`，完整清单为 `release`。实际窗口以 `arguments` 和专项命令为准。
+
+| 参数 | 调度行为 |
+|---|---|
+| `--tier T0` | 只核对说明。触发脚本、资产校验、未知路径、待验项或复验记录时拒绝降级 |
+| `--tier T1`（默认） | 按差异执行开发自测。命中 T08、双端冒烟和 T84 时用短窗 |
+| `--tier T2` | 核对受影响的模块、调用方与交付路径。命中的 T08 和双端冒烟取 0/10/11 步，T84 从第 5 步恢复至第 10 步。T24 保留一个流经时间，分层百步列入延后项 |
+| `--tier T3` | 在受影响范围内加长命中的 T24 至 12000 步，恢复命中的分层百步和曲壁 64 步对照。按阶段承诺另核对独立参考、恢复和工程证据 |
+| `--tier T4` | 等同 `--release` 或 `--full`。列出完整定版清单，不接受差异范围。定版须另获明确授权 |
+
+```sh
+python3 -B Tools/plan_regression.py --tier T2 --base "$BASE" --explain
+python3 -B Tools/plan_regression.py --tier T3 --manifest "$MANIFEST" --review "$REVIEW" --json
+```
+
+所有等级都须核对实际差异、依赖、资源授权和未结失败。先复现原失败窗口，再核对完整判据。已知长程风险用 `--review` 补测，不等下一等级。未知路径列为待验证，资源不足时保留未完成的原矩阵。
+
+独立 T08、T84、T24 的长短窗终点、恢复点或场景不同。`failed` 命中时，`replay_arguments` 列出短窗参数，T24 的空列表表示默认 960 步。若原失败发生在短窗或窗口不明，先按原卡数和输入用独立输出目录复验该窗，再按 `arguments` 做完整检查。已确认仅长窗失败时直接复验长窗。待验证项须先解除阻断。双端冒烟不能抵扣原独立矩阵。
+
 ## 两种入口
 
 默认 `quick` 用于支线和研究，只测差异相关路径。显式 `--release` 用于正式定版，逐项核查交付范围内的全部证据。`--full` 与 `--release` 等效。两者均只生成计划，不会自动启动计算或审查智能体。静态核心加 `--core-only`，关闭动网格、湍流与壁面函数。开发模型本身时应包含相应专项。
@@ -76,7 +97,7 @@ pvpython Tests/Core/read_grid_paraview.py "$snapshot" "$plot_series" "$cgns_seri
 
 层级按目标选择，无需逐层累加执行。改配置先查解析与实际映射，改边界只测有关的面、棱、角和响应，改 Halo 必须保留非对称 rank 和链路验证。修改 AA 映射仍需 1000 步参考。仅研究的物理模型、集群可靠性和工程物理验收独立记录。
 
-| 目标 | 支线快测 | 定版核查 |
+| 目标 | T1 开发自测 | T4 定版核查 |
 |---|---|---|
 | T08 初态、AA 奇偶步及跨卡摘要 | `--quick` 取 0/2/3 | 默认 0/10/11，安装验证器继续使用默认窗口 |
 | T24 高来流 | 默认 960 步，对应 96 格、每步 0.1 格的一个流经时间 | `--release` 直接跑 12000 步。保留低黏度 200 步、交线、瞬态和单卡与四卡逐位对照 |
@@ -99,8 +120,9 @@ python3 Tests/Core/installed_cases.py "$EXAFLOW_ROOT/bin/exaflow_preprocess" \
   --reference "$CPU/lbm3d_preprocess_contract" "$GPU/lbm3d_solver_contract"
 ```
 
-- `CPU`、`CPU_SOLVER`、`GPU`、`TEST` 分别指前处理、MPI/OpenMP 求解、生产 CUDA 求解和启用测试钩子的 CUDA 构建目录。各自使用匹配的 AMReX 依赖。
-- `--build-for backend-smoke` 分列前处理和两个生产求解目标。设置新的 `BACKEND_RUN` 目录及已分配的双卡掩码。用同一前处理器对照 CUDA 1、2 秩和 CPU 1、2、4 秩的 T08 第 0、2、3 步。已保存同一候选、输入和步数的双卡报告时，直接在 CPU 命令中引用其 `result.json`。保留原 T08 长窗与多卡验收。
+- `CPU`、`CPU_SOLVER`、`GPU` 分别指前处理、MPI/OpenMP 求解和生产 CUDA 求解构建目录。`CPU_TEST` 和 `TEST` 分别指启用测试钩子的 MPI/OpenMP、CUDA 求解构建目录。各用独立目录和匹配的 AMReX 依赖。
+- `--build-for backend-smoke` 分列前处理和两个求解目标。设置新的 `BACKEND_RUN` 目录及已分配的双卡掩码。用同一前处理器对照 CUDA 1、2 秩和 CPU 1、2、4 秩的 T08 同步数结果。T1 取 0/2/3，T2 及以上取 0/10/11。失败复验分目录保留两组。已有同一候选、输入和步数的双卡报告时，在 CPU 命令中引用其 `result.json`。保留 T08 四卡验收。
+- `--build-for 11` 先查四卡分配，再分别核对两端各自 1/2/3/4 秩的整场逐位一致性。只具备 CPU 条件时可在新目录单独运行 `python3 -B Benchmarks/TGV3D/T11_mpi_bitwise.py "$CPU_TEST/lbm3d_solver_contract" "${BACKEND_RUN:?}/fifo-cpu" --cpu --preprocess "$CPU/lbm3d_preprocess_contract"`，保留 CUDA 待验项。两次端内核对不能抵扣跨端对照。
 - `--build-for backend-parity` 另用 `TEST` 目录中的断点比较器。先建立 `BACKEND_RUN` 父目录，保留 `parity` 子目录给脚本创建。见[曲壁跨后端验证](../Tests/Core/BackendProbe.md#曲壁跨后端验证)。`--core-only` 单列这项模块验证。
 - T15、T23 等整场对照使用 CPU 和 TEST 的测试入口。T75、T77、T82 等含原生参数的脚本使用 CPU 和 GPU 的测试入口。T70、T71、T72 的构建目录也需含相应的测试入口。测试脚本若混合使用配置与原生夹具，配置分支仍调用同一个配置解析器。
 - 通过 `installed_delivery.sh` 检查每个发布命令拒绝位置参数、直接赋值、追加覆盖及缺失文件名，且不生成输出。安装模板测试仅将 `--reference` 指向测试入口，实测对象始终使用安装包。
@@ -109,6 +131,8 @@ python3 Tests/Core/installed_cases.py "$EXAFLOW_ROOT/bin/exaflow_preprocess" \
 ## 计算后端选测
 
 [CPU 与 CUDA 共用计算探针](../Tests/Core/BackendProbe.md)覆盖 AA 和 Halo 的线性索引解码、单胞碰撞及诊断归约。生产 AA 顺序和通信仍由双缓冲参考、T11、T18 等检查。
+
+按[统一计算后端原则](../Docs/LBM-project-constraints.md#统一计算后端)核对实际调用关系。修改探针或其包含的头文件、后端构建入口时，`--build-for backend-probe` 列出 CPU 和 CUDA 两个探针目标。共享求解行为还须核对同输入跨端结果和改动影响的恢复路径。曲壁 `backend-parity` 保留短程交接，涉及舍入风险、失败或指定补验时追加 `--continuous`。新增共享路径须同步更新选测规则和触发测试。
 
 ## 增量构建与选测
 
@@ -250,6 +274,8 @@ python3 -B Tools/plan_regression.py --release
 - 默认比较提交与当前工作树，包含暂存、未暂存、新增和删除。重命名按原路径和新路径分别核对。清单模式逐文件比较 SHA-256，格式为哈希、两个空格和仓库相对路径。清单应放在仓库外或忽略目录中。
 - 工作站同步清单只证明所列文件的传输范围。`--manifest` 复测使用上次完整已验候选的清单。已登记的[团队配置](../Docs/agent-team.md#配置与加载)归入本地检查，核对 TOML、角色权限和交接约定。新增未知配置仍需人工核对。
 - `--paths` 仅模拟所列路径。实际审查须核对完整变更。JSON 中 `jobs` 为选中的调度任务，`additional` 列独立专项和人工核查，`local_only` 为只触发本地检查的文件。每项说明触发文件或前置依赖。
+- `local:` 标识无需启动生产作业的检查，仍在授权工作站执行。修改 Tests 下的 IBM、Preprocess 和 Reviews 单测时，按模块列出相应的 unittest 命令。脚本和配套单测同时变更时合并同一命令，缺失的单测须核对替代覆盖。
+- 容量、TGV 冒烟及旋转球单文件单测缺失时列为待验证。执行时须核对测试数与断言，发现零项不得记为通过。
 - 遇到未登记文件列入 `unmapped` 并以状态码 2 退出。先核对调用关系、编译选项、默认参数、读写端及失败路径，再补充规则。新增源码同步更新[映射](plan_regression.py)与[单元测试](../Tests/Reviews/test_plan_regression.py)。同一文件内的行为差异由负责人复核。
 - 纯说明按差异逐项核实。保留原始 `--explain`，记录基线、文件、改动范围和判断理由。例如仅修正 `Docs/fwh-task.md` 的错字，核实命令、参数、判据、引用和交付内容均未变后，可记录九组建议止于 T0。文字与实质修改混在同一文件时保留全组。跨文件混改按其余触发原因取并集，保留前置任务和未知路径。无法区分时按原计划执行。
 - `Docs/fwh-acceptance.csv` 属于验收契约，`Docs/FWH-install.md` 进入交付包，需要保留对应检查。不得按扩展名批量排除。
@@ -342,6 +368,7 @@ T08、T11 和 T18 按设备列表顺序选卡，不假设 NUMA 节点数或卡�
 ### 采样和启动器快速检查
 
 - 修改固壁归档行序或缓冲管理，先设 `CPU_AMREX` 为 CPU 安装前缀（含 `include` 和 `lib`），执行 `bash Tests/FWH/p5/supports.sh`。脚本只编译一次，分别在单进程和双进程检查跨进程采样、空所有者、四帧压力和速度、驻留与非驻留质心表切换及工作区复用。合入前另验实际 GPU 采样、归档和续算。
+- `capacity-unit` 用 `python3 -B -m unittest discover -s Benchmarks/TGV3D -p T02_capacity_unit.py` 在 CPU 上检查容量输入生成、扫描计划、日志和拒绝路径。单改 T02、T03 或其专用输入无需启动 T11。单卡可计算上限仍需专项实测。T11 使用的 128³ DNS 输入继续触发整场检查。
 - `tgv-unit` 用 `python3 -B -m unittest discover -s Benchmarks/TGV3D -p T08_gpu_smoke_unit.py`，在 CPU 上检查启动器、失败清理、时间点、摘要和 T11／T13 共用的单帧 FIFO 读取。T13 的四帧共用 120 秒期限，按帧长读取并分别记录首个差异。T11 默认保留供逐字节比较的参考场。仅消费摘要时可用 `capture_reference=False`，返回的场为 `None`。传入参考场时仍检查完整长度和首个不一致字节。
 
 ### 固定 STL 快速检查

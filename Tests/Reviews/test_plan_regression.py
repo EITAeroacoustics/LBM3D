@@ -13,6 +13,112 @@ from Tools import plan_regression as regression
 
 
 class ReviewTest(unittest.TestCase):
+    def test_tier_cli(self):
+        def invoke(*args):
+            return subprocess.run(
+                [sys.executable, "-B", regression.__file__, "--json", *args],
+                capture_output=True,
+                text=True,
+            )
+
+        planned = invoke("--tier", "t2", "--paths", "AGENTS.md")
+        self.assertEqual(planned.returncode, 0, planned.stderr)
+        self.assertEqual(json.loads(planned.stdout)["tier"], "T2")
+        for args in (
+            ("--tier", "T4", "--paths", "AGENTS.md"),
+            ("--release", "--tier", "T1"),
+            ("--tier", "T0", "--paths", "Benchmarks/RefinedSphere3D/ACCEPTANCE.md"),
+        ):
+            with self.subTest(args=args):
+                self.assertEqual(invoke(*args).returncode, 2)
+
+    def test_acceptance_tiers(self):
+        paths = [
+            "Benchmarks/TGV3D/T08_gpu_smoke.py",
+            "Tests/Core/T84_step_observer.py",
+            "Benchmarks/Sphere3D/T24_open_boundary.py",
+            "Benchmarks/Refinement/T30_four_level_physics.py",
+            "Source/LBM3D/AdvanceAA.cpp",
+        ]
+        self.assertEqual(regression.plan(paths), regression.plan(paths, tier="T1"))
+        self.assertEqual(regression.plan([], full=True), regression.plan([], tier="T4"))
+        self.assertEqual(regression.plan(["AGENTS.md"], tier="T0")["tier"], "T0")
+        for path in [*paths, "Tests/Reviews/test_plan_regression.py", "new.cpp"]:
+            with self.assertRaises(ValueError):
+                regression.plan([path], tier="T0")
+        with self.assertRaises(ValueError):
+            regression.plan([], full=True, tier="T1")
+        unrelated = regression.plan(["Source/LBM3D/AdvanceAA.cpp"], tier="T3")
+        self.assertNotIn("long", unrelated["jobs"])
+        self.assertNotIn("long", unrelated["deferred"])
+        for tier in ("T1", "T2", "T3", "T4"):
+            plan = regression.plan(paths if tier != "T4" else [], tier=tier)
+            self.assertEqual(plan["tier"], tier)
+            for job in ("08", "T84"):
+                self.assertIn(job, plan["selection"]["required"])
+                self.assertEqual(
+                    "--quick" in plan["arguments"].get(job, []), tier == "T1"
+                )
+            smoke = plan["additional_commands"].get(
+                "backend-smoke", regression.EXTRA["backend-smoke"]
+            )
+            self.assertEqual(smoke.count("--quick"), 2 if tier == "T1" else 0)
+            self.assertEqual("long" in plan["jobs"], tier in ("T3", "T4"))
+            self.assertEqual("long" in plan["deferred"], tier in ("T1", "T2"))
+            self.assertEqual("24" in plan["arguments"], tier in ("T3", "T4"))
+            if tier != "T4":
+                self.assertNotIn("72", plan["jobs"])
+
+    def test_probe_dependencies_and_cpu_hooks(self):
+        for path in (
+            *regression.PROBE_HEADERS,
+            "CMakeLists.txt",
+            "cmake/LBM3DBackend.cmake",
+        ):
+            self.assertTrue((regression.ROOT / path).is_file(), path)
+            self.assertIn("backend-probe", regression.plan([path])["additional"], path)
+        self.assertNotIn(
+            "backend-probe",
+            regression.plan(["Source/LBM3D/AAWorkPlan.cpp"])["additional"],
+        )
+        self.assertIn("backend-probe", regression.plan([], full=True)["additional"])
+        plan = regression.plan(["Source/LBM3D/Collision.H"])
+        batch = regression.build_batch(plan, ["backend-probe", "11"])
+        for slot in ("CPU", "GPU"):
+            self.assertIn("lbm3d_backend_probe", batch["targets"][slot])
+        for slot in ("TEST", "CPU_TEST"):
+            self.assertEqual(batch["targets"][slot], ["lbm3d_solver_contract"])
+        self.assertIn("lbm3d_preprocess_contract", batch["targets"]["CPU"])
+        self.assertIn("$CPU_TEST/", batch["fixture_commands"]["11"])
+        self.assertIn("$TEST/", batch["fixture_commands"]["11"])
+        self.assertEqual(batch["fixture_commands"]["11"].count("--cpu"), 1)
+        self.assertTrue(
+            batch["fixture_commands"]["11"].startswith(regression.gpu_preflight(4))
+        )
+
+    def test_backend_smoke_retry_covers_both_windows(self):
+        plan = regression.plan([], review={"failed": {"backend-smoke": "step 3"}})
+        command = regression.build_batch(plan, [])["fixture_commands"]["backend-smoke"]
+        self.assertTrue(command.startswith(regression.gpu_preflight(2)))
+        self.assertEqual(command.count("--quick"), 2)
+        self.assertEqual(command.count("--cuda-reference"), 2)
+        self.assertLess(
+            command.index("/cuda-quick/result.json"), command.index("/cuda/result.json")
+        )
+        self.assertIn("/cpu-quick", command)
+
+    def test_parity_recheck_keeps_long_window(self):
+        path = "Source/Sampling/SamplePointPlan.H"
+        for kind in ("failed", "require"):
+            plan = regression.plan([], review={kind: {"backend-parity": "64 steps"}})
+            self.assertIn("--continuous", plan["additional_commands"]["backend-parity"])
+        stage = regression.plan([path], tier="T3")
+        self.assertIn("--continuous", stage["additional_commands"]["backend-parity"])
+        blocked = regression.plan([path], review={"pending": {"backend-parity": "GPU"}})
+        batch = regression.build_batch(blocked, ["backend-parity"])
+        self.assertNotIn("backend-parity", batch["fixture_commands"])
+        self.assertIn("backend-parity", batch["remaining"])
+
     def test_backend_solver_builds(self):
         for path in (
             "Source/LBM3D/AdvanceAA.cpp",
@@ -130,6 +236,18 @@ class ReviewTest(unittest.TestCase):
         required = result["selection"]["required"]
         self.assertTrue({"28", "29", "T16", *failed} <= required.keys())
         self.assertEqual(result["arguments"], {"24": ["--release"]})
+        for tier in ("T1", "T2", "T3"):
+            replay = regression.plan([], tier=tier, review={"failed": failed})
+            self.assertEqual(
+                replay["replay_arguments"],
+                {"08": ["--quick"], "T84": ["--quick"], "24": []},
+            )
+            self.assertEqual(replay["arguments"], {"24": ["--release"]})
+        blocked = regression.plan(
+            [], review={"failed": failed, "pending": {"08": "GPU"}}
+        )
+        self.assertNotIn("08", blocked["replay_arguments"])
+        self.assertNotIn("replay_arguments", regression.plan([], review={"require": failed}))
         self.assertFalse(result["deferred"])
         self.assertIn("未结失败", required["long"][0])
         self.assertIn("影响补测", required["T16"][0])
@@ -1103,33 +1221,20 @@ class SelectionTest(unittest.TestCase):
             "Tests/FWH/P5_F4.md",
             "Docs/FWH-P5-release-review.md",
             "Tests/FWH/P5_candidate.sha256",
-            "Tests/FWH/p5/check_candidate.py",
             "Tests/FWH/p5/check_delivery.py",
             "Tests/FWH/p5/check_joint.py",
             "Tests/FWH/p5/check_online.py",
             "Tests/FWH/p5/check_c3.py",
             "Tests/FWH/p5/region_case.cpp",
             "Tests/FWH/p5/verify.py",
-            "Tests/FWH/P5.md",
-            "Tests/FWH/P5_R0.md",
-            "Tests/FWH/P5_R1.md",
-            "Tests/FWH/P5_R2.md",
-            "Tests/FWH/P5_R3_R5.md",
-            "Tests/FWH/P5_R4.json",
-            "Tests/FWH/P5_review.md",
-            "Tests/FWH/P5_R6.md",
-            "Tests/FWH/P5_R7.md",
-            "Tests/FWH/P5_R7.json",
-            "Tests/FWH/P5_R8.json",
-            "Tests/FWH/P5_R8.md",
             "Tests/FWH/p5/supports.sh",
             "Tests/FWH/p5/supports.cpp",
             "Tests/FWH/p5/clock.cpp",
             "Docs/FWH-P5-independent.md",
         ]
-        self.assertEqual(
-            regression.plan(paths)["additional"], {"fwh-p5": sorted(paths)}
-        )
+        for path in paths:
+            self.assertTrue((regression.ROOT / path).is_file(), path)
+        self.assertEqual(regression.plan(paths)["additional"], {"fwh-p5": sorted(paths)})
         self.assertIn("fwh-p5", regression.plan([], full=True)["additional"])
         self.assertIn("fwh-p5", regression.plan(paths, core_only=True)["excluded"])
 
@@ -1586,6 +1691,14 @@ class SelectionTest(unittest.TestCase):
             (t27, "discover -s Benchmarks/Refinement"),
             ("Benchmarks/SquareDuct/T14_square_duct.py", "test_duct_log"),
             (rank_gpu, "test_duct_log"),
+            (rank_gpu, "test_compare_scaling"),
+            ("Tests/Core/resource_summary.py", "test_checkpoint_io"),
+            ("Tests/Preprocess/compare_spatial.py", "test_compare_spatial"),
+            ("Tests/Core/T76_d96_mapping.py", "test_d96_mapping"),
+            ("Tests/Core/T76_d96_mapping.py", "test_eb_scale"),
+            ("Tests/Core/trace_mpi_exit.py", "test_mpi_exit"),
+            ("Tests/IBM/test_curved_shear.py", "Tests.IBM.test_curved_shear"),
+            ("Tests/Reviews/test_verification_mode.py", "test_verification_mode"),
             (rank_gpu, "discover -s Benchmarks/Refinement"),
             ("Tools/runtime_candidate.py", "test_runtime_candidate"),
         ):
@@ -1593,6 +1706,28 @@ class SelectionTest(unittest.TestCase):
             self.assertTrue(
                 any(check in task and path in tasks[task] for task in tasks)
             )
+
+    def test_local_unit_changes_are_checked_once(self):
+        module = "Tests.Preprocess.test_compare_spatial"
+        paths = [
+            "Tests/Preprocess/compare_spatial.py",
+            "Tests/Preprocess/test_compare_spatial.py",
+        ]
+        checks = regression.plan(paths)["selection"]["required"]
+        self.assertEqual(checks[f"local:python3 -B -m unittest {module}"], paths)
+        removed = "Tests/IBM/test_removed.py"
+        self.assertIn(
+            f"path:{removed}", regression.plan([removed])["selection"]["pending"]
+        )
+        for name in ("regression_assets", "user_input"):
+            test = f"Tests/Reviews/test_{name}.py"
+            exists = Path.is_file
+            with patch.object(
+                Path, "is_file", lambda p: p != regression.ROOT / test and exists(p)
+            ):
+                result = regression.plan([test])["selection"]
+            self.assertIn(f"path:{test}", result["pending"])
+            self.assertFalse(result["required"])
 
     def test_archive_change_selects_checkpoint_and_field_checks(self):
         view = regression.plan(["Source/CaseIO/RecordView.H"])
@@ -2681,7 +2816,81 @@ class SelectionCoverageTest(unittest.TestCase):
         plan = regression.plan(["Benchmarks/TGV3D/T00_case_suite.py"])
         self.assertTrue({"08", "14", "15", "61-mixed-sponge"} <= plan["jobs"].keys())
 
+    def test_associated_diagnostics(self):
+        for path, job in {
+            "Tests/Core/ContractInput.cpp": "11",
+            "Tests/Core/inputs_equilibrium_sponge_response": "T64",
+            "Tests/Core/equilibrium_sponge_response.cpp": "T64",
+            "Tests/Core/inputs_oblique_sponge_response": "T66",
+            "Tests/Core/oblique_sponge_response.cpp": "T66",
+            "Benchmarks/RotatingSphere/conditions.py": "rotating-unit",
+            "Benchmarks/Sphere3D/T63_sponge_reflection_spectrum.py": "T64",
+            "Benchmarks/Sphere3D/T66_oblique_sponge_spectrum.py": "T66",
+            "Benchmarks/RefinedSphere3D/T60_preprocess_multinode.py": "T60",
+            "Benchmarks/RefinedSphere3D/sphere_rectangular_l4_layout.txt": "layout-replay",
+            "Benchmarks/RefinedSphere3D/T37_re250_load_plot.py": "offline-plot",
+            "Benchmarks/RefinedSphere3D/T35_re250_sparse.py": "sphere-layout-unit",
+            "Benchmarks/RefinedSphere3D/T36_near_wall.py": "eb-analysis",
+            "Benchmarks/Refinement/refinement_macro_compare.cpp": "30",
+        }.items():
+            self.assertIn(job, regression.plan([path])["selection"]["required"], path)
+        plan = regression.plan(["Tests/Preprocess/plane_reference.cpp"])
+        self.assertEqual(
+            regression.build_batch(plan, [])["targets"],
+            {"CPU": ["lbm3d_plane_reference"]},
+        )
+
+    def test_missing_single_file_unit_blocks_execution(self):
+        exists = Path.is_file
+        for job, path in regression.SINGLE_FILE_UNITS.items():
+            with (
+                self.subTest(job=job),
+                patch.object(
+                    Path, "is_file", lambda p: p != regression.ROOT / path and exists(p)
+                ),
+            ):
+                result = regression.plan([str(path)], tier="T2")
+                self.assertIn(job, result["selection"]["pending"])
+                self.assertEqual(regression.wmles_regression.exit_status(result), 2)
+                batch = regression.build_batch(result, [])
+                self.assertIn(job, batch["remaining"])
+                self.assertNotIn(job, batch["fixture_commands"])
+
+    def test_resolution_report_reaches_physical_comparison(self):
+        for script in ("T28_four_level.py", "T29_four_level_resolution.py"):
+            plan = regression.plan(["Benchmarks/Refinement/" + script], tier="T2")
+            jobs = list(plan["jobs"])
+            self.assertLess(jobs.index("28"), jobs.index("29"))
+            self.assertLess(jobs.index("29"), jobs.index("30"))
+            self.assertIn("bits", jobs)
+            self.assertEqual("thin" in jobs, script.startswith("T28"))
+        macro = regression.plan(
+            ["Benchmarks/Refinement/refinement_macro_compare.cpp"], tier="T3"
+        )
+        self.assertEqual(list(macro["jobs"]), ["28", "29", "30"])
+
     def test_benchmark_reference_inputs(self):
+        for name in ("T07_dns_re1600.py", "T09_128_bitwise.py"):
+            plan = regression.plan(["Benchmarks/TGV3D/" + name])
+            self.assertTrue(
+                any(
+                    key.endswith(".test_dns_inputs")
+                    for key in plan["selection"]["required"]
+                )
+            )
+            if name.startswith("T09"):
+                self.assertIn("11", plan["jobs"])
+        for name, check in (
+            ("Benchmarks/TGV3D/reference_tgv128_bits_20261130.json", "test_dns_inputs"),
+            ("Tests/FWH/v1/expected.json", "test_fwh_v1_reference"),
+            (
+                "Benchmarks/SquareDuctScaling/cell_collision_20261212_n128.json",
+                "test_compare_scaling",
+            ),
+        ):
+            plan = regression.plan([name])
+            self.assertFalse(plan["unmapped"] or plan["jobs"] or plan["additional"])
+            self.assertTrue(any(job.endswith(check) for job in plan["selection"]["required"]))
         for grid in (128, 256, 512):
             path = f"Benchmarks/TGV3D/inputs_dns_re1600_{grid}"
             plan = regression.plan([path])
@@ -2697,10 +2906,28 @@ class SelectionCoverageTest(unittest.TestCase):
                 set(expanded["jobs"]),
                 {"11", "15", "a5-decay"} if grid == 128 else set(),
             )
-        for source in ("inputs_physics_64", "make_inputs.py"):
-            self.assertEqual(
-                set(regression.plan(["Benchmarks/TGV3D/" + source])["jobs"]), {"11"}
+        capacity = [
+            "Benchmarks/TGV3D/" + name
+            for name in (
+                "inputs_physics_64",
+                "make_inputs.py",
+                "T02_capacity_unit.py",
+                "T02_capacity_gate.py",
+                "T03_single_gpu_limit.py",
             )
+        ]
+        plan = regression.plan(capacity)
+        self.assertFalse(plan["jobs"] or plan["unmapped"])
+        self.assertEqual(plan["additional"], {"capacity-unit": sorted(capacity)})
+        batch = regression.build_batch(plan, [])
+        self.assertEqual(batch["targets"], {})
+        self.assertIn(
+            "T02_capacity_unit.py", batch["fixture_commands"]["capacity-unit"]
+        )
+        combined = regression.plan(
+            capacity + ["Benchmarks/TGV3D/inputs_dns_re1600_128"]
+        )
+        self.assertEqual(set(combined["jobs"]), {"11", "15"})
         duct = regression.plan(["Benchmarks/SquareDuct/inputs_duct_32"])
         self.assertEqual(duct["arguments"]["installed"], ["--only", "SquareDuct"])
 

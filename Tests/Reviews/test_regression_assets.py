@@ -1,6 +1,7 @@
 """Read-only checks for archived evidence and live regression inputs."""
 
 import csv
+import json
 import unittest
 
 from Tools import plan_regression as regression
@@ -33,6 +34,23 @@ class RegressionAssets(unittest.TestCase):
         for grid, digest in INPUT_SHA256.items():
             path = regression.ROOT / f"Benchmarks/TGV3D/inputs_dns_re1600_{grid}"
             self.assertEqual(regression.file_digest(path), digest, path)
+        # T09 is a frozen reproduction, distinct from T11's rank comparison.
+        bits = regression.ROOT / "Benchmarks/TGV3D/reference_tgv128_bits_20261130.json"
+        self.assertEqual(
+            regression.file_digest(bits),
+            "599a9c0b12632e88b3e3657767eef4852069c29cc170a5d7314b8e4b99d2319b",
+        )
+        self.assertEqual(
+            json.loads(bits.read_text())["input_sha256"], INPUT_SHA256[128]
+        )
+
+    def test_fwh_v1_reference(self):
+        # The current sample is V2. Only the matching V1 release can replay this digest.
+        path = regression.ROOT / "Tests/FWH/v1/expected.json"
+        self.assertEqual(
+            regression.file_digest(path),
+            "542462ed541a8d1a2cef8e4eb98de841faf667595d840cc28a91ee9f5a642437",
+        )
 
     def test_re250_protocol(self):
         # T40 and T49 include this exact protocol digest in their evidence.

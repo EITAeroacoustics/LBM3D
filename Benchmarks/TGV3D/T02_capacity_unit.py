@@ -1,5 +1,8 @@
-"""Synthetic scalar-log checks for the single-GPU capacity probe."""
+"""Offline input, sweep and scalar-log checks for the capacity probe."""
 
+import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -54,6 +57,57 @@ def log(steps: int, *, online: bool, final_minima: bool = True) -> str:
         )
     )
     return "\n".join(rows) + "\n"
+
+
+class CapacityInputsTest(unittest.TestCase):
+    def test_generator(self):
+        script = Path(__file__).with_name("make_inputs.py")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "grid"
+            for mode, steps, stop in (("physics", 72, "64"), ("capacity", 10, "1.e30")):
+                subprocess.run(
+                    [sys.executable, "-B", script, mode, "72", path], check=True
+                )
+                rows = path.read_text().splitlines()
+                self.assertIn("amr.n_cell = 72 72 72", rows)
+                self.assertIn(f"max_step = {steps}", rows)
+                self.assertIn(f"stop_time = {stop}", rows)
+                path.unlink()
+            failed = subprocess.run(
+                [sys.executable, "-B", script, "capacity", "65", path],
+                capture_output=True,
+            )
+            self.assertEqual(failed.returncode, 2)
+            self.assertIn(b"blocking factor", failed.stderr)
+            self.assertFalse(path.exists())
+
+    def test_sweep_plan(self):
+        script = Path(__file__).with_name("T03_single_gpu_limit.py")
+        with tempfile.TemporaryDirectory() as folder:
+            run = Path(folder) / "run"
+            command = [
+                sys.executable,
+                "-B",
+                script,
+                "unused",
+                script.parent,
+                run,
+                "--preprocess",
+                "unused",
+                "--plan-only",
+                "--min-n",
+                "64",
+                "--max-n",
+                "72",
+            ]
+            plan = json.loads(subprocess.check_output(command))
+            self.assertEqual(plan["grids"], [64, 72])
+            self.assertEqual(plan["cells"], [64**3, 72**3])
+            self.assertEqual((plan["pilot_steps"], plan["sustained_steps"]), (10, 100))
+            failed = subprocess.run([*command, "--step-n", "16"], capture_output=True)
+            self.assertEqual(failed.returncode, 2)
+            self.assertIn(b"multiples of 8", failed.stderr)
+            self.assertFalse(run.exists())
 
 
 class CapacityParserTest(unittest.TestCase):
