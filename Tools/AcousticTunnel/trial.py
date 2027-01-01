@@ -24,11 +24,17 @@ class TrialLog:
     def __init__(self, path, *keys):
         self.path = path
         self.records = {key: [] for key in keys}
+        self._backends = []
+        self._gpu_arena = False
         with path.open() as stream:
             for line in stream:
                 key, sep, fields = line.rstrip().partition(" ")
                 if key == "#":
                     tag, sep, fields = fields.partition(" ")
+                    if tag.startswith("solver_backend="):
+                        self._backends.append(tag.split("=", 1)[1])
+                    elif tag == "gpu_arena":  # Earlier CUDA logs lack solver_backend.
+                        self._gpu_arena = True
                     key = "# " + tag
                 if key == "# CONFIG_OK" and fields != "solve":
                     continue
@@ -38,6 +44,22 @@ class TrialLog:
                     self.records[key].append(
                         dict(w.split("=", 1) for w in fields.split() if "=" in w)
                     )
+
+    @property
+    def backend(self):
+        tags = self._backends or (["cuda"] if self._gpu_arena else [])
+        require(
+            tags == ["cuda"] or (tags == ["cpu"] and not self._gpu_arena),
+            f"missing or conflicting solver backend in {self.path}",
+        )
+        return tags[0]
+
+    def check_solver(self, backend, ranks):
+        require(self.backend == backend, f"expected {backend} solver in {self.path}")
+        require(
+            self.single("# exaflow").get("ranks") == str(ranks),
+            f"solver rank count in {self.path}",
+        )
 
     def single(self, key):
         records = self.records[key]
@@ -124,8 +146,10 @@ def budget(root, plan, *, reserve=False):
         and (not reserve or disk < shutil.disk_usage(root).free),
         "insufficient disk reservation",
     )
-    require(0 < aa < p["gpu_limit_mib"] * MIB, "invalid AA size or GPU budget exceeded")
+    limit = "ram_limit_mib" if check.backend == "cpu" else "gpu_limit_mib"
+    require(0 < aa < p[limit] * MIB, f"invalid AA size or {limit} exceeded")
     return dict(
+        solver_backend=check.backend,
         aa_bytes=aa,
         archive_payload_bytes=size,
         disk_reservation=disk,

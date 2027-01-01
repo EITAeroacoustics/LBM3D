@@ -403,6 +403,7 @@ def review(root, full):
     preflight = budget(root, s)
     log = TrialLog(
         root / "solve.log",
+        "# exaflow",
         "LBM_COMPOSITE_EXTREMA",
         "LBM_OPEN_MASS",
         "LBM_IBM_LOAD",
@@ -410,6 +411,7 @@ def review(root, full):
         "LBM_RESOURCE",
         "FWH_COST",
     )
+    log.check_solver(preflight["solver_backend"], 1)
     report = dict(
         scope="workflow_only",
         plan=s,
@@ -420,6 +422,9 @@ def review(root, full):
         acoustics=acoustic(root / "listen", s),
     )
     if full:
+        for stage, ranks in (("off", 1), ("bridge", 2), ("resume", 1)):
+            segment = TrialLog(root / stage / "solve.log", "# exaflow")
+            segment.check_solver(log.backend, ranks)
         report["off_AA_bytes"] = compare(
             root / f"state_{n - 3}", root / f"off/state_{n - 3}"
         )
@@ -441,14 +446,20 @@ def review(root, full):
     )
     report["acoustic_label"] = "startup_only_no_SPL"
     records = log.records["LBM_RESOURCE"]
-    device = max(int(r["device_used_bytes"]) for r in records)
+    gpu = log.backend == "cuda"
+    require(
+        records and all(("device_used_bytes" in r) == gpu for r in records),
+        "resource log inconsistent with solver backend",
+    )
+    device = max(int(r["device_used_bytes"]) for r in records) if gpu else None
     host = max(int(r["peak_rss_kib"]) for r in records) * 1024
     require(
-        device < s["inputs"]["gpu_limit_mib"] * MIB
+        (device is None or device < s["inputs"]["gpu_limit_mib"] * MIB)
         and host < s["inputs"]["ram_limit_mib"] * MIB,
         "memory budget",
     )
     report["resources"] = dict(
+        solver_backend=log.backend,
         device_max_logged=device,
         rss_peak=host,
         run_s=float(next(r["seconds"] for r in records if r["phase"] == "run")),

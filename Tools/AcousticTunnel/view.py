@@ -132,15 +132,24 @@ def render(root):
         f"<tr><td>{name}</td><td>{v['samples']}</td><td>{v['max_ma']:.6f}</td><td>{v['peak_step']}</td><td>{v['min_f']:.6f}</td></tr>"
         for name, v in scores
     )
+    resource = data["resources"]
+    cpu = resource.get("solver_backend", "cuda") == "cpu"
+    memory = (
+        f"CPU 主进程峰值 RSS {resource['rss_peak'] / 2**20:.1f} MiB"
+        if cpu
+        else f"单卡日志最大显存 {resource['device_max_logged'] / 2**20:.1f} MiB"
+    )
+    route = "跨秩" if cpu else "跨卡"
     restored = (
-        "已逐位核对跨卡 AA，并比对声压 CSV" if "restored" in data else "未核对跨卡恢复"
+        f"已逐位核对{route} AA，并比对声压 CSV"
+        if "restored" in data
+        else f"未核对{route}恢复"
     )
     coverage = (
         "已覆盖三个细层的全部细步"
         if flow["fine_coverage"]
         else "仅有粗步同步极值，未核对细步峰值"
     )
-    resource = data["resources"]
     html = """<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>exaflow · 风洞 P0</title>
 <style>body{margin:0 auto;padding:32px 4%;max-width:1200px;background:#f2f6f6;color:#133544;font:16px/1.65 system-ui,sans-serif}h1,h2,h3,p{margin:6px 0 14px}h1{font-size:clamp(24px,4vw,36px)}h2{font-size:21px}b{color:#057671}aside{padding:14px 20px;background:#fff1d7;border-left:4px solid #bf6d23;margin:16px 0}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,455px),1fr));gap:15px}article{padding:18px 22px;background:white;border:1px solid #dce6e7;border-radius:10px}svg{width:100%;font:14px system-ui}table{width:100%;font-size:14px;text-align:left;border-collapse:collapse}th,td{border-bottom:1px solid #d5e3e3;padding:7px 2px}p{font-size:15px}small{color:#56727c} </style>
@@ -152,7 +161,7 @@ def render(root):
     <p>最大相对质量残差 {flow["max_abs_relative_residual"]:.3g}。尾迹截面实际位置 x = {data["wake"]["actual_x_m"] * 1000:.4g} mm。</p></article>
     <article><h2>采集与回放</h2><p>固壁 {data["surfaces"]["solid"]["rows"]:,} 面元，闭合盒 {s["box_panels"]:,} 面元。三点距参考原点 {1000 * p["receiver_radius_m"]:.3g} mm，分别位于 +x、+y、−x。</p>
     <p>采样率 {s["sample_hz"] / 1000:.3f} kHz　·　源频点间隔 {s["df_hz"] / 1000:.3f} kHz。两种积分面各自取三点共同窗，时轴及纵轴分别标定，禁止直接相加。</p>
-    <p>运行段 {resource["run_s"]:.3f} s，含诊断与 I/O。单卡日志最大显存 {resource["device_max_logged"] / 2**20:.1f} MiB。</p></article>
+    <p>运行段 {resource["run_s"]:.3f} s，含诊断与 I/O。{memory}。</p></article>
     <article><h2>流向力</h2>{force}</article><article><h2>壁面压力扰动</h2>{wall}</article>
     <article><h2>固壁 FW-H · 测点声压</h2>{traces("solid")}</article><article><h2>包络盒 FW-H · 测点声压</h2>{traces("box")}</article></main>
     <p><small>物理换算按试验单给定尺度。静止自由场模型采用均匀背景流，忽略黏性牵引及体四极子积分。测点间不做插值。精确数值与适用范围见 review.json 和 CSV 文件。</small></p></html>"""

@@ -89,7 +89,7 @@ EXTRA = {
     "tgv-unit": "python3 -B -m unittest discover -s Benchmarks/TGV3D -p T08_gpu_smoke_unit.py",
     "p0-unit": "python3 -B -m unittest discover -s Tools/AcousticTunnel",
     "p0-report": "在 B、D 归档副本上用候选 report.py 和 view.py 复核，原档只读",
-    "p0-run": "按 Docs/P0.7-independent-replay.md 用候选工具从空目录复跑并核对历史，最多两卡",
+    "p0-run": "按 Docs/P0.7-independent-replay.md 从空目录复跑并核对历史。后端入口改动时按 Tools/AcousticTunnel/README.md 另验 CPU 1→2→1 秩，CUDA 最多两卡",
     "p0-substeps": "按 Tools/AcousticTunnel/README.md 核对细步证据与候选身份，仅补受影响的诊断",
     "p0-evidence": "核对 P0 归档的输入、程序、结果摘要及可追溯性，不覆盖原始证据",
     "gradient-contract": "CPU 运行 lbm3d_population_gradient_plan_contract，CUDA 运行 lbm3d_reflected_population_gpu_contract Tests/IBM/inputs_reflected_16",

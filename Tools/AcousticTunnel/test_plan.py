@@ -1,14 +1,18 @@
 """CPU-only unit, frequency and geometry contract tests."""
 
 import json
+import os
 from pathlib import Path
 import struct
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from plan import HERE, design, flow_keys, geometry, prepare, receivers, run_config, sha
 from trial import TrialLog, budget, verified
 from view import layout
+from workflow import solver_setup
 
 
 class TunnelDesign(unittest.TestCase):
@@ -47,6 +51,66 @@ class TunnelDesign(unittest.TestCase):
                     self.assertRaisesRegex(ValueError, "expected one"),
                 ):
                     log.single(name)
+
+    def test_solver_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "solve.log"
+            for backend in ("cpu", "cuda"):
+                path.write_text(f"# solver_backend={backend}\n")
+                self.assertEqual(TrialLog(path).backend, backend)
+            arena = "# gpu_arena initial_bytes=0\n"
+            for header in ("", "# solver_backend=cuda\n"):
+                path.write_text(header + arena)
+                self.assertEqual(TrialLog(path).backend, "cuda")
+            for header in (
+                "",
+                "# solver_backend=cpu\n" + arena,
+                "# solver_backend=cuda\n" * 2,
+            ):
+                path.write_text(header)
+                with self.assertRaisesRegex(ValueError, "solver backend"):
+                    TrialLog(path).backend
+            path.write_text(arena + "# exaflow stage=solve ranks=2\n")
+            bridge = TrialLog(path, "# exaflow")
+            bridge.check_solver("cuda", 2)
+            with self.assertRaisesRegex(ValueError, "rank count"):
+                bridge.check_solver("cuda", 1)
+            with self.assertRaisesRegex(ValueError, "expected cpu"):
+                bridge.check_solver("cpu", 2)
+
+    @patch("shutil.which", return_value="/bin/exaflow")
+    def test_cuda_allocation(self, which):
+        with patch.dict(os.environ, {"CUDA_VISIBLE_DEVICES": "2,3"}, clear=True):
+            os.environ["LBM_GPU_MAP"] = "3,2"
+            self.assertEqual(solver_setup(False, True)[1], ["3", "2"])
+            for value in ("3", "2,0", "2,2"):
+                os.environ["LBM_GPU_MAP"] = value
+                with self.assertRaises(ValueError):
+                    solver_setup(False, True)
+            del os.environ["LBM_GPU_MAP"]
+            for value in ("0,00", "1,２"):
+                os.environ["CUDA_VISIBLE_DEVICES"] = value
+                with self.assertRaisesRegex(ValueError, "CUDA_VISIBLE_DEVICES"):
+                    solver_setup(False, True)
+
+    @patch("os.sched_getaffinity", return_value={8, 9, 10, 11})
+    def test_cpu_uses_only_allocated_threads(self, affinity):
+        with patch.dict(os.environ, {"CUDA_VISIBLE_DEVICES": ""}, clear=True):
+            with self.assertRaisesRegex(ValueError, "EXAFLOW_CPU_SOLVER"):
+                solver_setup(True, False)
+            os.environ["EXAFLOW_CPU_SOLVER"] = sys.executable
+            self.assertEqual(solver_setup(True, False), (sys.executable, [], "1"))
+            os.environ["OMP_NUM_THREADS"] = "2"
+            self.assertEqual(solver_setup(True, True), (sys.executable, [], "2"))
+            for value in ("0", "-1", "2,2", "3"):
+                os.environ["OMP_NUM_THREADS"] = value
+                with self.assertRaisesRegex(ValueError, "OMP_NUM_THREADS"):
+                    solver_setup(True, True)
+            with self.assertRaisesRegex(ValueError, "CUDA_VISIBLE_DEVICES"):
+                solver_setup(False, False)
+            os.environ["CUDA_VISIBLE_DEVICES"] = "2,2"
+            with self.assertRaisesRegex(ValueError, "distinct"):
+                solver_setup(False, True)
 
     def test_observers_and_wake(self):
         self.assertEqual(
