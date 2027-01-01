@@ -1480,6 +1480,41 @@ class SelectionTest(unittest.TestCase):
         )
         self.assertEqual(set(grid["additional"]), {"sphere-layout-unit"})
 
+    def test_offline_sphere_checks_discover_direct_tests(self):
+        for name in (
+            "sphere_layout_reference.py",
+            "T42_l5_surface_shell.py",
+            "T48_re300_periodic.py",
+            "T50_near_wall_patches.py",
+            "test_t40_re250_fixed_gates.py",
+            "test_t53_re100_re300_fixed_gates.py",
+        ):
+            plan = regression.plan([f"Benchmarks/RefinedSphere3D/{name}"])
+            self.assertFalse(plan["jobs"] or plan["unmapped"])
+            self.assertEqual(set(plan["additional"]), {"sphere-layout-unit"})
+        self.assertIn(
+            "discover -s Benchmarks/RefinedSphere3D -p 'test_*.py'",
+            regression.EXTRA["sphere-layout-unit"],
+        )
+
+    def test_device_and_package_script_checks(self):
+        rank_gpu = "Benchmarks/TGV3D/rank_gpu.py"
+        t27 = "Benchmarks/Refinement/T27_fixed_refinement.py"
+        for path in (rank_gpu, t27, "Tools/amrex_layout.cpp"):
+            self.assertIn("sphere-layout-unit", regression.plan([path])["additional"])
+        self.assertIn("density", regression.plan([t27])["jobs"])
+        for path, check in (
+            (t27, "discover -s Benchmarks/Refinement"),
+            ("Benchmarks/SquareDuct/T14_square_duct.py", "test_duct_log"),
+            (rank_gpu, "test_duct_log"),
+            (rank_gpu, "discover -s Benchmarks/Refinement"),
+            ("Tools/runtime_candidate.py", "test_runtime_candidate"),
+        ):
+            tasks = regression.plan([path])["selection"]["required"]
+            self.assertTrue(
+                any(check in task and path in tasks[task] for task in tasks)
+            )
+
     def test_archive_change_selects_checkpoint_and_field_checks(self):
         view = regression.plan(["Source/CaseIO/RecordView.H"])
         self.assertLessEqual(
@@ -2028,7 +2063,13 @@ class SelectionTest(unittest.TestCase):
         for path, expected in {
             "Tests/Core/trace_mpi_exit.py": {"34", "61-sparse-sponge", "trace"},
             "Tests/Core/mpi_exit_trace.cpp": {"34", "61-sparse-sponge", "trace"},
-            "Benchmarks/Refinement/T28_four_level.py": {"28", "thin", "29", "bits"},
+            "Benchmarks/Refinement/T28_four_level.py": {
+                "28",
+                "thin",
+                "29",
+                "bits",
+                "density",
+            },
             "Benchmarks/TGV3D/compare_field_summary.py": {
                 "21",
                 "trace",
@@ -2110,6 +2151,10 @@ class SelectionTest(unittest.TestCase):
                 self.assertTrue(
                     expected <= plan["jobs"].keys() | plan["additional"].keys()
                 )
+
+    def test_chen_density_uses_helpers_without_a_t28_run(self):
+        plan = regression.plan(["Benchmarks/Refinement/chen_density.py"])
+        self.assertEqual(set(plan["jobs"]), {"density"})
 
     def test_installed_verifier_is_distinct_from_template_checks(self):
         duct = "Benchmarks/SquareDuct/T14_square_duct.py"

@@ -119,7 +119,7 @@ EXTRA = {
     "correction": "运行 lbm3d_step_correction_contract Tests/Core/inputs_contract_16，核对单步修正和 AA 奇偶步",
     "wmles": "用 Tools/wmles_regression.py 展开本次变更涉及的模型专项",
     "T16": "方管强弱扩展，本机四卡选 workstation.json（UCX），128 效率仅参考，256 和 512 用于验收",
-    "sphere-layout-unit": "在仓库根目录设置 LBM3D_LAYOUT 后执行 PYTHONPATH=.:Benchmarks/RefinedSphere3D python3 -B -m unittest test_l5_package_support test_l5_sensitivity_cases test_compact_support_shell test_t45_three_grid_static test_t52_layout_field_compare test_t36_near_wall test_t47_re100_regime test_t49_re250_cross_case test_t51_reynolds_case test_t54_re100_re300_grid test_l4_frozen_layout.FrozenL4LayoutTest.test_d96_rectangular_layout_replay",
+    "sphere-layout-unit": "在仓库根目录设置 LBM3D_LAYOUT 后执行 python3 -B -m unittest discover -s Benchmarks/RefinedSphere3D -p 'test_*.py'",
     "T59": "python3 -B Benchmarks/RefinedSphere3D/T59_batched_transport.py <CPU>/lbm3d_preprocess_contract",
     "T76": "五层 D96 四卡负载和通信，使用 --default-mapping-only",
     "T71-les": 'python3 -B Tests/Preprocess/T71_eb_gpu.py "$CPU" "$TEST" --smagorinsky-cs 0.1',
@@ -532,8 +532,11 @@ SCRIPTS = {
     "Docs/fwh-task.md": "fwh-p2a fwh-p2b fwh-p2c fwh-p2d fwh-p3 fwh-p4 fwh-p4-r4",
     "Docs/fwh-acceptance.csv": "fwh-p2a fwh-p2b fwh-p2c fwh-p2d fwh-p3 fwh-p4 fwh-p4-r4",
     "Tests/Core/inputs_contract_16": "10 17 75@single correction",
-    "Benchmarks/Refinement/T27_fixed_refinement.py": "27 28 31 61-sparse-sponge 71 fwh-p3@les fwh-planar 75 bodies fwh-p4-r4",
-    "Benchmarks/Refinement/T28_four_level.py": "28 thin 29 bits",
+    "Benchmarks/Refinement/T27_fixed_refinement.py": (
+        "27 28 31 density sphere-layout-unit 61-sparse-sponge 71 fwh-p3@les "
+        "fwh-planar 75 bodies fwh-p4-r4"
+    ),
+    "Benchmarks/Refinement/T28_four_level.py": "28 thin 29 bits density",
     "Benchmarks/Refinement/T29_four_level_resolution.py": "29 bits",
     "Benchmarks/Refinement/T30_four_level_physics.py": "30 bits long",
     "Benchmarks/Refinement/chen_density.py": "density",
@@ -546,7 +549,9 @@ SCRIPTS = {
     "Benchmarks/RefinedSphere3D/T39_l4_package_support.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/T42_l5_surface_shell.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/T47_re100_regime.py": "sphere-layout-unit",
+    "Benchmarks/RefinedSphere3D/T48_re300_periodic.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/T49_re250_cross_case.py": "sphere-layout-unit",
+    "Benchmarks/RefinedSphere3D/T50_near_wall_patches.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/T51_reynolds_case.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/generate_domain_sensitivity_cases.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/generate_grid_sensitivity_cases.py": "sphere-layout-unit",
@@ -556,7 +561,7 @@ SCRIPTS = {
     "Benchmarks/RefinedSphere3D/l0_probe_headers/D192.Header": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/T56_rectangular_sphere_grid.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/T52_layout_field_compare.py": "sphere-layout-unit",
-    "Benchmarks/RefinedSphere3D/test_t52_layout_field_compare.py": "sphere-layout-unit",
+    "Benchmarks/RefinedSphere3D/sphere_layout_reference.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/T41_l5_package_support.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/T44_compact_support_shell.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/T45_three_grid_static.py": "sphere-layout-unit",
@@ -604,7 +609,7 @@ SCRIPTS = {
     "Benchmarks/ChannelWMLES/PreprocessCase.cpp": "channel installed@ChannelWMLES",
     "Benchmarks/TGV3D/rank_gpu.py": (
         "08 10 11 13 14 15 17 18 19 21 22 23 24 T16 tgv-unit trace "
-        "diag shear density 27 thin 28 29 30 bits long 31 33 34 "
+        "diag shear density 27 thin 28 29 30 bits long 31 33 34 sphere-layout-unit "
         f"{SPHERE} 62 67 71 T71-les 72 73 75 T76 T77 78 80 81 82 83 T84 "
         "regions installed install verify field-replay field-io bodies channel smaginput user "
         "fwh-p3 fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4 fwh-p5 fwh-planar"
@@ -736,7 +741,7 @@ SCRIPTS = {
     "Tools/package_runtime.sh": "installed install verify verify-state",
     "Tools/verification/CMakeLists.txt": "build installed install verify verify-state",
     "Tools/verification/compare_state.cpp": "build verify@sphere verify-state",
-    "Tools/amrex_layout.cpp": "regions",
+    "Tools/amrex_layout.cpp": "regions sphere-layout-unit",
     "CMakeLists.txt": "build consumer checkdeps installed install verify verify-state 08 grid-formats",
 }
 SCRIPTS["Tests/Core/StateStream.H"] = SCRIPTS["Tests/Core/StateStream.cpp"]
@@ -1170,6 +1175,8 @@ def affected(path: str) -> str | None:
                     jobs += " fwh-p5"
                 return jobs
     if path.startswith(("Benchmarks/", "Tests/")):
+        if file.match("Benchmarks/RefinedSphere3D/test_*.py"):
+            return "sphere-layout-unit"
         if file.match("test_*.py") or file.match("T*_unit.py"):
             return ""
         match = re.fullmatch(r"T(\d\d)_.+\.py", file.name)
@@ -1356,10 +1363,13 @@ def selection(result: dict, review: dict, changes: list[str]) -> dict:
         required["local:python3 -B -m unittest Tests.Reviews.test_user_input"] = sorted(
             readers
         )
+    rank_gpu = "Benchmarks/TGV3D/rank_gpu.py"
     unit_sources = {
+        "duct_log": ("Benchmarks/SquareDuct/T14_square_duct.py", rank_gpu),
         "incremental_build": ("Tools/incremental_build.py",),
         "mpi_profile": ("Tests/Core/T74_mpi_profile.py",),
         "population_budget": ("Tests/Core/T81_population_budget.py",),
+        "runtime_candidate": ("Tools/runtime_candidate.py",),
         "time_regression": ("Tools/time_regression.py",),
         "targeted_cases": (
             "Tests/Core/T10_lifecycle_contract.py",
@@ -1370,6 +1380,17 @@ def selection(result: dict, review: dict, changes: list[str]) -> dict:
         "user_config": ("Tests/Core/user_config.py",),
     }
     unit_paths = set()
+    refinement = [
+        path
+        for path in changes
+        if path == rank_gpu or Path(path).match("Benchmarks/Refinement/*.py")
+    ]
+    if refinement:
+        check = (
+            "python3 -B -m unittest discover -s Benchmarks/Refinement -p 'test_*.py'"
+        )
+        required[f"local:{check}"] = refinement
+        unit_paths.update(refinement)
     for name, paths in unit_sources.items():
         sources = {f"Tests/Reviews/test_{name}.py", *paths}.intersection(changes)
         if sources:
