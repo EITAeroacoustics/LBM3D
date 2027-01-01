@@ -660,7 +660,7 @@ SCRIPTS = {
     "Benchmarks/RefinedSphere3D/sphere_test_common.py": "33 34 58 61-base 71 sphere-layout-unit fwh-p3@les fwh-planar 75 bodies fwh-p4-r4",
     "Benchmarks/SquareDuctScaling/compare_scaling.py": "",
     "Benchmarks/SquareDuctScaling/cell_collision_20261212_n128.json": "",
-    "Benchmarks/TGV3D/mpi_log.py": "T16 T76 eb-wmles field-io",
+    "Benchmarks/TGV3D/mpi_log.py": "T16 T76 eb-wmles field-io 34 61-sparse-sponge trace",
     "Benchmarks/SquareDuctScaling/grids.json": "T16",
     "Benchmarks/SquareDuctScaling/workstation.json": "T16 field-io",
     "Benchmarks/ChannelWMLES/A5_20261218.sha256": "smagsamples channel",
@@ -1599,6 +1599,7 @@ def selection(result: dict, review: dict, changes: list[str]) -> dict:
     required = {job: why for job, why in scheduled.items() if job not in pending}
     select_assets(result, changes, required, pending)
     rank_gpu = "Benchmarks/TGV3D/rank_gpu.py"
+    mpi_log = "Benchmarks/TGV3D/mpi_log.py"
     unit_sources = {
         "checkpoint_io": (
             "Tests/Core/T77_checkpoint_io.py",
@@ -1606,6 +1607,7 @@ def selection(result: dict, review: dict, changes: list[str]) -> dict:
         ),
         "compare_scaling": (
             rank_gpu,
+            mpi_log,
             "Benchmarks/SquareDuctScaling/compare_scaling.py",
             "Benchmarks/SquareDuctScaling/cell_collision_20261212_n128.json",
             "Benchmarks/SquareDuctScaling/T16_square_duct_scaling.py",
@@ -1613,17 +1615,17 @@ def selection(result: dict, review: dict, changes: list[str]) -> dict:
             "Benchmarks/SquareDuctScaling/grids.json",
             *SCALING_REPORTS,
         ),
-        "d96_mapping": ("Tests/Core/T76_d96_mapping.py",),
+        "d96_mapping": ("Tests/Core/T76_d96_mapping.py", mpi_log),
         "duct_log": ("Benchmarks/SquareDuct/T14_square_duct.py", rank_gpu),
         "eb_scale": (
             "Tests/Preprocess/T72_eb_scale.py",
             "Tests/Core/T76_d96_mapping.py",
         ),
-        "field_io": ("Tests/Core/field_io_benchmark.py",),
+        "field_io": ("Tests/Core/field_io_benchmark.py", mpi_log),
         "incremental_build": ("Tools/incremental_build.py",),
         "installed_verify": ("Tools/verification/exaflow_verify.py",),
         "module_boundaries": ("Tools/check_module_boundaries.py",),
-        "mpi_exit": ("Tests/Core/trace_mpi_exit.py",),
+        "mpi_exit": ("Tests/Core/trace_mpi_exit.py", mpi_log),
         "mpi_profile": ("Tests/Core/T74_mpi_profile.py",),
         "package_targets": ("Tests/Core/T83_package_contract.py",),
         "plan_regression": ("Tools/plan_regression.py", *RETIRED_TESTS),
@@ -1640,6 +1642,7 @@ def selection(result: dict, review: dict, changes: list[str]) -> dict:
         ),
         "user_config": ("Tests/Core/user_config.py",),
         "user_input": INPUT_READER_FILES,
+        "wmles_targets": (mpi_log,),
     }
     unit_paths = set()
     refinement = [

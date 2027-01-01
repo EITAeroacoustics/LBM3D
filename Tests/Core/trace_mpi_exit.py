@@ -12,6 +12,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Benchmarks/TGV3D"))
 from rank_gpu import selected_devices  # noqa: E402
 from compare_field_summary import sha256  # noqa: E402
+from mpi_log import check_mpi_exit  # noqa: E402
 
 
 HERE = Path(__file__).resolve().parent
@@ -74,7 +75,10 @@ def completed_case(log, case):
     if case == "surfel":
         return log.splitlines().count("REFINED_SURFEL_PASS") == 1
     if case == "t16":
-        return len(re.findall(r"^CASE PACKAGE completed step=30 ", log, re.M)) == 1
+        return (
+            log.count("CASE PACKAGE completed step=") == 1
+            and re.search(r"^CASE PACKAGE completed step=30 ", log, re.M) is not None
+        )
     raise ValueError(f"unknown case {case}")
 
 
@@ -135,11 +139,13 @@ def inspect_exit(
     expected = {str(i) for i in range(rank_count)}
     if launcher_status != 0:
         issues.append(f"launcher exited {launcher_status}")
-    if (
-        not completed_case(log, "surfel" if surfel else case)
-        or "exiting improperly" in log
-    ):
-        issues.append("incomplete run or abnormal MPI termination")
+    # Merged launcher diagnostics may lack a parseable rank prefix.
+    try:
+        check_mpi_exit(log)
+    except ValueError as exc:
+        issues.append(str(exc))
+    if not completed_case(log, "surfel" if surfel else case):
+        issues.append("incomplete run")
 
     for pid, rank, time, event, rc in re.findall(
         r"^LBM_EXIT pid=([1-9]\d*) rank=(-?\d+) t=(\d+\.\d+) (\w+) rc=(-?\d+)$",
@@ -187,8 +193,6 @@ def inspect_exit(
         )
     if require_pmix and set(replies) != {row["pid"] for row in ranks.values()}:
         issues.append("PMIx evidence does not match rank PIDs")
-    if "finwait timeout fired" in log:
-        issues.append("PMIx finalize timeout")
 
     completed_waits = list(wait_records(waits))
     for rank, row in ranks.items():

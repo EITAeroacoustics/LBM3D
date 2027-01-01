@@ -40,8 +40,11 @@ class ExitTest(unittest.TestCase):
             log.replace("node-99@", "node-98@"),
             log.replace("node-99@1", "other-99@1", 1),
             log.replace("NORMALLY TERMINATED", "ABORTED", 1),
+            log + "[mpirun:merged] STATE TERMINATED WITHOUT SYNC\n",
+            log + "CASE PACKAGE completed step=600 time=2\n",
         ):
-            self.assertTrue(inspect_exit(bad, self.waits, 0)["issues"])
+            with self.subTest(log=bad):
+                self.assertTrue(inspect_exit(bad, self.waits, 0)["issues"])
 
     def test_split_wait4_requires_same_launcher_and_normal_status(self):
         waits = self.waits.replace(
@@ -81,6 +84,7 @@ class ExitTest(unittest.TestCase):
         self.assertFalse(inspect_exit(log, self.waits, 0, require_pmix=True)["issues"])
         for bad in (
             log.replace("_cbfunc received", " timeout fired", 1),
+            log + "finwait timeout fired\n",
             log.replace("finwait_cbfunc", "finalize sync", 1),
             log.replace("node:101", "node:100"),
             log + callbacks,
@@ -126,6 +130,8 @@ class ExitTest(unittest.TestCase):
             (self.log, self.waits, 1),
             (self.log, self.waits, None),
             (self.log.replace("step=30 ", "step=600 "), self.waits, 0),
+            (self.log + "CASE PACKAGE completed step=600 time=2\n", self.waits, 0),
+            (self.log + "STATE TERMINATED WITHOUT SYNC\n", self.waits, 0),
             (self.log.replace("SYNC REGISTERED", "MISSING", 1), self.waits, 0),
             (self.log.replace("NORMALLY TERMINATED", "ABORTED", 1), self.waits, 0),
             (self.log.replace("[node:99]", "[node:97]", 1), self.waits, 0),

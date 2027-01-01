@@ -168,6 +168,8 @@ def check_targets(work, launch, writer, solver, selected, *, default_only=False)
             cases.append((text, error))
         text = pre.replace("boundary.x_max.density", "boundary.reference_density")
         cases.append((text, "missing required key"))
+        for text, error in cases:
+            assert text != pre, f"Input fixture unchanged for {error}"
 
         # Only independent CPU rejections overlap. Each process must fail on its own.
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -203,22 +205,24 @@ def check_targets(work, launch, writer, solver, selected, *, default_only=False)
         launch(solver, zero, check=True, error="Missing or inconsistent Manifest")
         legacy.rename(support)
         reject_fifo(package / "EbWork")
-        routes = package / "EbRoutes"
         locality = zero if default_only else zero + "run.mapping = locality_sfc\n"
-        saved = routes.read_bytes()
-        routes.write_bytes(saved + b"extra")
-        launch(solver, locality, ranks=2, check=True, error="EbRoutes")
-        routes.unlink()
-        launch(solver, locality, ranks=2, check=True, error="EbRoutes")
-        routes.write_bytes(saved)
-        launch(solver, locality, ranks=2, check=True)
-        samples = package / "EbSamples"
-        saved_samples = samples.read_bytes()
-        samples.write_bytes(saved_samples + b"extra")
-        launch(solver, locality, ranks=2, check=True, error="EbSamples")
-        samples.unlink()
-        launch(solver, locality, ranks=2, check=True, error="EbSamples")
-        samples.write_bytes(saved_samples)
+        for name in ("EbRoutes", "EbSamples"):
+            table = package / name
+            # Keep the original table on disk even if a rejection check fails.
+            size = table.stat().st_size
+            try:
+                with table.open("ab") as stream:
+                    stream.write(b"extra")
+                launch(solver, locality, ranks=2, check=True, error=name)
+            finally:
+                os.truncate(table, size)
+            saved = table.rename(work / name)
+            try:
+                launch(solver, locality, ranks=2, check=True, error=name)
+            finally:
+                saved.rename(table)
+            if name == "EbRoutes":
+                launch(solver, locality, ranks=2, check=True)
         work_file = package / "EbWork"
         original = work_file.read_text()
         records = original.splitlines()
