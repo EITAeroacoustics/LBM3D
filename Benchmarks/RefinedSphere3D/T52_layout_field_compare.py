@@ -14,7 +14,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "Refinement"))
-from T27_fixed_refinement import RANK_WRAPPER, run_stream, sha256_file  # noqa: E402
+from T27_fixed_refinement import (  # noqa: E402
+    RANK_WRAPPER,
+    gpu_maps,
+    run_stream,
+    sha256_file,
+)
 from T34_sparse_sphere_bits import input_path  # noqa: E402
 from sphere_layout_reference import read_layout  # noqa: E402
 
@@ -102,6 +107,7 @@ def run_case(
     steps: int,
     viscosity: float,
     timeout: float,
+    device: str,
 ) -> dict:
     layout_path = case / "refinement_layout.txt"
     inputs = case / "inputs"
@@ -132,7 +138,7 @@ def run_case(
     ]
     exit_code, log, field = run_stream(
         command,
-        "0",
+        device,
         field_bytes,
         output / f"{label}.log",
         timeout,
@@ -179,10 +185,12 @@ def main() -> None:
         parser.error("Viscosity and timeout must be positive")
     contract = args.contract.resolve(strict=True)
     cases = [args.case_a.resolve(strict=True), args.case_b.resolve(strict=True)]
+    device = gpu_maps(1)["rank1"]
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     report = {
         "status": "running",
+        "gpu_map": device,
         "steps": args.steps,
         "viscosity": args.viscosity,
         "contract_sha256": sha256_file(contract),
@@ -202,6 +210,7 @@ def main() -> None:
                     args.steps,
                     args.viscosity,
                     args.timeout,
+                    device,
                 )
             )
             result_path.write_text(json.dumps(report, indent=2) + "\n")

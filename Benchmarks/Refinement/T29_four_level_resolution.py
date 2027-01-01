@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 import re
 import shlex
 import subprocess
@@ -16,6 +15,7 @@ from pathlib import Path
 
 from T27_fixed_refinement import (
     RANK_WRAPPER,
+    gpu_maps,
     parse_macros,
     run_plain,
     run_stream,
@@ -30,7 +30,6 @@ from T28_four_level import (
     REGIONS,
     TIMING,
     comparison_zones,
-    gpu_map,
     hierarchy_input_text,
     macro_stream_bytes,
     single_level_input_text,
@@ -137,6 +136,7 @@ def main() -> None:
     for label, digest in binaries.items():
         if old_binaries[label] != digest:
             raise ValueError(f"T29 and T28 use different {label} binaries")
+    mappings = gpu_maps(1, 2, 4) if args.timing_only else gpu_maps(1)
     args.run_root.mkdir(parents=True, exist_ok=False)
     result_path = args.run_root / "result.json"
     result: dict = {
@@ -177,7 +177,7 @@ def main() -> None:
             "gpu_inventory": version_output(
                 ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"]
             ),
-            "gpu_mapping": {"rank1": "0"},
+            "gpu_mapping": mappings,
             "rerun_command": shlex.join(
                 ["python3", str(Path(__file__).resolve()), *sys.argv[1:]]
             ),
@@ -189,15 +189,11 @@ def main() -> None:
 
     def preprocess_case(inputs: Path) -> None:
         log_path = args.run_root / f"preprocess-{inputs.stem}.log"
-        env = os.environ.copy()
-        env.pop("CUDA_VISIBLE_DEVICES", None)
-        env.pop("LBM_GPU_MAP", None)
         with log_path.open("w") as output:
             subprocess.run(
                 [str(preprocess), str(inputs)],
                 stdout=output,
                 stderr=subprocess.STDOUT,
-                env=env,
                 timeout=args.timeout,
                 check=True,
             )
@@ -220,7 +216,7 @@ def main() -> None:
         start = time.perf_counter()
         code, log, raw = run_stream(
             command,
-            "0",
+            mappings["rank1"],
             expected_bytes,
             log_path,
             args.timeout,
@@ -297,7 +293,7 @@ def main() -> None:
 
             if args.timing_only:
                 for ranks in (1, 2, 4):
-                    mapping = gpu_map(ranks)
+                    mapping = mappings[f"rank{ranks}"]
                     timing_commands = (
                         (
                             "hierarchy",

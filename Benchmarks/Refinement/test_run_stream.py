@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from T27_fixed_refinement import parse_macros, run_stream
+from T27_fixed_refinement import gpu_maps, parse_macros, run_stream
 
 
 class StreamTest(unittest.TestCase):
@@ -52,6 +52,26 @@ class StreamTest(unittest.TestCase):
             self.assertGreater(pid, 0)
             with self.assertRaises(ChildProcessError):
                 os.waitpid(pid, os.WNOHANG)
+
+    @patch.dict(os.environ, clear=True)
+    def test_gpu_maps_respect_active_allocation(self):
+        self.assertEqual(
+            gpu_maps(1, 2, 4), {"rank1": "0", "rank2": "0,2", "rank4": "0,1,2,3"}
+        )
+        os.environ["LBM_GPU_MAP"] = "3,1"
+        self.assertEqual(gpu_maps(2)["rank2"], "3,1")
+        os.environ["CUDA_VISIBLE_DEVICES"] = "1,3"
+        self.assertEqual(gpu_maps(1, 2), {"rank1": "3", "rank2": "3,1"})
+        for mapping in ("0,2", "1,1", "1", ""):
+            with (
+                patch.dict(os.environ, LBM_GPU_MAP=mapping),
+                self.assertRaises(SystemExit),
+            ):
+                gpu_maps(1, 2)
+        del os.environ["LBM_GPU_MAP"]
+        self.assertEqual(gpu_maps(2)["rank2"], "1,3")
+        with self.assertRaises(SystemExit):
+            gpu_maps(1, 2, 4)
 
     def test_complete(self):
         result = self.run_writer("out.write(b'abcd')")

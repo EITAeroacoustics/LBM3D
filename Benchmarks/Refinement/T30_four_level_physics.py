@@ -16,6 +16,7 @@ from pathlib import Path
 
 from T27_fixed_refinement import (
     RANK_WRAPPER,
+    gpu_maps,
     run_plain,
     run_stream,
     sha256_file,
@@ -28,7 +29,6 @@ from T28_four_level import (
     DONE,
     PRODUCTION_METRICS,
     FieldReference,
-    gpu_map,
     hierarchy_input_text,
     macro_stream_bytes,
     single_level_input_text,
@@ -169,6 +169,7 @@ def main() -> None:
             if old_binaries[label] != digest:
                 parser.error(f"The 32-cell report uses a different {label} binary")
     old_series = old_report["time_series"]
+    mappings = gpu_maps(1, 2, 4) if args.bitwise_only else gpu_maps(1)
     args.run_root.mkdir(parents=True, exist_ok=False)
     report_path = args.run_root / "result.json"
     report: dict = {
@@ -226,7 +227,7 @@ def main() -> None:
             ],
             "cuda_version": version_output(["/usr/local/cuda/bin/nvcc", "--version"]),
             "openmpi_version": version_output([args.mpirun, "--version"]),
-            "gpu_mapping": {"rank1": "0"},
+            "gpu_mapping": mappings,
             "rerun_command": shlex.join(
                 ["python3", str(Path(__file__).resolve()), *sys.argv[1:]]
             ),
@@ -239,15 +240,11 @@ def main() -> None:
     def preprocess_case(inputs: Path) -> None:
         label = inputs.stem
         log_path = args.run_root / f"preprocess-{label}.log"
-        environment = os.environ.copy()
-        environment.pop("CUDA_VISIBLE_DEVICES", None)
-        environment.pop("LBM_GPU_MAP", None)
         with log_path.open("w") as output:
             completed = subprocess.run(
                 [str(preprocess), str(inputs)],
                 stdout=output,
                 stderr=subprocess.STDOUT,
-                env=environment,
                 timeout=args.timeout,
                 check=False,
             )
@@ -282,7 +279,7 @@ def main() -> None:
         try:
             code, log, raw = run_stream(
                 command(binary, inputs, steps, "test.stream_macro=1"),
-                "0",
+                mappings["rank1"],
                 expected_bytes,
                 log_path,
                 args.timeout,
@@ -299,7 +296,7 @@ def main() -> None:
         log_path = args.run_root / f"production-{label}.log"
         code, log = run_plain(
             command(solver, inputs, steps, "lbm3d.metrics_interval=1"),
-            "0",
+            mappings["rank1"],
             log_path,
             args.timeout,
         )
@@ -351,7 +348,7 @@ def main() -> None:
                 analyzer.stdin.write(coarse_raw)
                 analyzer.stdin.close()
                 environment = os.environ.copy()
-                environment["LBM_GPU_MAP"] = "0"
+                environment["LBM_GPU_MAP"] = mappings["rank1"]
                 environment["LBM_REFINEMENT_MACRO_FIFO"] = str(fifo)
                 with solver_log_path.open("w") as output:
                     solver_process = subprocess.Popen(
@@ -484,11 +481,6 @@ def main() -> None:
                     "cross_rank_valid_19_component_storage_bytes_equal": True,
                     "composite_mass_and_momentum_relative_drift_max": 1e-8,
                 }
-                report["evidence"]["gpu_mapping"] = {
-                    "rank1": "0",
-                    "rank2": "0,2",
-                    "rank4": "0,1,2,3",
-                }
                 for steps in (0, 1, 2, 10):
                     reference = FieldReference()
                     for ranks in (1, 2, 4):
@@ -505,40 +497,20 @@ def main() -> None:
                             f"test.steps={steps}",
                             "test.stream_field=1",
                         ]
-                        code, log, raw = run_stream(
+                        stream = run_stream(
                             field_command,
-                            gpu_map(ranks),
+                            mappings[f"rank{ranks}"],
                             field_bytes,
                             log_path,
                             args.timeout,
                             "LBM_REFINEMENT_FIELD_FIFO",
                         )
-                        marker = HIERARCHY_FIELD.search(log)
-                        checks = CHECK.findall(log)
-                        same_field, digest = reference.compare(raw)
-                        passed = (
-                            code == 0
-                            and marker is not None
-                            and int(marker.group(1)) == field_bytes
-                            and len(checks) == 1
-                            and int(checks[0][0]) == ranks
-                            and int(checks[0][1]) == steps
-                            and float(checks[0][8]) < 1e-8
-                            and float(checks[0][9]) < 1e-8
-                            and same_field
-                            and "HIERARCHY_LEVEL_PASS" in log
+                        result = reference.bitwise_result(
+                            stream, log_path, HIERARCHY_FIELD, field_bytes, ranks, steps
                         )
-                        report["bitwise"][label] = {
-                            "passed": passed,
-                            "field_sha256": digest,
-                            "bytes": len(raw),
-                            "max_mass_drift": float(checks[0][8]) if checks else None,
-                            "max_momentum_drift": float(checks[0][9])
-                            if checks
-                            else None,
-                            "log": str(log_path),
-                        }
-                        del raw
+                        del stream
+                        report["bitwise"][label] = result
+                        passed = result["passed"]
                         save()
                         print(
                             f"bitwise {label}: {'passed' if passed else 'failed'}",

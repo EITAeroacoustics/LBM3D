@@ -1,9 +1,13 @@
 """Verify T14 checks measured completion before sampling the duct planes."""
 
+import os
 from pathlib import Path
+import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
-from Benchmarks.SquareDuct.T14_square_duct import check_run_log
+from Benchmarks.SquareDuct.T14_square_duct import check_run_log, main
 
 
 class DuctLogTest(unittest.TestCase):
@@ -13,6 +17,19 @@ class DuctLogTest(unittest.TestCase):
 
     def check(self, *lines):
         return check_run_log(Path("run.log"), "\n".join(lines), 32, 4, 8000, 4000)
+
+    @patch.dict(os.environ, LBM_GPU_MAP="3,1", clear=True)
+    def test_reject_partial_allocation_before_launch(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("subprocess.run") as launch:
+            root = Path(tmp) / "runs"
+            argv = ["T14", __file__, str(root), "--preprocess", __file__]
+            with (
+                patch.object(sys, "argv", argv),
+                self.assertRaisesRegex(SystemExit, "distinct GPU"),
+            ):
+                main()
+            launch.assert_not_called()
+            self.assertFalse(root.exists())
 
     def test_complete_run(self):
         self.assertEqual(

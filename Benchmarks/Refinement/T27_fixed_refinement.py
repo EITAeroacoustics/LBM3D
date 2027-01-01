@@ -25,6 +25,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RANK_WRAPPER = HERE.parent / "TGV3D" / "rank_gpu.py"
+sys.path.insert(0, str(RANK_WRAPPER.parent))
+from rank_gpu import selected_devices  # noqa: E402
+
 FIELD = re.compile(
     r"^REFINEMENT_FIELD_BITS coarse_cells=(\d+) fine_cells=(\d+) bytes=(\d+)$",
     re.M,
@@ -64,6 +67,17 @@ PRODUCTION_DONE = re.compile(
     r"fine_step=(\d+) level_steps=(\d+,\d+)$",
     re.M,
 )
+
+
+def gpu_maps(*counts: int) -> dict[str, str]:
+    """Validate all requested rank counts once, before creating any outputs."""
+    mappings = {}
+    for ranks in counts:
+        default = "0,2" if ranks == 2 else "0,1,2,3"
+        mappings[f"rank{ranks}"] = ",".join(
+            selected_devices(os.environ, ranks, default)
+        )
+    return mappings
 
 
 def input_text(
@@ -568,7 +582,10 @@ def sha256_file(path: Path) -> str:
 
 def source_snapshot_sha256(source_root: Path) -> str:
     digest = hashlib.sha256()
-    paths = [source_root / "CMakeLists.txt"]
+    paths = [
+        source_root / "CMakeLists.txt",
+        source_root / "Benchmarks/TGV3D/rank_gpu.py",
+    ]
     for directory in ("Source", "Tests/Core", "Benchmarks/Refinement"):
         paths.extend(
             path
@@ -612,6 +629,7 @@ def main() -> None:
     contract = args.contract.resolve(strict=True)
     full_fine_contract = args.full_fine_contract.resolve(strict=True)
     solver = args.solver.resolve(strict=True)
+    mappings = gpu_maps(1, 2, 4)
     args.run_root.mkdir(parents=True, exist_ok=False)
     report_path = args.run_root / "result.json"
     report: dict[str, object] = {
@@ -640,7 +658,7 @@ def main() -> None:
                     "--format=csv,noheader",
                 ]
             ),
-            "gpu_mapping": {"rank1": "0", "rank2": "0,2", "rank4": "0,1,2,3"},
+            "gpu_mapping": mappings,
             "meshes": {
                 "uniform_32": "coarse 32^3 + center fine 32^3, 2:1",
                 "tgv_64": "coarse 64^3 + center fine 64^3, 2:1",
@@ -679,13 +697,9 @@ def main() -> None:
                 package = temporary_path / f"{kind}-case"
                 inputs = temporary_path / f"{kind}.inputs"
                 inputs.write_text(input_text(kind, cells, package))
-                preprocess_env = os.environ.copy()
-                preprocess_env.pop("CUDA_VISIBLE_DEVICES", None)
-                preprocess_env.pop("LBM_GPU_MAP", None)
                 with (args.run_root / f"{kind}-preprocess.log").open("w") as output:
                     subprocess.run(
                         [str(preprocess), str(inputs)],
-                        env=preprocess_env,
                         stdout=output,
                         stderr=subprocess.STDOUT,
                         timeout=args.timeout,
@@ -711,7 +725,7 @@ def main() -> None:
                             str(inputs),
                             "test.reject_missing_snapshot=1",
                         ],
-                        "0",
+                        mappings["rank1"],
                         missing_snapshot_log,
                         args.timeout,
                     )
@@ -739,7 +753,7 @@ def main() -> None:
                                 str(inputs),
                                 f"test.invalid_geometry={probe}",
                             ],
-                            "0",
+                            mappings["rank1"],
                             geometry_log,
                             args.timeout,
                         )
@@ -762,11 +776,7 @@ def main() -> None:
                     reference: bytes | None = None
                     for ranks in (1, 2, 4):
                         key = f"{kind}:step{steps}:rank{ranks}"
-                        gpu_map = (
-                            "0,2"
-                            if ranks == 2
-                            else ",".join(str(index) for index in range(ranks))
-                        )
+                        gpu_map = mappings[f"rank{ranks}"]
                         command = [
                             args.mpirun,
                             "-np",
@@ -873,7 +883,9 @@ def main() -> None:
                         "lbm3d.metrics_interval=1",
                     ]
                     log_path = args.run_root / f"production-{key.replace(':', '-')}.log"
-                    code, log = run_plain(command, "0", log_path, args.timeout)
+                    code, log = run_plain(
+                        command, mappings["rank1"], log_path, args.timeout
+                    )
                     metrics = PRODUCTION_METRICS.findall(log)
                     done = PRODUCTION_DONE.findall(log)
                     final = (
@@ -936,7 +948,6 @@ def main() -> None:
                     ) as output:
                         subprocess.run(
                             [str(preprocess), str(full_fine_inputs)],
-                            env=preprocess_env,
                             stdout=output,
                             stderr=subprocess.STDOUT,
                             timeout=args.timeout,
@@ -958,7 +969,6 @@ def main() -> None:
                     ).open("w") as output:
                         subprocess.run(
                             [str(preprocess), str(baseline_inputs)],
-                            env=preprocess_env,
                             stdout=output,
                             stderr=subprocess.STDOUT,
                             timeout=args.timeout,
@@ -968,11 +978,7 @@ def main() -> None:
                         reference = None
                         for ranks in (1, 2, 4):
                             key = f"perturbation:{location}:rank{ranks}"
-                            gpu_map = (
-                                "0,2"
-                                if ranks == 2
-                                else ",".join(str(index) for index in range(ranks))
-                            )
+                            gpu_map = mappings[f"rank{ranks}"]
                             command = [
                                 args.mpirun,
                                 "-np",
@@ -1046,7 +1052,7 @@ def main() -> None:
                         ]
                         refined_code, refined_log, refined_raw = run_stream(
                             refined_command,
-                            "0",
+                            mappings["rank1"],
                             refined_bytes,
                             args.run_root / f"perturbation-{location}-macros.log",
                             args.timeout,
@@ -1068,7 +1074,7 @@ def main() -> None:
                         ]
                         full_code, full_log, full_raw = run_stream(
                             full_command,
-                            "0",
+                            mappings["rank1"],
                             full_bytes,
                             args.run_root / f"perturbation-{location}-reference.log",
                             args.timeout,
@@ -1107,7 +1113,7 @@ def main() -> None:
                         ]
                         baseline_code, baseline_log, baseline_raw = run_stream(
                             baseline_command,
-                            "0",
+                            mappings["rank1"],
                             coarse_bytes,
                             args.run_root / f"perturbation-{location}-coarse.log",
                             args.timeout,
@@ -1176,7 +1182,7 @@ def main() -> None:
                         log_path = args.run_root / f"{key.replace(':', '-')}.log"
                         code, log, field = run_stream(
                             command,
-                            "0",
+                            mappings["rank1"],
                             expected_bytes,
                             log_path,
                             args.timeout,
@@ -1216,7 +1222,7 @@ def main() -> None:
                     ]
                     refined_code, refined_log, refined_raw = run_stream(
                         refined_command,
-                        "0",
+                        mappings["rank1"],
                         refined_macro_bytes,
                         args.run_root / "tgv-refined-macros.log",
                         args.timeout,
@@ -1243,7 +1249,6 @@ def main() -> None:
                     ) as output:
                         subprocess.run(
                             [str(preprocess), str(reference_inputs)],
-                            env=preprocess_env,
                             stdout=output,
                             stderr=subprocess.STDOUT,
                             timeout=args.timeout,
@@ -1264,7 +1269,7 @@ def main() -> None:
                     ]
                     reference_code, reference_log, reference_raw = run_stream(
                         reference_command,
-                        "0",
+                        mappings["rank1"],
                         full_macro_bytes,
                         args.run_root / "tgv-full-fine-reference.log",
                         args.timeout,
@@ -1301,7 +1306,6 @@ def main() -> None:
                     ) as output:
                         subprocess.run(
                             [str(preprocess), str(baseline_inputs)],
-                            env=preprocess_env,
                             stdout=output,
                             stderr=subprocess.STDOUT,
                             timeout=args.timeout,
@@ -1320,7 +1324,7 @@ def main() -> None:
                     ]
                     baseline_code, baseline_log, baseline_raw = run_stream(
                         baseline_command,
-                        "0",
+                        mappings["rank1"],
                         coarse_macro_bytes,
                         args.run_root / "tgv-coarse-baseline.log",
                         args.timeout,
@@ -1406,7 +1410,6 @@ def main() -> None:
                     ) as output:
                         subprocess.run(
                             [str(preprocess), str(coarser_inputs)],
-                            env=preprocess_env,
                             stdout=output,
                             stderr=subprocess.STDOUT,
                             timeout=args.timeout,
@@ -1430,7 +1433,7 @@ def main() -> None:
                     ]
                     coarser_code, coarser_log, coarser_raw = run_stream(
                         coarser_command,
-                        "0",
+                        mappings["rank1"],
                         coarser_macro_bytes,
                         args.run_root / "tgv-coarser-refined.log",
                         args.timeout,
@@ -1482,11 +1485,7 @@ def main() -> None:
                     )
                     for ranks in (1, 2, 4):
                         key = f"tgv:rank{ranks}"
-                        gpu_map = (
-                            "0,2"
-                            if ranks == 2
-                            else ",".join(str(index) for index in range(ranks))
-                        )
+                        gpu_map = mappings[f"rank{ranks}"]
                         command = [
                             args.mpirun,
                             "-np",

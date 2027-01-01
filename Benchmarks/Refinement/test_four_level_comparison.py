@@ -2,6 +2,7 @@
 
 import hashlib
 from itertools import product
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -45,6 +46,41 @@ class FourLevelComparison(unittest.TestCase):
                 self.assertFalse(
                     physics.refined_progress_matches(log.replace(before, after, 1), 2)
                 )
+
+    def test_bitwise_criteria(self):
+        reference = hierarchy.FieldReference()
+        check = (
+            "HIERARCHY_LEVEL_CHECK ranks=2 levels=4 step=10 time=10 mass_initial=1 "
+            "mass_final=1 momentum_initial=0,0,0 momentum_final=0,0,0 kinetic_final=0 "
+            "max_mass_drift=0 max_momentum_drift=0"
+        )
+        log = (
+            "HIERARCHY_FIELD_BITS levels=4 cells=4096,512,512,8 bytes=3\n"
+            f"{check}\nHIERARCHY_LEVEL_PASS"
+        )
+
+        def passed(text, pattern=hierarchy.THIN_FIELD, code=0, raw=b"abc"):
+            return reference.bitwise_result(
+                (code, text, raw), Path("run.log"), pattern, 3, 2, 10
+            )["passed"]
+
+        large = log.replace("4096,512,512,8", "262144,262144,262144,262144")
+        self.assertTrue(passed(large, physics.HIERARCHY_FIELD))
+        self.assertFalse(passed(large))
+        self.assertTrue(passed(log))
+        self.assertFalse(passed(log, code=17))
+        self.assertFalse(passed(log, raw=b"abd"))
+        self.assertFalse(passed(log + "\n" + check))
+        for old, new in (
+            ("ranks=2", "ranks=4"),
+            ("step=10", "step=1"),
+            ("bytes=3", "bytes=2"),
+            ("HIERARCHY_LEVEL_PASS", ""),
+            ("mass_drift=0", "mass_drift=1e-8"),
+            ("momentum_drift=0", "momentum_drift=1e-8"),
+        ):
+            with self.subTest(old=old):
+                self.assertFalse(passed(log.replace(old, new)))
 
     def test_reference_reuses_hash_only_for_equal_bytes(self):
         digest = hashlib.sha256(b"abc").hexdigest()

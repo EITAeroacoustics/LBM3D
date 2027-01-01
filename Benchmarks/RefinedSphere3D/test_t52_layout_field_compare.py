@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import os
 import struct
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from T52_layout_field_compare import NCOMP, canonical_hashes  # noqa: E402
+from T52_layout_field_compare import NCOMP, canonical_hashes, main  # noqa: E402
 
 
 def packed(boxes: list[tuple[int, ...]]) -> bytes:
@@ -24,6 +27,18 @@ def packed(boxes: list[tuple[int, ...]]) -> bytes:
 
 
 class CanonicalFieldTest(unittest.TestCase):
+    @patch.dict(os.environ, CUDA_VISIBLE_DEVICES="1,3", LBM_GPU_MAP="0")
+    def test_invalid_device_creates_no_report(self):
+        with tempfile.TemporaryDirectory() as root:
+            out = Path(root) / "result"
+            args = ["T52", __file__, root, root, str(out)]
+            with (
+                patch.object(sys, "argv", args),
+                self.assertRaisesRegex(SystemExit, "outside CUDA_VISIBLE_DEVICES"),
+            ):
+                main()
+            self.assertFalse(out.exists())
+
     def test_retiling_and_box_order_preserve_physical_hash(self) -> None:
         whole = [(0, 0, 0, 4, 2, 2)]
         split = [

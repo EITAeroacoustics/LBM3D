@@ -18,6 +18,7 @@ HERE = Path(__file__).resolve().parent
 RANK_WRAPPER = HERE.parent / "TGV3D" / "rank_gpu.py"
 sys.path.insert(0, str(RANK_WRAPPER.parent))
 from plane_hdf5 import plane_rows  # noqa: E402
+from rank_gpu import selected_devices  # noqa: E402
 
 HALO = re.compile(r"rank0_send_values=(\d+)/")
 ARENA = re.compile(
@@ -25,6 +26,7 @@ ARENA = re.compile(
     r"\[(\d+) \.\.\. (\d+)\]"
 )
 DOMAIN_WIDTH = 16.0
+DEFAULT_GPU_MAP = "0,1,2,3"
 BASE_RESOLUTION = 16
 BASE_TIME = 2000.0
 BASE_NU = 0.06
@@ -209,26 +211,23 @@ def run(
     directory: Path,
     steady_run: bool,
 ) -> dict:
+    devices = selected_devices(os.environ, ranks, DEFAULT_GPU_MAP)
     directory.mkdir()
     package_temp = tempfile.TemporaryDirectory(dir=directory)
     package = Path(package_temp.name).name + "/case"
     steps, physical_time = make_input(n, directory, package, steady_run)
-    prepare_env = os.environ.copy()
-    prepare_env.pop("CUDA_VISIBLE_DEVICES", None)
-    prepare_env.pop("LBM_GPU_MAP", None)
     prepare = [str(preprocess), "--config", "preprocess.inputs"]
     with (directory / "preprocess.log").open("w") as output:
         subprocess.run(
             prepare,
             cwd=directory,
-            env=prepare_env,
             stdout=output,
             stderr=subprocess.STDOUT,
             check=True,
         )
     env = os.environ.copy()
     env["AMREX_THE_ARENA_INIT_SIZE"] = "0"
-    env["LBM_GPU_MAP"] = ",".join(str(gpu) for gpu in range(ranks))
+    env["LBM_GPU_MAP"] = ",".join(devices)
     command = [
         mpirun,
         "-np",
@@ -301,6 +300,8 @@ def main() -> None:
     args.run_root = args.run_root.resolve()
     binary = args.binary.resolve(strict=True)
     preprocess = args.preprocess.resolve(strict=True)
+    # Reject incomplete allocations before running the three single-rank cases.
+    selected_devices(os.environ, 4, DEFAULT_GPU_MAP)
     args.run_root.mkdir(parents=True, exist_ok=False)
     report = {
         "status": "running",

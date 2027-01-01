@@ -13,6 +13,7 @@ import numpy as np
 from T28_four_level import hierarchy_input_text, hierarchy_macro_bytes
 from T27_fixed_refinement import (
     RANK_WRAPPER,
+    gpu_maps,
     input_text,
     run_stream,
     parse_macros,
@@ -217,7 +218,7 @@ def first_step_test():
     return checks
 
 
-def four_level_check(temp, root, pre, hierarchy):
+def four_level_check(temp, root, pre, hierarchy, device):
     widths = (16, 32, 64, 128)
     case = Path(temp) / "four.inputs"
     case.write_text(hierarchy_input_text("tgv", Path(temp) / "four"))
@@ -246,7 +247,7 @@ def four_level_check(temp, root, pre, hierarchy):
         ]
         log = root / f"four-{step}.log"
         code, text, raw = run_stream(
-            cmd, "0", hierarchy_macro_bytes(), log, 180, "LBM_REFINEMENT_MACRO_FIFO"
+            cmd, device, hierarchy_macro_bytes(), log, 180, "LBM_REFINEMENT_MACRO_FIFO"
         )
         if code or "HIERARCHY_LEVEL_PASS" not in text:
             raise RuntimeError(log)
@@ -268,6 +269,7 @@ def main():
     parser.add_argument("build", type=Path)
     parser.add_argument("root", type=Path)
     args = parser.parse_args()
+    device = gpu_maps(1)["rank1"]
     root = args.root.resolve()
     root.mkdir(parents=True, exist_ok=False)
     pre = args.preprocess.resolve(strict=True)
@@ -277,13 +279,16 @@ def main():
         strict=True
     )
     report = dict(
+        gpu_map=device,
         binaries={f.name: sha256_file(f) for f in (pre, level, single, hierarchy)},
         steps={},
     )
     report["first_step_fine_rms"] = first_step_test()
     print(report["first_step_fine_rms"], flush=True)
     with tempfile.TemporaryDirectory(dir=root) as temp:
-        report["four_max_difference"] = four_level_check(temp, root, pre, hierarchy)
+        report["four_max_difference"] = four_level_check(
+            temp, root, pre, hierarchy, device
+        )
         levels = [initial(64, range(64)), initial(128, range(32, 96))]
         previous = 0
         cases = {}
@@ -320,7 +325,7 @@ def main():
             size = (4 + 24 * (n // 32) ** 3 + 32 * n**3) * (2 if pair else 1)
             log = root / f"{label}-{t}.log"
             code, text, raw = run_stream(
-                cmd, "0", size, log, 180, "LBM_REFINEMENT_MACRO_FIFO"
+                cmd, device, size, log, 180, "LBM_REFINEMENT_MACRO_FIFO"
             )
             marker = "REFINEMENT_LEVEL_PASS" if pair else "FULL_FINE_REFERENCE_PASS"
             if code or len(raw) != size or marker not in text:

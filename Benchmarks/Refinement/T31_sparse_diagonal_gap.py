@@ -7,7 +7,7 @@ import hashlib
 import re
 from pathlib import Path
 
-from T27_fixed_refinement import RANK_WRAPPER, run_stream
+from T27_fixed_refinement import RANK_WRAPPER, gpu_maps, run_stream
 
 
 CHECK = re.compile(
@@ -31,11 +31,12 @@ def main() -> None:
     parser.add_argument("--population-bytes", type=int, choices=(4, 8), default=4)
     args = parser.parse_args()
 
+    mappings = gpu_maps(1, 2, 4)
     args.run_root.mkdir(parents=True, exist_ok=True)
     expected_bytes = (4096 + 16) * 19 * args.population_bytes
     reference: bytes | None = None
     for ranks in (1, 2, 4):
-        gpu_map = "0,2" if ranks == 2 else ",".join(map(str, range(ranks)))
+        devices = mappings[f"rank{ranks}"]
         command = [
             args.mpirun,
             "-np",
@@ -48,7 +49,7 @@ def main() -> None:
         log_path = args.run_root / f"sparse-gap-rank{ranks}.log"
         exit_code, log, field = run_stream(
             command,
-            gpu_map,
+            devices,
             expected_bytes,
             log_path,
             args.timeout,
@@ -77,7 +78,7 @@ def main() -> None:
         print(
             f"ranks={ranks} field_sha256={hashlib.sha256(field).hexdigest()} "
             f"half_difference={matches[0][1]} full_difference={matches[0][2]} "
-            f"mass_drift={matches[0][5]}"
+            f"mass_drift={matches[0][5]} gpu_map={devices}"
         )
 
 

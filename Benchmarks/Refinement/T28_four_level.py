@@ -16,6 +16,7 @@ from pathlib import Path
 
 from T27_fixed_refinement import (
     RANK_WRAPPER,
+    gpu_maps,
     parse_macros,
     run_plain,
     run_stream,
@@ -146,10 +147,6 @@ def single_level_input_text(
     )
 
 
-def gpu_map(ranks: int) -> str:
-    return "0,2" if ranks == 2 else ",".join(str(index) for index in range(ranks))
-
-
 def macro_stream_bytes(cells: int, box_size: int) -> int:
     box_count = (cells // box_size) ** 3
     return 4 + 24 * box_count + cells**3 * 4 * 8
@@ -172,6 +169,42 @@ class FieldReference:
         if field == self.reference:
             return True, self.digest
         return False, hashlib.sha256(field).hexdigest()
+
+    def bitwise_result(
+        self,
+        stream: tuple[int, str, bytes],
+        log_path: Path,
+        field_pattern: re.Pattern,
+        field_bytes: int,
+        ranks: int,
+        steps: int,
+    ) -> dict:
+        code, log, raw = stream
+        marker = field_pattern.search(log)
+        checks = CHECK.findall(log)
+        same_field, digest = self.compare(raw)
+        mass = float(checks[0][8]) if checks else None
+        momentum = float(checks[0][9]) if checks else None
+        passed = (
+            code == 0
+            and marker is not None
+            and int(marker.group(1)) == field_bytes
+            and len(checks) == 1
+            and int(checks[0][0]) == ranks
+            and int(checks[0][1]) == steps
+            and mass < 1e-8
+            and momentum < 1e-8
+            and same_field
+            and "HIERARCHY_LEVEL_PASS" in log
+        )
+        return {
+            "passed": passed,
+            "field_sha256": digest,
+            "bytes": len(raw),
+            "max_mass_drift": mass,
+            "max_momentum_drift": momentum,
+            "log": str(log_path),
+        }
 
 
 def comparison_zones(width: int, regions: tuple, band: int):
@@ -358,6 +391,7 @@ def main() -> None:
     package_contract = args.package_contract.resolve(strict=True)
     full_fine_contract = args.full_fine_contract.resolve(strict=True)
     solver = args.solver.resolve(strict=True)
+    mappings = gpu_maps(1, 2, 4)
     args.run_root.mkdir(parents=True, exist_ok=False)
     report: dict = {
         "status": "running",
@@ -396,7 +430,7 @@ def main() -> None:
             "gpu_inventory": version_output(
                 ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"]
             ),
-            "gpu_mapping": {"rank1": "0", "rank2": "0,2", "rank4": "0,1,2,3"},
+            "gpu_mapping": mappings,
             "meshes": "L0 16^3; L1/L2/L3 each 16^3 valid cells; 2:1; full fine 128^3",
             "timing_window": "10 warmup + 50 measured coarse steps",
             "peak_memory_definition": "AMReX The Arena max allocated MB per rank",
@@ -412,14 +446,10 @@ def main() -> None:
         report_path.write_text(json.dumps(report, indent=2) + "\n")
 
     def preprocess_case(inputs: Path) -> None:
-        env = os.environ.copy()
-        env.pop("CUDA_VISIBLE_DEVICES", None)
-        env.pop("LBM_GPU_MAP", None)
         log_path = args.run_root / f"preprocess-{inputs.stem}.log"
         with log_path.open("w") as output:
             subprocess.run(
                 [str(preprocess), str(inputs)],
-                env=env,
                 stdout=output,
                 stderr=subprocess.STDOUT,
                 timeout=args.timeout,
@@ -468,7 +498,7 @@ def main() -> None:
         log_path = args.run_root / f"{label}-hierarchy-macros.log"
         code, log, raw = run_stream(
             command,
-            "0",
+            mappings["rank1"],
             hierarchy_macro_bytes(),
             log_path,
             args.timeout,
@@ -489,7 +519,7 @@ def main() -> None:
         log_path = args.run_root / f"{label}-single-macros.log"
         code, log, raw = run_stream(
             command,
-            "0",
+            mappings["rank1"],
             macro_stream_bytes(cells, min(32, cells)),
             log_path,
             args.timeout,
@@ -534,41 +564,22 @@ def main() -> None:
                     for ranks in (1, 2, 4):
                         label = f"step{steps}:rank{ranks}"
                         log_path = args.run_root / f"thin-{label.replace(':', '-')}.log"
-                        code, log, raw = run_stream(
+                        stream = run_stream(
                             contract_command(
                                 inputs, steps, ranks, ["test.stream_field=1"]
                             ),
-                            gpu_map(ranks),
+                            mappings[f"rank{ranks}"],
                             field_bytes,
                             log_path,
                             args.timeout,
                             "LBM_REFINEMENT_FIELD_FIFO",
                         )
-                        marker = THIN_FIELD.search(log)
-                        checks = CHECK.findall(log)
-                        same_field, digest = reference.compare(raw)
-                        passed = (
-                            code == 0
-                            and marker is not None
-                            and int(marker.group(1)) == field_bytes
-                            and len(checks) == 1
-                            and int(checks[0][0]) == ranks
-                            and int(checks[0][1]) == steps
-                            and float(checks[0][8]) < 1e-8
-                            and float(checks[0][9]) < 1e-8
-                            and same_field
-                            and "HIERARCHY_LEVEL_PASS" in log
+                        result = reference.bitwise_result(
+                            stream, log_path, THIN_FIELD, field_bytes, ranks, steps
                         )
-                        report["thin_patch"]["cases"][label] = {
-                            "passed": passed,
-                            "field_sha256": digest,
-                            "bytes": len(raw),
-                            "max_mass_drift": float(checks[0][8]) if checks else None,
-                            "max_momentum_drift": float(checks[0][9])
-                            if checks
-                            else None,
-                            "log": str(log_path),
-                        }
+                        del stream
+                        report["thin_patch"]["cases"][label] = result
+                        passed = result["passed"]
                         save()
                         print(
                             f"thin {label}: {'passed' if passed else 'failed'}",
@@ -588,7 +599,9 @@ def main() -> None:
                     "max_step=10",
                     "lbm3d.metrics_interval=1",
                 ]
-                code, log = run_plain(production_command, "0", log_path, args.timeout)
+                code, log = run_plain(
+                    production_command, mappings["rank1"], log_path, args.timeout
+                )
                 done = DONE.findall(log)
                 report["thin_patch"]["production_positive"] = (
                     code == 0
@@ -635,7 +648,7 @@ def main() -> None:
                 contract_command(
                     packages["uniform"], 0, 1, ["test.reject_partial_base=1"]
                 ),
-                gpu_map(1),
+                mappings["rank1"],
                 partial_base_log,
                 args.timeout,
             )
@@ -680,7 +693,7 @@ def main() -> None:
                 log_path = args.run_root / f"{label}.log"
                 code, log = run_plain(
                     contract_command(packages["uniform"], 0, 1, [f"test.{option}"]),
-                    gpu_map(1),
+                    mappings["rank1"],
                     log_path,
                     args.timeout,
                 )
@@ -707,7 +720,7 @@ def main() -> None:
                     ]
                     log_path = args.run_root / f"package-{name}-rank{ranks}.log"
                     code, log = run_plain(
-                        command, gpu_map(ranks), log_path, args.timeout
+                        command, mappings[f"rank{ranks}"], log_path, args.timeout
                     )
                     passed = (
                         code == 0
@@ -736,7 +749,7 @@ def main() -> None:
                         log_path = args.run_root / f"{key.replace(':', '-')}.log"
                         code, log, field = run_stream(
                             command,
-                            gpu_map(ranks),
+                            mappings[f"rank{ranks}"],
                             expected_field_bytes,
                             log_path,
                             args.timeout,
@@ -785,7 +798,9 @@ def main() -> None:
                     ]
                     key = f"{name}:step{steps}"
                     log_path = args.run_root / f"production-{key.replace(':', '-')}.log"
-                    code, log = run_plain(command, "0", log_path, args.timeout)
+                    code, log = run_plain(
+                        command, mappings["rank1"], log_path, args.timeout
+                    )
                     done = DONE.findall(log)
                     moments = PRODUCTION_METRICS.findall(log)
                     expected = contract_rank1[name, steps]
@@ -939,7 +954,7 @@ def main() -> None:
                         log_path = args.run_root / f"{key.replace(':', '-')}.log"
                         code, log, field = run_stream(
                             command,
-                            gpu_map(ranks),
+                            mappings[f"rank{ranks}"],
                             expected_field_bytes,
                             log_path,
                             args.timeout,
@@ -1019,7 +1034,9 @@ def main() -> None:
                 )
                 key = f"rank{ranks}"
                 log_path = args.run_root / f"timing-{key}.log"
-                code, log = run_plain(command, gpu_map(ranks), log_path, args.timeout)
+                code, log = run_plain(
+                    command, mappings[f"rank{ranks}"], log_path, args.timeout
+                )
                 timing = TIMING.search(log)
                 arena = ARENA.search(log)
                 passed = code == 0 and timing is not None and arena is not None
@@ -1043,7 +1060,7 @@ def main() -> None:
                 )
                 full_log_path = args.run_root / f"full-fine-timing-{key}.log"
                 full_code, full_log = run_plain(
-                    full_command, gpu_map(ranks), full_log_path, args.timeout
+                    full_command, mappings[f"rank{ranks}"], full_log_path, args.timeout
                 )
                 full_timing = FULL_FINE_TIMING.search(full_log)
                 full_arena = ARENA.search(full_log)
