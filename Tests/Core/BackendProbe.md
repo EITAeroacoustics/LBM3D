@@ -1,6 +1,6 @@
 # CPU 与 CUDA 共用计算探针
 
-从同一份源码构建两个可选的 `lbm3d_backend_probe` 目标。CPU 端使用前处理器依赖，CUDA 端使用求解器依赖。探针固定检查 FP32 存储与 FP64 计算，没有链接求解器或更改生产执行策略。使用新的输出目录，单秩各运行一次。
+从同一份源码构建两个可选的 `lbm3d_backend_probe` 目标。CPU 端使用前处理器依赖，CUDA 端使用求解器依赖。探针固定检查 FP32 存储与 FP64 计算，没有链接求解器或更改生产执行策略。使用新的输出目录，单秩各运行一次。直接启动的探针不读取 `LBM_GPU_MAP`，运行 CUDA 探针前须将 `CUDA_VISIBLE_DEVICES` 限定为本次获分配的一张卡。
 
 ```sh
 python3 -B Tools/incremental_build.py "$CPU" lbm3d_backend_probe
