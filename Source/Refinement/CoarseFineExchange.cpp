@@ -4,7 +4,6 @@
 #include <DeviceTable.H>
 #include <LBM3D.H>
 #include <MpiProfile.H>
-#include <AMReX_GpuLaunch.H>
 #include <AMReX_ParallelContext.H>
 #include <AMReX_Vector.H>
 
@@ -125,7 +124,7 @@ void Copy(Gpu::DeviceVector<Tile> const& tiles, FineTransfer phase,
   auto const* jobs = tiles.data();
   auto const level_fields = level.arrays();
   auto const shell_fields = shell.arrays();
-  ParallelFor<tile_size>(
+  TransferFor<tile_size>(
       Long(tiles.size()) * tile_size,
       [=] AMREX_GPU_DEVICE(Long thread) noexcept {
         auto const& tile = jobs[thread / tile_size];

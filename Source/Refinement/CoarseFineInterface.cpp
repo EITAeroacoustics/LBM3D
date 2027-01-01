@@ -18,6 +18,7 @@ using namespace amrex;
 namespace lbm3d {
 
 using Access = detail::CoarseFineStateAccess;
+using detail::TransferFor;
 
 namespace {
 
@@ -133,7 +134,7 @@ void LaunchIncoming(detail::CoarseFineExchange::IncomingTiles tiles,
   constexpr int tile_size = detail::CoarseFineExchange::tile_size;
   if (tiles.count == 0)
     return;
-  ParallelFor<tile_size>(tiles.count * tile_size, [=] AMREX_GPU_DEVICE(
+  TransferFor<tile_size>(tiles.count * tile_size, [=] AMREX_GPU_DEVICE(
                                                       Long thread) noexcept {
     Long const index = thread / tile_size;
     auto const& tile = index < tiles.local_count
@@ -347,21 +348,19 @@ void CoarseFineInterface::RestrictFineToCoarse() {
   auto const* groups = m_restriction_groups.data();
   Long const count = m_restriction_groups.size();
   if (count) {
-    ParallelFor<128>(count * d3q19::ndir * lanes,
-                     [=] AMREX_GPU_DEVICE(Long thread) noexcept {
-                       Long const group = thread / lanes;
-                       Long const row = group / d3q19::ndir;
-                       int const local = groups[row];
-                       auto const& box = boxes[local];
-                       Long const index =
-                           (row - box.first_group) * lanes + thread % lanes;
-                       if (index >= Long(box.cells.numPts()))
-                         return;
-                       auto const [i, j, k] = box.cells(index);
-                       int const q = group % d3q19::ndir;
-                       outputs[local](i, j, k, q) =
-                           coalesce_population(local, i, j, k, q);
-                     });
+    TransferFor<128>(count * d3q19::ndir * lanes, [=] AMREX_GPU_DEVICE(
+                                                      Long thread) noexcept {
+      Long const group = thread / lanes;
+      Long const row = group / d3q19::ndir;
+      int const local = groups[row];
+      auto const& box = boxes[local];
+      Long const index = (row - box.first_group) * lanes + thread % lanes;
+      if (index >= Long(box.cells.numPts()))
+        return;
+      auto const [i, j, k] = box.cells(index);
+      int const q = group % d3q19::ndir;
+      outputs[local](i, j, k, q) = coalesce_population(local, i, j, k, q);
+    });
   }
   // The first halo preceded physical closure. Restriction refreshes ghosts
   // from valid slots that do not contain the receiving FAB's extrapolation.

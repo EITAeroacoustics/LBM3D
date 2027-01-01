@@ -3,6 +3,7 @@
 
 #include <PopulationMessages.H>
 #include <AMReX_GpuContainers.H>
+#include <AMReX_GpuLaunch.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_IntVect.H>
 #include <AMReX_Vector.H>
@@ -11,6 +12,16 @@
 #include <vector>
 
 namespace lbm3d::detail {
+
+// Each lane owns its destination slots. CPU workers join before the next
+// transfer or MPI call. CUDA retains the launch width chosen by each kernel.
+template <int Width, class F> void TransferFor(amrex::Long n, F const& work) {
+#ifdef AMREX_USE_GPU
+  amrex::ParallelFor<Width>(n, work);
+#else
+  amrex::ParallelForOMP(n, work);
+#endif
+}
 
 // A is a valid fine cell, B=A+e_q is in the exterior shell. The first
 // substep also needs C=B+e_q, which can belong to a different shell FAB
