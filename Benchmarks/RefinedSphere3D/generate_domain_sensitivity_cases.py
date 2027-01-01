@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 from pathlib import Path
 
 from T33_sparse_sphere import input_text, layout_counts
 from sphere_layout_reference import Box, check_layout, read_layout, tiles, write_layout
+from sphere_test_common import sha256_file, write_sphere_stl
 
 
 HERE = Path(__file__).resolve().parent
@@ -22,6 +22,17 @@ GRID_EDGE = 32
 
 def base_boxes(cells: tuple[int, int, int]) -> list[Box]:
     return tiles((0, 0, 0, *cells), GRID_EDGE)
+
+
+def read_reference(
+    parser: argparse.ArgumentParser, path: Path
+) -> tuple[list[list[Box]], str]:
+    path = path.resolve(strict=True)
+    reference = read_layout(path, expected_levels=4)
+    if sorted(reference[0]) != sorted(base_boxes(BASE_CELLS)):
+        parser.error("Expected a four-level sphere layout on the base domain")
+    check_layout(reference)
+    return reference, sha256_file(path)
 
 
 def replace_setting(source: str, name: str, value: str) -> str:
@@ -69,10 +80,11 @@ def write_case(
     levels = transformed_layout(reference, cells, shifts)
     write_layout(layout_path, levels)
     level_cells = layout_counts(layout_path)
-    source = input_text(package_path, layout_path, 5)
-    from sphere_test_common import write_sphere_stl
-
-    write_sphere_stl(output / "sphere.stl", tuple(map(float, center)), 6.0, 5)
+    stl = output / "sphere.stl"
+    write_sphere_stl(stl, tuple(map(float, center)), 6.0, 5)
+    source = input_text(
+        package_path, layout_path, 5, stl_file=stl, x_sponge_cells=(12, 12)
+    )
     for name, value in (
         ("geometry.prob_lo", " ".join(map(str, prob_lo))),
         ("geometry.prob_hi", " ".join(map(str, prob_hi))),
@@ -82,14 +94,13 @@ def write_case(
         ("sphere.center_z", str(center[2])),
     ):
         source = replace_setting(source, name, value)
-    source += "sponge.x_min.thickness_cells = 12\nsponge.x_max.thickness_cells = 12\n"
     input_path = output / "inputs"
     input_path.write_text(source)
     report = {
         "status": "prepared_not_run",
         "source_layout_sha256": source_hash,
-        "layout_sha256": hashlib.sha256(layout_path.read_bytes()).hexdigest(),
-        "input_sha256": hashlib.sha256(input_path.read_bytes()).hexdigest(),
+        "layout_sha256": sha256_file(layout_path),
+        "input_sha256": sha256_file(input_path),
         "prob_lo": prob_lo,
         "prob_hi": prob_hi,
         "base_cells": cells,
@@ -120,16 +131,7 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     parser.add_argument("--base-layout", type=Path, default=DEFAULT_LAYOUT)
     args = parser.parse_args()
-    reference_path = args.base_layout.resolve(strict=True)
-    reference = read_layout(reference_path)
-    if (
-        len(reference) != 4
-        or any(not boxes for boxes in reference)
-        or sorted(reference[0]) != sorted(base_boxes(BASE_CELLS))
-    ):
-        parser.error("Expected a four-level sphere layout on the base domain")
-    check_layout(reference)
-    source_hash = hashlib.sha256(reference_path.read_bytes()).hexdigest()
+    reference, source_hash = read_reference(parser, args.base_layout)
     output_root = args.output.resolve()
     output_root.mkdir(parents=True, exist_ok=False)
     variants = {

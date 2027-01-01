@@ -3,24 +3,24 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 from pathlib import Path
 
 from T33_sparse_sphere import input_text, layout_counts
-from generate_domain_sensitivity_cases import BASE_CELLS, base_boxes, replace_setting
+from generate_domain_sensitivity_cases import (
+    DEFAULT_LAYOUT,
+    base_boxes,
+    read_reference,
+    replace_setting,
+)
 from sphere_layout_reference import (
     Box,
     check_layout,
     fill_parent_guard,
-    read_layout,
     write_layout,
 )
-
-
-HERE = Path(__file__).resolve().parent
-DEFAULT_LAYOUT = HERE / "sphere_shell_wake_l1_l2_layout.txt"
+from sphere_test_common import sha256_file
 
 
 def scaled_layout(
@@ -93,19 +93,17 @@ def write_case(
     surface_cells = check_surface_support(levels, coarse_width / 8)
     write_layout(layout_path, levels)
     level_cells = layout_counts(layout_path)
-    source = input_text(package_path, layout_path, 5)
-    source = replace_setting(source, "amr.n_cell", " ".join(map(str, cells)))
-    source += (
-        f"sponge.x_min.thickness_cells = {sponge_cells}\n"
-        f"sponge.x_max.thickness_cells = {sponge_cells}\n"
+    source = input_text(
+        package_path, layout_path, 5, x_sponge_cells=(sponge_cells, sponge_cells)
     )
+    source = replace_setting(source, "amr.n_cell", " ".join(map(str, cells)))
     input_path = output / "inputs"
     input_path.write_text(source)
     report = {
         "status": "prepared_not_run",
         "source_layout_sha256": source_hash,
-        "layout_sha256": hashlib.sha256(layout_path.read_bytes()).hexdigest(),
-        "input_sha256": hashlib.sha256(input_path.read_bytes()).hexdigest(),
+        "layout_sha256": sha256_file(layout_path),
+        "input_sha256": sha256_file(input_path),
         "physical_domain": [384, 192, 192],
         "prob_lo": [0, 0, 0],
         "prob_hi": [384, 192, 192],
@@ -143,16 +141,7 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     parser.add_argument("--base-layout", type=Path, default=DEFAULT_LAYOUT)
     args = parser.parse_args()
-    reference_path = args.base_layout.resolve(strict=True)
-    reference = read_layout(reference_path)
-    if (
-        len(reference) != 4
-        or any(not boxes for boxes in reference)
-        or sorted(reference[0]) != sorted(base_boxes(BASE_CELLS))
-    ):
-        parser.error("Expected a four-level sphere layout on the base domain")
-    check_layout(reference)
-    source_hash = hashlib.sha256(reference_path.read_bytes()).hexdigest()
+    reference, source_hash = read_reference(parser, args.base_layout)
     output_root = args.output.resolve()
     output_root.mkdir(parents=True, exist_ok=False)
     variants = {

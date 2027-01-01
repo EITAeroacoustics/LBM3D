@@ -26,7 +26,8 @@
 | `T36_near_wall.py` | 从完成包准备切割格采样点，再分析近壁速度符号与体积加权统计 |
 | `T38_l4_surface_shell.py`、`T39_l4_package_support.py` | 生成和核对 D96 五层壳网格，显式写入两端各 12 格的固定案例配置 |
 | `T40_re250_fixed_gates.py` | 按冻结的 Re=250 阈值审查长程结果，`--check-loads` 另查逐步波动，支持 CSV 或 gzip |
-| `T42_l5_surface_shell.py`、`T44_compact_support_shell.py` | 准备与审核 D96 六层候选布局 |
+| `T44_compact_support_shell.py` | 从已完成的五层 D96 包提取紧凑壳网格，L5 分支仅供历史追溯 |
+| `T56_rectangular_sphere_grid.py` | 默认四层 D96 矩形网格，`--outer-level` 对应历史 D192 |
 | `T58_fluid_routing.py` | 检查静态流体记录跨 rank 路由 |
 | [`T67_surfel_centroid_density.py`](../../Tests/IBM/T67_surfel_centroid_density.py) | 检查 EB2 多边形闭合与朝向、顶点、均匀与非均匀终态密度、每面元一份质心密度，以及 1／2／4 rank 的 `.xdmf` 输出逐值一致 |
 
@@ -34,7 +35,7 @@ Re=250 双端缓冲 D48 示例。若要复查无缓冲的质量、动量账本�
 
 ```sh
 python3 Benchmarks/RefinedSphere3D/T33_sparse_sphere.py \
-  /path/to/lbm3d_preprocess_contract /path/to/lbm3d_solver_contract /shared/output/sphere-v24 \
+  /path/to/lbm3d_preprocess_contract /path/to/lbm3d_solver_contract /shared/output/sphere-v25 \
   --x-sponge-cells 12 12 --ranks 4 --gpu-devices 0,1,2,3 \
   --package-contract /path/to/lbm3d_refinement_package_contract \
   --transport-package-contract /path/to/lbm3d_reflected_transport_distributed_contract
@@ -42,7 +43,7 @@ python3 Benchmarks/RefinedSphere3D/T33_sparse_sphere.py \
 
 已有相同球心、半径和细分数的二进制 STL 时，可加 `--stl-file /path/to/sphere.stl` 直接复用，避免重复生成几何文件；D48 五次细分的 T33 还要求与冻结网格 SHA256 一致，并核对文件顶点对应的固体体积。
 
-三档固定网格生成器 `T45_three_grid_static.py` 为每个新案例生成并记录本地二进制 STL；`T51_reynolds_case.py` 只接受源清单哈希匹配的二进制 STL，派生 Re=100／300 输入时复制到新案例目录。旧 ASCII 案例包不能直接复用作新的物理对照，须重新前处理。
+`T51_reynolds_case.py` 只接受源清单哈希匹配的二进制 STL，派生 Re=100／300 输入时复制到新案例目录。旧 ASCII 案例包不能直接复用作新的物理对照，须重新前处理。
 
 [D96 V17 六面缓冲 Re=300 二进制 STL 长程重算](v17_re300_d96_binary_stl_long_20261212.md)沿用最近一次 12000 粗步、`t*=80–100` 采样窗口和四卡配置；新几何经重新前处理，结果及[周期诊断](v17_re300_d96_binary_stl_periodic_20261212.json)均已保存。该试算只有两个完整升力周期，尚不满足周期诊断的五周期要求，也不构成 Re=300 物理验收。
 
@@ -130,6 +131,8 @@ python3 -B Benchmarks/RefinedSphere3D/T61_side_far_field_sphere.py \
 新增常规案例使用[命名物理区域](../../Examples/InputNames.md#用物理坐标指定加密区域)。原有尾流布局保留为精确回放数据。D96 冻结布局沿用 T34 的 SHA-256，禁止由当前生成器覆盖。独立研究使用的 [sphere_layout_reference.py](sphere_layout_reference.py) 只服务于已冻结的布局核查和网格、计算域及 L5 敏感性变换。T38、T42、T44 等研究脚本依赖这些特定布局和参考判据，不参与安装版生产程序的网格生成。
 
 ### 离线研究布局
+
+直径方向格数按 `12 / 最细格宽` 计算。T42、T44 和 L5 敏感性研究的基网格宽为 2，L4 为 D96，L5 为 D192。T56 基网格宽为 1，L3 即 D96。T42、L5 敏感性和 T45 的完整生成均超出 D96 上限，保留脚本供核对旧结果，禁止生成或运行。T45 现行单测用 D48／D72／D96 等比缩小的布局核对物理补丁，并读取 `D96-V25.Header`。旧版三档探测头与 V24 读取器对应提交 `709cb45e`，三项历史回放及其原始判据见 `1ea4a0ed`。
 
 普通案例使用前处理配置中的 `refinement.mode = regions` 或 `layout`。T38、T41、T42、T44、T45 和敏感性研究共用 CPU 安装包中的 `lbm3d_layout`。将安装目录的 `bin` 加入 PATH，或把 `LBM3D_LAYOUT` 设为该文件的绝对路径。脚本直接调用该程序，不要再套一层 mpirun。无需为每个案例编译。工具缺失会报错。
 

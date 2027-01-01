@@ -1,4 +1,4 @@
-"""Generate a static six-level D96 sphere shell candidate and center plane.
+"""Historical six-level D192 sphere shell (outside the D96 test limit).
 
 This generator does not claim package or physics validation. T41 audits the
 actual V25 Surfel and reflected-transport records after preprocessing.

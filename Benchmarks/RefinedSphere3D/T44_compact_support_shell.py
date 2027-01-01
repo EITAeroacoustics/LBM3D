@@ -1,5 +1,6 @@
 """Derive a compact sphere shell from a completed V25 support package.
 
+The reviewed L4 grid is D96. L5 is historical D192, outside the test limit.
 The new layout and XDMF are static candidates. A new package and numerical
 checks are required before the layout can be used for a physical run.
 """
@@ -26,6 +27,7 @@ from T41_l5_package_support import (
     COVERAGE_MODES,
     check_layout as check_l5_layout,
     contract_required_blocks,
+    input_settings,
     required_blocks,
 )
 from T42_l5_surface_shell import (
@@ -50,18 +52,6 @@ BUFFER_CELLS = 2
 EXPECTED_CENTER = (96.0, 96.0, 96.0)
 EXPECTED_RADIUS = 6.0
 EXPECTED_DOMAIN = (0.0, 384.0, 0.0, 192.0, 0.0, 192.0)
-
-
-def input_settings(path: Path) -> dict[str, str]:
-    result = {}
-    for line in path.read_text().splitlines():
-        if "=" not in line:
-            continue
-        key, value = (part.strip() for part in line.split("=", 1))
-        if key in result:
-            raise ValueError(f"Duplicate input setting: {key}")
-        result[key] = value
-    return result
 
 
 def rewritten_inputs(
@@ -129,7 +119,7 @@ def check_reviewed_physics(values: dict[str, str], header: list[str]) -> None:
         or int(values["sponge.x_max.thickness_cells"]) != 12
         or float(values["sphere.wake_perturbation_amplitude"]) != 0.01
     ):
-        raise ValueError("Support source is not the reviewed D96 Re=250 sphere case")
+        raise ValueError("Support source is not the reviewed Re=250 sphere case")
     if (
         len(header) < 11
         or eb_bounds_index(header) != 10
@@ -170,7 +160,7 @@ def source_case(
     if header[:2] != ["LBM3D_CASE_V25", "dimensionless"]:
         raise ValueError("Completed package Header is not V25")
     inputs = package.parent / "inputs"
-    values = input_settings(inputs)
+    values = input_settings(inputs.read_text())
     layout = Path(values["refinement.layout_file"]).resolve(strict=True)
     finest = int(values["refinement.n_levels"]) - 1
     if (
@@ -186,7 +176,7 @@ def source_case(
         or float(values["sphere.radius"]) != EXPECTED_RADIUS
         or values["sphere.subdivisions"] != "5"
     ):
-        raise ValueError("Support source is not the reviewed D96 sphere geometry")
+        raise ValueError("Support source is not the reviewed sphere geometry")
     check_reviewed_physics(values, header)
     if header[-2:] != [str(finest), "1"]:
         raise ValueError("Completed Header does not match the finest V25 level")

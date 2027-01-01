@@ -1,4 +1,4 @@
-"""Prepare one-factor Re=250 variants of a reviewed static L5 layout."""
+"""Historical Re=250 L5 sensitivity study (D192, outside the D96 test limit)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from pathlib import Path
 from T41_l5_package_support import (
     COVERAGE_MODES,
     check_layout,
+    input_settings,
     sampled_ray_thickness,
 )
 from generate_domain_sensitivity_cases import base_boxes, replace_setting
@@ -41,18 +42,6 @@ VARIANTS = (
     "outlet_sponge_6",
     "sphere_subdivisions_6",
 )
-
-
-def input_settings(source: str) -> dict[str, str]:
-    settings = {}
-    for line in source.splitlines():
-        if "=" not in line:
-            continue
-        key, value = (part.strip() for part in line.split("=", 1))
-        if key in settings:
-            raise ValueError(f"Duplicate input setting: {key}")
-        settings[key] = value
-    return settings
 
 
 def load_baseline(directory: Path) -> tuple[list[list[tuple[int, ...]]], str, dict]:

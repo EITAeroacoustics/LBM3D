@@ -30,9 +30,9 @@ BUFFER_CELLS = 2
 COVERAGE_MODES = ("all_support_buffer", "solver_contract")
 
 
-def settings(path: Path) -> dict[str, str]:
+def input_settings(source: str) -> dict[str, str]:
     result = {}
-    for line in path.read_text().splitlines():
+    for line in source.splitlines():
         if "=" not in line:
             continue
         key, value = (part.strip() for part in line.split("=", 1))
@@ -159,7 +159,7 @@ def audit(
     layout = layout.resolve(strict=True)
     inputs = package.parent / "inputs"
     manifest_path = package.parent / "manifest.json"
-    values = settings(inputs)
+    values = input_settings(inputs.read_text())
     manifest = json.loads(manifest_path.read_text())
     version = (package / "Complete").read_text().strip()
     if (

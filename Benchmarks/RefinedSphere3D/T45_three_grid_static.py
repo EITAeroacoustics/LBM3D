@@ -1,4 +1,4 @@
-"""Build a static three-grid sphere suite with identical physical patches.
+"""Historical D96/D144/D192 sphere suite (full generation exceeds D96).
 
 The source B shell must already have a completed package and a passing T41
 solver-contract audit. The three AMReX L0 Headers come from short uniform-case

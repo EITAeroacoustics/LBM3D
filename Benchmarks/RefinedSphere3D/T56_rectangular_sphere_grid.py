@@ -1,4 +1,4 @@
-"""Generate rectangular Re=250 sphere grids with three or four refinements."""
+"""Generate the rectangular Re=250 D96 sphere grid with three refinements."""
 
 from __future__ import annotations
 
@@ -150,7 +150,11 @@ def main() -> None:
         raise RuntimeError("Verification requires enabled Python assertions")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="New grid-design directory")
-    parser.add_argument("--outer-level", action="store_true")
+    parser.add_argument(
+        "--outer-level",
+        action="store_true",
+        help="Historical D192 layout, outside the D96 test limit",
+    )
     parser.add_argument("--wake-perturbation", type=float, default=0.0)
     args = parser.parse_args()
     if not math.isfinite(args.wake_perturbation) or args.wake_perturbation < 0.0:
