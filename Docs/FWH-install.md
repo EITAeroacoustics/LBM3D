@@ -79,6 +79,8 @@ fwh --numpy job.inputs reference.csv
 
 停止写入并保留断点目录、原始父档和原绝对路径。修复工具要求断点头带有 `mpio storage=2`，并通过随包提供的 `mpio.py` 校验生产父档。当前工具不读取历史分片归档。不要直接编辑或覆盖原件。选择一个不存在的新前缀，预留足够容纳恢复副本的空间。
 
+修复适用于含单条 `FWH_BOX 1` 授权的单域断点。CPU 与 CUDA 生成的分层曲壁断点均需保留完整的 `eb_wmles=v1` 模型标识，支持 Spalding 和 PGE 两种壁面律。联合多域断点不在此工具的支持范围内。
+
 ```sh
 fwh-repair /path/to/state_10 --output /work/recovered
 fwh-replay /work/recovered.xdmf

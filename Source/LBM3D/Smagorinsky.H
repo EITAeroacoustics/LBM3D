@@ -55,7 +55,14 @@ struct SmagorinskyRelaxation {
     }
     Real const norm = std::sqrt(2.0 * (xx * xx + yy * yy + zz * zz +
                                        2.0 * (xy * xy + xz * xz + yz * yz)));
-    return 0.5 * (tau + std::sqrt(tau * tau + 18.0 * cs_squared * norm / rho));
+    Real const stress = 18.0 * cs_squared * norm / rho;
+#if defined(__FMA__) && !defined(AMREX_USE_GPU)
+    // Match the device rounding of the discriminant in AA and wall sampling.
+    Real const discriminant = std::fma(tau, tau, stress);
+#else
+    Real const discriminant = tau * tau + stress;
+#endif
+    return 0.5 * (tau + std::sqrt(discriminant));
   }
 };
 

@@ -18,7 +18,7 @@ from contextlib import contextmanager
 import h5py
 import numpy as np
 from check_p6 import box, write_h5, xdmf
-from Postprocess.FWH import acoustic, job, replay
+from Postprocess.FWH import acoustic, job, repair, replay
 
 
 def limit():
@@ -27,6 +27,66 @@ def limit():
 
 
 class Stability(unittest.TestCase):
+    def test_eb_repair_identity(self):
+        # Isolate the model gate. Reseal every malformed header so a bad
+        # completion marker cannot mask an incorrectly accepted wall model.
+        def authorize(model, levels=2):
+            rows = "11\n" * levels + "".join(f"{i} {2**i}\n" for i in range(levels))
+            header = (
+                f"LBM3D_RESTART_HDF5_3 2 {levels} mpio storage=2\n{rows}"
+                f"D3Q19 BGK EQ3 AA dimensionless nu=1e-05 {model} static=33\n"
+                f'FWH_BOX 1 44 2 1 55 "{self.h}"\n'
+            ).encode()
+            (self.root / "Header").write_bytes(header)
+            (self.root / "Complete").write_bytes(
+                b"LBM3D_RESTART_HDF5_3 %d\n" % replay.digest(header, 0)
+            )
+            return repair.authorization(self.root)
+
+        base = (
+            "smagorinsky=v1 cs=0.1 closure=v1 filter_width_ratio=1"
+            " wall=eb_wmles=v1 geometry=eb2_v25 reconstruction=j_v1"
+            " sample=connected_v1 height=1 law=spalding inner_kappa=0.4 inner_B=-1"
+        )
+        seam = " coarse_fine=chen2006_v1"
+        pge = (
+            base.replace("spalding", "pge")
+            + " pge_kappa=0.41 pge_B=5 yplus=5,35 type_ii_tau=positive_molecular_v1"
+        )
+        boundary = pge.replace("height=1", "height=2").replace(
+            "inner_B=-1", "inner_B=0"
+        )
+        for valid, levels in ((base, 2), (pge, 4), (boundary, 17)):
+            self.assertEqual(authorize(valid + seam, levels), (self.h, 2, 44, 2, 1, 55))
+        for levels in (1, 18):
+            with self.assertRaisesRegex(ValueError, "model identity"):
+                authorize(pge + seam, levels)
+        for old, new in (
+            ("eb2_v25", "eb2_v24"),
+            ("cs=0.1", "cs=1e+200"),
+            ("cs=0.1", "cs=1e-200"),
+            ("j_v1", "j_v2"),
+            ("connected_v1", "unknown"),
+            ("height=1", "height=3"),
+            ("inner_B=-1", "inner_B=nan"),
+            ("inner_B=-1", "inner_B=2000"),
+            ("inner_B=-1", "inner_B=-2000"),
+            ("inner_kappa=0.4", "inner_kappa=1e-308"),
+            ("pge_kappa=0.41", "pge_kappa=1e+308"),
+            ("law=pge", "law=spalding"),
+            (" pge_kappa=0.41 pge_B=5 yplus=5,35", ""),
+            (" pge_B=5", ""),
+            ("5,35", "5,30"),
+            ("positive_molecular_v1", "unknown"),
+            (seam, ""),
+            (seam, " wall=resolved" + seam),
+        ):
+            with (
+                self.subTest(old=old),
+                self.assertRaisesRegex(ValueError, "model identity"),
+            ):
+                authorize((pge + seam).replace(old, new))
+
     def test_signals(self):
         for sig, status in ((signal.SIGTERM, 143), (signal.SIGKILL, -9)):
             with self.subTest(signal=sig):

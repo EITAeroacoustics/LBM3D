@@ -23,13 +23,11 @@ PatchDensity(PostCollisionCellValues const& sample) {
   return rho;
 }
 
-// Solve in x=Ut/u_tau. The residual is strictly increasing. Preserve the
-// original 52 bisections for the standard constants and ordinary Re_y.
+// Solve in x=Ut/u_tau. The residual is strictly increasing.
 AMREX_GPU_HOST_DEVICE inline double PgeStress(double speed, double re,
                                               double beta,
                                               WallLawParameters law,
                                               double& error) {
-  double lo = 0., hi = std::max(5., re);
   auto residual = [=](double x) {
     return law.kappa * (x - law.intercept) + std::log(x / re) +
            std::log1p(beta * x * x);
@@ -38,8 +36,11 @@ AMREX_GPU_HOST_DEVICE inline double PgeStress(double speed, double re,
     error = 1.;
     return 0.;
   }
-  // x >= max(B,Re_y) guarantees a nonnegative upper residual.
-  hi = std::max(hi, law.intercept);
+  // For x >= 1, log(x) and log1p(beta*x*x) are nonnegative. The tighter
+  // upper bound keeps the bisection spacing from growing linearly with Re_y.
+  double lo = 0.;
+  double const bound = law.intercept + std::log(re) / law.kappa;
+  double hi = std::min(std::max(re, law.intercept), std::max(1., bound));
   for (int i = 0; i < 52; ++i) {
     double const x = .5 * (lo + hi);
     if (residual(x) > 0.)

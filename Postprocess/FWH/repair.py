@@ -1,7 +1,7 @@
 """Recover only a checkpoint-authorized sealed prefix into a fresh file pair."""
 
 import argparse
-from math import prod
+from math import exp, isfinite, prod
 import os
 from pathlib import Path
 import re
@@ -23,6 +23,52 @@ else:
 
 require = replay.require
 CLOCK_CHUNK = 1024
+
+
+def eb_model(model, levels):
+    # Match ModelOptions::AppendIdentity through the refinement marker. PGE
+    # alone adds the logarithmic law and transition, before any sponge policy.
+    prefix, _, identity = model.partition(b" smagorinsky=")
+    if not 2 <= levels <= 17 or b" wall=" in prefix or b" turbulence=" in prefix:
+        return False
+    match = re.fullmatch(
+        rb"v1 cs=(?P<cs>\S+) closure=v1 filter_width_ratio=(?P<width>\S+)"
+        rb" wall=eb_wmles=v1 geometry=eb2_v25 reconstruction=j_v1"
+        rb" sample=connected_v1 height=(?P<height>\S+) law=(?P<law>spalding|pge)"
+        rb" inner_kappa=(?P<inner_kappa>\S+) inner_B=(?P<inner_B>\S+)"
+        rb"(?: pge_kappa=(?P<pge_kappa>\S+) pge_B=(?P<pge_B>\S+) yplus=5,35)?"
+        rb"(?: type_ii_tau=positive_molecular_v1)? coarse_fine=chen2006_v1",
+        identity,
+    )
+    if not match or (match["law"] == b"pge") != (match["pge_kappa"] is not None):
+        return False
+    values = {}
+    for key, token in match.groupdict().items():
+        if key == "law" or token is None:
+            continue
+        if not re.fullmatch(rb"-?\d+(?:\.\d+)?(?:e[+-]\d+)?", token):
+            return False
+        value = values[key] = float(token)
+        if not isfinite(value) or (not key.endswith("_B") and value <= 0):
+            return False
+    # Mirror PhysicsParameters.H and EbWallParameters.H. Both evaluation
+    # orders of the squared LES coefficient must be representable.
+    c = values["cs"] * values["width"]
+    kappa = values["inner_kappa"]
+    try:
+        factor = exp(-kappa * values["inner_B"])
+    except OverflowError:
+        return False
+    return (
+        values["height"] <= 2
+        and c * c > 0
+        and isfinite(18 * c * c)
+        and isfinite(18 * (c * c))
+        and factor > 0
+        and isfinite(kappa * factor)
+        and isfinite(720 / kappa)
+        and (match["law"] != b"pge" or isfinite(values["pge_kappa"] * values["pge_B"]))
+    )
 
 
 def authorization(checkpoint):
@@ -47,7 +93,9 @@ def authorization(checkpoint):
     require(0 < levels and 2 * levels + 1 < len(lines), "invalid checkpoint levels")
     model = lines[2 * levels + 1].split(b" static=", 1)[0]
     require(
-        model.endswith(b" turbulence=laminar wall=resolved")
+        eb_model(model, levels)
+        if b" wall=eb_wmles" in model
+        else model.endswith(b" turbulence=laminar wall=resolved")
         or b" turbulence=laminar wall=resolved coarse_fine=" in model
         or (
             b" smagorinsky=v1 cs=" in model

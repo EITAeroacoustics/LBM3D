@@ -479,7 +479,9 @@ void ReflectedPopulationGpu::Evaluate(
         for (int axis = 0; axis < 3; ++axis)
           correction += slope[axis] * moments[axis][slot];
       }
-      double const mass = volumes[slot] * mean + limiter * correction;
+      // Round the base mass first. Contracting the other product can tip
+      // a downstream FP32 wall return across a rounding midpoint.
+      double const mass = std::fma(limiter, correction, volumes[slot] * mean);
       if (!(mass >= 0.0)) {
         amrex::Gpu::Atomic::Min(first_failure,
                                 (Failure(source_index) << 8) | 2ULL);

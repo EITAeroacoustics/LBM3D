@@ -75,21 +75,21 @@ def aa(path):
     return dict(sha256=digest.hexdigest(), blocks=count, bytes=size)
 
 
-def frames(folder, steps, pge):
+def frames(folder, steps, pge, *, dt=2, sites=10736):
     xml = ET.parse(folder / "wall.xdmf")
-    # This D48 fixture has a coarse time step of 2, including after restart.
+    # Defaults describe D48. Restart retains the absolute coarse time.
     assert [float(t.attrib["Value"]) for t in xml.findall(".//Time")] == [
-        2 * s for s in steps
+        dt * s for s in steps
     ]
     out = {}
     with open_archive(folder / "wall.h5") as file:
         assert set(file) == {f"Step_{s}" for s in steps}
         for s in steps:
             g = file[f"Step_{s}"]
-            assert g.attrs["coarse_step"] == s and g.attrs["time"] == 2 * s
+            assert g.attrs["coarse_step"] == s and g.attrs["time"] == dt * s
             if s == steps[0]:
                 key = g["ijk"][:]
-                assert len(key) == len(np.unique(key, axis=0)) == 10736
+                assert len(key) == len(np.unique(key, axis=0)) == sites
                 index = np.lexsort(key.T)
                 static = {
                     k: g[k][:][index]
@@ -161,14 +161,23 @@ def main():
     p.add_argument(
         "--solver", type=Path, help="Omit to replay the checks on existing results"
     )
+    p.add_argument("--cpu-solver", type=Path, help="Also run the D48 reference on CPU")
     p.add_argument("--reference", type=Path, help="Original J fixed-law directories")
     a = p.parse_args()
     result = {}
+    if a.cpu_solver and not a.solver:
+        p.error("--cpu-solver requires --solver when generating new results")
+    if a.cpu_solver:
+        result["cpu_sha256"] = hashlib.sha256(a.cpu_solver.read_bytes()).hexdigest()
+    with_cpu = bool(a.cpu_solver) or (
+        not a.solver
+        and any((a.output / f"{law}-cpu").exists() for law in ("pge", "spalding"))
+    )
     if a.solver:
         a.output.mkdir()
         result["binary_sha256"] = hashlib.sha256(a.solver.read_bytes()).hexdigest()
 
-    def run(name, n, opts, check=False, reject=""):
+    def run(name, n, opts, check=False, reject="", *, cpu=False):
         dest = a.output / name
         text = "".join(f"{k} = {v}\n" for k, v in opts.items())
         inputs = dest / "solve.inputs"
@@ -176,12 +185,16 @@ def main():
         if a.solver:
             dest.mkdir()
             inputs.write_text(text)
-            prefix, env = launch_prefix(os.environ, n, gpu=True, unbound=True)
+            prefix, env = launch_prefix(os.environ, n, gpu=not cpu, unbound=True)
+            solver = a.cpu_solver if cpu else a.solver
+            if cpu:
+                env["CUDA_VISIBLE_DEVICES"] = ""
+                env.pop("LBM_GPU_MAP", None)
             with log.open("xb") as out:
                 proc = subprocess.run(
                     [
                         *prefix,
-                        str(a.solver.resolve()),
+                        str(solver.resolve()),
                         "--check-config" if check else "--config",
                         inputs.name,
                     ],
@@ -244,10 +257,15 @@ def main():
                 },
             ),
         ]
+        if with_cpu:
+            seq.insert(1, (1, "cpu", auto))
         entry = result[law] = {}
         for n, key, params in seq:
             label = f"{law}-{key}"
-            txt = run(label, n, params)
+            txt = run(label, n, params, cpu=key == "cpu")
+            if with_cpu and key in ("one", "cpu"):
+                backend = "cpu" if key == "cpu" else "cuda"
+                assert f"# solver_backend={backend}" in txt.splitlines()
             where = a.output / label
             begin = 6 if key == "resume" else 1
             end = params["run.max_steps"]

@@ -55,3 +55,23 @@ OMP_NUM_THREADS=2 python3 -B "$tgv/T08_gpu_smoke.py" "$cpu/exaflow" "$out/cpu" \
 - 涉及断点、边界和 IBM 时，分别验证 CPU 写 GPU 读、GPU 写 CPU 读。对照未中断的同一步完整分布。MPI 秩数改变可能导致 HDF5 载荷偏移不同，使用 `lbm3d_compare_state` 按各级身份和块编号比对。小球还须核对各层步数与载荷。短步软件回归不代表工程物理验收。
 - 用 `python3 -B Tests/FWH/check_p3_archive.py --cpu --preprocess "$writer" --solver "$cpu/exaflow"` 检查 FW-H 采样。圆柱面的本地和跨秩插值须按相同次序和舍入方式累加。第 3 步由 2 秩转为 1 秩续算后，逐帧对照 8 步连续输出。另加 `--compare-sampling` 核对采样开关对流场和断点的影响。
 - 用 `python3 -B Tests/FWH/check_p4.py --cpu --preprocess "$writer" --solver "$cpu/exaflow"` 核对单体与双体表面。原生质心密度和 FW-H 四分量中的密度须按面元逐项相等。
+
+### 曲壁跨后端验证
+
+常规求解和预检在日志中写一条 `# solver_backend=cpu` 或 `# solver_backend=cuda`。T16 计时模式保持原有输出。CPU 和 CUDA 主机端选择曲壁采样点时，距离平方和的舍入差可能改变等距供体的先后次序。GNU 和 Clang 对 CPU 的 `WallVelocityPlan.cpp` 关闭浮点收缩，AA 与碰撞后重算沿用原配置。
+
+CPU 开启硬件 FMA 时，EQ3 的速度平方先计算 y 分量的平方，再依次融合 x 和 z 分量。投影二次项先舍入并复用于三次项。Smagorinsky 判别式将松弛时间的平方与应力项融合。两端均先计算单条压力再按格子方向累加，反射质量先舍入基项再融合梯度修正。这些顺序用于减少写回 FP32 时的中点分歧。更换编译器、GPU 架构或关闭 FMA 后须重新对照。
+
+在工作站分配两张 GPU 和对应的 CPU 核后，用同一份 D12 四层球包复测两条壁面律。需要 NumPy、h5py 和启用测试钩子的构建目录中的断点比较器。使用全新输出目录。
+
+```sh
+python3 -B Tests/Core/backend_parity.py "$out/parity" \
+  --preprocess "$writer" --cpu "$cpu/exaflow" --cuda "$gpu/exaflow" \
+  --compare-state "$TEST/Tools/verification/lbm3d_compare_state"
+```
+
+PGE 与 Spalding 分别计算至第 3 粗步。在第 1、2 步从 CPU 单秩转 CUDA 双秩，并反向复测。逐层按盒号比对 AA，核对 4 个探针、656 个壁面采样点、载荷、10,544 个 FW-H 面元及各段授权摘要。三步快测能检查供体选择及奇偶换秩，不代表长时载荷或声学精度验收。
+
+涉及碰撞、压力积分或壁面回写舍入时，用另一新目录追加 `--continuous`。两种壁面律各自连续推进 64 个粗步，逐帧核验壁面、载荷、探针及 FW-H，在第 31、62、64 步检查 AA 和授权。该窗口用于捕获单步舍入差传播，不能抵扣上面的双向续算检查。
+
+压力梯度与跨后端舍入变更另做[低黏度 D48 双壁律检查](../../Benchmarks/CurvedWMLES/README.md)，给生产检查脚本同时传入 `--solver` 和 `--cpu-solver`。高壁面雷诺数下，PGE 以两个解析上界的较小者作为二分上端，仍做 52 次二分。要核对压力梯度修正实际激活后的壁面数据，保留 `1e-12` 绝对差上限。

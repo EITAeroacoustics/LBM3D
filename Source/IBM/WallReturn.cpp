@@ -172,9 +172,12 @@ void WallReturn::Plan(std::vector<case_io::TransportSourceData> const& sources,
       int const q = s.incoming_direction;
       double const w =
           double(d3q19::weight_numerators[q]) / d3q19::weight_denominator;
-      job.pressure[0] += 2 * w * d3q19::cx[q] * s.hit.volume;
-      job.pressure[1] += 2 * w * d3q19::cy[q] * s.hit.volume;
-      job.pressure[2] += 2 * w * d3q19::cz[q] * s.hit.volume;
+      // Round the pressure once before the signed sums. Multiplication by
+      // a lattice component (0 or ±1) is exact even if the sum is fused.
+      double const pressure = 2 * w * s.hit.volume;
+      job.pressure[0] += pressure * d3q19::cx[q];
+      job.pressure[1] += pressure * d3q19::cy[q];
+      job.pressure[2] += pressure * d3q19::cz[q];
     }
     job.end = cursor;
     AMREX_ALWAYS_ASSERT(job.first < job.end);

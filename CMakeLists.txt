@@ -83,11 +83,11 @@ function(lbm3d_setup_target target)
     endif ()
 endfunction()
 
-# Native output reads weights built by the preprocessor. Multi-body FW-H
-# rebuilds the same weights on the solver, independently of AA contraction.
+# Match CUDA host geometry when rebuilding FW-H weights and comparing
+# nearly equidistant wall donors. Leave AA and IBM collision FMA enabled.
 if (NOT AMReX_CUDA AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    set_property(SOURCE Source/Sampling/SurfaceSupport.cpp APPEND PROPERTY
-        COMPILE_OPTIONS -ffp-contract=off)
+    set_property(SOURCE Source/Sampling/SurfaceSupport.cpp
+        Source/IBM/WallVelocityPlan.cpp APPEND PROPERTY COMPILE_OPTIONS -ffp-contract=off)
 endif ()
 
 # One opt-in source exercises host and device execution without linking

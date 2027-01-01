@@ -77,6 +77,8 @@ python3 -B "$src/Benchmarks/CurvedWMLES/production_check.py" d48/package product
 
 [生产复验脚本](production_check.py)核对第 5、12 步断点的发布标记、断点头摘要、逐层步号和时间步长。末档按全局块号核对有效 AA 字节摘要。壁面按面元编号比较 HDF5，检查 XDMF 和 HDF5 帧时钟和 Mixed 点单元连接。省略 `--solver` 时只回读既有输出。加 `--reference` 指向含 `fixed-spalding-D48`、`fixed-pge-D48` 的原 J 记录目录可比较旧载荷。
 
+涉及 PGE 压力梯度或跨后端舍入时，在上面的命令中追加 `--cpu-solver "$CPU_SOLVER/exaflow"`，按已分配的 CPU 核数设置 `OMP_NUM_THREADS`。两种壁律分别增加一份不使用 GPU 的单秩对照，复用同一份低黏度输入。逐项比较 12 步载荷、6 帧壁面输出与末步 AA。回读时若有 CPU 输出，自动复核两种壁律。普通高黏度短算例可能未进入 PGE 过渡区，不能抵扣此项。
+
 常规运行逐步核对复合极值，续算按绝对步号检查。关闭周期指标的静默和自定义运行只核对末步。每条记录均须有限，密度与分布为正，且 `0 ≤ Ma < 0.3`。独立逐层报告对有限越限保留失败状态，供原始对照复查。生产正例及 J 回放均拒绝 Open MPI 异常退出、未同步终止和 PMIx 终止等待超时记录。
 
 [独立试验脚本](j_fixed.py)使用开启测试钩子的构建。工作目录须有对应的 `d48`、`d72`、`d96`，各目录含 `test.inputs` 与 V25 包。可用 [fixture.py](fixture.py) 的 `--matched` 生成对应前处理输入，再用 CPU 验证程序写包。

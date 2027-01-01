@@ -101,6 +101,7 @@ python3 Tests/Core/installed_cases.py "$EXAFLOW_ROOT/bin/exaflow_preprocess" \
 
 - `CPU`、`CPU_SOLVER`、`GPU`、`TEST` 分别指前处理、MPI/OpenMP 求解、生产 CUDA 求解和启用测试钩子的 CUDA 构建目录。各自使用匹配的 AMReX 依赖。
 - `--build-for backend-smoke` 分列前处理和两个生产求解目标。设置新的 `BACKEND_RUN` 目录及已分配的双卡掩码。用同一前处理器对照 CUDA 1、2 秩和 CPU 1、2、4 秩的 T08 第 0、2、3 步。已保存同一候选、输入和步数的双卡报告时，直接在 CPU 命令中引用其 `result.json`。保留原 T08 长窗与多卡验收。
+- `--build-for backend-parity` 另用 `TEST` 目录中的断点比较器。先建立 `BACKEND_RUN` 父目录，保留 `parity` 子目录给脚本创建。见[曲壁跨后端验证](../Tests/Core/BackendProbe.md#曲壁跨后端验证)。`--core-only` 单列这项模块验证。
 - T15、T23 等整场对照使用 CPU 和 TEST 的测试入口。T75、T77、T82 等含原生参数的脚本使用 CPU 和 GPU 的测试入口。T70、T71、T72 的构建目录也需含相应的测试入口。测试脚本若混合使用配置与原生夹具，配置分支仍调用同一个配置解析器。
 - 通过 `installed_delivery.sh` 检查每个发布命令拒绝位置参数、直接赋值、追加覆盖及缺失文件名，且不生成输出。安装模板测试仅将 `--reference` 指向测试入口，实测对象始终使用安装包。
 

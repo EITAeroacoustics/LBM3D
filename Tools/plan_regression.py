@@ -63,11 +63,21 @@ P3_COMMANDS = {
     "r2": "python3 -B Tests/FWH/check_p3_r2.py --preprocess <preprocess> --build <cuda-build> --hdf5 <parallel-hdf5-prefix> --cpu-amrex <cpu-amrex-prefix>",
     "history": "python3 -B Tests/FWH/check_p3_history.py --preprocess <preprocess> --build <cuda-build> --hdf5 <parallel-hdf5-prefix>",
 }
+def backend_parity_command(continuous=False):
+    folder = "continuous" if continuous else "parity"
+    return (
+        f'python3 -B Tests/Core/backend_parity.py "${{BACKEND_RUN:?}}/{folder}" '
+        '--preprocess "$CPU/exaflow_preprocess" --cpu "$CPU_SOLVER/exaflow" '
+        '--cuda "$GPU/exaflow" --compare-state "$TEST/Tools/verification/lbm3d_compare_state"'
+    ) + (" --continuous" if continuous else "")
+
+
 EXTRA = {
     "pressure-study": "OPENBLAS_NUM_THREADS=1 python3 -B Benchmarks/CurvedWMLES/Pressure/check.py，按 pressure.md 和 selection.md 复核受影响的谱、独立构建与同输入出口对照",
     "hydro-study": "OPENBLAS_NUM_THREADS=1 python3 -B Benchmarks/CurvedWMLES/Collision/Hydro/check.py，按 hydrodynamics.md 复核受影响的独立构建、同题波和失败路径",
     "collision-study": "OPENBLAS_NUM_THREADS=1 python3 -B Benchmarks/CurvedWMLES/Collision/spectrum.py，另按 collision.md 和 open_stability.md 核对有改动的试验构建及同题复测",
     "backend-probe": "CPU 与 CUDA 分别构建 lbm3d_backend_probe，单秩运行后用 Tests/Core/check_backend_probe.py cpu.log gpu.log 对照",
+    "backend-parity": backend_parity_command(),
     "backend-smoke": (
         'test -n "${CUDA_VISIBLE_DEVICES-${LBM_GPU_MAP-}}" && '
         'python3 -B Benchmarks/TGV3D/T08_gpu_smoke.py "$GPU/exaflow" '
@@ -81,7 +91,7 @@ EXTRA = {
     "channel-re5200": "按 Examples/ChannelWMLES/README.md 核对 Re5200 受影响的原始或反号续算链、安装映射和统计证据，延长窗单列",
     "multiface-response": "运行 1、2、4 秩 lbm3d_multiface_sponge_response，使用 Tests/Core/inputs_{edge,corner,six_face}_sponge_response，按 Benchmarks/Sphere3D/README.md 核对衰减",
     "eb-long75": "按 Benchmarks/CurvedWMLES/long75/REPRODUCE.md 核对运行输入、时间窗与统计回读，保留原始参考",
-    "eb-wmles": "按 Benchmarks/CurvedWMLES/README.md 用生产程序运行 D48 两律单卡、双卡与续算检查，用验证构建复核 J 双卡启动段",
+    "eb-wmles": "按 Benchmarks/CurvedWMLES/README.md 运行 D48 两律单卡、双卡与续算检查。涉及压力梯度或跨后端舍入时加 --cpu-solver，另用验证构建复核 J 双卡启动段",
     "sponge-guard": "运行 1、2 秩 lbm3d_interface_diagnostics test.study=sponge_guard，核对稠密海绵守护区及空秩",
     "composite-force": "运行 1、2 秩 lbm3d_composite_force_contract，核对体积力、全空子域和全覆盖粗格",
     "layout-limits": "CPU_AMREX=<CPU前缀> bash Tests/Core/layout_limits.sh",
@@ -196,7 +206,7 @@ COARSE_FINE = f"{REFINEMENT} diag shear density 34 74 T76"
 ROUTES = "routes1 routes2 routes3 routes4"
 SPHERE = "61-base 61-side-symmetry 61-sparse-sponge 61-mixed-sponge"
 REFLECTION = f"{ROUTES} 33 34 71 73 61-sparse-sponge"
-REFLECTED_EXCHANGE = f"bodies {REFLECTION} {SPHERE} 74 T76 eb-wmles gather-contract"
+REFLECTED_EXCHANGE = f"bodies {REFLECTION} {SPHERE} 74 T76 eb-wmles gather-contract backend-parity"
 RECORD_EXCHANGE = (
     "stl-contract 33 34 58 67 69 70 71 72 73 78 80 82@probes fwh-p3 "
     "fwh-p4 fwh-p4-r0 fwh-p4-r3 fwh-p4-r4 fwh-p5"
@@ -224,7 +234,7 @@ SOURCE = {
         "SamplePlane": "14 17@plane 24 75@refined user@fields 78 80 82@probes",
         "ScientificFile ScientificOutput OutputMask VolumeOutput": f"{FIELDS} 82@probes user@fields",
         "SurfelSurfaceDensity": "67 78 80 fwh-p4-r4 fwh-p4@native",
-        "Checkpoint CheckpointBlocks NativeCheckpoint": CHECKPOINT_IO,
+        "Checkpoint CheckpointBlocks NativeCheckpoint": f"{CHECKPOINT_IO} backend-parity",
         "GridMappingPlan": "15 27 33 34 74 T76 81 T16 fwh-p4-r3",
         "PackageInitialState": "08 15 27 33 34 83",
         "EbWallOutput": "eb-wmles 17@state 67 75@refined user@fields",
@@ -248,15 +258,15 @@ SOURCE = {
         "IntegrationBox IntegrationCylinder IntegrationSurfaceObserver": "82@probes fwh-p3 fwh-p4",
         "SurfaceData": "82@probes fwh-p3 fwh-p4 fwh-p4-r4",
         "SurfaceRows SurfaceCollectives": "82@probes fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4 fwh-p5",
-        "PointGather": "17@probes 22 82@segments user@probes",
-        "PointLayout SamplePointPlan": "17@probes 22 82@segments user@probes fwh-p3 fwh-p4",
+        "PointGather": "17@probes 22 82@segments user@probes backend-parity",
+        "PointLayout SamplePointPlan": "17@probes 22 82@segments user@probes fwh-p3 fwh-p4 backend-parity",
         "OutputMask": f"{FIELDS} 82@probes user@fields fwh-p4-r0 fwh-p4-r4",
         "StepObserver": f"10 {PROBE_RESTART} fwh-p3@les fwh-p4@native",
-        "SamplePoints": "17@probes 22 82@probes user@probes",
+        "SamplePoints": "17@probes 22 82@probes user@probes backend-parity",
     },
     "Output": {
-        "SurfaceSeries": "82@probes fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4 fwh-p5",
-        "ProbeSeries": PROBE_SERIES,
+        "SurfaceSeries": "82@probes fwh-p3 fwh-p4 fwh-p4-r3 fwh-p4-r4 fwh-p5 backend-parity",
+        "ProbeSeries": PROBE_SERIES + " backend-parity",
         "SamplePlane": "14 17@plane 24 75@refined user@fields 78 80 82@probes",
         "GridFrame FieldReadback": f"14 17@plane 24 75@refined {FIELDS} 82@probes user@fields field-io grid-formats",
         "ScientificOutput VolumeOutput": f"{FIELDS} 82@probes user@fields field-io grid-formats",
@@ -281,7 +291,7 @@ SOURCE = {
         "StagedTextFile": STAGED_TEXT,
         "InputSession": "user regions 23 81 82 83 smaginput installed T84 backend-smoke",
         "UserInput ConfigEntry": "user regions 23 81 82 83 smaginput installed T84",
-        "MpiRuntime": "build consumer installed user 08 10 11 18 65 verify-state T16",
+        "MpiRuntime": "build consumer installed user 08 10 11 18 65 verify-state T16 backend-smoke backend-parity",
         "DeviceTelemetry": "81 74 T76 fwh-p5",
         "ResourceLog": "81 74 T76",
     },
@@ -291,9 +301,10 @@ SOURCE = {
             "82@control 83@control user@control consumer fwh-p5 T16 callback-mpi"
         ),
         "MassReduction": f"consumer layout-limits 13 27 31 33 34 71 82 {SPHERE}",
-        "PopulationMessages": f"08 11 18 21 74 81 T76 T16 {REFINEMENT} diag shear density 34",
+        "PopulationMessages": f"08 11 18 21 74 81 T76 T16 {REFINEMENT} diag shear density 34 backend-parity",
         "HaloExchange HaloExchangePlan": "08 11 18 21 31 74 81 T76 T16",
-        "AAWorkPlan AdvanceAA Collision Distribution Equilibrium Moments": CORE,
+        "AAWorkPlan AdvanceAA Collision Distribution Equilibrium Moments": CORE
+        + " backend-parity",
         # Only present when the matching research patch is applied. Their
         # callers still carry all production obligations.
         "Transport": f"{CORE} {COARSE_FINE} {RESTART} consumer smagsamples eb-wmles hydro-study",
@@ -322,7 +333,7 @@ SOURCE = {
         "OpenBoundary": OPEN_FACES,
         "EquilibriumSponge SpongeForceMask": SPONGE,
         "PhysicsParameters": "08 14 spalding smaginput smagsamples channel installed fwh-planar fwh-p3@les",
-        "Smagorinsky": "aa T71-les 08 14 smaginput smagsamples channel fwh-p3@les",
+        "Smagorinsky": "aa T71-les 08 14 smaginput smagsamples channel fwh-p3@les backend-parity",
         "EbWallParameters": "eb-wmles 17@state 75@refined user@input,walls",
         "ChannelWall Spalding WallLaw WallEdge": "13 14 spalding channel fwh-planar",
         "PopulationStepCorrection": f"08 10 31 correction {REFLECTION}",
@@ -330,20 +341,20 @@ SOURCE = {
         "MpiProfile": "74 T76",
     },
     "Refinement": {
-        "CoarseFineInterface CoarseFineInterfacePlan CoarseFineExchange": f"{COARSE_FINE} 81",
+        "CoarseFineInterface CoarseFineInterfacePlan CoarseFineExchange": f"{COARSE_FINE} 81 backend-parity",
         "CoarseFineStateAccess VolumetricTransfer": COARSE_FINE,
     },
     "IBM": {
-        "CurvedWall IncidentReturn WallReturn WallStressProjection": f"eb-wmles {REFLECTION} T71-les",
-        "PressurePlan WallVelocityPlan": f"eb-wmles {REFLECTION} T71-les 74",
+        "CurvedWall IncidentReturn WallReturn WallStressProjection": f"eb-wmles {REFLECTION} T71-les backend-parity",
+        "PressurePlan WallVelocityPlan": f"eb-wmles {REFLECTION} T71-les 74 backend-parity",
         "WallObservation": "eb-wmles 67 75@refined",
         "ReflectedLoadProbe": "eb-wmles 34 gradient-contract",
         "ReflectedStorage": f"81 34 {ROUTES} gradient-contract gather-contract",
         "ReflectedSampleIndex ReflectedExchange LocalBoxJobs MpiOffsets": REFLECTED_EXCHANGE,
-        "ReflectedTargetRoutes": f"{REFLECTION} {SPHERE} 74 T76 eb-wmles",
-        "ReflectedTargetRows ReflectedTargetWriter SurfelGrid": f"{REFLECTION} {SPHERE} T76 eb-wmles",
+        "ReflectedTargetRoutes": f"{REFLECTION} {SPHERE} 74 T76 eb-wmles backend-parity",
+        "ReflectedTargetRows ReflectedTargetWriter SurfelGrid": f"{REFLECTION} {SPHERE} T76 eb-wmles backend-parity",
         "ReflectedPopulationGather PostCollisionCellSampler": f"bodies {REFLECTION} 74 T76 eb-wmles gather-contract",
-        "ReflectedPopulationGpu": f"bodies {REFLECTION} 74 T76 eb-wmles gradient-contract",
+        "ReflectedPopulationGpu": f"bodies {REFLECTION} 74 T76 eb-wmles gradient-contract backend-parity",
         "ReflectedTransportCorrection": f"bodies {REFLECTION} 74 T76 eb-wmles",
         "CompositeFluidVolumeCorrection": "27 31 33 34 71 81 82",
         "SurfelGpuSampler": "34 67 71 78 80 81",
@@ -617,7 +628,7 @@ SCRIPTS = {
     "Tests/Core/full_fine_reference_contract.cpp": "density",
     "Benchmarks/ChannelWMLES/PreprocessCase.cpp": "channel installed@ChannelWMLES",
     "Benchmarks/TGV3D/rank_gpu.py": (
-        "08 10 11 13 14 15 17 18 19 21 22 23 24 T16 tgv-unit trace "
+        "08 10 11 13 14 15 17 18 19 21 22 23 24 T16 tgv-unit backend-smoke trace "
         "diag shear density 27 thin 28 29 30 bits long 31 33 34 sphere-layout-unit "
         f"{SPHERE} 62 67 71 T71-les 72 73 75 T76 T77 78 80 81 82 83 T84 "
         "regions installed install verify field-replay field-io bodies channel smaginput user "
@@ -653,7 +664,7 @@ SCRIPTS = {
     "Tests/Preprocess/TestCheck.H": "stl-contract 69 70",
     # Both RunDiagnostics (FIFO) and the wall contract use this fixture.
     "Tests/Core/StateStream.cpp": "11 13 15 19 23 24 27 31 34 62",
-    "Tests/Core/ArchiveDigest.H": "72 verify@sphere verify-state",
+    "Tests/Core/ArchiveDigest.H": "72 verify@sphere verify-state backend-parity",
     "Tests/Core/checkpoint_rss.cpp": "T77",
     "Tests/Core/ContractInput.cpp": "build installed install 08 15 70 75",
     "Benchmarks/TGV3D/plane_hdf5.py": "14 17@plane 24 verify@duct",
@@ -680,6 +691,7 @@ SCRIPTS = {
     "Tests/Core/trace_mpi_exit.py": "34 61-sparse-sponge trace",
     "Tests/Core/mpi_exit_trace.cpp": "34 61-sparse-sponge trace",
     "Tests/Core/backend_probe.cpp": "backend-probe",
+    "Tests/Core/backend_parity.py": "backend-parity",
     "Tests/Core/check_backend_probe.py": "backend-probe",
     "Tests/Core/MpiProfile.cpp": "74 T76",
     "Tests/Core/T74_mpi_profile.py": "74 T76 T77",
@@ -749,10 +761,11 @@ SCRIPTS = {
     "Tools/runtime_candidate.py": "consumer installed install verify verify-state fwh-p3@r2",
     "Tools/package_runtime.sh": "installed install verify verify-state",
     "Tools/verification/CMakeLists.txt": "build installed install verify verify-state",
-    "Tools/verification/compare_state.cpp": "build verify@sphere verify-state",
+    "Tools/verification/compare_state.cpp": "build verify@sphere verify-state backend-parity",
+    "Tools/verification/exaflow_verify.py": "install installed verify backend-parity",
     "Tools/amrex_layout.cpp": "regions sphere-layout-unit",
-    "CMakeLists.txt": "build consumer checkdeps installed install verify verify-state 08 backend-smoke grid-formats",
-    "cmake/LBM3DBackend.cmake": "build consumer checkdeps installed backend-smoke",
+    "CMakeLists.txt": "build consumer checkdeps installed install verify verify-state 08 backend-smoke backend-parity grid-formats",
+    "cmake/LBM3DBackend.cmake": "build consumer checkdeps installed backend-smoke backend-parity",
 }
 SCRIPTS["Tests/Core/StateStream.H"] = SCRIPTS["Tests/Core/StateStream.cpp"]
 
@@ -947,6 +960,7 @@ SOURCE["CaseIO"]["RepairImage"] = SCRIPTS["Postprocess/FWH/Pack.cpp"]
 
 # The full inventory and the core-only exclusions must stay in lockstep.
 MODULE_JOBS = (
+    "backend-parity",
     "eb-wmles",
     "T71-les",
     "fwh-p2a",
@@ -1025,7 +1039,7 @@ def example_jobs(template: str, name: str) -> str | None:
     if template == "RefinedSphere3D":
         jobs += " smaginput@sponge"
     if template == "TGV3D" and geometry:
-        jobs += " 08 verify@tgv"
+        jobs += " 08 backend-smoke verify@tgv"
     if template == "RefinedTGV" and geometry:
         jobs += " regions 81"
     if template == "RefinedSphere3D":
@@ -1033,7 +1047,7 @@ def example_jobs(template: str, name: str) -> str | None:
         if geometry or name == "run.inputs":
             jobs += " fwh-p3@box"
         if geometry:
-            jobs += " 81 83@input,inlet,manifest,control 78 80 fault T77"
+            jobs += " 81 83@input,inlet,manifest,control 78 80 fault T77 backend-parity"
     if template == "FixedSTL" and (geometry or name == "layout.txt"):
         jobs += " fwh-p4-r4"
     if template == "FixedSTL" and (geometry or name in {"layout.txt", "run.inputs"}):
@@ -1114,9 +1128,19 @@ def affected(path: str) -> str | None:
     }:
         return "eb-long75"
     if file.parent.as_posix() == "Benchmarks/CurvedWMLES" and file.suffix == ".py":
-        return "eb-wmles"
+        return "eb-wmles backend-parity" if file.name == "production_check.py" else "eb-wmles"
     if path in SCRIPTS:
         jobs = SCRIPTS[path]
+        if path in (
+            "Benchmarks/RefinedSphere3D/block_archive.py",
+            "Benchmarks/TGV3D/mpi_log.py",
+            "Benchmarks/TGV3D/rank_gpu.py",
+            "Tests/Core/T84_step_observer.py",
+            "Tests/FWH/check_p3.py",
+            "Postprocess/FWH/mpio.py",
+            "Postprocess/FWH/replay.py",
+        ):
+            jobs += " backend-parity"
         if path in (
             "Postprocess/FWH/replay.py",
             "Postprocess/FWH/motion.py",
@@ -1617,6 +1641,27 @@ def plan(
                     del reasons["installed"]
                     del targets["installed"]
     commands = {}
+    # A rounding mismatch can reach the wall well after the handover check.
+    if "backend-parity" in reasons and (
+        full
+        or set(changes).intersection(
+            {
+                "Source/LBM3D/AdvanceAA.cpp",
+                "Source/LBM3D/Collision.H",
+                "Source/LBM3D/Equilibrium.H",
+                "Source/LBM3D/Smagorinsky.H",
+                "Source/IBM/PressurePlan.H",
+                "Source/IBM/PressurePlan.cpp",
+                "Source/IBM/ReflectedPopulationGpu.cpp",
+                "Source/IBM/WallReturn.cpp",
+                "Source/IBM/WallStressProjection.H",
+                "Tests/Core/backend_parity.py",
+            }
+        )
+    ):
+        commands["backend-parity"] = (
+            EXTRA["backend-parity"] + " && " + backend_parity_command(continuous=True)
+        )
     p4 = targets.pop("fwh-p4", None)
     if p4 and "fwh-p4" in reasons and not (full or unknown):
         if not p4 <= {"native", "assembly", "r2"}:
@@ -1773,10 +1818,20 @@ _FIELD_FIFO = {"CPU": "lbm3d_preprocess_contract", "TEST": "lbm3d_solver_contrac
 _CONTRACT = {"CPU": "lbm3d_preprocess_contract", "GPU": "lbm3d_solver_contract"}
 _EB = {"CPU": "lbm3d_preprocess_contract lbm3d_eb_package_contract"}
 _EB_GPU = {**_EB, "TEST": "lbm3d_refined_surfel_contract lbm3d_solver_contract"}
-_EXTERNAL = {"pv": "pvpython", "79": "numpy h5py pvpython", "T77": "mpicxx"}
+_EXTERNAL = {
+    "pv": "pvpython",
+    "79": "numpy h5py pvpython",
+    "T77": "mpicxx",
+    "backend-parity": "numpy h5py",
+}
 _BUILD_TARGETS = {
     "08": _RUNTIME,
     "backend-smoke": {**_RUNTIME, "CPU_SOLVER": "exaflow"},
+    "backend-parity": {
+        **_RUNTIME,
+        "CPU_SOLVER": "exaflow",
+        "TEST": "lbm3d_compare_state",
+    },
     "aa": {"GPU": "lbm3d_aa_double_buffer_contract"},
     "10": {"GPU": "lbm3d_lifecycle_contract"},
     "13": {"GPU": "lbm3d_wall_boundary_contract"},
@@ -1872,9 +1927,9 @@ def build_batch(result: dict, requested: list[str]) -> dict:
     if "aa" in batch:
         target = _BUILD_TARGETS["aa"]["GPU"]
         runs["aa"] = " ".join([f'"$GPU/{target}"', *result["arguments"].get("aa", [])])
-    for job in ("bodies", "backend-smoke"):
+    for job in ("bodies", "backend-smoke", "backend-parity"):
         if job in batch:
-            runs[job] = EXTRA[job]
+            runs[job] = result["additional_commands"].get(job, EXTRA[job])
     # Each driver owns its temporary directory. Keep all of its selected
     # checks in a single invocation, even when several changes requested them.
     for job, script in (

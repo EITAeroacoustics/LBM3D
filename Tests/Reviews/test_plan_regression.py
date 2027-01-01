@@ -42,6 +42,50 @@ class ReviewTest(unittest.TestCase):
             regression.plan(["Tools/AcousticTunnel/view.py"])["additional"],
         )
 
+    def test_curved_backend_parity(self):
+        for path in (
+            "Source/Sampling/SamplePointPlan.H",
+            "Source/Refinement/CoarseFineExchange.H",
+            "Source/IBM/WallVelocityPlan.cpp",
+            "Source/CaseIO/Mpio.H",
+            "Tests/Core/backend_parity.py",
+            "Examples/RefinedSphere3D/preprocess.inputs",
+            "Benchmarks/CurvedWMLES/production_check.py",
+            "Tools/verification/compare_state.cpp",
+        ):
+            with self.subTest(path=path):
+                plan = regression.plan([path])
+                group = regression.build_batch(plan, ["backend-parity"])
+                targets = group["targets"]
+                self.assertEqual(targets["CPU"], ["exaflow_preprocess"])
+                self.assertEqual(targets["CPU_SOLVER"], ["exaflow"])
+                self.assertEqual(targets["GPU"], ["exaflow"])
+                self.assertEqual(targets["TEST"], ["lbm3d_compare_state"])
+                self.assertIn(
+                    "--compare-state", group["fixture_commands"]["backend-parity"]
+                )
+                core = regression.plan([path], core_only=True)
+                self.assertIn("backend-parity", core["excluded"])
+
+    def test_rounding_changes_need_the_continuous_window(self):
+        for path in (
+            "Source/LBM3D/Equilibrium.H",
+            "Source/LBM3D/Smagorinsky.H",
+            "Source/IBM/PressurePlan.H",
+            "Source/IBM/PressurePlan.cpp",
+            "Source/IBM/ReflectedPopulationGpu.cpp",
+            "Source/IBM/WallReturn.cpp",
+            "Source/Sampling/SamplePointPlan.H",
+        ):
+            with self.subTest(path=path):
+                plan = regression.plan([path])
+                group = regression.build_batch(plan, ["backend-parity"])
+                command = group["fixture_commands"]["backend-parity"]
+                self.assertIn('/parity"', command)
+                extended = "Sampling" not in path
+                self.assertEqual("/continuous" in command, extended)
+                self.assertEqual("--continuous" in command, extended)
+
     def test_local_checks_and_omissions(self):
         paths = [
             "Tools/plan_regression.py",
@@ -656,10 +700,14 @@ class SelectionTest(unittest.TestCase):
             first["targets"],
             {"CPU": ["lbm3d_preprocess_contract"], "GPU": ["lbm3d_solver_contract"]},
         )
-        self.assertEqual(first["remaining"], ["17", "82", "T84", "probe-fault", "user"])
+        self.assertEqual(
+            first["remaining"],
+            ["17", "82", "T84", "backend-parity", "probe-fault", "user"],
+        )
         batch = regression.build_batch(plan, [])
         self.assertEqual(batch["remaining"], [])
-        self.assertEqual(batch["targets"]["TEST"], ["exaflow"])
+        self.assertEqual(batch["targets"]["TEST"], ["exaflow", "lbm3d_compare_state"])
+        self.assertEqual(batch["targets"]["CPU_SOLVER"], ["exaflow"])
         self.assertEqual(
             batch["targets"]["GPU"],
             ["exaflow", "lbm3d_final_state_contract", "lbm3d_solver_contract"],
@@ -1143,6 +1191,7 @@ class SelectionTest(unittest.TestCase):
             result["additional"],
             {
                 "fwh-p5": sorted([inputs[3], inputs[4], inputs[14], inputs[15]]),
+                "backend-parity": sorted([inputs[2], inputs[3]]),
                 "fwh-p3": sorted(inputs),
                 "fwh-planar": sorted([inputs[2], inputs[4]]),
                 "fwh-p4": sorted([*inputs[:6], *inputs[14:17]]),
@@ -1345,6 +1394,7 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(
             result["additional"],
             {
+                "backend-parity": [inputs[0]],
                 "fwh-p5": [inputs[0]],
                 "fwh-p2c": sorted(inputs),
                 "fwh-p2d": sorted(inputs),
@@ -1876,7 +1926,7 @@ class SelectionTest(unittest.TestCase):
         writer = "Source/Input/StagedTextFile.H"
         narrow = regression.plan([probe])
         self.assertEqual(set(narrow["jobs"]), {"17", "22", "82", "user"})
-        self.assertEqual(set(narrow["additional"]), {"probe-fault", "T84"})
+        self.assertEqual(set(narrow["additional"]), {"probe-fault", "T84", "backend-parity"})
         self.assertEqual(narrow["arguments"]["17"], ["--only", "probes"])
         self.assertEqual(narrow["arguments"]["82"], ["--only", "segments"])
         self.assertEqual(
@@ -1893,7 +1943,7 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(len(combined["jobs"]["78write"]), 3)
         self.assertEqual(
             set(combined["additional"]),
-            {"probe-fault", "pv", "T84", "T77", "fwh-p5", "mesh-contract", "grid-formats"},
+            {"probe-fault", "pv", "T84", "T77", "fwh-p5", "mesh-contract", "grid-formats", "backend-parity"},
         )
         self.assertIn("fields", combined["arguments"]["user"])
         self.assertIn("plane", combined["arguments"]["17"])
