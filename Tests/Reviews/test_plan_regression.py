@@ -2273,8 +2273,31 @@ class SelectionTest(unittest.TestCase):
         restart = regression.plan(["Examples/UniformFlow/restart.inputs"])
         self.assertEqual(restart["arguments"]["user"], ["--only", "continuation"])
 
+    def test_mpi_log_consumers(self):
+        path = "Benchmarks/TGV3D/mpi_log.py"
+        checks = regression.plan([path])["selection"]["required"]
+        for name in (
+            "compare_scaling",
+            "d96_mapping",
+            "field_io",
+            "mpi_exit",
+            "wmles_targets",
+        ):
+            command = f"local:python3 -B -m unittest Tests.Reviews.test_{name}"
+            self.assertEqual(checks[command], [path])
+
     def test_shared_test_helpers(self):
         for path, expected in {
+            "Benchmarks/TGV3D/mpi_log.py": {
+                "T16",
+                "T76",
+                "eb-wmles",
+                "field-io",
+                "backend-parity",
+                "34",
+                "61-sparse-sponge",
+                "trace",
+            },
             "Tests/Core/trace_mpi_exit.py": {"34", "61-sparse-sponge", "trace"},
             "Tests/Core/mpi_exit_trace.cpp": {"34", "61-sparse-sponge", "trace"},
             "Benchmarks/Refinement/T28_four_level.py": {
