@@ -79,7 +79,7 @@ python3 -B Tools/plan_regression.py --tier T2 --base "$BASE" --explain
 python3 -B Tools/plan_regression.py --tier T3 --manifest "$MANIFEST" --review "$REVIEW" --json
 ```
 
-所有等级都须核对实际差异、依赖、资源授权和未结失败。先复现原失败窗口，再核对完整判据。已知长程风险用 `--review` 补测，不等下一等级。未知路径列为待验证，资源不足时保留未完成的原矩阵。
+所有等级都须核对实际差异、依赖、资源授权和未结失败。先复现原失败窗口，再核对完整判据。已知长程风险用 `--review` 补测，不等下一等级。未知路径列为待验证，资源不足时保留未完成的原矩阵。历史脚本和数据见[退役测试的追溯](../Docs/Archive/README.md#退役测试的追溯)。
 
 独立 T08、T84、T24 的长短窗终点、恢复点或场景不同。`failed` 命中时，`replay_arguments` 列出短窗参数，T24 的空列表表示默认 960 步。若原失败发生在短窗或窗口不明，先按原卡数和输入用独立输出目录复验该窗，再按 `arguments` 做完整检查。已确认仅长窗失败时直接复验长窗。待验证项须先解除阻断。双端冒烟不能抵扣原独立矩阵。
 
@@ -433,7 +433,7 @@ LBM_GPU_MAP=0 mpirun --bind-to none -np 1 python3 Benchmarks/TGV3D/rank_gpu.py \
   "$GPU/lbm3d_step_correction_contract" Tests/Core/inputs_contract_16
 ```
 
-修改 `CoarseFineInterface` 或 `CoarseFineExchange` 时，按层间传递依赖选择 T27～T31 和界面专项。T28 的 `--structural-only` 与 `--thin-only` 互斥。完整 T28 包含结构检查，极薄补丁单独运行。T29 使用同一候选完整 T28 的时间序列。运行 T28 的结构或极薄补丁检查都需要构建 `lbm3d_refinement_hierarchy_contract`。变更清单中的已删除路径按未登记文件处理，须人工核对影响范围。
+修改 `CoarseFineInterface` 或 `CoarseFineExchange` 时，按层间传递依赖选择 T27～T31 和界面专项。T28 的 `--structural-only` 与 `--thin-only` 互斥。完整 T28 包含结构检查，极薄补丁单独运行。T29 使用同一候选完整 T28 的时间序列。运行 T28 的结构或极薄补丁检查都需要构建 `lbm3d_refinement_hierarchy_contract`。已核验的退役路径只在文件确实缺失时走退役检查。其他删除仍按原依赖选测，未登记路径须人工核对。
 
 修改前处理注册表后，先运行 `python3 -B -m unittest Tests.Reviews.test_user_input Tests.Reviews.test_plan_regression`，再核对默认和 `LBM_BUILD_BENCHMARK_CASES=OFF` 两种构建。精简版使用均匀流与固定 STL 输入做预检和写包，同时确认未编入的案例在预检时报出构建选项。只改某个案例的输入头文件时，按计划执行该案例涉及的安装模板和关联目标。
 

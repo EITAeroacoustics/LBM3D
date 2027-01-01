@@ -187,7 +187,7 @@ CUDA_VISIBLE_DEVICES=0,1,2,3 python3 -B Tests/FWH/check_p3.py --preprocess "$PRE
 
 将 `CPU_AMREX` 设为 CPU 版 AMReX 安装前缀，执行 `bash Tests/FWH/p5/supports.sh`。该脚本用 1、2 个进程检查主机端容量边界。合成计数覆盖锁页用量恰好达限、超限、地址溢出及空所有者同步拒绝，无需分配对应规模的数组。CPU 构建按地址上限检查，专用显存总量与首帧可用空间还需在 GPU 求解器上验证。
 
-[历史独立候选](P5_F4.md)及 P5_candidate.sha256 仅用于对应封存版本，当前集成树使用本轮制品清单。普通包绑定见 [C3](P5_C3.md)，核心多域在线发布见 [C6](P5_C6.md)。[C3.1](P5_C31.md)仅作历史记录。当前夹具用两个 V25 叶片包生成独立周期域，在第 2、4 步写入并重读联合断点。运行 `python3 -B Tests/FWH/p5/check_online.py --preprocess "$PREPROCESS" --owner "$BUILD/fwh_joint_case" --with-joint`，复用两份包，覆盖单域与双域对照、两卡转四卡及异常退出恢复。J1 单列完整耦合在线验收。旧隔离运行器不在交付范围内。
+[历史独立候选](P5_F4.md)及 P5_candidate.sha256 仅用于[对应封存版本的核验脚本](https://github.com/EITAeroacoustics/LBM3D/blob/exaflow-fwh-p5-20261218/Tests/FWH/p5/check_candidate.py)，当前集成树使用本轮制品清单。普通包绑定见 [C3](P5_C3.md)，核心多域在线发布见 [C6](P5_C6.md)。[C3.1](P5_C31.md)仅作历史记录。当前夹具用两个 V25 叶片包生成独立周期域，在第 2、4 步写入并重读联合断点。运行 `python3 -B Tests/FWH/p5/check_online.py --preprocess "$PREPROCESS" --owner "$BUILD/fwh_joint_case" --with-joint`，复用两份包，覆盖单域与双域对照、两卡转四卡及异常退出恢复。J1 单列完整耦合在线验收。旧隔离运行器不在交付范围内。
 
 ## 平壁 LES 与 FW-H 联合回归
 

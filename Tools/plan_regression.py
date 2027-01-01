@@ -631,8 +631,6 @@ SCRIPTS = {
     "Benchmarks/RefinedSphere3D/generate_grid_sensitivity_cases.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/l0_probe_headers/D96-V25.Header": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/l0_probe_headers/D96.Header": "sphere-layout-unit",
-    "Benchmarks/RefinedSphere3D/l0_probe_headers/D144.Header": "sphere-layout-unit",
-    "Benchmarks/RefinedSphere3D/l0_probe_headers/D192.Header": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/T56_rectangular_sphere_grid.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/T52_layout_field_compare.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/sphere_layout_reference.py": "sphere-layout-unit",
@@ -675,7 +673,6 @@ SCRIPTS = {
     "Tests/IBM/ReflectedPopulationReference.H": "gradient-contract",
     "Tests/IBM/ReflectedPopulationReference.cpp": "gradient-contract",
     "Tests/IBM/inputs_reflected_16": "gradient-contract gather-contract",
-    "Benchmarks/TGV3D/T00_case_suite.py": "08 15 14 61-mixed-sponge",
     "Benchmarks/RefinedSphere3D/T40_re250_fixed_gates.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/T53_re100_re300_fixed_gates.py": "sphere-layout-unit",
     "Benchmarks/RefinedSphere3D/T54_re100_re300_grid.py": "sphere-layout-unit",
@@ -1132,6 +1129,20 @@ def example_jobs(template: str, name: str) -> str | None:
     return jobs
 
 
+# Only the deletion side of these exact paths is historical. A restored
+# driver or fixture must go through selection again.
+RETIRED_TESTS = {
+    "Benchmarks/SurfaceVisibility/generate.py",
+    "Benchmarks/SurfaceVisibility/bitmap_vs.py",
+    "Benchmarks/SurfaceVisibility/profile_vs.py",
+    "Benchmarks/SurfaceVisibility/summary_vs.py",
+    "Benchmarks/TGV3D/T00_case_suite.py",
+    "Benchmarks/RefinedSphere3D/l0_probe_headers/D144.Header",
+    "Benchmarks/RefinedSphere3D/l0_probe_headers/D192.Header",
+    "Tests/FWH/p5/check_candidate.py",
+    "Tests/PackageConsumer/preprocess_cpu_package_20261206.json",
+}
+
 # Includes of Tests/Core/backend_probe.cpp on either backend, including
 # transitive inline implementations. The probe does not link the solver.
 PROBE_HEADERS = {
@@ -1164,6 +1175,8 @@ RETIRED_ARCHIVES = {
 
 def affected(path: str) -> str | None:
     """An empty selection means local checks. None means manual review."""
+    if path in RETIRED_TESTS and not os.path.lexists(ROOT / path):
+        return ""
     path = RETIRED_ARCHIVES.get(path, path)
     file = PurePosixPath(path)
     if (
@@ -1504,7 +1517,7 @@ def selection(result: dict, review: dict, changes: list[str]) -> dict:
         "mpi_exit": ("Tests/Core/trace_mpi_exit.py",),
         "mpi_profile": ("Tests/Core/T74_mpi_profile.py",),
         "package_targets": ("Tests/Core/T83_package_contract.py",),
-        "plan_regression": ("Tools/plan_regression.py",),
+        "plan_regression": ("Tools/plan_regression.py", *RETIRED_TESTS),
         "population_budget": ("Tests/Core/T81_population_budget.py",),
         "review_case_versions": ("Tools/review_case_versions.py",),
         "runtime_candidate": ("Tools/runtime_candidate.py",),

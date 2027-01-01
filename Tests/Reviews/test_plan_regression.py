@@ -2813,8 +2813,6 @@ class SelectionCoverageTest(unittest.TestCase):
                 self.assertTrue(
                     set(jobs.split()) <= plan["selection"]["required"].keys()
                 )
-        plan = regression.plan(["Benchmarks/TGV3D/T00_case_suite.py"])
-        self.assertTrue({"08", "14", "15", "61-mixed-sponge"} <= plan["jobs"].keys())
 
     def test_associated_diagnostics(self):
         for path, job in {
@@ -2868,6 +2866,38 @@ class SelectionCoverageTest(unittest.TestCase):
             ["Benchmarks/Refinement/refinement_macro_compare.cpp"], tier="T3"
         )
         self.assertEqual(list(macro["jobs"]), ["28", "29", "30"])
+
+    def test_retired_assets_and_active_cases(self):
+        retired = sorted(regression.RETIRED_TESTS)
+        plan = regression.plan(retired)
+        self.assertEqual(plan["local_only"], retired)
+        self.assertFalse(plan["unmapped"] or plan["jobs"] or plan["additional"])
+        with patch("os.path.lexists", return_value=True):
+            for name in retired:
+                self.assertNotEqual(regression.affected(name), "", name)
+        cases = regression.plan(
+            [
+                "Benchmarks/TGV3D/T08_gpu_smoke.py",
+                "Benchmarks/TGV3D/T15_case_package.py",
+                "Benchmarks/SquareDuct/T14_square_duct.py",
+                "Benchmarks/RefinedSphere3D/side_far_field_small_layout.txt",
+            ]
+        )
+        self.assertTrue(
+            {"08", "14", "15", *regression.SPHERE.split()} <= cases["jobs"].keys()
+        )
+        sphere = "Benchmarks/RefinedSphere3D/"
+        self.assertEqual(
+            set(regression.plan([sphere + "sphere_shell_r5_8_layout.txt"])["jobs"]),
+            {"33", "34"},
+        )
+        for header in ("D96", "D96-V25"):
+            self.assertIn(
+                "sphere-layout-unit",
+                regression.plan([sphere + f"l0_probe_headers/{header}.Header"])[
+                    "additional"
+                ],
+            )
 
     def test_benchmark_reference_inputs(self):
         for name in ("T07_dns_re1600.py", "T09_128_bitwise.py"):

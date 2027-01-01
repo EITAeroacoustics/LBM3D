@@ -4,6 +4,18 @@
 
 [历史审查索引](../../Tests/Reviews/README.md)按八个主题汇总各轮候选、结论与限制。审查原件、失败记录、图表和数据保留在原目录。历史验收登记表按仓库根目录解释证据路径。
 
+## 退役测试的追溯
+
+原件可用 `git show 82456b61:仓库相对路径` 查阅。历史 CLI、数据和摘要只对应同版源码。当前调度见[分级选测](../../Tools/regression_selection.md#按验收等级调度)。
+
+| 原路径 | 现行处理 |
+|---|---|
+| `Benchmarks/TGV3D/T00_case_suite.py` | 串行包装不含独立数值判据。[四个原任务](../../Benchmarks/TGV3D/TESTS.md#常规门槛)按命中项直接执行，保留命令、退出码和各自结果 |
+| `Benchmarks/RefinedSphere3D/l0_probe_headers/{D144,D192}.Header` | 旧版探测头超出现行规模。保留 D96 正例和拒绝旧格式的负例，历史记录见[布局说明](../../Benchmarks/RefinedSphere3D/README.md) |
+| `Tests/PackageConsumer/preprocess_cpu_package_20261206.json` | 旧 V4 安装记录。当前安装验收继续使用同版双端 SDK、消费测试和 MPI 兼容检查 |
+| `Tests/FWH/p5/check_candidate.py` | 本轮基线中的副本与封存清单不匹配。历史核验使用 `exaflow-fwh-p5-20261218` 中的原脚本和清单。现行交付、联合面及续算检查保留 |
+| `Benchmarks/SurfaceVisibility/{generate,profile_vs,bitmap_vs,summary_vs}.py` | VS3 固定源码摘要已不适用现行实现。使用[对应提交与复现说明](../../Benchmarks/SurfaceVisibility/README.md)查阅研究原件 |
+
 ## 手册版本
 
 | 版本 | 手册与源稿 | 适用边界 |

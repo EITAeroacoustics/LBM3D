@@ -11,4 +11,4 @@ build/lbm3d/lbm3d_solver_contract \
   package.path=/tmp/tgv-case physics.nu=0.06 max_step=64 lbm3d.metrics_interval=16
 ```
 
-[T00 套件与历史验收结果](TESTS.md)列出构建要求、三类边界的测试命令及各项判据。临时初始场在测试结束后删除，仅保留日志、标量及紧凑摘要。
+[按目标执行与历史验收结果](TESTS.md)列出构建要求、三类边界的测试命令及各项判据。临时初始场在测试结束后删除，仅保留日志、标量及紧凑摘要。

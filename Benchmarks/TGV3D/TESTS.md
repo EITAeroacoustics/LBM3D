@@ -1,28 +1,30 @@
 # TGV、周期方管与固定分层小球测试
 
-生产入口 `exaflow_preprocess` 和 `exaflow` 读取用户配置。下方 T00 套件混用配置文件和原生参数，须使用构建目录中的[测试入口](../../Tools/regression_selection.md#开发测试入口)。[测试参数解析器](../../Tests/Core/ContractInput.cpp)把 `--config` 交给生产解析器，也接受 T15 等测试的直接赋值。临时四分量初始场案例包在测试结束后删除。
+生产入口 `exaflow_preprocess` 和 `exaflow` 读取用户配置。需要原生参数时使用构建目录中的[测试入口](../../Tools/regression_selection.md#开发测试入口)。[测试参数解析器](../../Tests/Core/ContractInput.cpp)把 `--config` 交给生产解析器，也接受 T15 等测试的直接赋值。临时四分量初始场案例包在测试结束后删除。
 
 二阶平衡态构建的 TGV 混合精度 DNS 精度已验收，不作为日常回归门槛。当前三阶平衡态构建须重验物理判据。
 
 ## 常规门槛
 
-先在 CPU 构建中生成 `lbm3d_preprocess_contract`，在启用 `-DLBM_ENABLE_TEST_HOOKS=ON` 的 CUDA 验证构建中生成 `lbm3d_solver_contract`。脚本不运行 CMake。最后一个位置参数须指向尚不存在的输出目录。常规回归不请求全场输出或断点，整场对照由验证脚本显式启用。
+T00 只串行调度已有脚本，现按选测计划直接执行每项一次。原默认组合为 T08 和 T15，三类边界组合另含 T14 和 T61 混合缓冲。下列命令保留原完整窗口和入口，须已分配四卡。准备新目录 `OUT`、候选标识 `CANDIDATE` 和对应的 CPU 前处理、CUDA 测试钩子构建。按命中项选用，保留各项输出及统一的命令与退出码记录。双端对照另见[后端选测](../../Tools/regression_selection.md#计算后端选测)。
 
-```sh
-python3 Benchmarks/TGV3D/T00_case_suite.py \
-  build-preprocess-cpu/lbm3d_preprocess_contract build/lbm3d/lbm3d_solver_contract /path/to/new-run-dir
+```bash
+set -eu
+mkdir "${OUT:?}"
+prep="$CPU/lbm3d_preprocess_contract"
+solver="$TEST/lbm3d_solver_contract"
+run_case() {
+    python3 -B Tools/time_regression.py --candidate "${CANDIDATE:?}" \
+        --log "$OUT/jobs.jsonl" --stage test --label "$1" -- python3 -B "${@:2}"
+}
+run_case 08 Benchmarks/TGV3D/T08_gpu_smoke.py "$solver" "$OUT/smoke" --preprocess "$prep"
+run_case 15 Benchmarks/TGV3D/T15_case_package.py "$prep" "$solver" "$OUT/package"
+run_case 14 Benchmarks/SquareDuct/T14_square_duct.py "$solver" "$OUT/duct" --preprocess "$prep"
+run_case 61-mixed-sponge Benchmarks/RefinedSphere3D/T61_side_far_field_sphere.py \
+    "$prep" "$TEST/lbm3d_refined_surfel_contract" "$OUT/sphere" --mixed-sponge --solver "$solver"
 ```
 
-默认运行 `smoke,package`。`--checks` 可选择 `smoke,package,duct,sphere` 的子集。选择 `sphere` 时另构建 `lbm3d_refined_surfel_contract`，通过 `--sphere-contract` 传入。单卡容量仍用 T02／T03，强弱扩展见 [SquareDuctScaling](../SquareDuctScaling/README.md)。
-
-覆盖三类边界时，使用同一验证构建的求解器与分层测试目标。TGV 全周期，方管为 y 向周期体积力驱动，入口和出口由分层小球覆盖。T16 独立运行，避免并发测试干扰性能统计。
-
-```sh
-python3 Benchmarks/TGV3D/T00_case_suite.py \
-  build-preprocess-cpu/lbm3d_preprocess_contract build/lbm3d/lbm3d_solver_contract /path/to/new-matrix \
-  --checks smoke,package,duct,sphere \
-  --sphere-contract build/lbm3d/lbm3d_refined_surfel_contract
-```
+TGV 全周期，方管为 y 向周期体积力驱动，入口和出口由分层小球覆盖。单卡容量仍用 T02／T03，[T16 强弱扩展](../SquareDuctScaling/README.md)独立运行。
 
 | 脚本 | 用途 | 判据 |
 | --- | --- | --- |
@@ -31,7 +33,7 @@ python3 Benchmarks/TGV3D/T00_case_suite.py \
 | `T11_mpi_bitwise.py` | 128³、10／11 步 1／2／3／4 卡；3 卡采用非整除块分配 | 每个有效格点 19 个 FP32 存储值逐字节一致，并核对实际块归属 |
 | `lbm3d_aa_double_buffer_contract` | 8³ 非均匀全周期初态，单卡推进 1000 步 | 独立生成初态并计算 BGK 双缓冲参考；第 0／1／2／10／100／1000 步的 19 个存储分量逐位一致 |
 | `Tests/Core/T18_halo_exchange.py` | 16³、1／2／3／4 rank，含 18 块非均匀分区、三进程 15×16 斜向交换段跨线程组、1／2／5 条 GPU 流、空 rank 和仅本地交换 | 正向面／棱 ghost 值与源格一致，rank 0 本地及收发值数恰为跨块所需，AA 反向写回数量及存储值一致；D3Q19 不使用三轴角点 |
-| `T61_side_far_field_sphere.py --mixed-sponge` | V24 小球混合侧面与六面缓冲 | 0／1／2／10 粗步，1／2／4 卡四层 19 分量逐位一致 |
+| `T61_side_far_field_sphere.py --mixed-sponge` | V25 小球混合侧面与六面缓冲 | 0／1／2／10 粗步，1／2／4 卡四层 19 分量逐位一致 |
 | `T14_square_duct.py` | 方管解析剖面与 MPI 壁面组合 | 16／32／64 网格误差小于 2%，相邻收敛阶至少 1.5，1／2／4 卡一致 |
 | `T02_capacity_gate.py`、`T03_single_gpu_limit.py` | 单卡容量 | 10 步试算与独立的至少 100 步长算；标量健康检查与峰值显存 |
 
@@ -40,8 +42,8 @@ python3 Benchmarks/TGV3D/T00_case_suite.py \
 AA 双缓冲合同需显式构建 `lbm3d_aa_double_buffer_contract` 后在单张 GPU 上运行。参考实现独立计算初始平衡态、FP32 偏差编码、宏观矩和 BGK 碰撞，再按规范方向双缓冲流移；它仍与求解器共用 D3Q19 速度集，不能代替 TGV 或方管的物理验收。2026-12-07 工作站运行至 1000 步，上表六个检查点均为 0 个逐位差异；同一目标经 CUDA Compute Sanitizer `memcheck` 检查报告 0 个设备内存错误。二进制和日志哈希见[独立参考记录](../../Tests/Core/aa_double_buffer_independent_20261207.json)；[原参考记录](../../Tests/Core/aa_double_buffer_20261207.json)保留历史测试口径。
 
 ```sh
-cmake --build build-cuda --target lbm3d_aa_double_buffer_contract
-CUDA_VISIBLE_DEVICES=0 build-cuda/lbm3d_aa_double_buffer_contract amrex.the_arena_init_size=0
+python3 -B Tools/incremental_build.py "$GPU" lbm3d_aa_double_buffer_contract
+"$GPU/lbm3d_aa_double_buffer_contract" amrex.the_arena_init_size=0
 ```
 
 2026-12-03 在单张 GPU 上用 `max_step=0`、`amrex.the_arena_init_size=0` 和 `/usr/bin/time -f %M` 测得启动进程峰值主机 RSS：128³ 为 662,340 KiB，256³ 为 1,121,036 KiB；差值 448 MiB，恰好等于四分量 FP64 初态从 128³ 增至 256³ 的理论增量。前处理两个规模均约 572,820 KiB。临时案例包已删除；该测试只评估启动主机内存，不代表显存容量或推进性能。当前保留 rank 本地四分量初态读取，再逐块转换到 GPU；若目标节点内存不足，再评估按块流式读取。
