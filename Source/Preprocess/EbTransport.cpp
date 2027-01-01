@@ -371,6 +371,12 @@ EbTransportCell EbTransportView::Trace(IntVect const& source,
     }
     fluid.Add(fraction, center);
 
+    // Labels present at all eight corners start with the same interval
+    // for every velocity. Only corner zero tracks its surviving branches.
+    double const common =
+        flags(fine).isRegular()
+            ? capacity
+            : *std::min_element(initial.begin(), initial.end());
     for (int q = 1; q < d3q19::ndir; ++q) {
       IntVect const velocity(d3q19::cx[q], d3q19::cy[q], d3q19::cz[q]);
       auto& direction = sums[q];
@@ -413,11 +419,20 @@ EbTransportCell EbTransportView::Trace(IntVect const& source,
         }
         auto const start = Position(fine - lower, corner);
         auto trace = [&](auto const& self, int remaining, int offset, int hits,
-                         int first_step, double begin, double end) -> void {
+                         int first_step, double begin, double end,
+                         double all_begin, double all_end) -> void {
           auto const here = fine + velocity * offset;
           if (remaining == 0) {
             Record(direction, q, hits, here, steps, corner, first_step, start,
                    end - begin);
+            if (hits % 2 && all_end > all_begin) {
+              // For the common part only, replace the corner variance
+              // (1/4) by the uniform fine cube variance (1/12).
+              double const volume = 8 * (all_end - all_begin);
+              for (int d : {0, 3, 5})
+                Accumulate(direction.second[d], direction.correction[d],
+                           volume * (1. / 12. - .25));
+            }
             return;
           }
           int const sign = hits % 2 ? -1 : 1;
@@ -425,6 +440,7 @@ EbTransportCell EbTransportView::Trace(IntVect const& source,
           AMREX_ASSERT(-steps <= next && next <= steps);
           auto const there = fine + velocity * next;
           double pass = begin;
+          double all_pass = all_begin, all_return = all_begin;
           auto& link = links(std::min(offset, next));
           if (link == LinkState::Unknown)
             link = EbLinkConnected(flags, here, there) ? LinkState::Open
@@ -435,16 +451,26 @@ EbTransportCell EbTransportView::Trace(IntVect const& source,
               known(next) = true;
             }
             pass = std::clamp(line(next)[corner], begin, end);
+            if (all_end > all_begin) {
+              auto const& weights = line(next);
+              auto const range =
+                  std::minmax_element(weights.begin(), weights.end());
+              all_pass = std::min(all_end, *range.first);
+              all_return = std::max(all_begin, *range.second);
+            }
           }
           if (pass > begin) {
-            self(self, remaining - 1, next, hits, first_step, begin, pass);
+            self(self, remaining - 1, next, hits, first_step, begin, pass,
+                 all_begin, all_pass);
           }
           if (pass < end) {
             self(self, remaining - 1, offset, hits + 1,
-                 hits == 0 ? steps - remaining + 1 : first_step, pass, end);
+                 hits == 0 ? steps - remaining + 1 : first_step, pass, end,
+                 all_return, all_end);
           }
         };
-        trace(trace, steps, 0, 0, 0, 0, initial[corner]);
+        trace(trace, steps, 0, 0, 0, 0, initial[corner], 0.,
+              corner == 0 ? common : 0.);
       }
     }
   }

@@ -104,6 +104,14 @@ void CheckDirection(EbTransportCell const& cell, int q) {
   }
   CheckEbRow(impulse, direction.impulse_support, width,
              static_cast<int>(direction.routes.size()));
+  // For any nonnegative support in a unit cell, E[x]^2 <= E[x^2] <= E[x].
+  constexpr int diagonal[]{0, 3, 5};
+  for (int d = 0; d < 3; ++d) {
+    double const first = impulse.first_moment[d];
+    double const second = direction.impulse_second[diagonal[d]];
+    LBM_TEST_CHECK(first * first <= impulse.volume * (second + 1.e-13));
+    LBM_TEST_CHECK(second <= first + 1.e-13);
+  }
   LBM_TEST_CHECK(std::abs(total - mass(cell.fluid)) <=
                  2.e-13 * cell.fluid.volume);
 }
@@ -130,6 +138,18 @@ void CheckPlane(EbTransportCell const& cell, double wall) {
                    1.e-13);
     LBM_TEST_CHECK(std::abs(direction.impulse_second[4] - 0.25 * hit.volume) <
                    1.e-13);
+    // A complete odd-return cube has variance 1/12 on each axis.
+    // The mixed moment alone does not distinguish vertex and volume rules.
+    if (fraction == 1. && direct == 0.) {
+      for (int axis : {0, 3, 5}) {
+        if (std::abs(direction.impulse_second[axis] - 1. / 3.) >= 1.e-13)
+          amrex::AllPrint()
+              << "plane q=" << q << " diagonal " << axis << " actual "
+              << direction.impulse_second[axis] << " expected 1/3\n";
+        LBM_TEST_CHECK(std::abs(direction.impulse_second[axis] - 1. / 3.) <
+                       1.e-13);
+      }
+    }
     LBM_TEST_CHECK(std::abs(hit.first_moment[1] - 0.5 * hit.volume) < 1.e-13);
     LBM_TEST_CHECK(std::abs(hit.first_moment[2] - 0.5 * hit.volume) < 1.e-13);
     for (auto const& route : direction.routes) {
