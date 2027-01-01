@@ -273,10 +273,12 @@ void CheckLayoutCapacity(RunPlan const& plan, VolumeRequest const& volume,
       if (!plan.checkpoint.Restarting()) {
         auto const bytes = GridMappingPlan::InitialMacroBytes(box.numPts());
         macro = A::Sum(macro, bytes);
+#ifdef AMREX_USE_GPU
         scratch = std::max(scratch, bytes);
+#endif
       }
     }
-    // The host owns one full level. Each device copy uses one FAB.
+    // CPU reads the host level directly. GPU stages at most one FAB.
     samples.host = std::max(samples.host, A::Sum(locations, macro));
     init = std::max(init, A::Sum(aa, scratch));
   }
@@ -683,8 +685,7 @@ void RunPackage(CaseInput&& source, input::InputSession const& session) {
     prepared.Prepare(config.diagnostics, grid, &plan.window,
                      config.checkpoint.interval);
     auto sampling_run = plan.sampling;
-    if (surface && !config.check_only &&
-        config.diagnostics.series_interval > 0 &&
+    if (surface && config.diagnostics.series_interval > 0 &&
         !plan.surface_options.density_path.empty())
       sampling_run.native = &surface->NativeSampling();
     AttachSurfaces(prepared, directory, package, grid, plan.checkpoint,

@@ -72,17 +72,22 @@ void InitialStateWriter::FillFromMacroField(
       "with amrex::The_Cpu_Arena() before FillFromMacroField.");
   m_filled = true;
   auto const stencil = detail::MakePopulationStencil();
-  // The preceding kernel finishes before resize. A larger FAB replaces
-  // the scratch allocation without copying the previous box's values.
+#ifdef AMREX_USE_GPU
+  // The preceding kernel finishes before the next resize.
   amrex::BaseFab<amrex::Real> device_macro(amrex::The_Arena());
+#endif
   for (amrex::MFIter mfi(m_distribution, false); mfi.isValid(); ++mfi) {
     auto const& host_fab = macro_field[mfi];
     amrex::Box const& box = mfi.validbox();
+#ifdef AMREX_USE_GPU
     device_macro.resize(box, host_fab.nComp());
     amrex::Gpu::copy(amrex::Gpu::hostToDevice, host_fab.dataPtr(),
                      host_fab.dataPtr() + host_fab.size(),
                      device_macro.dataPtr());
     auto const values = device_macro.const_array();
+#else
+    auto const values = host_fab.const_array();
+#endif
     auto const f = m_distribution[mfi].array();
     auto const force_impulse = m_force_impulse;
     auto const force_mask = m_force_mask;

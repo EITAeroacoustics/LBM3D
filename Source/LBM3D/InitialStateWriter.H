@@ -79,7 +79,7 @@ public:
   }
 
   // Supply four host-accessible components on the distribution layout with
-  // zero ghost cells in every direction. Each FAB is copied contiguously.
+  // zero ghost cells. CPU borrows each FAB, GPU stages one FAB at a time.
   void FillFromMacroField(amrex::MultiFab const& macro_field);
 
 private:

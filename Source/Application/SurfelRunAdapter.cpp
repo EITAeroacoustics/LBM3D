@@ -88,8 +88,9 @@ PrepareSurface(std::string const& directory, LoadedCasePackage const& package,
   auto const start = resources.Start();
   auto surface = std::make_unique<SurfelRunAdapter>(directory, package, layouts,
                                                     geometries, mask, options);
-  if (!options.check_only)
-    resources.Report("surface_read", start);
+  if (options.check_only)
+    return {};
+  resources.Report("surface_read", start);
   return surface;
 }
 
@@ -136,6 +137,9 @@ SurfelRunAdapter::SurfelRunAdapter(
     wall->SelectOuter(local_transport, m_fluid_boxes_by_level.back(),
                       layouts.back().boxes, layouts.back().mapping,
                       g.CellSize(0), *options.wall);
+    // Preflight needs stencil and connectivity checks, but writes no frames.
+    if (options.check_only)
+      return;
     if (!m_wall_path.empty())
       for (auto const& b : local_transport)
         for (auto const& p : b.boundaries) {
@@ -144,9 +148,6 @@ SurfelRunAdapter::SurfelRunAdapter(
             center[i] += g.LoEdge(p.cell[i] - g.Domain().smallEnd(i), i);
           m_wall_centers.emplace(p.cell, center);
         }
-    // Stencil and connectivity failures must also fail --check-config.
-    if (options.check_only)
-      return;
   }
   m_reflected = std::make_unique<ibm::ReflectedTransportCorrection>(
       std::move(local_transport), m_fluid_boxes_by_level.back(),
