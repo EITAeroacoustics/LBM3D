@@ -4,6 +4,7 @@
 #include <Equilibrium.H>
 #include <Moments.H>
 #include <ReflectedTransportData.H>
+#include <cmath>
 
 namespace lbm3d::ibm::detail {
 
@@ -29,23 +30,29 @@ ReconstructWallCell(double* f, case_io::Point3 const& n, bool filter) noexcept {
   }
   // Split Pi into (n tensor t + t tensor n) and the complementary
   // normal-normal and in-plane block.
-  double tx = xx * n[0] + xy * n[1] + xz * n[2];
-  double ty = xy * n[0] + yy * n[1] + yz * n[2];
-  double tz = xz * n[0] + yz * n[1] + zz * n[2];
-  double const nn = tx * n[0] + ty * n[1] + tz * n[2];
+  // Keep the same dot product contraction order after inlining on CPU and GPU.
+  auto project = [&](double a, double b, double c) {
+    return std::fma(c, n[2], std::fma(a, n[0], b * n[1]));
+  };
+  double tx = project(xx, xy, xz);
+  double ty = project(xy, yy, yz);
+  double tz = project(xz, yz, zz);
+  double const nn = project(tx, ty, tz);
   tx -= nn * n[0];
   ty -= nn * n[1];
   tz -= nn * n[2];
   for (int q = 0; q < d3q19::ndir; ++q) {
     double const w = double(weights[q]) / d3q19::weight_denominator;
     double const trace = (xx + yy + zz) / 3.;
-    double const all =
-        4.5 * w *
-        (xx * x[q] * x[q] + yy * y[q] * y[q] + zz * z[q] * z[q] - trace +
-         2. * (xy * x[q] * y[q] + xz * x[q] * z[q] + yz * y[q] * z[q]));
+    double const scale = 4.5 * w;
+    double const projection =
+        xx * x[q] * x[q] + yy * y[q] * y[q] + zz * z[q] * z[q] - trace +
+        2. * (xy * x[q] * y[q] + xz * x[q] * z[q] + yz * y[q] * z[q]);
     double const shear = 9. * w * (x[q] * tx + y[q] * ty + z[q] * tz) *
                          (x[q] * n[0] + y[q] * n[1] + z[q] * n[2]);
-    f[q] += filter ? all - shear : all;
+    // Round shear before subtraction on both backends. A one-ulp density
+    // change here can be amplified by the PGE pressure gradient.
+    f[q] += std::fma(scale, projection, filter ? -shear : 0.);
   }
 }
 
