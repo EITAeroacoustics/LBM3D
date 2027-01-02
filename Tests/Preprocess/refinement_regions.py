@@ -58,6 +58,7 @@ refinement.inner.upper_corner = 10 10 10
 REPLAY = """refinement.mode = layout
 refinement.layout_file = actual.txt
 """
+COARSEN = "refinement.coarsen_solid_interior = true\n"
 RUN = """package.directory = package
 fluid.kinematic_viscosity = 0.02
 run.max_steps = 2
@@ -181,7 +182,7 @@ def exercise(root, writer, solver):
         (REGIONS.replace("inner.level", "inner.missing"), "missing required key"),
         (REGIONS.replace("6 6 6", "nan 6 6"), "finite number"),
         (REGIONS + "refinement.n_levels = 4\n", "remove refinement.n_levels"),
-        (REPLAY + "refinement.coarsen_solid_interior = true\n", "requires fixed STL"),
+        (REPLAY + COARSEN, "requires fixed STL"),
         (
             REGIONS + "refinement.coarsen_solid_interior = yes\n",
             "expected true or false",
@@ -285,6 +286,7 @@ refinement.extra.level = 3
 refinement.extra.lower_corner = 14.4 14.4 14.4
 refinement.extra.upper_corner = 17.8 17.8 17.8
 """
+        + COARSEN
     )
     log = launch(root, 2, writer, "--check-config", "concave.inputs")
     assert "REGIONS level=3 requested_cells=32768" in log
@@ -300,14 +302,14 @@ refinement.extra.upper_corner = 17.8 17.8 17.8
         text = text.replace(
             f"corner = {old} {old} {old}", f"corner = {new} {new} {new}"
         )
-    (deep / "preprocess.inputs").write_text(text)
+    (deep / "preprocess.inputs").write_text(text + COARSEN)
     log = launch(deep, 4, writer, "--config", "preprocess.inputs")
     assert "removed_blocks=512 removed_cells=32768" in log, log
     assert "removed_blocks=8 removed_cells=512" in log, log
     assert (deep / "package/Complete").exists()
     print("two-level pruning PASS", flush=True)
 
-    layout = None
+    layouts = {}
     for name, write, read in [
         ("full", 2, 1),
         ("default", 1, 4),
@@ -321,29 +323,33 @@ refinement.extra.upper_corner = 17.8 17.8 17.8
         if name == "full":
             config += "refinement.coarsen_solid_interior = false\n"
         elif name == "on":
-            config += "refinement.coarsen_solid_interior = true\n"
+            config += COARSEN
         elif name == "replay":
             config = BASE + REPLAY
-            (work / "actual.txt").write_text(layout)
+            (work / "actual.txt").write_text(layouts["on"])
         (work / "preprocess.inputs").write_text(config)
         (work / "run.inputs").write_text(RUN)
         log = launch(work, write, writer, "--check-config", "preprocess.inputs")
         assert "CONFIG_OK" in log and not (work / "package").exists()
         assert (work / "actual.txt").exists() == (name == "replay")
         assert not (work / "actual.txt.partial").exists()
-        if name in ("default", "on"):
-            assert "removed_blocks=8 removed_cells=4096" in log, log
-        launch(work, write, writer, "--config", "preprocess.inputs")
+        written = launch(work, write, writer, "--config", "preprocess.inputs")
+        for report in (log, written):
+            if name == "on":
+                assert "removed_blocks=8 removed_cells=4096" in report, report
+            else:
+                assert "SOLID_COARSEN" not in report, report
         assert not (work / "actual.txt.partial").exists()
         actual = (work / "actual.txt").read_text()
+        layouts[name] = actual
         if name == "default":
-            layout = actual
-        if name != "full":
-            assert actual == layout
+            assert actual == layouts["full"]
+        elif name == "replay":
+            assert actual == layouts["on"]
         boxes = [tuple(map(int, line.split())) for line in actual.splitlines()[2:]]
         check_layout_capacity(log, boxes)
         assert len(set(boxes)) == len(boxes)
-        assert len(boxes) == (107 if name == "full" else 99)
+        assert len(boxes) == (107 if name in ("full", "default") else 99)
         launch(work, read, solver, "--config", "run.inputs")
         assert (work / "state_2/Complete").exists()
         state = {}
@@ -354,6 +360,8 @@ refinement.extra.upper_corner = 17.8 17.8 17.8
         if name == "full":
             original, baseline = state, transport
             original_boxes = boxes
+        elif name == "default":
+            assert state == original and transport == baseline
         else:
             # Coarsening must preserve the order and extent of every retained
             # BoxArray entry, including all unchanged parent levels.
@@ -364,9 +372,10 @@ refinement.extra.upper_corner = 17.8 17.8 17.8
                 b[0] == 3 and min(b[1:4]) >= 56 and max(b[4:]) <= 72 for b in removed
             )
             assert all(baseline[b] == v for b, v in transport.items())
-            if name == "default":
+            if name == "on":
                 reference = state
-            assert reference == state
+            else:
+                assert reference == state
             changed = [b for b, v in state.items() if v[1] != original[b][1]]
             assert not changed, changed
         print(name, write, read, len(boxes), "PASS", flush=True)
@@ -389,7 +398,7 @@ refinement.extra.upper_corner = 17.8 17.8 17.8
         assert (work / "contender/Complete").exists()
         return True
 
-    names = ("full", "default")
+    names = ("default", "on")
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(contend, names))
     assert sum(results) == 1, results

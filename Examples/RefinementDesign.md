@@ -8,7 +8,7 @@
 
 ```ini
 refinement.mode = regions
-refinement.coarsen_solid_interior = true
+refinement.coarsen_solid_interior = false
 
 # L1 覆盖物体周围的大范围流场
 refinement.outer.level = 1
@@ -42,7 +42,7 @@ refinement.surface.upper_corner = 18 18 18
 
 ## 固体内部整块粗化
 
-仅固定 STL 的 `regions` 模式默认开启 `refinement.coarsen_solid_interior = true`。设置为 `false` 保留原始区域分块。精确布局和无 STL 案例默认关闭，显式请求开启时报错。最低允许退至 L0，L0 始终完整保留。用户无需设置最低层级或缓冲厚度。粗化只在 CPU 前处理执行一次。
+默认保留原始分块。仅固定 STL 的 `regions` 模式可以显式设置 `refinement.coarsen_solid_interior = true`，在 CPU 前处理时执行一次整块粗化。精确布局和无 STL 案例显式请求开启时报错。最低允许退至 L0，L0 始终完整保留。用户无需设置最低层级或缓冲厚度。
 
 各层网格统一由 AMReX `BoxArray` 管理。粗化时按 2:1 将整层块投影到父层，按原顺序保留受保护的完整块，并从最终 `BoxArray` 生成 `DistributionMapping`。未移除块的层沿用原布局和映射。
 

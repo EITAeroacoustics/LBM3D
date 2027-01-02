@@ -146,6 +146,21 @@ inline void checkProjection(Layout const& plan,
 
 inline void run(bool localRings = false) {
   namespace av = all_volume;
+  // R12 used to emit different sets of slivers with and without FMA.
+  // A unit axial flight from band [1,2] cannot start in cell [-1,0].
+  {
+    RevolutionMesh cylinder({2, 12.}, 80, 1, localRings);
+    for (int j = 0; j < 80; ++j) {
+      int const face = cylinder.rings[13].first + j;
+      for (auto v : cylinder.panels[face].vertices)
+        AMREX_ALWAYS_ASSERT(v.x == 1 || v.x == 2);
+      for (int q = 1; q < 19; ++q)
+        if (displacement(q).x == 1)
+          cylinder.intersections(face, q, [](amrex::IntVect iv, Moments) {
+            AMREX_ALWAYS_ASSERT(iv[0] == 0 || iv[0] == 1);
+          });
+    }
+  }
   int const r = 18, n = 120;
   Layout l({3 * r, 4 * r, 4 * r}, {2, double(r)}, n, true, .001,
            Phase::Midpoint, 1, SlopeFit::Volume, localRings);

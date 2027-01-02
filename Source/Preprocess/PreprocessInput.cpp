@@ -21,13 +21,12 @@ void ReadRefinement(OptionReader& options, bool surface, Entry const& lower,
   bool const layout = mode.words[0] == "layout";
   if (!layout && mode.words[0] != "regions")
     mode.Fail("expected regions or layout");
-  bool const automatic = surface && !layout;
-  auto const& option = options.Read("refinement.coarsen_solid_interior", "", 1,
-                                    {automatic ? "true" : "false"});
+  auto const& option =
+      options.Read("refinement.coarsen_solid_interior", "", 1, {"false"});
   if (option.words[0] != "false" && option.words[0] != "true")
     option.Fail("expected true or false");
   if (option.words[0] == "true") {
-    if (!automatic)
+    if (!surface || layout)
       option.Fail("requires fixed STL and refinement.mode = regions");
     options.Set("refinement.coarsen_solid_interior", {"1"});
   }

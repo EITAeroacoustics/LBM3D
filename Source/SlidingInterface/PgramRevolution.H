@@ -278,6 +278,11 @@ public:
         // strips leaves the rim, tip and concentric cap unchanged.
         if (patch)
           return m.point(patch, double(i) / n);
+        // Unit-width cylinder bands share lattice planes exactly. Going via
+        // i/n can put x=1 just below one and create a sliver across x=0
+        // when the backward D3Q19 displacement is subtracted.
+        if (m.shape == 2 && n == 2 * m.radius)
+          return Meridian::Point{i - m.radius, m.radius, 0, 1};
         if (!i || i == n)
           return m.point(patch, i == 0 ? 0. : 1.);
         return m.point(patch, double(i + pole - 1) / (n + 2 * (pole - 1)));
