@@ -221,7 +221,7 @@ CPU 前处理路线的历史构建核对见[后端分离记录](../../Tests/prep
 
 ## 固定物理区域和并行写包
 
-用户入口 `--config` 使用[命名物理区域或精确布局](../../Examples/InputNames.md#用物理坐标指定加密区域)。固定 STL 的区域布局默认启用[固体内部整块粗化](../../Examples/RefinementDesign.md#固体内部整块粗化)。原生开发输入须显式开启粗化，布局导出保存最终分块。
+用户入口 `--config` 使用[命名物理区域或精确布局](../../Examples/InputNames.md#用物理坐标指定加密区域)。用户入口与原生开发输入均默认保留原分块。固定 STL 的区域布局可显式开启[固体内部整块粗化](../../Examples/RefinementDesign.md#固体内部整块粗化)，布局导出保存最终分块。
 
 开发输入统一使用 `refinement.mode=regions` 和 `refinement.levelN.parent_boxes`。每组六个整数为父层的 x、y、z 下界和 x、y、z 上界，均含端点。L0 间距为 1 且原点为零时，L1 的物理区域 [8,24)³ 对应 `refinement.level1.parent_boxes = 8 8 8 23 23 23`。旧开发脚本须迁移 `coarse_lo/hi` 及 `levelN.regions`。普通用户继续提供命名物理区域。
 

@@ -86,7 +86,7 @@ RefinedTGV、RefinedSphere3D 和 NonconvexSTL 可用 ParaView 打开 `center.xdm
 
 第一次使用先复制 UniformFlow。普通固定物体外流按 `FixedSTL/README.md` 选用 `external.inputs`，无需指定球心、半径或扰动。预检摘要中核对六面的有效类型，周期面必须成对。见[边界配对表](InputNames.md#六面边界)。
 
-局部加密可从 `RefinedTGV/preprocess.inputs` 的单区域或 `RefinedSphere3D/preprocess.inputs` 的多区域模板开始。在前处理配置中指定物理角点和层号。固定 STL 区域模式默认自动粗化固体内部，精确布局模式保留指定的块。详见[区域输入、粗化开关和布局复用](InputNames.md#用物理坐标指定加密区域)。
+局部加密可从 `RefinedTGV/preprocess.inputs` 的单区域或 `RefinedSphere3D/preprocess.inputs` 的多区域模板开始。在前处理配置中指定物理角点和层号。默认保留固体内部原分块。固定 STL 区域模式可显式开启整块粗化，精确布局模式保留指定的块。详见[区域输入、粗化开关和布局复用](InputNames.md#用物理坐标指定加密区域)。
 
 ## 选择壁面模型与分区
 

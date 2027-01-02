@@ -276,6 +276,16 @@ int main(int argc, char** argv) {
   assert(flow.at("case.x_min.type") == Values{"velocity_inlet"});
   auto const assembly = check("Assembly", "assembly", "uniform");
   assert((assembly.at("surface.body_names") == Values{"lower", "upper"}));
+  std::string const coarsen = "refinement.coarsen_solid_interior";
+  assert(!assembly.count(coarsen));
+  auto const regions = load("FixedSTL", "external.inputs");
+  auto const keep = parse(regions);
+  assert(!keep.parameters.count(coarsen));
+  assert(keep.summary.find(coarsen + " = false\n") != std::string::npos);
+  assert(parse(keep.summary).parameters == keep.parameters);
+  auto const prune = parse(regions + "\n" + coarsen + " = true\n");
+  assert(prune.parameters.at(coarsen) == Values{"1"});
+  assert(parse(prune.summary).parameters == prune.parameters);
   reject(load("Assembly") + "\nsurface.stl_file = body.stl\n", "assembly");
   reject(load("Assembly") + "\nbody.third.region = rotor\n", "stationary");
   auto const fixed = check("FixedSTL", "fixed_stl", "uniform");
@@ -298,12 +308,14 @@ int main(int argc, char** argv) {
   auto const vortex = check("TGV3D", "tgv", "tgv");
   assert(vortex.at("tgv.U0") == Values{"0.02"});
   check("RefinedTGV", "tgv", "tgv");
+  reject(load("RefinedTGV") + "\n" + coarsen + " = true\n", "requires fixed STL");
   auto const duct = check("SquareDuct", "square_duct", "square_duct");
   assert(duct.at("geometry.is_periodic") == Values({"0","1","0"}));
   assert(duct.at("duct.force_y") == Values{"0.00006"});
   reject(load("SquareDuct") + "\nrefinement.mode = regions\n",
          "fixed refinement does not support body force");
   auto const sphere = check("RefinedSphere3D", "sphere_static", "sphere_static");
+  assert(!sphere.count(coarsen));
   assert(sphere.at("sphere.center_z") == Values{"16"});
   assert(sphere.at("sphere.inlet_outlet") == Values{"1"});
   assert(sphere.at("sphere.boundary_y") == Values{"symmetry"});

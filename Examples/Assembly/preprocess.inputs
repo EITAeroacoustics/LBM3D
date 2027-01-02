@@ -20,7 +20,7 @@ body.lower.translation = 0 -1.5 0
 surface.eb_subdivisions = 4
 initial.density = 1
 refinement.mode = regions
-refinement.coarsen_solid_interior = true
+refinement.coarsen_solid_interior = false
 
 # L1 覆盖物体周围的大范围流场
 refinement.outer.level = 1
