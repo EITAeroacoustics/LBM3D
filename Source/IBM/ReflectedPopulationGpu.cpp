@@ -91,6 +91,7 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
                          }) != gradients.end())
     throw std::invalid_argument("Duplicate reflected population gradient.");
   std::vector<SourceJob> jobs;
+  std::vector<double> hit(sources.size() * 12);
   std::vector<GradientTerm> terms;
   std::size_t path_count = 0;
   if (canonical) {
@@ -198,16 +199,17 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
     if (!same_cell || !canonical)
       for (int axis = 0; axis < 3; ++axis)
         centroid[axis] = source.fluid.first_moment[axis] / job.fluid_volume;
-    for (int axis = 0; axis < 3; ++axis)
-      job.hit_first_moment[axis] = source.hit.first_moment[axis];
+
     // Store the nine fixed coefficients instead of a centroid plus six
     // symmetric moments. The translated tensor need not be symmetric.
     constexpr int symmetric[3][3]{{0, 1, 2}, {1, 3, 4}, {2, 4, 5}};
-    for (int i = 0; i < 3; ++i)
+    for (int i = 0; i < 3; ++i) {
+      auto const head = row + 4 * i * sources.size();
+      hit[head] = source.hit.first_moment[i];
       for (int j = 0; j < 3; ++j)
-        job.hit_offset[i][j] =
-            std::fma(-centroid[j], job.hit_first_moment[i],
-                     source.hit_second_moment[symmetric[i][j]]);
+        hit[head + (1 + j) * sources.size()] = std::fma(
+            -centroid[j], hit[head], source.hit_second_moment[symmetric[i][j]]);
+    }
     // Share the source term and its ordered neighbors across directions.
     // The two counts fit int independently, so their sum fits unsigned int.
     if (same_cell) {
@@ -307,9 +309,10 @@ ReflectedPopulationGpu::ReflectedPopulationGpu(
   decltype(sources)().swap(sources);
   decltype(gradients)().swap(gradients);
   // Host mirrors remain live through the final synchronous route upload.
-  m_upload_host_bytes = CapacityBytes(jobs, terms, volumes, flags, moments[0],
-                                      moments[1], moments[2]);
+  m_upload_host_bytes = CapacityBytes(jobs, hit, terms, volumes, flags,
+                                      moments[0], moments[1], moments[2]);
   m_jobs.Upload(jobs);
+  CopyToDevice(hit, m_hit);
   CopyToDevice(terms, m_terms);
   CopyToDevice(volumes, m_route_volumes);
   for (int axis = 0; axis < 3; ++axis)
@@ -406,6 +409,8 @@ void ReflectedPopulationGpu::Evaluate(
     return;
   }
   auto const* terms = m_terms.data();
+  auto const* hit = m_hit.data();
+  auto const pitch = m_jobs.size();
   auto const* volumes = m_route_volumes.data();
   amrex::GpuArray<double const*, 3> moments{};
   for (int axis = 0; axis < 3; ++axis)
@@ -450,64 +455,61 @@ void ReflectedPopulationGpu::Evaluate(
         slope[axis] += neighbor.coefficient[axis] * value;
       }
     }
-    double limiter = 1.0;
-    double last_correction = 0.;
-    for (int index = 0; index < job.route_count; ++index) {
-      int const slot = job.first_route + index * job.route_stride;
-      double correction = 0.0;
-      for (int axis = 0; axis < 3; ++axis) {
-        correction += slope[axis] * moments[axis][slot];
-      }
-      last_correction = correction;
-      if (correction < 0.0) {
-        double const bound = volumes[slot] * mean / -correction;
-        limiter = bound < limiter ? bound : limiter;
-      }
-    }
-    if (limiter < 1.0 && limiter > 0.0) {
-      limiter = ::nextafter(limiter, 0.0);
-    }
-    double reflected_mass = 0.0;
-    double target_mass = 0.;
-    double routed_mass = 0.;
-    int output_slot = job.first_output;
-    for (int index = 0; index < job.route_count; ++index) {
-      int const slot = job.first_route + index * job.route_stride;
-      double correction = last_correction;
-      if (index + 1 != job.route_count) {
-        correction = 0.;
+    // One source owns all its output slots. Most sources need no limiting.
+    // Try unit slope first. If a path requires limiting, finish the bound
+    // scan and replay this source, overwriting any earlier completed groups.
+    double limiter = 1.;
+    double reflected_mass, routed_mass;
+    for (;;) {
+      double bound = 1.;
+      reflected_mass = 0.;
+      routed_mass = 0.;
+      double target_mass = 0.;
+      int output_slot = job.first_output;
+      for (int index = 0; index < job.route_count; ++index) {
+        int const slot = job.first_route + index * job.route_stride;
+        double correction = 0.;
         for (int axis = 0; axis < 3; ++axis)
           correction += slope[axis] * moments[axis][slot];
+
+        // Round the base before the comparison and FMA. A ratio >= 1
+        // cannot tighten the bound. No division on unlimited paths.
+        double const base = volumes[slot] * mean;
+        if (limiter == 1. && base < -correction) {
+          double const ratio = base / -correction;
+          bound = ratio < bound ? ratio : bound;
+        }
+        if (bound < 1.)
+          continue;
+        double const mass = std::fma(limiter, correction, base);
+        if (!(mass >= 0.0)) {
+          amrex::Gpu::Atomic::Min(first_failure,
+                                  (Failure(source_index) << 8) | 2ULL);
+          return;
+        }
+        target_mass += mass;
+        if (flags[slot].LastForTarget()) {
+          route_masses[output_slot++] = target_mass;
+          routed_mass += target_mass;
+          target_mass = 0.;
+        }
+        if (flags[slot].Reflected())
+          reflected_mass += mass;
       }
-      // Round the base mass first. Contracting the other product can tip
-      // a downstream FP32 wall return across a rounding midpoint.
-      double const mass = std::fma(limiter, correction, volumes[slot] * mean);
-      if (!(mass >= 0.0)) {
-        amrex::Gpu::Atomic::Min(first_failure,
-                                (Failure(source_index) << 8) | 2ULL);
-        return;
-      }
-      target_mass += mass;
-      if (flags[slot].LastForTarget()) {
-        route_masses[output_slot++] = target_mass;
-        // Accumulate only completed groups, in the original FP64 output
-        // order.
-        routed_mass += target_mass;
-        target_mass = 0.;
-      }
-      if (flags[slot].Reflected()) {
-        reflected_mass += mass;
-      }
+      if (bound == 1.)
+        break;
+      limiter = bound > 0. ? ::nextafter(bound, 0.) : bound;
     }
     ReflectedSourceMass output;
     output.limiter = limiter;
     output.source_mass = job.fluid_volume * mean;
     output.reflected_mass = reflected_mass;
     for (int axis = 0; axis < 3; ++axis) {
-      double first_mass_moment = job.hit_first_moment[axis] * mean;
+      auto const head = source_index + 4 * axis * pitch;
+      double first_mass_moment = hit[head] * mean;
       for (int component = 0; component < 3; ++component) {
         first_mass_moment +=
-            limiter * slope[component] * job.hit_offset[axis][component];
+            limiter * slope[component] * hit[head + (1 + component) * pitch];
       }
       output.reflected_first_mass_moment[axis] = first_mass_moment;
     }
@@ -610,18 +612,27 @@ void ReduceLoadChunks(ReflectedPopulationGpu::BodyLoadPartial const* partials,
                       ReflectedPopulationGpu::LoadRange const* ranges,
                       int outputs,
                       ReflectedPopulationGpu::BodyLoadPartial* totals) {
-  amrex::ParallelFor(outputs, [=] AMREX_GPU_DEVICE(int body) noexcept {
+  // Parallelize independent components, never the additions within one
+  // component. Adjacent lanes read the same partial, including for one body.
+  amrex::ParallelFor(amrex::Long(outputs) * 6, [=] AMREX_GPU_DEVICE(
+                                                   amrex::Long task) noexcept {
+    int const body = static_cast<int>(task / 6);
+    int const component = static_cast<int>(task % 6);
+    int const axis = component % 3;
     auto const range = ranges
                            ? ranges[body]
                            : ReflectedPopulationGpu::LoadRange{0, chunk_count};
-    ReflectedPopulationGpu::BodyLoadPartial sum{};
+    double sum = 0.;
+#ifdef AMREX_USE_CUDA
+    // Overlap independent global loads while retaining the FP64 dependency.
+#pragma unroll 64
+#endif
     for (int i = range.first; i < range.end; ++i) {
-      for (int d = 0; d < 3; ++d) {
-        sum.impulse[d] += partials[i].impulse[d];
-        sum.torque_impulse[d] += partials[i].torque_impulse[d];
-      }
+      sum += component < 3 ? partials[i].impulse[axis]
+                           : partials[i].torque_impulse[axis];
     }
-    totals[body] = sum;
+    auto& total = totals[body];
+    (component < 3 ? total.impulse : total.torque_impulse)[axis] = sum;
   });
 }
 } // namespace

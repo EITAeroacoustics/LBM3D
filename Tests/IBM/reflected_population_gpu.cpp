@@ -418,6 +418,17 @@ void CheckMergedPaths() {
     AMREX_ALWAYS_ASSERT(zero.source_masses.at(0).limiter == 0. &&
                         zero.route_masses.size() == 1 &&
                         zero.route_masses[0] == 0.);
+
+    // Give the positive path its own first slot. Only the last path
+    // requires limiting, so the first slot must be overwritten on replay.
+    std::swap(source.targets[0].moment, source.targets[1].moment);
+    source.targets[1].target_cell = Offset(cell, 0);
+    lbm3d::ibm::ReflectedPopulationGpu split({source}, {gradient}, cells);
+    CheckValues(split, cells, {source}, {gradient}, samples, true);
+    auto const& empty = split.Compute(values);
+    AMREX_ALWAYS_ASSERT(empty.route_masses.size() == 2 &&
+                        empty.route_masses[0] == 0. &&
+                        empty.route_masses[1] == 0.);
   }
 }
 
@@ -607,7 +618,7 @@ void CheckBodyLoad() {
                                    transport.route_masses.begin(),
                                    transport.route_masses.end()));
     using Plan = lbm3d::ibm::ReflectedPopulationGpu;
-    static_assert(sizeof(Plan::SourceJob) == 128);
+    static_assert(sizeof(Plan::SourceJob) == 32);
     static_assert(sizeof(CellIndex) == 12);
     static_assert(sizeof(Plan::LoadMoments) == 32);
     auto const load_bytes = gradients.size() * sizeof(CellIndex) +
@@ -653,6 +664,15 @@ void CheckBodyLoad() {
     for (int d = 0; d < 3; ++d) {
       AMREX_ALWAYS_ASSERT(named[d] == load.impulse[d]);
       AMREX_ALWAYS_ASSERT(named[d + 3] == load.torque_impulse[d]);
+    }
+    // One rank can own all chunks of one body and none of its neighbour.
+    // Empty ranges must leave the caller's accumulated load untouched.
+    gpu.PlanBodyLoads({{"empty", outside}, {"sole", domain}});
+    std::array<double, 12> split{1., 2., 3., 4., 5., 6.};
+    gpu.ReduceBodyLoad(geometry, center, split);
+    for (int d = 0; d < 6; ++d) {
+      AMREX_ALWAYS_ASSERT(split[d] == d + 1.);
+      AMREX_ALWAYS_ASSERT(split[d + 6] == named[d]);
     }
     CheckNear(load.impulse[0], count / 3.0, count);
     CheckNear(load.impulse[1], count / 3.0, count);
