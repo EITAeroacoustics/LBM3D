@@ -409,6 +409,62 @@ void CheckOneWayVolumeQueries() {
   }
 }
 
+// Give alternate links a corrective mass. Check physical rows independently
+// of both device tables, including blocked slots and untouched components.
+void CheckSlotPair(
+    lbm3d::ibm::ReflectedTargetRows const& rows,
+    lbm3d::ibm::ReflectedTargetRoutes& routes,
+    std::vector<lbm3d::case_io::TransportSourceData> const& sources,
+    amrex::BoxArray const& boxes, amrex::DistributionMapping const& mapping,
+    amrex::Geometry const& geometry, bool even) {
+  namespace lattice = lbm3d::d3q19;
+  namespace ibm = lbm3d::ibm;
+  using Writer = ibm::ReflectedTargetWriter;
+  std::vector<lbm3d::case_io::TransportSourceData> extra;
+  for (auto const& source : sources)
+    if (source.incoming_direction % 2)
+      extra.push_back(source);
+  ibm::ReflectedTargetRoutes correction(extra, boxes, mapping, geometry, even);
+  auto masses = [](auto const& plan, double scale) {
+    std::vector<double> host;
+    for (auto const& route : plan.SourceRoutes())
+      host.push_back(scale * route.incoming_direction);
+    amrex::Gpu::DeviceVector<double> result(host.size());
+    amrex::Gpu::copy(amrex::Gpu::hostToDevice, host.begin(), host.end(),
+                     result.begin());
+    return result;
+  };
+  auto base = masses(routes, 1.);
+  auto addition = masses(correction, 0.125);
+  lbm3d::DistributionFab state(boxes, mapping, lattice::ndir, 0);
+  state.setVal(-1.);
+  std::vector<lbm3d::case_io::CellIndex> const cells;
+  Writer writer(rows, ibm::detail::ReflectedSampleIndex(cells), state,
+                routes.TargetCount(), Writer::Samples::Borrow, &correction);
+  writer.PrepareImplicit({});
+  auto const returned = correction.RouteDevice(addition);
+  writer.Apply(state, routes.RouteDevice(base), &returned);
+  auto const weights = lbm3d::detail::MakePopulationStencil().weights;
+  for (int id : state.IndexArray()) {
+    auto const& box = boxes[id];
+    std::vector<lbm3d::Population> expected(box.numPts() * lattice::ndir, -1.);
+    auto place = [&](auto const& cell, int q, double value) {
+      amrex::IntVect const iv(cell);
+      if (box.contains(iv))
+        expected[q * box.numPts() + box.index(iv)] =
+            lbm3d::EncodePopulation(value, weights[q]);
+    };
+    for (auto const& row : rows.Rows()) {
+      int const q = lattice::opposite[row.outgoing_direction];
+      place(row.slot_cell, row.slot_component, q + (q % 2 ? q * 0.125 : 0.));
+    }
+    for (auto const& link : rows.Blocked())
+      place(link.slot, link.component, weights[link.component]);
+    AMREX_ALWAYS_ASSERT(
+        lbm3d::test::PackValidBox<lbm3d::Population>(state, id) == expected);
+  }
+}
+
 // One fluid cell reflects all 18 links. All other cells are solid, including
 // the periodic seam and both sides of the optional rank boundary.
 void CheckSolidLinks() {
@@ -485,6 +541,8 @@ void CheckSolidLinks() {
           AMREX_ALWAYS_ASSERT(row.target_cell == center &&
                               row.explicit_volume == 1. &&
                               !row.has_implicit_predecessor);
+        if (!invalid && pd::NProcs() == 1)
+          CheckSlotPair(rows, routes, sources, boxes, mapping, geometry, even);
       } catch (std::runtime_error const& error) {
         failure = error.what();
       }

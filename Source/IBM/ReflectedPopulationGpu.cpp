@@ -10,6 +10,7 @@
 #include <AMReX_Gpu.H>
 #include <AMReX_GpuAtomic.H>
 #include <AMReX_GpuLaunch.H>
+#include <AMReX_GpuReduce.H>
 #include <AMReX_Math.H>
 
 #include <algorithm>
@@ -605,35 +606,79 @@ AddImpulse(Partial& partial, ReflectedPopulationGpu::SourceJob const& job,
       2.0 * (radius_moment[0] * velocity[1] - radius_moment[1] * velocity[0]);
 }
 
-// Preserve the source-chunk order of the reference FP64 load history.
-// A null range table denotes the rank-wide total.
+// One full block per component. The CPU follows the same FP64 addition
+// tree as AMReX's warp shuffle followed by the warp leaders' reduction.
+constexpr int load_threads = 256;
+constexpr int load_warp = 32;
+#ifdef AMREX_USE_CUDA
+static_assert(load_warp == amrex::Gpu::Device::warp_size);
+#else
+double ReduceLoadBlock(std::array<double, load_threads>& sums) {
+  for (int offset = load_warp / 2; offset; offset /= 2)
+    for (int first = 0; first < load_threads; first += load_warp)
+      for (int j = first; j < first + offset; ++j)
+        sums[j] += sums[j + offset];
+  for (int offset = load_threads / 2; offset >= load_warp; offset /= 2)
+    for (int j = 0; j < offset; j += load_warp)
+      sums[j] += sums[j + offset];
+  return sums[0];
+}
+#endif
+
+// A null range table denotes the rank-wide total. Keep the first-stage
+// partials read-only: named bodies can share them with the rank total.
 void ReduceLoadChunks(ReflectedPopulationGpu::BodyLoadPartial const* partials,
                       int chunk_count,
                       ReflectedPopulationGpu::LoadRange const* ranges,
                       int outputs,
                       ReflectedPopulationGpu::BodyLoadPartial* totals) {
-  // Parallelize independent components, never the additions within one
-  // component. Adjacent lanes read the same partial, including for one body.
-  amrex::ParallelFor(amrex::Long(outputs) * 6, [=] AMREX_GPU_DEVICE(
-                                                   amrex::Long task) noexcept {
-    int const body = static_cast<int>(task / 6);
-    int const component = static_cast<int>(task % 6);
-    int const axis = component % 3;
-    auto const range = ranges
-                           ? ranges[body]
-                           : ReflectedPopulationGpu::LoadRange{0, chunk_count};
-    double sum = 0.;
+  bool const tree = chunk_count / load_threads >= outputs;
 #ifdef AMREX_USE_CUDA
-    // Overlap independent global loads while retaining the FP64 dependency.
-#pragma unroll 64
+  int const width = tree ? load_threads : 1;
+#else
+  constexpr int width = 1;
 #endif
-    for (int i = range.first; i < range.end; ++i) {
-      sum += component < 3 ? partials[i].impulse[axis]
-                           : partials[i].torque_impulse[axis];
-    }
-    auto& total = totals[body];
-    (component < 3 ? total.impulse : total.torque_impulse)[axis] = sum;
-  });
+  amrex::ParallelFor<load_threads>(
+      amrex::Long(outputs) * 6 * width,
+      [=] AMREX_GPU_DEVICE(amrex::Long index) noexcept {
+        auto const task = tree ? index / width : index;
+        int const body = static_cast<int>(task / 6);
+        int const component = static_cast<int>(task % 6);
+        int const axis = component % 3;
+        auto const range =
+            ranges ? ranges[body]
+                   : ReflectedPopulationGpu::LoadRange{0, chunk_count};
+        int const lane = tree ? static_cast<int>(index % width) : 0;
+        double sum = 0.;
+#ifndef AMREX_USE_CUDA
+        std::array<double, load_threads> sums{};
+#else
+#pragma unroll 4
+#endif
+        for (amrex::Long i = amrex::Long(range.first) + lane; i < range.end;
+             i += width) {
+          auto const& part = partials[i];
+          double const x =
+              component < 3 ? part.impulse[axis] : part.torque_impulse[axis];
+#ifndef AMREX_USE_CUDA
+          if (tree)
+            sums[(i - range.first) % load_threads] += x;
+          else
+#endif
+            sum += x;
+        }
+        if (tree) {
+#ifdef AMREX_USE_CUDA
+          sum = amrex::Gpu::blockReduceSum(sum);
+          if (lane != 0)
+            return;
+#else
+          sum = ReduceLoadBlock(sums);
+#endif
+        }
+        auto& total = totals[body];
+        (component < 3 ? total.impulse : total.torque_impulse)[axis] = sum;
+      });
 }
 } // namespace
 
