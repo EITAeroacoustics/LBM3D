@@ -143,8 +143,6 @@ public:
     int route_count;
     int first_output;
     double fluid_volume;
-    double hit_first_moment[3];
-    double hit_offset[3][3];
   };
 
   // One row per source cell. Only its leading term has a neighbor count.
@@ -180,9 +178,9 @@ public:
                 m_result.source_masses);
     m_first_failure.AddStorage(bytes);
     bytes.Count(bytes.device, m_load_cells, m_load_moments, m_source_masses);
-    bytes.Count(bytes.device, m_jobs, m_terms, m_route_volumes, m_route_flags,
-                m_route_masses, m_body_indices, m_body_chunks, m_body_ranges,
-                m_body_totals, m_load_partials, m_load_total);
+    bytes.Count(bytes.device, m_jobs, m_hit, m_terms, m_route_volumes,
+                m_route_flags, m_route_masses, m_body_indices, m_body_chunks,
+                m_body_ranges, m_body_totals, m_load_partials, m_load_total);
     for (auto const& axis : m_route_moments)
       bytes.Count(bytes.device, axis);
     bytes.Count(bytes.pinned, m_host_bodies, m_host_source_masses, m_host_load,
@@ -205,6 +203,9 @@ private:
   bool m_same_load_chunks = false;
   bool m_loads_valid = false;
   lbm3d::detail::BoundaryPlan<SourceJob> m_jobs;
+  // Twelve columns in source order. Each axis has one first moment
+  // followed by the three coefficients of the translated second moment.
+  amrex::Gpu::DeviceVector<double> m_hit;
   amrex::Gpu::DeviceVector<GradientTerm> m_terms;
   amrex::Gpu::DeviceVector<double> m_route_volumes;
   std::array<amrex::Gpu::DeviceVector<double>, 3> m_route_moments;
