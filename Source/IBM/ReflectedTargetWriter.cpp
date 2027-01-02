@@ -115,9 +115,13 @@ ReflectedTargetWriter::ReflectedTargetWriter(
       ++next_request;
     }
   };
+  // Only the destination changes. Both builders still consume routes and
+  // implicit requests in their original order, including the first failure.
+  order.OrderByCell(targets.size(), [&](std::size_t i) -> auto const& {
+    return targets[i].slot_cell;
+  });
   if (extra) {
-    // Each corrective mass has exactly one physical row. Retain the original
-    // direction order within each FAB for both device tables.
+    // The range for corrective mass travels with its complete slot job.
     auto const routes = extra->TargetRoutes();
     std::size_t k = 0;
     auto build_range = [&](ReturnRange& span, std::size_t i, int) {

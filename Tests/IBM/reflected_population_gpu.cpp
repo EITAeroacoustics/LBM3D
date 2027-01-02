@@ -521,6 +521,92 @@ void CheckInterleavedPaths() {
                       gpu.Compute(values).route_masses);
 }
 
+void CheckLoadTree() {
+  // Exact dyadic hits, alternating large and tiny terms around cancellation.
+  // Cover a full batch, a tail, a nonzero start and an empty named range.
+  namespace lattice = lbm3d::d3q19;
+  constexpr int batch = 256, chunk = 32, count = 3 * batch * chunk + 1;
+  using Six = std::array<double, 6>;
+  std::vector<Six> partials(3 * batch + 1);
+  std::vector<TransportSource> sources;
+  std::vector<Gradient> gradients;
+  std::vector<CellValues> values(4 * count);
+  for (int i = 0; i < count; ++i) {
+    int const c = i / chunk;
+    int const q = 7 + 4 * ((c / 4) % 3) + (c % 4 == 2);
+    double const f = c % 2 ? 0x1p-56 : 1.;
+    CellIndex const cell{2 * i, 0, 0};
+    auto& source = sources.emplace_back(TetrahedronSource(cell, 0.75));
+    source.incoming_direction = q;
+    for (auto& target : source.targets)
+      target.outgoing_direction =
+          target.outgoing_direction == incoming_direction
+              ? q
+              : lattice::opposite[q];
+    gradients.push_back(TetrahedronGradient(cell));
+    for (int j = 0; j < 4; ++j)
+      values[4 * i + j].populations[q] = f;
+    // Uniform samples give hit mass f/8 at the tetrahedron centroid.
+    double const x = 2 * i + 0.25;
+    double const a = lattice::cx[q] * f / 4, b = lattice::cy[q] * f / 4,
+                 d = lattice::cz[q] * f / 4;
+    Six const contribution{a, b, d, (d - b) / 4, a / 4 - x * d, x * b - a / 4};
+    for (int j = 0; j < 6; ++j)
+      partials[c][j] += contribution[j];
+  }
+  auto sum = [&](int first, int end) {
+    // Build the reference from the root down. First split the eight
+    // warps, then the 32 lanes, then sum each lane's strided leaves.
+    constexpr std::array splits{32, 64, 128, 1, 2, 4, 8, 16};
+    auto visit = [&](auto const& self, int lane, std::size_t level) -> Six {
+      Six result{};
+      if (level == splits.size()) {
+        for (int i = first + lane; i < end; i += batch)
+          for (int j = 0; j < 6; ++j)
+            result[j] += partials[i][j];
+      } else {
+        result = self(self, lane, level + 1);
+        auto const other = self(self, lane + splits[level], level + 1);
+        for (int j = 0; j < 6; ++j)
+          result[j] += other[j];
+      }
+      return result;
+    };
+    return visit(visit, 0, 0);
+  };
+  auto const total = sum(0, partials.size());
+  auto const left = sum(0, batch), right = sum(batch, partials.size());
+  auto const cells = SampleCells(sources);
+  auto box = [](int lo, int hi) {
+    return amrex::Box(amrex::IntVect(2 * lo, 0, 0),
+                      amrex::IntVect(2 * hi - 1, 1, 1));
+  };
+  std::array<amrex::Real, 3> const lo{}, hi{2. * count, 2., 2.};
+  amrex::Geometry const geometry(box(0, count), amrex::RealBox(lo, hi), 0,
+                                 amrex::Array<int, 3>{0, 0, 0});
+  lbm3d::ibm::ReflectedPopulationGpu gpu(std::move(sources),
+                                         std::move(gradients), cells);
+  std::vector<lbm3d::BodyRegion> bodies{{"a", box(0, batch * chunk)},
+                                        {"b", box(batch * chunk, count)},
+                                        {"empty", box(count, count + 1)}};
+  for (bool reverse : {false, true}) {
+    if (reverse)
+      std::swap(bodies[0].support, bodies[1].support);
+    gpu.PlanBodyLoads(bodies);
+    gpu.Compute(values, false);
+    std::array<double, 18> named{};
+    named[12] = 3.;
+    auto const load = gpu.ReduceBodyLoad(geometry, {}, named);
+    for (int j = 0; j < 6; ++j) {
+      AMREX_ALWAYS_ASSERT(
+          total[j] == (j < 3 ? load.impulse[j] : load.torque_impulse[j - 3]));
+      AMREX_ALWAYS_ASSERT(named[j] == (reverse ? right : left)[j]);
+      AMREX_ALWAYS_ASSERT(named[j + 6] == (reverse ? left : right)[j]);
+      AMREX_ALWAYS_ASSERT(named[j + 12] == (j == 0 ? 3. : 0.));
+    }
+  }
+}
+
 void CheckBodyLoad() {
   amrex::Box const domain(amrex::IntVect(10, 20, 30),
                           amrex::IntVect(137, 35, 45));
@@ -738,6 +824,7 @@ int main(int argc, char* argv[]) {
   CheckOffCenterRoutes();
   CheckInterleavedPaths();
   CheckBodyLoad();
+  CheckLoadTree();
   CheckSolverSteps();
   amrex::Finalize();
 }
